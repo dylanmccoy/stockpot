@@ -535,6 +535,8 @@ function Graph({
         {graph.totals.map((total, i) => (
           <div
             key={i}
+            role="group"
+            aria-label={`Total ${i + 1}: ${doc.ingredients.find((l) => l.id === total.ingredient_id)?.text ?? "no ingredient"}`}
             className="grid items-end gap-3 border-t border-line pt-3 md:grid-cols-5"
           >
             <Select

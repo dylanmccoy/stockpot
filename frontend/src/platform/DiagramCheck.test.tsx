@@ -840,11 +840,8 @@ test("what was left out can be settled, so nothing says otherwise", async () => 
 test("the rest that was left out can still come back", async () => {
   const short = {
     ...carriedWithout("stir"),
-    blockers: [
-      NEVER,
-      "Complete allocation must match its total or include a remainder",
-    ],
-    warnings: [],
+    // Rest still waits for it, so that its link is there when it comes back.
+    blockers: [NEVER, "Unknown prerequisite"],
   };
   const settledAs = (resolution: string | null, more = {}) => ({
     ...short,
@@ -875,6 +872,9 @@ test("the rest that was left out can still come back", async () => {
   expect(
     body.document.engineering!.actions.find(({ id }) => id === "stir")!.inputs,
   ).toEqual(ACTIONS.find(({ id }) => id === "stir")!.inputs);
+  expect(
+    body.document.engineering!.actions.find(({ id }) => id === "rest"),
+  ).toEqual(ACTIONS.find(({ id }) => id === "rest"));
   unmount();
 
   // Without a refusal, a settled choice stays away.

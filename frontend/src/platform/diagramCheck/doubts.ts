@@ -237,6 +237,7 @@ export function doubtsOf(review: Review, blockers = review.blockers): Doubt[] {
       places: placeOf(conflict, doc),
       words: `Nothing takes ${used ? "the rest of " : ""}${line(food)?.text} now, because this was left out: ${conflict.label}`,
       fixable: true,
+      blocks: true,
       conflict,
     });
   }

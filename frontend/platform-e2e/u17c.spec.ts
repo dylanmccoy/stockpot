@@ -131,11 +131,19 @@ test("salt in two steps on the page, on a phone and on paper", async ({
   await expect(lines.getByText("salt", { exact: true })).toHaveCount(1);
 
   await page.getByRole("tab", { name: "Diagram" }).click();
-  for (const viewport of [SCREENS.desktop, SCREENS.phone]) {
+  const unknownOn = async (viewport: { width: number; height: number }) => {
     await page.setViewportSize(viewport);
     for (const name of ["Melt", "Season"])
       await expect(action(page, name)).toContainText("salt · amount unknown");
-  }
+  };
+  await unknownOn(SCREENS.phone);
+  await unknownOn(SCREENS.desktop);
+  // Twice as much changes the butter only.
+  await button(page, "More batches").click();
+  await button(page, "More batches").click();
+  await expect(action(page, "Melt")).toContainText("120 g");
+  await unknownOn(SCREENS.desktop);
+  await unknownOn(SCREENS.phone);
   await page.evaluate(() => dispatchEvent(new Event("beforeprint")));
   await page.emulateMedia({ media: "print" });
   await expect(page.locator("[data-print-sheet]")).toContainText("salt");
@@ -187,21 +195,30 @@ function graphOf(recipe: Seeded, change: (graph: Graph) => Graph) {
       .replaceAll("temp:butter", ingredients[0].id)
       .replaceAll("temp:salt", ingredients[1].id)
       .replaceAll("temp:melt", steps[0].id)
-      .replaceAll("temp:season", steps[1].id),
+      .replaceAll("temp:season", steps[1].id)
+      .replaceAll("temp:serve", steps[2]?.id ?? ""),
   ) as Graph;
 }
 
 test("what was left out comes back", async ({ page }) => {
   await register(page, { chef: true });
-  const recipe = await seed(page, soup({ engineering: undefined }));
+  const steps = [...soup().steps, { id: "temp:serve", text: "Serve it." }];
+  const recipe = await seed(page, soup({ engineering: undefined, steps }));
+  const serve = {
+    ...{ id: "serve", step_id: "temp:serve", label: "Serve", inputs: [] },
+    ...{ outputs: [], prerequisites: ["season"] },
+  };
   const made = await draft(page, recipe, {
     ...recipe.document,
-    engineering: graphOf(recipe, (each) => each),
+    engineering: graphOf(recipe, (each) => ({
+      ...each,
+      actions: [...each.actions, serve as unknown as (typeof each.actions)[0]],
+    })),
   });
   // A new version of the recipe leaves out what its changed step held.
   const now = await read(page, recipe);
-  const steps = now.document.steps as Array<{ text: string }>;
-  steps[1].text = "Whisk in the rest and season with salt.";
+  const written = now.document.steps as Array<{ text: string }>;
+  written[1].text = "Whisk in the rest and season with salt.";
   await call(page, "PUT", "/recipes/" + recipe.id, {
     base_revision: now.revision_id,
     document: now.document,
@@ -221,11 +238,16 @@ test("what was left out comes back", async ({ page }) => {
   const { document } = await read(page, recipe);
   expect(document.engineering.actions.map(({ label }) => label)).toEqual([
     "Melt",
+    "Serve",
     "Season",
   ]);
-  expect(document.engineering.actions[1].inputs).toContainEqual(
+  expect(document.engineering.actions[2].inputs).toContainEqual(
     expect.objectContaining({ remainder: true }),
   );
+  // What waited for it waits for it again.
+  expect(document.engineering.actions[1]).toMatchObject({
+    prerequisites: ["season"],
+  });
 });
 
 test("where the tools are", async ({ page }) => {

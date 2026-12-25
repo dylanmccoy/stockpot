@@ -84,7 +84,6 @@ it("finds a class from another component's stylesheet", () => {
 const KNOWN = [
   "CookingPart cook-flag",
   "CookingPart cook-lines",
-  "DiagramSummary repair-link",
   "Equipment cook-flag",
   "MealReference meal-flag",
   "MealTotals meal-flag",

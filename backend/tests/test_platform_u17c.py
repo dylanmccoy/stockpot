@@ -2,6 +2,7 @@
 import copy
 import json
 import re
+from datetime import datetime
 from pathlib import Path
 
 import pytest
@@ -26,7 +27,7 @@ def soup(salt="salt", shared=True, **line):
     """Butter that one step takes, and salt that two do."""
     def action(identity, minutes, *foods, **more):
         return {"id": identity, "step_id": "temp:" + identity, "label": identity.title(), "active_minutes": minutes,
-                "inputs": [{"source": "ingredient", "source_id": food} for food in foods], **more}
+                "passive_minutes": "0", "inputs": [{"source": "ingredient", "source_id": food} for food in foods], **more}
     return {
         "title": "Soup",
         "ingredients": [{"id": "temp:butter", "text": "100 g butter"}, {"id": "temp:salt", "text": salt, **line}],
@@ -79,7 +80,9 @@ def test_two_steps_take_a_food_without_an_amount(platform):
         "can of chickpeas", "tin of tomatoes", "pat of butter", "flour 100g", "salt, 2 tsp", "butter (about 100 g)",
         "zest of 1 lemon", "five-spice powder", "salt or 1 tsp soy sauce", "salt [unreadable]",
         "pinches salt", "splashes vinegar", "½ onion", "", "cupful flour", "teaspoonfuls salt", "kilo flour", "cl cream",
-        "deciliter cream", "tblsp oil", "T butter", "Ltr milk", "tin tomatoes", "twenty prunes")),
+        "deciliter cream", "tblsp oil", "T butter", "Ltr milk", "tin tomatoes", "twenty prunes",
+        "pair chicken breasts", "both onions", "Ⅳ eggs", "cc milk", "tbspn sugar", "grms flour", "inch ginger",
+        "ladle stock", "fillets salmon", "wedge lemon", "parts gin", "capful vanilla")),
     *((line, True) for line in ("tinned tomatoes", "T-bone steak", "flavorful herbs")),
 ])
 def test_lines_that_two_steps_may_share(line, allowed):
@@ -251,6 +254,13 @@ def test_a_cook_with_shared_salt(platform):
     def minutes(schedule):
         return [(task["label"], task["active_minutes"], task["passive_minutes"]) for task in schedule["tasks"]]
     assert minutes(times) == minutes(others) and len(minutes(times)) > 2
+
+    def clock_times(schedule):
+        """When each task starts and ends, counted from the first start, since each cook began at another moment."""
+        spans = [[datetime.fromisoformat(task[name]) for name in ("start_at", "finish_at")] for task in schedule["tasks"]]
+        first = min(start for start, _ in spans)
+        return [(start - first, end - first) for start, end in spans]
+    assert clock_times(times) == clock_times(others)
     path = "/api/cook-sessions/" + salted["id"]
     shown = client.get(path).json()
     assert bare(shown["snapshot"]["dishes"][0]["document"]) == ["Melt", "Season"]

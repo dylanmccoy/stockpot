@@ -110,10 +110,10 @@ export function amountText(doc: Document, input: EngineeringInput): string {
  * of `measure_words` in `engineering.py`, and a test there compares them.
  */
 const MEASURES =
-  "bag block bottle bowlful box branch bulb bunch c can carton centiliter centilitre cl clove container couple cup cupful dab dash deciliter decilitre dessertspoon dessertspoonful dl dollop doz dozen drizzle drop ear eight eighteen eighty eleven envelope few fifteen fifty fistful five forty four fourteen g gal gallon glassful glug gm gr gram half handful head hundred jar kg kilo kilogram knob l lb liter litre loaf loaves lt ltr mg milligram milliliter millilitre ml mugful nine nineteen ninety of one ounce oz pack package packet pat piece pinch pint pkg pkt pod pouch pound pt punnet qt quart quarter rasher rib sachet scoop seven seventeen seventy several sheet six sixteen sixty slice smidgen splash spoon spoonful sprig sprinkle squeeze stalk stem stick strip t tablespoon tablespoonful tb tbl tblsp tbsp teasp teaspoon teaspoonful ten thirteen thirty three tin tsp tub tube twelve twenty two unit wineglass";
+  "bag block both bottle bowlful box branch bulb bunch c can capful carton cc centiliter centilitre cl clove container couple cube cup cupful dab dash deciliter decilitre dessertspoon dessertspoonful dl dollop doz dozen drizzle drop ear eight eighteen eighty eleven envelope few fifteen fifty fillet fistful five forty four fourteen g gal gallon glassful glug gm gr gram grm half handful head hundred inch jar kg kilo kilogram knob l ladle lb liter litre loaf loaves lt ltr mg milligram milliliter millilitre ml mugful nine nineteen ninety of one ounce oz pack package packet pair part pat piece pinch pint pkg pkt pod pouch pound pt punnet qt quart quarter rasher rib sachet scoop seven seventeen seventy several sheet single six sixteen sixty slice smidgen splash spoon spoonful sprig sprinkle squeeze stalk stem stick strip t tablespoon tablespoonful tb tbl tblsp tbsp tbspn teasp teaspoon teaspoonful ten thirteen thirty three thumb tin trio tsp tub tube twelve twenty two unit wedge wineglass";
 const STATES_AMOUNT = new RegExp(
-  String.raw`[\d¼½¾⅓⅔⅛⅜⅝⅞]|^an?\b|(?<![\w'’])(?!t-)(?:${MEASURES.split(" ").join("|")})(?:e?s)?(?!\w)|\[unreadable\]`,
-  "i",
+  String.raw`\p{N}|^an?\b|(?<![\w'’])(?!t-)(?:${MEASURES.split(" ").join("|")})(?:e?s)?(?!\w)|\[unreadable\]`,
+  "iu",
 );
 
 /**

@@ -95,10 +95,8 @@ export function RecipeDiagram({
     return (
       <div className="grid gap-4">
         {!graph.actions.length && making}
-        <div data-old>
-          <UnfinishedDiagram dev={dev} onRepair={onRepair} />
-          {summary}
-        </div>
+        <UnfinishedDiagram dev={dev} onRepair={onRepair} />
+        {summary}
         {/* Below what is there, so that it moves nothing. */}
         {!!graph.actions.length && making}
       </div>
@@ -209,7 +207,7 @@ export function RecipeDiagram({
       ) : (
         ownDiagram
       )}
-      {open && <div data-old>{summary}</div>}
+      {open && summary}
       {making}
     </div>
   );

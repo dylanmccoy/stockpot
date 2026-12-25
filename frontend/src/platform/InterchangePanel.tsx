@@ -288,8 +288,8 @@ export function InterchangePanel<TRecipe>({
       />
 
       {(conflictMessage || archivedMessage) && (
-        <Card role="alert" tone="bad" className="w-full p-4 font-semibold">
-          {conflictMessage || archivedMessage}
+        <Card role="alert" tone="bad" className="w-full p-4">
+          <p className="font-semibold">{conflictMessage || archivedMessage}</p>
         </Card>
       )}
 

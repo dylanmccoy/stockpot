@@ -3,6 +3,7 @@ from fractions import Fraction
 from functools import cache
 import re
 from typing import Literal
+from unicodedata import category
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -147,6 +148,9 @@ def states_no_amount(line):
         reading = {}  # As in `check_total`.
     if line.get("unresolved") or reading.get("needs_review") or reading.get("source_text") not in (None, text):
         return False
+    # `has_number` does not know every sign for one, such as "Ⅳ".
+    if any(category(sign).startswith("N") for sign in text):
+        return False
     if unreadable(text) or has_number(text) or SAYS_AMOUNT.search(text.casefold()) or _measures().search(text):
         return False
     if not reading.get("requirements"):
@@ -157,10 +161,11 @@ def states_no_amount(line):
         or choice.get("equivalents") for need in needs for choice in need["choices"])
 
 
-# Measures that the parser does not read.
-_OTHER_MEASURES = frozenset("""bowlful centiliter centilitre cl cupful deciliter decilitre dessertspoonful dl fistful glassful kilo
-                               lt ltr mugful pack pat pkt pouch spoon spoonful t tablespoonful tbl tbls tblsp teasp teaspoonful tin
-                               tube""".split())
+# Measures and counts that the parser does not read.
+_OTHER_MEASURES = frozenset("""both bowlful capful cc centiliter centilitre cl cube cupful deciliter decilitre
+                               dessertspoonful dl fillet fistful glassful grm inch kilo ladle lt ltr mugful pack
+                               pair part pat pkt pouch single spoon spoonful t tablespoonful tbl tbls tblsp tbspn
+                               teasp teaspoonful thumb tin trio tube wedge""".split())
 
 
 def measure_words():
