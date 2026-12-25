@@ -14,8 +14,9 @@ import time
 from PIL import Image
 import uvicorn
 
-from platform_app import conversion_suggestions, import_routes, imports, queue_client
+from platform_app import conversion_jobs, conversion_suggestions, import_routes, imports, queue_client
 from platform_app.main import create_app
+from platform_app.persistence import execute
 from platform_app.public_url import FetchError
 from platform_app.queue_client import Provider
 from platform_app.recipes import read_recipe
@@ -93,6 +94,14 @@ def graph(question, later):
     actions[0]["inputs"].append({**use, "quantity": "60"})
     actions[1]["inputs"].append({**use, "remainder": True})
     actions[-1].update(passive_minutes="5", label="Rest longer" if later else actions[-1]["label"])
+    if "Branch" in question["title"]:  # The second step starts by itself, which counts as a doubt.
+        actions[1]["prerequisites"] = []
+        if len(actions) > 2:
+            actions[2]["prerequisites"] = ["a0", "a1"]
+    if "Shared" in question["title"]:  # Two steps take one result, and nothing says how much. That blocks it.
+        actions[0]["outputs"] = [{"id": "o0", "label": "Base"}]
+        for action in actions[1:3]:
+            action["inputs"].append({"source": "output", "source_id": "o0"})
     return {"decision": "graph", "engineering": {
         "totals": [{"ingredient_id": ingredients[0]["id"], "quantity": "100", "unit": "g"}], "actions": actions}}
 
@@ -184,6 +193,9 @@ def answer(queue, job):
             return
         later = ANSWERED.get(review, 0) > 0
         ANSWERED[review] = ANSWERED.get(review, 0) + 1
+        if "Puzzle" in question["title"]:
+            complete(queue, job, {"decision": "unknown"})
+            return
         job.update(created_at=100, started_at=112)
         complete(queue, job, graph(question, later))
         return
@@ -236,7 +248,11 @@ def only_when_named(start):
     """
     def named(connection, actor, key, recipe_id, provider):
         title = read_recipe(connection, actor, recipe_id)["document"]["title"]
-        start(connection, actor, key, recipe_id, provider if "Suggested" in title else None)
+        if "Suggested" in title:
+            start(connection, actor, key, recipe_id, provider)
+            # It would wait for every import that another journey holds.
+            for (draft,) in execute(connection, "SELECT id FROM conversions WHERE recipe_id = :id", id=recipe_id).all():
+                conversion_jobs.adopt(connection, actor["household_id"], draft)
 
     return named
 

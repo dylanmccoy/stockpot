@@ -4,6 +4,9 @@ import { CookNotice } from "./cooking/CookNotice";
 import { CookPanel } from "./cooking/CookPanel";
 import { useCookHere, type CookHere } from "./cooking/useCookHere";
 import { useCookPresses } from "./cooking/useCookPresses";
+import { DiagramLine } from "./diagramCheck/DiagramLine";
+import { MakeDiagram } from "./diagramCheck/MakeDiagram";
+import { useDiagramDrafts } from "./diagramCheck/useDiagramDrafts";
 import type { InterchangeFormat } from "./InterchangePanel";
 import { Button } from "./parts/Button";
 import { Card } from "./parts/Card";
@@ -28,7 +31,7 @@ import { Strip } from "./recipe/Strip";
 import { useAmounts } from "./recipe/useAmounts";
 import { useShopping } from "./recipe/useShopping";
 import { useRecipeView, VIEW_NAME } from "./recipe/useRecipeView";
-import { OpeningContext, useOpening } from "./steadyPage";
+import { OpeningContext, useOpening, usePastLimit } from "./steadyPage";
 import { useDiagramLayout } from "./useDiagramLayout";
 
 export type EditRequest = {
@@ -56,6 +59,10 @@ type Props = {
   onOpen: (recipeId: string) => void;
   onEdit: (request?: EditRequest) => void;
   onConvert: () => void;
+  /** Opens a suggested diagram, to check it. */
+  onCheckDiagram: (draft: string) => void;
+  /** Opens on the diagram, because it was just accepted. */
+  onDiagram?: boolean;
   onPastCooks: () => void;
   onHistory: () => void;
   onInterchange: (mode: "edit" | "export", format: InterchangeFormat) => void;
@@ -101,6 +108,8 @@ function Page({
   onOpen,
   onEdit,
   onConvert,
+  onCheckDiagram,
+  onDiagram = false,
   onPastCooks,
   onHistory,
   onInterchange,
@@ -120,10 +129,22 @@ function Page({
   // Until the page has opened it reads as text, because the diagram still changes.
   const drawn =
     !opening && view.shown === "engineering" && !!doc.engineering?.complete;
-  const [tab, setTab] = useState<"diagram" | null>(null);
-  const diagramShown = drawn || (!doc.engineering?.complete && tab !== null);
+  const [tab, setTab] = useState<"diagram" | null>(
+    onDiagram ? "diagram" : null,
+  );
+  const diagramShown =
+    drawn || (tab !== null && (!doc.engineering?.complete || onDiagram));
   const diagram = useDiagram(recipe, diagramShown);
   const arrangement = useDiagramLayout(recipe);
+  const drafts = useDiagramDrafts(recipe, onReload);
+  /** Nobody works on the diagram of a recipe that is put away or on the stove. */
+  const noChecking = archived || kitchen || !!here.cook;
+  const ready = drafts.ready?.id ?? null;
+  /** The draft whose line has its place. One that comes late waits for a press on a tab. */
+  const [placed, setPlaced] = useState<string | null>(null);
+  const late = usePastLimit(true);
+  const nothingRead = diagramShown && !doc.engineering?.complete;
+  if (ready && ready !== placed && (!late || nothingRead)) setPlaced(ready);
   const marks = useMemo(() => marksOf(shown.summary), [shown.summary]);
 
   const menuButton = useRef<HTMLButtonElement>(null);
@@ -168,6 +189,7 @@ function Page({
         value={diagramShown ? "diagram" : "recipe"}
         onValueChange={(next) => {
           setTab(next === "diagram" ? next : null);
+          setPlaced(ready);
           view.show(next === "diagram" ? "engineering" : "traditional");
         }}
       >
@@ -252,6 +274,9 @@ function Page({
           {!kitchen && (
             <Strip recipe={recipe} amounts={amounts} shopping={shopping} />
           )}
+          {!noChecking && drafts.ready && ready === placed && (
+            <DiagramLine ready={drafts.ready} onCheck={onCheckDiagram} />
+          )}
           {/* Both hold controls, so Tab does not stop at the panel itself. */}
           <TabPanel value="recipe" tabIndex={-1}>
             <div className="grid gap-8">
@@ -299,6 +324,11 @@ function Page({
               arrangement={arrangement}
               amounts={amounts}
               kitchen={kitchen}
+              making={
+                noChecking ? null : (
+                  <MakeDiagram recipe={recipe} drafts={drafts} />
+                )
+              }
               onRepair={archived ? undefined : edit}
               onRefresh={onReload}
             />

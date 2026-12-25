@@ -7,6 +7,7 @@ import { pancakes } from "./placements.fixture";
 import type { Document } from "./api";
 import { summaryOf } from "./recipePage.fixture";
 import { readLine } from "./reading.fixture";
+import { noDiagrams } from "./recipePage.fixture";
 import { summarized } from "./recipes.fixture";
 import {
   ALWAYS,
@@ -271,14 +272,16 @@ test("grouped ordinary-editor conflict merge clears dangling removed group refs"
               effective: "traditional",
             }),
           })
-        : url.endsWith("/preferences/kitchen-view")
-          ? Promise.resolve({ ok: true, json: async () => ({ version: 0 }) })
-          : url.endsWith("/cooking-plan")
-            ? Promise.resolve({
-                ok: true,
-                json: async () => ({ revision_id: "rev1", requirements: [] }),
-              })
-            : fetchMock(url, init),
+        : url.endsWith("/engineering-conversions")
+          ? Promise.resolve({ ok: true, json: async () => noDiagrams })
+          : url.endsWith("/preferences/kitchen-view")
+            ? Promise.resolve({ ok: true, json: async () => ({ version: 0 }) })
+            : url.endsWith("/cooking-plan")
+              ? Promise.resolve({
+                  ok: true,
+                  json: async () => ({ revision_id: "rev1", requirements: [] }),
+                })
+              : fetchMock(url, init),
   );
   const user = userEvent.setup();
   render(<App />);

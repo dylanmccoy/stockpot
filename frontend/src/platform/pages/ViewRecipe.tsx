@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { finishOf } from "../cooking/cooks";
 import { useMode } from "../mode";
 import { Problem } from "../parts/Section";
@@ -14,7 +15,11 @@ export function ViewRecipe() {
   const go = useGo();
   const { enter } = useInside();
   const { recipe, show, reload, error, setRequest } = useRecipe();
-  const { plan, update } = useVisit();
+  const { plan, update, diagramOf } = useVisit();
+  const [onDiagram] = useState(() => diagramOf.current === recipe.id);
+  useEffect(() => {
+    diagramOf.current = "";
+  }, [diagramOf]);
   // Its menu opens kitchen view. In dev mode the old button stays on top too (U05A-D7).
   // The page is steady through `useReading`, so it needs no `useModeOnPage`.
   const { dev, waiting } = useMode();
@@ -49,6 +54,8 @@ export function ViewRecipe() {
           enter(address + "/edit");
         }}
         onConvert={() => enter(address + "/convert")}
+        onCheckDiagram={(draft) => enter(address + "/diagram/" + draft)}
+        onDiagram={onDiagram}
         onPastCooks={() => enter(address + "/cooks")}
         onHistory={() => enter(address + "/history")}
         onInterchange={(mode, format) =>

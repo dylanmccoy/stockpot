@@ -162,6 +162,8 @@ export type Refusal = {
   conflict?: { visible: string; structured: string[] } | null;
   unsure?: boolean;
   unread_amount?: string | null;
+  /** What a suggested diagram still lacks, as `blockers` of the draft say it. */
+  blockers?: string[];
   /** Recipe text that could not be read. */
   errors?: Array<{ path: string; message: string; hint: string }>;
   /** Fields that failed validation, and whether there are more than these. */

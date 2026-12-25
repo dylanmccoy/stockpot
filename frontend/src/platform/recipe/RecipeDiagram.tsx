@@ -57,6 +57,7 @@ export function RecipeDiagram({
   arrangement,
   amounts: { shown, loading, retry },
   kitchen,
+  making,
   onRepair,
   onRefresh,
 }: {
@@ -67,6 +68,8 @@ export function RecipeDiagram({
   amounts: Pick<AmountsOnPage, "shown" | "loading" | "retry">;
   /** Kitchen view shows the saved arrangement without its controls. */
   kitchen: boolean;
+  /** Offers to make a diagram, or says how that goes. Null where nobody can. It is empty beside a diagram that nothing is wrong with. */
+  making: ReactNode;
   /** Opens the editor at the diagram. Absent for an archived recipe. */
   onRepair?: () => void;
   onRefresh: () => void;
@@ -75,7 +78,12 @@ export function RecipeDiagram({
   const { document } = recipe;
   const graph = document.engineering;
   if (!graph)
-    return <p className="text-quiet">This recipe has no diagram yet.</p>;
+    return (
+      <div className="grid gap-4">
+        <p className="text-quiet">This recipe has no diagram yet.</p>
+        {making}
+      </div>
+    );
   const { plan } = shown;
   const notes = plan ? planNotes(recipe, plan) : undefined;
   const at = stepsAt(document, shown);
@@ -85,9 +93,14 @@ export function RecipeDiagram({
   );
   if (!graph.complete)
     return (
-      <div data-old>
-        <UnfinishedDiagram dev={dev} onRepair={onRepair} />
-        {summary}
+      <div className="grid gap-4">
+        {!graph.actions.length && making}
+        <div data-old>
+          <UnfinishedDiagram dev={dev} onRepair={onRepair} />
+          {summary}
+        </div>
+        {/* Below what is there, so that it moves nothing. */}
+        {!!graph.actions.length && making}
       </div>
     );
 
@@ -197,6 +210,7 @@ export function RecipeDiagram({
         ownDiagram
       )}
       {open && <div data-old>{summary}</div>}
+      {making}
     </div>
   );
 }
