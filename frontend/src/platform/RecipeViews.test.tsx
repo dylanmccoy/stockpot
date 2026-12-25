@@ -227,7 +227,7 @@ test("a plain recipe says when its plan could not load", async () => {
   show({ recipe: plainRecipe(), kitchen: true });
   expect(
     await screen.findByText(
-      "Your cooking plan could not load. Cook still uses it.",
+      "Your cooking plan could not load. Cook uses what you saved last.",
     ),
   ).toBeInTheDocument();
 });

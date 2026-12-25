@@ -5,7 +5,6 @@ import {
   sharesResult,
 } from "../../EngineeringTable";
 import { More } from "../../parts/More";
-import { PreparedBalances } from "../../PreparedStock";
 import {
   readable,
   readableAdjustment,
@@ -86,7 +85,31 @@ export function PlanDetails({ plan, recipe }: { plan: Plan; recipe: Recipe }) {
         <p>Some competing choices need a look by hand.</p>
       )}
       {!!plan.prepared_stock?.length && (
-        <PreparedBalances balances={plan.prepared_stock} />
+        <section aria-label="Prepared stock">
+          <h4 className="font-bold">Prepared stock</h4>
+          <p className="text-sm text-quiet">
+            Planned only. Stock changes at Finish, and not before.
+          </p>
+          <ul>
+            {plan.prepared_stock.map((balance) => (
+              <li
+                key={[
+                  ...[balance.food_id, balance.unit],
+                  ...[balance.state, balance.basis],
+                ].join("\n")}
+              >
+                {words([
+                  balance.food,
+                  `${readable(balance.recorded, balance.unit)} ${balance.unit} ${balance.basis} recorded${balance.estimated ? " (estimated)" : ""}`,
+                  `${readable(balance.allocated, balance.unit)} ${balance.unit} planned here`,
+                  `${readable(balance.remaining, balance.unit)} ${balance.unit} left`,
+                  balance.held !== "0" &&
+                    `${readable(balance.held, balance.unit)} ${balance.unit} held`,
+                ])}
+              </li>
+            ))}
+          </ul>
+        </section>
       )}
       {plan.batches?.some(({ scale }) => scale) && (
         <section aria-label="Batches of linked recipes">

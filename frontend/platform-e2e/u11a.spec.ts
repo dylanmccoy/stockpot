@@ -282,7 +282,7 @@ test("the choices of one person, and the cook of both", async ({
   browser,
   page,
 }) => {
-  const made = await kitchen(page, { butter: "0" });
+  const made = await kitchen(page, { butter: "0", oil: "100" });
   await saveChoices(await oilTaken(page));
   const other = await housemate(browser, page);
   await call(other, "PUT", `/recipes/${made.id}/cooking-plan`, {
@@ -298,6 +298,13 @@ test("the choices of one person, and the cook of both", async ({
   await expect(other.getByText(KEEPS).first()).toBeVisible();
   await expect(strip(other)).not.toContainText("Missing butter");
   await expect(lines(other)).toContainText("olive oil");
+  // Shopping gets what this cook would lack for one more, and not the butter of the other plan.
+  await button(other, "More servings").click();
+  await expect(strip(other)).toContainText("Missing olive oil");
+  await button(strip(other), /^Add to Shopping/).click();
+  await expect
+    .poll(async () => (await listed(other)).items)
+    .toMatchObject([{ name: "olive oil", amount: "25" }]);
   await other.context().close();
 });
 

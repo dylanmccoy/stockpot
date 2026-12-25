@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { Body, Reply, Recipe } from "../api";
 import { say } from "../parts/Toast";
 import { errorText, isFinal, usePanelRequest } from "../usePanelRequest";
@@ -12,6 +12,8 @@ type Add = {
   id: string;
   of: string;
   scale: string;
+  /** What was asked for. The same press never asks for anything else. */
+  recipes: Body<"AddRecipes">["recipes"];
   /** The words that this left out. */
   left: string[];
   state: "adding" | "failed" | "added";
@@ -46,7 +48,14 @@ export function useShopping(
     };
   }, []);
   const chosen = cooking || cook?.version ? cook : null;
-  const of = [recipe.revision_id, cooking, chosen?.version].join(":");
+  const choices = useMemo(
+    () => (chosen ? choicesOf(chosen, cooking) : {}),
+    [chosen, cooking],
+  );
+  const of = useMemo(
+    () => JSON.stringify([recipe.revision_id, cooking, choices]),
+    [recipe.revision_id, cooking, choices],
+  );
   const applies = !!last && last.of === of && sameScale(last.scale, scale);
   const add = applies ? last : null;
 
@@ -84,17 +93,16 @@ export function useShopping(
         : {
             ...{ id: crypto.randomUUID(), of, scale, left },
             ...{ state: "adding", items: [] },
+            recipes: [
+              {
+                ...{ recipe_id: recipe.id, scale },
+                ...choices,
+              } as Add["recipes"][number],
+            ],
           };
     keep(mine);
     setProblem("");
-    const body: Body<"AddRecipes"> = {
-      recipes: [
-        {
-          ...{ recipe_id: recipe.id, scale },
-          ...(chosen && choicesOf(chosen, cooking)),
-        } as Body<"AddRecipes">["recipes"][number],
-      ],
-    };
+    const body: Body<"AddRecipes"> = { recipes: mine.recipes };
     try {
       const reply = await write<Reply<"AddedToList">>(
         "/shopping-list/recipes",

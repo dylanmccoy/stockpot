@@ -57,8 +57,8 @@ export function useCookPresses({
     // The servings of the page are not those of another revision.
     if (cooked.revision_id !== recipe.revision_id)
       return say(recipe.id, `Already cooking, ${by}`);
-    if (!scale || sameScale(scale, asked)) return;
-    change(scale);
+    if (!scale) return say(recipe.id, `Already cooking, ${by}`);
+    if (!sameScale(scale, asked)) change(scale);
     say(
       recipe.id,
       `Already cooking for ${servingsText(scale, servings)}, ${by}`,

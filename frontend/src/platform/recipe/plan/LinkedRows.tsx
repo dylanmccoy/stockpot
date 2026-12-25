@@ -389,8 +389,10 @@ function Batch({
               amount={
                 waits
                   ? ""
-                  : plannedAmount(line?.display ?? input.display) +
-                    (input.set_by_recipe ? ", set by the recipe" : "")
+                  : plannedAmount(
+                      line?.display ?? input.display,
+                      input.estimated,
+                    ) + (input.set_by_recipe ? ", set by the recipe" : "")
               }
               status={input.included ? (line?.status ?? "unsure") : "left_out"}
               open={open === at}
@@ -405,7 +407,8 @@ function Batch({
                     {onOpen && (
                       // The amount on the button, not one that was picked below it.
                       <Button onClick={() => set(input.selection)}>
-                        Use {plannedAmount(waits.display)} {input.food}
+                        Use {plannedAmount(waits.display, waits.estimated)}{" "}
+                        {input.food}
                       </Button>
                     )}
                   </>

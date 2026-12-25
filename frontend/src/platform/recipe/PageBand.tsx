@@ -139,7 +139,7 @@ function About({
       ) : plan.stale ? (
         STALE_PLAN
       ) : plan.failed ? (
-        "Your cooking plan could not load. Cook still uses it."
+        "Your cooking plan could not load. Cook uses what you saved last."
       ) : plan.followed ? (
         <>
           From your cooking plan.{" "}

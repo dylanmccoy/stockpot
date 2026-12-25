@@ -193,9 +193,11 @@ class _Recipe:
         if not shown:
             return None
         plan = cook_plan.open_plan(self.connection, self.actor, self.recipe_id, version=shown.version)
-        if plan.version and plan.revision_id == shown.base_revision != self.recipe["revision_id"]:
-            raise recipe_changed(self.recipe, "This recipe changed, so your saved choices do not fit it any more.")
-        if not plan.version or plan.revision_id != self.recipe["revision_id"]:
+        now = self.recipe["revision_id"]
+        # The page shows an earlier recipe, and choices for that one or for the one as it is now.
+        if plan.version and shown.base_revision not in (None, now) and plan.revision_id in (shown.base_revision, now):
+            raise recipe_changed(self.recipe, "This recipe changed since the page showed it with your saved choices.")
+        if not plan.version or plan.revision_id != now:
             return None
         return saved_choices.dish(component_batches.Household(self.connection, self.actor), identity, self.recipe_id, plan.revision_id,
                                   plan.document, scale, plan.saved)

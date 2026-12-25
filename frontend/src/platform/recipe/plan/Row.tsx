@@ -11,8 +11,13 @@ const STATUS = {
   left_out: "Left out",
 };
 /** An amount of the server for people. Eggs are counted without a unit. */
-export const plannedAmount = (display: string | null | undefined) =>
-  readableText(display ?? "").replace(/ units?$/, "");
+export function plannedAmount(
+  display: string | null | undefined,
+  estimated?: boolean | null,
+) {
+  const words = readableText(display ?? "").replace(/ units?$/, "");
+  return estimated && /^\d/.test(words) ? "about " + words : words;
+}
 export type Status = Plan["summary"]["lines"][number]["status"];
 
 export const StatusWord = ({ status }: { status: Status }) => (

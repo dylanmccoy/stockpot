@@ -48,7 +48,7 @@ const SOURCES: Record<Sourcing, string> = {
   buy: "Buy remainder",
   make_all: "Make all",
 };
-export const COVERAGE = {
+const COVERAGE = {
   not_needed: "Not needed",
   skipped: "Stock left untouched",
   always: "Always available",
@@ -72,18 +72,6 @@ export function typedChoices(choices: ComponentChoice[] = []) {
     ...(c.stock_amount && { stock_amount: typedAmount(c.stock_amount) }),
     ...(c.extra_amount && { extra_amount: typedAmount(c.extra_amount) }),
   }));
-}
-
-/** A choice's source in words, for a merge conflict. Amounts stay exact, so two sides never look alike. */
-export function describeSupply(choice: ComponentChoice) {
-  return [
-    choice.sourcing && SOURCES[choice.sourcing],
-    choice.stock_amount && choice.stock_amount + " from stock",
-    choice.extra_amount && choice.extra_amount + " extra",
-    choice.retained_food_id && "Keep the extra",
-  ]
-    .filter(Boolean)
-    .join(" · ");
 }
 
 export function UseSupply({

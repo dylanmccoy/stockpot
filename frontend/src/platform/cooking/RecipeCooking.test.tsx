@@ -12,6 +12,7 @@ import {
   timerOf,
 } from "./cooking.fixture";
 import type { Cook } from "./cooks";
+import { summaryOf } from "../recipePage.fixture";
 import { household, NOON, openPage, panel, pass } from "./household.fixture";
 
 beforeEach(() => {
@@ -193,6 +194,18 @@ test("someone else cooks for 4", async () => {
   expect(panel()).toHaveTextContent("Step 2 of 8");
 });
 
+test("someone else cooks for as many", async () => {
+  const made = await kitchen({
+    routes: {
+      "POST /cook-sessions": () => starts(made, at(2), { reused: true }),
+    },
+  });
+  await press("Cook");
+  expect(page()).toHaveTextContent(
+    "Already cooking for 4 servings, started by sam",
+  );
+});
+
 test("a step makes itself current", async () => {
   const { world, sent } = await kitchen({
     cooks: [at(4)],
@@ -368,6 +381,23 @@ test("choices that another device changed", async () => {
     { version: 2, base_revision: "rev1" },
   ]);
   expect(panel()).toHaveTextContent("Step 1 of 8");
+});
+
+test("choices that another device made for a newer recipe load that recipe too", async () => {
+  const onReload = vi.fn();
+  const { world } = await kitchen(
+    {
+      plan: saved(1),
+      routes: {
+        "POST /cook-sessions": refuse(409, { code: "cooking_plan_changed" }),
+      },
+    },
+    { onReload },
+  );
+  expect(onReload).not.toHaveBeenCalled();
+  world.plan = { ...saved(2), revision_id: "rev2", current_revision: "rev2" };
+  await press("Cook");
+  expect(onReload).toHaveBeenCalledOnce();
 });
 
 test("a recipe that was edited since the page showed it", async () => {
@@ -618,6 +648,59 @@ test("oil for butter", async () => {
   await kitchen({ cooks: [cook], pinned });
   expect(panel()).toHaveTextContent("Heat the oil.");
   expect(panel()).toHaveTextContent("30 g butter (substitute) in all");
+});
+
+test("adding to Shopping asks for the foods of the cook, also when it is sent again", async () => {
+  const lacks = summaryOf({
+    ...{ revision_id: "rev1", status: "missing", missing_count: 1 },
+    missing: [{ food_id: "f-oil", name: "Olive oil", lines: [] }],
+  });
+  const pinned = (each: Cook) => {
+    const read = readCook(each);
+    const [dish] = read.snapshot.dishes as unknown as Array<{
+      requirements: object[];
+      selections: object;
+    }>;
+    const food = each.id === "c1" ? "oil" : "butter";
+    dish.requirements = [
+      {
+        ...{ id: "fat", ingredient_id: "oil", food, display: "30 g" },
+        ...{ included: true, scale_factor: "1" },
+        choices: [{ id: "butter" }, { id: "oil" }],
+        selection: { choice_id: food },
+      },
+    ];
+    // Stock picked it, and this cook has it now.
+    dish.selections = { fat: { choice_id: food, explicit: false } };
+    return read;
+  };
+  const { world, calls } = await kitchen({
+    ...{ cooks: [at(2)], pinned, plan: saved(1) },
+    routes: {
+      "GET /recipe-summaries/r1?scale=1&cook_session_id=c1": lacks,
+      "GET /recipe-summaries/r1?scale=1&cook_session_id=c2": lacks,
+      "POST /shopping-list/recipes": lost,
+    },
+  });
+  const added = () =>
+    calls.filter(({ path }) => path === "/shopping-list/recipes");
+  await press("Add to Shopping");
+  expect(added()[0].body.recipes).toEqual([
+    {
+      ...{ recipe_id: "r1", scale: "1", component_choices: [] },
+      selections: { fat: { choice_id: "oil", explicit: true } },
+    },
+  ]);
+  await press("Try again");
+  expect(added()[1].body).toEqual(added()[0].body);
+  // Another cook has other foods, so a press then is about those.
+  world.cooks = [at(2, { id: "c2" })];
+  await pass(60);
+  await press("Add to Shopping");
+  expect(added()[2].body.operation_id).not.toBe(added()[0].body.operation_id);
+  expect(added()[2].body.recipes).toMatchObject([
+    { selections: { fat: { choice_id: "butter" } } },
+  ]);
 });
 
 test("each state while the page opens", async () => {

@@ -101,6 +101,9 @@ export function useChoices(recipe: Recipe, onReload: () => void) {
         void now.open(plan)?.catch(() => undefined);
     }
     setState({ of: revision, plan });
+    // Choices for a newer recipe than this page shows would otherwise be on no page.
+    if (plan.version && !isOld(plan) && plan.revision_id !== recipe.revision_id)
+      latestReload.current();
     return plan;
   }, [read, url, revision]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {

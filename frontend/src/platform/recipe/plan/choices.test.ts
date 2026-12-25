@@ -10,6 +10,7 @@ import {
   type Plan,
 } from "./choices";
 import { pasta, picked, planOfWork } from "./plan.fixture";
+import { plannedAmount } from "./Row";
 
 const oil = { ...picked("oil"), explicit: true };
 const plan = (selections: object = {}, over: object = {}) =>
@@ -124,4 +125,10 @@ test("a request names the plan and the recipe it was made on", () => {
   });
   // Not read yet: whatever is saved counts.
   expect(planShown(pasta, null)).toEqual({ version: null });
+});
+
+test("an estimate says that it is one", () => {
+  expect(plannedAmount("100 g", true)).toBe("about 100 g");
+  expect(plannedAmount("100 g", false)).toBe("100 g");
+  expect(plannedAmount("about 100 g", true)).toBe("about 100 g");
 });

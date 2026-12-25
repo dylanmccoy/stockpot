@@ -164,7 +164,7 @@ def test_two_items_without_an_amount_stay(platform):
 
 
 def test_a_plan_does_not_add_a_second_food_for_one_line(platform):
-    """`forList` in `CookPlanPanel.tsx` sends a food that stock picked as the first one, not chosen by the cook."""
+    """`choicesOf` in `planView.ts` sends a food that stock picked as the first one, not chosen by the cook."""
     alice = platform.register()
     recipe = cook(alice, "Rice", line("100 g butter or rice", choice("butter", BUTTER, "100"), choice("rice", "food:rice", "100")))
     count(alice, BUTTER, "0", operation="no butter")

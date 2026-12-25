@@ -172,6 +172,21 @@ def test_a_plan_for_an_earlier_recipe_never_counts(kitchen, alice):
         end(alice, started)
 
 
+def test_choices_for_a_newer_recipe_than_the_page_shows(kitchen, alice):
+    made = pasta(alice)
+    old = save(alice, made, picked(made, 0, 0))
+    now = edit(alice, made, "edit", lambda document: document.update(title="Better pasta"))
+    ok(alice.request("DELETE", url(made), json={"operation_id": "gone", "version": old["version"]}))
+    plan = save(alice, now, picked(now, 0, 1), key="on the phone")
+    before = everything(kitchen)
+    refused(kitchen, press(alice, "one", recipe_id=made["id"], plan=with_plan(old)), 409, "cooking_plan_changed")
+    # The page has read the new choices, but still shows the recipe as it was.
+    known = {"version": plan["version"], "base_revision": made["revision_id"]}
+    assert refused(kitchen, press(alice, "two", recipe_id=made["id"], plan=known), 409, "recipe_changed")["current_revision"] == now["revision_id"]
+    assert everything(kitchen) == before
+    assert foods(alice, pressed(alice, "three", recipe_id=made["id"], plan=with_plan(plan)))[0] == ("olive oil", "100 g")
+
+
 def test_a_repeated_start_makes_one_cook(kitchen, alice):
     made = pasta(alice)
     plan = save(alice, made, picked(made, 0, 1))

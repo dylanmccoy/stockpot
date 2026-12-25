@@ -317,7 +317,10 @@ export function ChangeWhatIUse({
               <Row
                 key={need.id}
                 food={line?.food ?? need.food}
-                amount={plannedAmount(line?.display ?? need.display)}
+                amount={plannedAmount(
+                  line?.display ?? need.display,
+                  need.estimated,
+                )}
                 status={
                   need.included
                     ? old
