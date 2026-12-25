@@ -971,13 +971,16 @@ def test_one_event_per_action(platform):
     assert "sugar" not in json.dumps(images)
 
 
-def test_upload_starts_no_job(tmp_path, queue):
+def test_upload_starts_no_recognition(tmp_path, queue):
+    """Saving the recipe asks for its diagram (B05), and nothing reads the picture."""
     from platform_app.queue_client import Provider
     with fixtures.installation(tmp_path / "platform.sqlite", Provider(queue.url)) as instance:
         done = approved(instance.register())
         assert done["state"] == "approved"
         tables = rows(instance)
-        assert not any(tables[name] for name in tables if "job" in name or "stage" in name)
+        assert not any(tables[name] for name in tables if "stage" in name)
+        with instance.app.state.engine.connect() as connection:
+            assert connection.exec_driver_sql("SELECT owner_kind FROM owned_jobs").scalars().all() == ["conversion"]
         assert not queue.jobs
 
 

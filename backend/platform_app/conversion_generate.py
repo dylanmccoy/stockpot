@@ -16,7 +16,7 @@ from fastapi import HTTPException
 from pydantic import Field, ValidationError
 
 from platform_app import conversion, conversion_jobs, operations, owned_jobs, owner_work, queue_client
-from platform_app.amount_evidence import MARKER
+from platform_app.amount_evidence import MARKER, has_number
 from platform_app.conversion_jobs import OWNER, TASK
 from platform_app.conversion_transfer import merge
 from platform_app.database import one, read_transaction
@@ -28,6 +28,7 @@ from platform_app.stale import recipe_changed
 
 VERSIONS = {"workflow": "conversion-graph/1", "prompt": "1", "schema": "1", "validator": "1"}
 MESSAGE_LIMIT = 60_000
+NAME_LIMIT = 100  # of `Action.label`
 
 CLOSED = "This draft is already {state}."
 ARCHIVED = "Unarchive the recipe before asking for an engineering conversion"
@@ -106,11 +107,17 @@ def _messages(source, feedback=None):
     return messages
 
 
+def too_long(source):
+    return len(encode(_messages(source))) > MESSAGE_LIMIT
+
+
 # --- Requests -----------------------------------------------------------------
 
 def _blocked(connection, row, job):
     """Why the latest job of this review version does not allow another request, or None."""
     if not job or job["input_version"] != row["version"]:
+        return None
+    if owned_jobs.waits_by_itself(job):  # It becomes the person's request.
         return None
     if job["state"] in owned_jobs.RUNNING:
         return STOPPING if job["cancel_requested"] else ALREADY
@@ -136,13 +143,17 @@ def request(engine, actor, conversion_id, payload, provider):
         if refusal:
             raise HTTPException(409, {"message": refusal})
         source = conversion._source(connection, row["base_revision"])
-        if len(encode(_messages(source))) > MESSAGE_LIMIT:
+        if too_long(source):
             raise HTTPException(422, TOO_LONG)
         job = conversion_jobs.latest(connection, row["household_id"], row["id"])
         refusal = _blocked(connection, row, job)
         if refusal:
             raise HTTPException(409, {"message": refusal})
-        _enqueue(connection, actor, row, source, job)
+        # What the app asked for by itself and has not sent yet becomes this request.
+        waiting = job and job["input_version"] == row["version"] and owned_jobs.waits_by_itself(job)
+        conversion.take_over(connection, row)
+        if not waiting:
+            enqueue(connection, actor, row, source, job)
         conversion._observe(connection, actor, payload.operation_id, "generate_requested", row["id"],
                             row["base_revision"])
         return conversion.read(connection, actor, conversion_id)
@@ -152,7 +163,7 @@ def request(engine, actor, conversion_id, payload, provider):
                           about=lambda reply: [reply["recipe_id"]])
 
 
-def _enqueue(connection, actor, row, source, job):
+def enqueue(connection, actor, row, source, job, *, requested=None, now=None):
     """A first attempt for a new review version, else the same job resent or one attempt more."""
     attempt, frozen, digest = 1, None, None
     if job and job["input_version"] == row["version"]:
@@ -170,7 +181,7 @@ def _enqueue(connection, actor, row, source, job):
     try:
         owned_jobs.enqueue(connection, household_id=row["household_id"], owner_kind=OWNER, owner_id=row["id"],
                            input_version=row["version"], input_digest=digest, task=TASK, frozen_input=frozen,
-                           attempt=attempt, now=time.time())
+                           attempt=attempt, now=now or time.time(), requested=requested)
     except owned_jobs.RetryLimitReached:
         raise HTTPException(409, {"message": SPENT}) from None
 
@@ -185,6 +196,7 @@ def cancel(engine, actor, conversion_id, payload):
             raise HTTPException(404, "Request not found")
         if job["state"] not in owned_jobs.STOPPABLE or job["cancel_requested"]:
             raise HTTPException(409, {"message": NOTHING})
+        conversion.take_over(connection, row)
         owned_jobs.cancel(connection, household_id=row["household_id"], job_id=job["id"], now=time.time())
         conversion._observe(connection, actor, payload.operation_id, "generate_cancelled", row["id"],
                             row["base_revision"])
@@ -211,6 +223,16 @@ def local(engine, actor, conversion_id, provider):
                 connection, row, conversion_jobs.latest(connection, row["household_id"], row["id"]))
     return {"configured": queue_client.turned_off(provider) is None, "destination": provider.url if provider else None,
             "reason": reason, "can_generate": reason is None}
+
+
+def for_recipe(connection, actor, recipe_id, provider):
+    """Whether a new draft of this recipe could be sent, from configuration and saved rows only."""
+    recipe = read_recipe(connection, actor, recipe_id)
+    if recipe.get("archived"):
+        reason = ARCHIVED
+    else:
+        reason = queue_client.turned_off(provider) or (TOO_LONG if too_long(recipe["document"]) else None)
+    return {"configured": queue_client.turned_off(provider) is None, "reason": reason}
 
 
 def availability(engine, actor, conversion_id, provider):
@@ -261,6 +283,49 @@ def _clear_unstated_times(graph, steps):
         if len(found) > 1:
             for action, name in found:
                 action[name] = None
+
+
+def _only_proved(graph):
+    """The links and names of an answer, with the amounts and times that something later proves or refuses.
+
+    Nothing checks the other fields of an action, an input or a result, so they are left out. So is one added later.
+    """
+    def only(item, *names):
+        return {name: item[name] for name in names}
+
+    return {"complete": False, "totals": graph["totals"], "actions": [{
+        **only(action, "id", "step_id", "label", "prerequisites", "active_minutes", "passive_minutes"),
+        # Nothing proves how much an action makes, so a share of a result has no amount either.
+        "inputs": [only(item, "source", "source_id", *(
+            ("quantity", "fraction", "remainder") if item["source"] == "ingredient" else ()))
+            for item in action["inputs"]],
+        "outputs": [only(output, "id", "label") for output in action["outputs"]],
+    } for action in graph["actions"]]}
+
+
+def _words_of(step):
+    """The start of a step, short enough to name an action. A cut never ends in a number, which could be half of one."""
+    said = " ".join(MARKER.sub("", step).split()) or "Step"
+    if len(said) <= NAME_LIMIT:
+        return said
+    cut = said[:NAME_LIMIT - 1]
+    if said[NAME_LIMIT - 1] != " " and " " in cut:
+        cut = cut.rsplit(" ", 1)[0]
+    words = cut.split()
+    while len(words) > 1 and has_number(words[-1]):
+        words.pop()
+    return " ".join(words) + "…"
+
+
+def _rename_numbered(graph, steps):
+    """A name with a number could state an amount, time or temperature that the step does not. Use the step's words."""
+    for action in graph["actions"]:
+        said = _words_of(steps[action["step_id"]])
+        if has_number(action["label"]):
+            action["label"] = said
+        for output in action["outputs"]:
+            if has_number(output["label"]):
+                output["label"] = "Result of: " + said
 
 
 def _assign_ids(graph, review_id):
@@ -327,11 +392,10 @@ def check(source, review_id, answer):
         raise owner_work.Invalid("The answer holds no action. Answer unknown instead.")
     _check_ids(graph, source)
     _assign_ids(graph, review_id)
-    graph["complete"] = False
-    for action in graph["actions"]:
-        for item in [*action["inputs"], *action["outputs"]]:
-            item["reference"] = None
-    _clear_unstated_times(graph, {line["id"]: line["text"] for line in source["steps"]})
+    graph = _only_proved(graph)
+    steps = {line["id"]: line["text"] for line in source["steps"]}
+    _clear_unstated_times(graph, steps)
+    _rename_numbered(graph, steps)
     try:
         document = conversion._proposal(Document.model_validate({**source, "engineering": graph}), source)
     except HTTPException as error:
