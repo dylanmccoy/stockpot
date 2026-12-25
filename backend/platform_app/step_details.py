@@ -14,7 +14,7 @@ from platform_app.ingredient_models import Amount
 from platform_app.ingredient_parser import COUNTED, UNITS, unreadable
 from platform_app.plan_lines import factor, held_scale, recipe_factor, scale_amount, states_line
 from platform_app.step_names import ADVERBS, DESCRIBING, FUNCTION, MADE, MEASURE_WORDS, NEUTRAL, Book, Mention, gap, ingredient, words
-from platform_app.step_text import GLYPHS, ONES, PARTS, TENS, Written, before, timed, times, written
+from platform_app.step_text import GLYPHS, OF_ITS_LINE, ONES, PARTS, TENS, Written, before, timed, times, written
 from platform_app.units import unit_info
 
 # "All the ingredients", "everything" and "the rest" may be any of them. "The remaining ingredients" are those no earlier step names.
@@ -240,6 +240,9 @@ class _Reader:
         if target:
             tied = self._ties(amount, target, prose[first:last])
             if tied:
+                if amount.counted and target.unit and target.unit in self._line_units(target):
+                    # "2 rosemary sprigs" are sprigs, though the number stands before the name.
+                    amount = amount._replace(amounts=tuple((low, high, target.unit, None) for low, high, *_ in amount.amounts))
                 return amount, next(iter(target.owners))
             made = target.last + 1 < len(said) and said[target.last + 1].text in MADE and not gap(prose, said, target.last).strip()
             if target.certain or not made:
@@ -268,6 +271,8 @@ class _Reader:
     def _ties(self, amount, target, sentence):
         if not amount.amounts or not target.certain:
             return False
+        if any(unit in OF_ITS_LINE.values() and unit not in self._line_units(target) for _, _, unit, _ in amount.amounts):
+            return False
         if amount.counted:
             low, high = amount.amounts[0][:2]
             word = self.said[target.last]
@@ -278,11 +283,15 @@ class _Reader:
         return not (REPEATED.search(sentence) or _SEVERAL.search(sentence) or self.repeats)
 
     def _counts(self, target):
-        """Whether the line of a mention counts its food, as in "3 eggs"."""
+        """Whether the line of a mention counts its food, as in "3 eggs" or "3 rosemary sprigs"."""
+        return not self._line_units(target).isdisjoint({None, "unit", "dozen", *([target.unit] if target.unit else [])})
+
+    def _line_units(self, target):
+        """The units that the line of a mention gives a number of."""
         identity = next(iter(target.owners))
         reading = next(item.reading for item in self.book.ingredients if item.identity == identity) or {}
-        return any(choice["amount"].get("unit") in (None, "unit", "dozen") and (choice["amount"].get("value") or choice["amount"].get("min"))
-                   for requirement in reading.get("requirements") or [] for choice in requirement["choices"])
+        return {choice["amount"].get("unit") for requirement in reading.get("requirements") or [] for choice in requirement["choices"]
+                if choice["amount"].get("value") or choice["amount"].get("min")}
 
     def _parts(self, amounts):
         """"Half the butter", "Reserve some": what takes a part, or more, of an ingredient."""
@@ -637,7 +646,7 @@ class _Recipe:
     @staticmethod
     def _is_one_of_more(mention: Mention, whole):
         """"The egg" where the line has three."""
-        return mention.single and whole.get("unit") is None and any(high > 1 for _, high, _ in _units(whole))
+        return mention.single and whole.get("unit") in (None, mention.unit) and any(high > 1 for _, high, _ in _units(whole))
 
     def _written(self, step):
         """The amounts written in a step, and what they say of each ingredient before scaling."""
@@ -647,7 +656,8 @@ class _Recipe:
             if identity:
                 terms = [(low, high, unit) for low, high, unit, _ in amount.amounts]
                 if (scaling := self._scaling(step, place, terms)) is not None:
-                    reply = _amount([(low * scaling, high * scaling, unit, word) for low, high, unit, word in amount.amounts],
+                    reply = _amount([(low * scaling, high * scaling, None if amount.counted else unit, word)
+                                     for low, high, unit, word in amount.amounts],
                                     bool(_ABOUT.search(before(step.text, amount.start))))
                 said.setdefault(identity, []).append(terms)
                 if not reply and amount.counted and amount.article:

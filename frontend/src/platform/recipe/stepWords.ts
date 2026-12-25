@@ -1,6 +1,6 @@
 import type { Line, StepDetails } from "../api";
 import { sliceCodePoints } from "../codePoints";
-import { amountWords, isMeasure, unitNamed } from "./amountWords";
+import { amountWords, isMeasure, isStepUnit, unitNamed } from "./amountWords";
 import type { Part } from "./lineWords";
 import { JOINS, numbersIn, withSigns } from "./numbers";
 import { sameScale } from "./servings";
@@ -73,7 +73,7 @@ function unread(text: string): Array<[from: number, to: number]> {
     const { start, end, unit, unitEnd } = number;
     /** Without the full stop of its sentence. */
     const word = unit.replace(/\W+$/, "");
-    const known = !!unitNamed(unit) || isMeasure(unit);
+    const known = isStepUnit(unit);
     const next = wordAt(unitEnd);
     const first = numbers[i - 1];
     const from =
@@ -109,7 +109,7 @@ function unread(text: string): Array<[from: number, to: number]> {
     const to = match.index + all.length;
     const named = /^an?\s/i.test(all)
       ? isMeasure(unit) || SOME.test(unit)
-      : unitNamed(unit) ||
+      : isStepUnit(unit) ||
         countsFood(text.slice(0, match.index), all, unit, wordAt(to));
     return !named ||
       /^one\s+can$/i.test(all) ||

@@ -49,7 +49,7 @@ def said(line):
     ("1 cup flour (120 g)", ("1", "cup", "flour", [("120", "g")], [], [])),
     ("juice of 1 lemon", ("1", None, "lemon", [], ["juice"], [])),
     ("Finely grated zest of 2 limes", ("2", None, "limes", [], ["finely grated zest"], [])),
-    ("a splash of milk", ("1", "splash", "milk", [], [], [])),
+    ("a dollop of milk", ("1", "dollop", "milk", [], [], [])),
     ("4 boneless, skinless chicken breasts", ("4", None, "boneless skinless chicken breasts", [], [], [])),
     ("1 whole chicken (about 4 lb)", ("1", None, "whole chicken", [("4", "lb")], [], [])),
     ("1 cup (2 sticks) unsalted butter, softened", ("1", "cup", "unsalted butter", [("2", "stick")], ["softened"], [])),
@@ -106,7 +106,7 @@ def test_a_line_the_rules_read_is_unchanged():
     "2 tablespoons butter, plus more for greasing",
     # A measure of what is left after a preparation, without a comma to say so, and words that follow the food.
     "1 cup dried chickpeas cooked (500 g)", "1 lemon juiced (45 g)", "1 lemon (45 g) juiced",
-    "1 cup flour (120 g) with butter", "2 tbsp flour (16 g) for dusting",
+    "1 cup flour (120 g) with butter",
     "1 drop cookie dough (8 oz)", "1 cup beef stock, cubes", "2 cups flour (240 g), and then half",
     "1.000 g flour (8 cups)", "1 cup rice (200 g) for every person", 
     # A word that is no part of the food's name, so it may be a unit.
@@ -199,7 +199,7 @@ def test_a_model_that_does_not_load_leaves_the_rules(monkeypatch, caplog):
         raise OSError("The model file is damaged")
     monkeypatch.setattr("ingredient_parser.parse_ingredient", broken)
     ingredient_backup.load.cache_clear()
-    assert read_line("a splash of milk") == interpret("a splash of milk")
+    assert read_line("a dollop of milk") == interpret("a dollop of milk")
     assert len(caplog.records) == 1
     ingredient_backup.load.cache_clear()
 
@@ -259,8 +259,8 @@ def test_the_rules_read_without_v1():
 
 def test_the_rules_alone_judge_a_marked_line():
     """A part that a local model marks is read by the rules, so one model never approves another."""
-    assert read_line("a splash of milk").requirements[0].choices[0].amount.unit == "splash"
-    assert span_resolution._amount("a splash of") is None
+    assert read_line("a dollop of milk").requirements[0].choices[0].amount.unit == "dollop"
+    assert span_resolution._amount("a dollop of") is None
     assert span_resolution._read("1 cup flour (120 g)") is None
 
 
@@ -388,15 +388,15 @@ def corrected(line, interpretation):
 
 
 def test_saving_a_reading_as_shown_is_no_correction(alice):
-    for line in ("a splash of milk", "1 cup (2 sticks) butter, softened", "2 cups spinach (see note)"):
+    for line in ("a dollop of milk", "1 cup (2 sticks) butter, softened", "2 cups spinach (see note)"):
         assert corrected(line, read(alice, line)) == []
 
 
 def test_a_repeated_comparison_returns_the_first_reply(alice, monkeypatch, unread_lines):
-    recipe = save(alice, "a splash of milk")
+    recipe = save(alice, "a dollop of milk")
     first = propose(alice, recipe)
     monkeypatch.setattr(ingredient_backup, "load", lambda: None)
-    assert read(alice, "a splash of milk")["parser_version"] == VERSION
+    assert read(alice, "a dollop of milk")["parser_version"] == VERSION
     assert propose(alice, recipe) == first
 
 

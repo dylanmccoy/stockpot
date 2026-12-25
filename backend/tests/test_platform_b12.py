@@ -43,14 +43,14 @@ MEANT = {
     "five spice powder": "five-spice-powder", "ginger": "fresh-ginger", "mushrooms": "mushroom", "potatoes": "potato",
     "pumpkin": "canned-pumpkin", "salmon fillet": "salmon", "thyme": "fresh-thyme", "two percent milk": "milk",
     "water": "tap-water", "chicken": None, "pound cake": None, "pretzel": None, "seven grain crackers": None,
-    "squash": None,
+    "squash": None, "strawberries": "strawberry",
 }
-# Lines that find no food, though a cook would name one. The first eleven keep words the reader could not take off.
+# Lines that find no food, though a cook would name one. The first eight keep words the reader could not take off.
 MISSED = {
-    "2 cups flour and more for dusting", "1 lb potatoes peeled and cut into chunks",
+    "1 lb potatoes peeled and cut into chunks",
     "2 lb bone-in and skin-on chicken thighs", "1 lb mushrooms cleaned and thickly sliced",
-    "1 lb shrimp peeled and tails removed", "1 cup roasted and chopped peanuts", "Flour for dusting",
-    "100 g / 3.5 oz dark chocolate", "Butter for greasing a pan", "1 lb 16/20 head-on shrimp", "1 [unreadable] cup milk",
+    "1 lb shrimp peeled and tails removed", "1 cup roasted and chopped peanuts",
+    "100 g / 3.5 oz dark chocolate", "1 lb 16/20 head-on shrimp", "1 [unreadable] cup milk",
     "[unreadable] cup milk", "Seven grain crackers", "2 cups squash cubes", "1 jar garlic cloves",
     "1 fl. oz. rum", "1 jar tomatoes", "1 cup apple or orange juice", "1 tsp dried basil or oregano",
     "1 lemon, juiced (about 3 tbsp)", "2 cups spinach (see note)", "1 cup beef stock, cubes", "1 cup ground almonds, sifted",

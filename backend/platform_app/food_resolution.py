@@ -25,7 +25,7 @@ from platform_app.food_uses import IMMUTABLE, PINNED, Use, reading
 from platform_app.ingredient_backup import read_line
 from platform_app.ingredient_parser import (COUNTED, DESCRIPTIONS, INFORMAL, JOINED_NAMES, MEASURES, NUMBER_WORDS,
                                             SAYS_AMOUNT, VERSION as PARSER_VERSION, names_food)
-from platform_app.line_foods import CANNED, asks_for
+from platform_app.line_foods import CANNED, PARTS_OF_A_FOOD, asks_for
 from platform_app.lists import capped
 from platform_app.observations import Observation, record
 from platform_app.recipes import (Document, StrictModel, encode, execute, normalize, persist_document,
@@ -125,6 +125,8 @@ def _whole(name):
 ALONE = {"water", "pepper", "peppers"}
 # A jar of anything else is not the fresh food of that name, as a can is not.
 SOLD_IN_JARS = {"category:pantry", "category:sauces", "category:baking", "category:oils", "category:dairy"}
+# A food with one of these around its name is no whole one, as Cinnamon is also "ground cinnamon".
+GROUND = (("ground ", ""), ("", " powder"), ("", " extract"), ("granulated ", ""), ("powdered ", ""))
 # The starter foods here are dry or bottled, so a line that asks for a fresh one means another food.
 CUPBOARD = SOLD_IN_JARS - {"category:dairy"} | {"category:herbs"}
 
@@ -255,13 +257,25 @@ class Foods:
         """Whether every installation starts with this name, in the singular or the plural."""
         return name in self.starters or name in self._starters_in_plural or not self.starters.isdisjoint(plurals(name))
 
+    def _comes_in(self, piece, food, name):
+        """Whether a cook counts this food in such pieces. Only its other names tell, as "ground cinnamon" and "basil leaf" do."""
+        if piece in PARTS_OF_A_FOOD:
+            return any(each.endswith(f" {piece}") for each in self.names[food])
+        return self.names[food].isdisjoint(f"{before}{name}{after}" for before, after in GROUND)
+
     def on_line(self, asked):
         """The foods a line asks for. Use this for a recipe line, and `exact` only for a name by itself."""
         found = self._named_by(asked)
+        # Beans from the cupboard are the same food, drained or not.
+        fresh = all(self.foods[food]["category_id"] not in CUPBOARD for food in found)
+        if found and fresh and asked.drained and not asked.canned and any(
+                name.split()[0] in CANNED and _ends_with(name, asked.name) for food, names in self.names.items() if food not in found
+                for name in names):
+            return set()
         return set() if found and any(self.exact(other) - found for other in asked.unless) else found
 
     def _named_by(self, asked):
-        for name, own, kept, fresh in asked.names:
+        for name, own, kept, piece, fresh in asked.names:
             if own and self._starts_with(name):
                 continue
             found = self.exact(name)
@@ -269,6 +283,8 @@ class Foods:
                 found = {food for food in found if self.foods[food]["category_id"] in SOLD_IN_JARS}
             if fresh and self._starts_with(name):
                 found = {food for food in found if self.foods[food]["category_id"] not in CUPBOARD}
+            if piece and self._starts_with(name):
+                found = {food for food in found if self._comes_in(piece, food, name)}
             if found:
                 return found
         if asked.names:

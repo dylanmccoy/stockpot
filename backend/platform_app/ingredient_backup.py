@@ -41,7 +41,8 @@ TAKEN_FROM = re.compile(r"((?:finely\s+)?(?:grated\s+)?(?:juice|zest)(?:\s+(?:an
 INFORMAL_WORDS = {word + ending: word for word in INFORMAL - {"drops"} for ending in ("", "s", "es")}
 # With "of", because "1 drop cookie dough" is a dough.
 IN_WORDS = re.compile(rf"((?:an?|one|{NUMBER})\s+)({'|'.join(sorted(INFORMAL_WORDS, key=len, reverse=True))})(?=\s+of\s+\S)", re.I)
-CONTAINERS = {"bag", "box", "can", "jar", "package"}  # A size beside one of these is what it holds.
+# A size beside one of these is what it holds.
+CONTAINERS = {"bag", "bottle", "box", "can", "carton", "container", "envelope", "jar", "package", "packet", "punnet", "sachet", "tub"}
 
 # Only these words are known to say what a cook does with the food. Words that make another product of it, as "canned",
 # "dried", "ground" and "white" do, are not among them, so they stay in sight.

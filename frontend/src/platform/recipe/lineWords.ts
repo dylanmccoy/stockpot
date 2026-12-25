@@ -34,22 +34,37 @@ export type LineTotal = { quantity: string; unit: string; scaled: string };
 const ONE = exact("1");
 const NUMBER_WORD =
   /\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|several|few|(?<!\bin\s+)half)\b|\ban?\s+(\w+)/gi;
-/** Whether the words hold an amount, in figures or as in “a cup” and “two lemons”. */
-const saysAmount = (text: string) =>
-  numbersIn(text).length > 0 ||
+/** Whether the words hold an amount as in “a cup” and “two lemons”. */
+const wordsSayAmount = (text: string) =>
   [...text.matchAll(NUMBER_WORD)].some(
     ([, thing]) => !thing || !!unitNamed(thing),
   );
+/** The same, or in figures. */
+const saysAmount = (text: string) =>
+  numbersIn(text).length > 0 || wordsSayAmount(text);
 
+/** What follows a number that is a length, as in “9-inch pie crust” and “9x13-inch”. */
+const LENGTH =
+  /^(?:\s*[-‐‑–]?\s*(?:[-‐‑–x×]|(?:to|by)\b)\s*[-‐‑–]?\s*\d[\d./]*[¼½¾⅓⅔⅛]?){0,2}[\s‐‑–-]*(?:["″”]|(?:inch(?:es)?|[cm]m|(?:centi|milli)met(?:er|re)s?)\b|in(?![\w-]))/i;
+/** “3 x 12-inch” and “4 1/2-inch thick” may begin with how many there are. */
+const MAY_COUNT =
+  /^(?:about\s+)?(?!1(?![\d./]))\d+(?:\s*[x×]|\s+\d+\/\d|\s*[¼½¾⅓⅔⅛]|\s+[-‐‑–]\s*\d)/i;
 /** An amount that the words should hold, and what it is now. */
-type Expected = { amount: Amount; factor: Exact; must: boolean };
+type Expected = {
+  amount: Amount;
+  factor: Exact;
+  must: boolean;
+  /** Which food of the line it is for, and which choice of it. */
+  food: number;
+  choice: Choice | null;
+};
 type Change = { from: number; to: number; text: string };
 
 const terms = (amount: Amount): Amount[] => amount.sum ?? [amount];
 const measured = (amount: Amount) =>
   !isNone(amount.value) || (!isNone(amount.min) && !isNone(amount.max));
 
-function expectedOf(choice: Choice, factor: Exact): Expected[] {
+function expectedOf(choice: Choice, factor: Exact, food: number): Expected[] {
   const own = terms(choice.amount).map((amount) => ({ amount, must: true }));
   const beside = [
     ...(choice.equivalents ?? []).map((each) => each.amount),
@@ -58,7 +73,7 @@ function expectedOf(choice: Choice, factor: Exact): Expected[] {
   ].map((amount) => ({ amount, must: false }));
   return [...own, ...beside]
     .filter(({ amount }) => measured(amount))
-    .map((each) => ({ ...each, factor }));
+    .map((each) => ({ ...each, factor, food, choice }));
 }
 
 /** What the plan multiplies the written amount of a food by. */
@@ -72,8 +87,20 @@ export function factorOf(plan: PlannedAmount | undefined): Exact {
 function changes(text: string, expected: Expected[]): Change[] | null {
   const numbers = numbersIn(text);
   const taken = new Set<Found>();
-  const made: Array<Change & { was: string }> = [];
-  for (const { amount, factor, must } of expected) {
+  const made: Array<
+    Change & Pick<Expected, "food" | "choice"> & { was: string }
+  > = [];
+  // An amount without a number of its own, as in “plus a handful of parsley” or “1-inch piece”.
+  // A number in the name of a food is none, as in “half and half” and “two percent milk”.
+  const inWords = wordsSayAmount(
+    expected.reduce(
+      (words, { choice }) => (choice ? words.replace(choice.food, " ") : words),
+      text,
+    ),
+  );
+  const another =
+    inWords || numbers.some((each) => LENGTH.test(text.slice(each.end)));
+  for (const { amount, factor, must, food, choice } of expected) {
     const ends = [
       amount.value ?? amount.min!,
       amount.value ? null : amount.max,
@@ -85,6 +112,8 @@ function changes(text: string, expected: Expected[]): Change[] | null {
         ends.every((end, n) => same(numbers[i + n].value, end)) &&
         (first === last || JOINS.test(text.slice(first.end, last.start)));
       if (!fits || taken.has(first) || taken.has(last)) return [];
+      // “1-inch piece ginger” is one piece, and the 1 in it is a length.
+      if (LENGTH.test(text.slice(last.end))) return [];
       const unit = amount.unit && amount.unit !== "unit" ? amount.unit : null;
       const says =
         !!unit &&
@@ -97,10 +126,20 @@ function changes(text: string, expected: Expected[]): Change[] | null {
     });
     const spot = spots.find((each) => each.sure) ?? spots[0];
     const now = ends.map((end) => times(end, factor));
-    const was = JSON.stringify([ends.map(written), now.map(written)]);
+    const was = JSON.stringify([
+      ends.map(written),
+      now.map(written),
+      unitNamed(amount.unit ?? "") ?? amount.unit ?? "unit",
+    ]);
     if (!spot) {
       // One number can stand for several foods, as in “1/2 tsp each salt and pepper”.
-      if (must && !made.some((each) => each.was === was)) return null;
+      const shared = made.some(
+        (each) =>
+          each.was === was &&
+          each.choice !== choice &&
+          !(each.food === food ? inWords : another),
+      );
+      if (must && !shared) return null;
       continue;
     }
     const { first, last, says } = spot;
@@ -126,7 +165,7 @@ function changes(text: string, expected: Expected[]): Change[] | null {
           ? text.slice(last.end, last.unitEnd - last.unit.length) +
             (kept ? last.unit : unitFor(last.unit, top))
           : ""),
-      was,
+      ...{ was, food, choice },
     });
   }
   return made.sort((a, b) => a.from - b.from);
@@ -143,8 +182,6 @@ function around(text: string, { start, unitEnd }: Found): [number, number] {
     : [start, unitEnd];
 }
 
-const LENGTH =
-  /^\s*-?\s*(?:["″”]|(?:inch(?:es)?|[cm]m|centimet(?:er|re)s?)\b)/i;
 /** The server read the size of one piece as how many there are, as in “9-inch pie crust”. */
 function readsSize(text: string, { amount }: Choice) {
   if (amount.unit && amount.unit !== "unit") return false;
@@ -199,7 +236,9 @@ export function lineWords(
       ...{ min: null, max: null, approximate: false },
     } satisfies Amount;
     const factor = over(exact(total.scaled), exact(total.quantity));
-    const found = changes(text, [{ amount, factor, must: true }]);
+    const found = changes(text, [
+      { amount, factor, must: true, food: 0, choice: null },
+    ]);
     return found
       ? { parts: assemble(text, found, []), added: [] }
       : {
@@ -227,16 +266,21 @@ export function lineWords(
   }
   const found = changes(
     text,
-    foods.flatMap(({ choices, factor }) =>
-      choices.flatMap((choice) => expectedOf(choice, factor)),
+    foods.flatMap(({ choices, factor }, i) =>
+      choices.flatMap((choice) => expectedOf(choice, factor, i)),
     ),
   );
   const unscaled: Array<[number, number]> = [];
   const lost: string[] = [];
   if (!ownSize) {
+    const counted = foods.some(({ choices }) =>
+      choices.some(({ amount }) => terms(amount).some(measured)),
+    );
     for (const words of line.interpretation?.unresolved ?? []) {
       const all = numbersIn(words);
-      const cut = all.every((each) => LENGTH.test(words.slice(each.end)));
+      const cut =
+        all.every((each) => LENGTH.test(words.slice(each.end))) &&
+        (counted || !MAY_COUNT.test(words));
       if (all.length ? cut : !saysAmount(words)) continue;
       const at = text.indexOf(words);
       if (at < 0) lost.push(words);
