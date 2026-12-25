@@ -55,6 +55,7 @@ const WHY: Record<string, string> = {
   "Current stock limited deduction": ALL,
   "Current stock is estimated; approval required":
     "It is an estimate that nobody accepted",
+  "Recorded without deduction": "Not taken from stock",
 };
 /** The server's reason for an amount. Records keep the words from when they were made. */
 export const whyWords = (reason: string) => WHY[reason] ?? reason;
@@ -87,6 +88,12 @@ export function placeWords({ planned_on, slot }: Place, today: string) {
     ? written(planned_on, { weekday: "long" }) + " " + slot
     : `${slot} on ${dateWords(planned_on, today)}`;
 }
+
+/** The same for where leftovers went, with the date once that day has passed: “lunch on 26 December”. */
+export const wentTo = (place: Place, today: string) =>
+  place.planned_on < today
+    ? `${place.slot} on ${dateWords(place.planned_on, today)}`
+    : placeWords(place, today);
 
 /** “Friday 25 December”, for a cook of the past. */
 export const cookedOn = (at: string, today: string) => {
@@ -124,7 +131,7 @@ export function savedWords(
       const of =
         rests.length > 1 && rest.scope_id ? " of " + names[rest.scope_id] : "";
       found.push(
-        `${portionsWords(rest.portions)}${of} ${rest.portions === 1 ? "goes" : "go"} to ${placeWords(rest, today)}`,
+        `${portionsWords(rest.portions)}${of} ${rest.portions === 1 ? "goes" : "go"} to ${wentTo(rest, today)}`,
       );
     } else if (rest.reason && !found.includes(rest.reason))
       found.push(rest.reason);

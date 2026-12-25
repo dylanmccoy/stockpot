@@ -13,8 +13,8 @@ import {
   dayOf,
   FACES,
   listOf,
-  placeWords,
   portionsWords,
+  wentTo,
   whyWords,
   type CookRecord,
 } from "./words";
@@ -71,7 +71,7 @@ export function FreshPortions({
 }
 
 /** What each dish and batch of a record is called. */
-export const namesIn = ({ scopes }: Pick<CookRecord, "scopes">) =>
+const namesIn = ({ scopes }: Pick<CookRecord, "scopes">) =>
   Object.fromEntries(
     scopes.map((scope) => [
       scope.scope_id,
@@ -98,7 +98,9 @@ export function RecordView({
   const several = record.scopes.length > 1;
   return (
     <div className="grid gap-3">
-      {!record.deducted && <p>This cook did not lower stock.</p>}
+      {!record.deducted && (
+        <p>This cook did not lower stock by what was used.</p>
+      )}
       {record.expansion.problem && <TooManyLinks />}
       {record.scopes.map((scope) => (
         <section
@@ -127,16 +129,31 @@ export function RecordView({
         </section>
       ))}
       {!!record.ran_out?.length && (
-        <p>
-          Ran out:{" "}
-          {record.ran_out
-            .map(
-              ({ food, shopping_item_id: added }) =>
-                food +
-                (added ? " (added to Shopping)" : " (was already on the list)"),
-            )
-            .join(", ")}
-        </p>
+        <section aria-label="What ran out">
+          <p>
+            Ran out:{" "}
+            {record.ran_out
+              .map(
+                ({ food, shopping_item_id: added }) =>
+                  food +
+                  (added
+                    ? " (added to Shopping)"
+                    : " (was already on the list)"),
+              )
+              .join(", ")}
+          </p>
+          <div className="text-sm text-quiet">
+            {record.ran_out.flatMap(({ food, stock_changes: changes }) =>
+              changes.map((change) => (
+                <p key={change.id}>
+                  {change.unit === "presence"
+                    ? `${food} is out in stock since then`
+                    : `Stock of ${food}${kindOf(change)} went from ${measured(change.before, change.unit)} to ${measured(change.after, change.unit)}`}
+                </p>
+              )),
+            )}
+          </div>
+        </section>
       )}
       {!!record.leftovers?.length && (
         <ul>
@@ -146,7 +163,7 @@ export function RecordView({
               {rest.scope_id ? nameOf(rest.scope_id) : "the whole meal"}:{" "}
               {portionsWords(rest.portions)}
               {rest.planned_meal_id
-                ? " for " + placeWords(rest, today)
+                ? " for " + wentTo(rest, today)
                 : `. ${rest.reason}`}
             </li>
           ))}
@@ -284,7 +301,7 @@ export function UndoCook({ id, name }: { id: string; name: string }) {
   return (
     <div className="grid justify-items-start gap-2">
       <p id={why} className="text-sm text-quiet">
-        Undo puts the stock back and opens the cook again with its answers.
+        Undo puts the stock back and opens the cook again.
         {check.kept.map((each) => ` ${each.name}: ${each.reason}.`)}
       </p>
       <Button

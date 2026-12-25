@@ -240,7 +240,8 @@ export function useFinish(id: string) {
       change((now) => ({
         ...about(
           now,
-          (scope) => !request.scopes.includes(scope) && scope !== WHOLE,
+          // Leftovers of the whole meal wait for the Done that ends it.
+          (scope) => !request.scopes.includes(scope),
           (food) => !request.foods.includes(food),
         ),
         left: [],
@@ -249,7 +250,9 @@ export function useFinish(id: string) {
     const words = savedWords(record, names, all ? [] : rest.map(nameOf), today);
     if (repeated && not.length)
       setTold({ recordId: record.id, whole: all, saved: words, not });
-    else if (all) say(words, () => void undo(record.id));
+    // The server takes back no cook that has more than one record.
+    else if (all && record.scopes.length === parts.length)
+      say(words, () => void undo(record.id));
     else say(words);
     return repeated && !!not.length;
   };
@@ -430,7 +433,8 @@ export function useFinish(id: string) {
           "Stock keeps changing, so nothing is saved yet. Press Done again.",
         ]);
       } catch (e) {
-        if (isFinal(e))
+        // One that got no answer stays in the tab, and the page says that it may be saved.
+        if (isFinal(e) || !latestSent().length)
           setNotice(["Nothing is saved yet. " + sentence(errorText(e))]);
       }
     });

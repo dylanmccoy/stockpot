@@ -5174,7 +5174,7 @@ export interface components {
             /** Needs Approval */
             needs_approval: boolean;
             /** On Hand */
-            on_hand: components["schemas"]["platform_app__cook_record_replies__HeldStock"][];
+            on_hand: components["schemas"]["CountedStock"][];
             /** Optional */
             optional: boolean;
             /** Original */
@@ -5468,6 +5468,19 @@ export interface components {
             items: {
                 [key: string]: unknown;
             }[];
+        };
+        /** CountedStock */
+        CountedStock: {
+            /** Basis */
+            basis: string;
+            /** Estimated */
+            estimated: boolean;
+            /** State */
+            state: string;
+            /** Unit */
+            unit: string;
+            /** Value */
+            value: string;
         };
         /**
          * CreateForMeal
@@ -6283,7 +6296,7 @@ export interface components {
              */
             mode: "quantity" | "presence" | "always" | "untracked";
             /** Stock */
-            stock: components["schemas"]["platform_app__line_food__HeldStock"][];
+            stock: components["schemas"]["HeldStock"][];
         };
         /** Fork */
         Fork: {
@@ -6459,6 +6472,23 @@ export interface components {
             id: string;
             /** Unit */
             unit: string;
+        };
+        /** HeldStock */
+        HeldStock: {
+            /** Basis */
+            basis: string;
+            /** Estimated */
+            estimated: boolean;
+            /** Stale */
+            stale: boolean;
+            /** State */
+            state: string;
+            /** Unit */
+            unit: string;
+            /** Value */
+            value: string;
+            /** Version */
+            version: number;
         };
         /** HouseholdWrite */
         HouseholdWrite: {
@@ -9188,6 +9218,20 @@ export interface components {
             /** Version */
             version: number;
         };
+        /**
+         * RecipeProposal
+         * @description The recipe with what a record of it suggests, for the editor. Nothing is saved.
+         */
+        RecipeProposal: {
+            /** Base Revision */
+            base_revision: string;
+            /** Document */
+            document: {
+                [key: string]: unknown;
+            };
+            /** Reason */
+            reason: string;
+        };
         /** RecipeScore */
         RecipeScore: {
             denominators: components["schemas"]["ScoreDenominators"];
@@ -11697,19 +11741,6 @@ export interface components {
             /** Operation Id */
             operation_id: string;
         };
-        /** HeldStock */
-        platform_app__cook_record_replies__HeldStock: {
-            /** Basis */
-            basis: string;
-            /** Estimated */
-            estimated: boolean;
-            /** State */
-            state: string;
-            /** Unit */
-            unit: string;
-            /** Value */
-            value: string;
-        };
         /** Complete */
         platform_app__cook_records__Complete: {
             /**
@@ -12070,23 +12101,6 @@ export interface components {
             operation_id: string;
             /** Reason */
             reason?: ("wrong_recipe" | "missing_content" | "wrong_content" | "not_wanted" | "other") | null;
-        };
-        /** HeldStock */
-        platform_app__line_food__HeldStock: {
-            /** Basis */
-            basis: string;
-            /** Estimated */
-            estimated: boolean;
-            /** Stale */
-            stale: boolean;
-            /** State */
-            state: string;
-            /** Unit */
-            unit: string;
-            /** Value */
-            value: string;
-            /** Version */
-            version: number;
         };
         /** Complete */
         platform_app__meal_completion__Complete: {
@@ -13382,7 +13396,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["RecipeProposal"];
                 };
             };
             /** @description Validation Error */

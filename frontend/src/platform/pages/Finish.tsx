@@ -30,6 +30,11 @@ export function Finish() {
 }
 
 type Cook = ReturnType<typeof useFinish>;
+/** The same answers with this one put in, or without it. */
+function withKey<T>(all: Record<string, T>, key: string, value?: T) {
+  const { [key]: _, ...others } = all;
+  return value === undefined ? others : { ...others, [key]: value };
+}
 
 function FinishCook({ id }: { id: string }) {
   useDeviceTheme();
@@ -41,6 +46,9 @@ function FinishCook({ id }: { id: string }) {
   const ended = !!data && data.state !== "active";
   const waiting = finish.checking || (ended && finish.busy);
   const dishes = finish.parts.filter((part) => !part.batch_id);
+  const asked = dishes.filter(
+    (part) => data?.state !== "active" || !part.recorded,
+  );
   const title = !data
     ? "Finish"
     : ended || waiting
@@ -48,12 +56,15 @@ function FinishCook({ id }: { id: string }) {
           data.snapshot.meal?.name ?? null,
           dishes.map((part) => part.title),
         )
-      : questionOf(
-          dishes.map((part) => part.title),
-          (cooks ?? [])
-            .filter((cook) => cook.id !== id)
-            .flatMap((cook) => cook.dish_titles),
-        );
+      : asked.length
+        ? questionOf(
+            asked.map((part) => part.title),
+            (cooks ?? [])
+              .filter((cook) => cook.id !== id)
+              .flatMap((cook) => cook.dish_titles),
+          )
+        : // Only batches are still open, and nobody is asked how those were.
+          "Finish " + listOf(finish.open.map(finish.nameOf));
   return (
     <main data-ui>
       <Band title={title} />
@@ -120,6 +131,9 @@ function Form({ finish, id }: { finish: Cook; id: string }) {
   const keptAs = new Map(
     Object.entries(answers.splits).map(([scope, { food }]) => [food, scope]),
   );
+  const gone = (review?.foods ?? [])
+    .filter((food) => food.id in answers.gone)
+    .map((food) => food.name);
   const lowers = !!review && answers.deduct && !!leaving(review, answers).count;
   return (
     <>
@@ -137,9 +151,9 @@ function Form({ finish, id }: { finish: Cook; id: string }) {
               name={nameOf(scope_id)}
               face={answers.faces[scope_id]}
               onFace={(face) =>
-                change(({ faces: { [scope_id]: _, ...faces }, ...now }) => ({
+                change((now) => ({
                   ...now,
-                  faces: face ? { ...faces, [scope_id]: face } : faces,
+                  faces: withKey(now.faces, scope_id, face),
                 }))
               }
             />
@@ -168,20 +182,16 @@ function Form({ finish, id }: { finish: Cook; id: string }) {
                     disabled={kept}
                     aria-describedby={kept ? why + "kept" : undefined}
                     onClick={() =>
-                      change(
-                        ({ gone: { [food.id]: was, ...gone }, ...now }) => ({
-                          ...now,
-                          gone: was
-                            ? gone
-                            : {
-                                ...gone,
-                                [food.id]: {
-                                  name: food.name,
-                                  stock: stockOf(food),
-                                },
-                              },
-                        }),
-                      )
+                      change((now) => ({
+                        ...now,
+                        gone: withKey(
+                          now.gone,
+                          food.id,
+                          food.id in now.gone
+                            ? undefined
+                            : { name: food.name, stock: stockOf(food) },
+                        ),
+                      }))
                     }
                   >
                     {food.name}
@@ -255,10 +265,10 @@ function Form({ finish, id }: { finish: Cook; id: string }) {
             maxLength={4000}
             value={answers.notes[scope_id] ?? ""}
             onChange={(e) => {
-              const note = e.target.value;
-              change(({ notes: { [scope_id]: _, ...notes }, ...now }) => ({
+              const note = e.target.value || undefined;
+              change((now) => ({
                 ...now,
-                notes: note ? { ...notes, [scope_id]: note } : notes,
+                notes: withKey(now.notes, scope_id, note),
               }));
             }}
           />
@@ -317,6 +327,12 @@ function Form({ finish, id }: { finish: Cook; id: string }) {
             >
               Lower stock by what was used
             </Checkbox>
+            {!!gone.length && (
+              <p className="py-2">
+                {listOf(gone)} ran out, so stock has none of{" "}
+                {gone.length > 1 ? "them" : "it"} after Done.
+              </p>
+            )}
             {review && (
               <StockList
                 review={review}
@@ -329,9 +345,9 @@ function Form({ finish, id }: { finish: Cook; id: string }) {
                   }))
                 }
                 onSplit={(scope, split) =>
-                  change(({ splits: { [scope]: _, ...splits }, ...now }) => ({
+                  change((now) => ({
                     ...now,
-                    splits: split ? { ...splits, [scope]: split } : splits,
+                    splits: withKey(now.splits, scope, split ?? undefined),
                   }))
                 }
               />
@@ -404,9 +420,9 @@ const setRest = (
   scope: string,
   rest: Cook["answers"]["leftovers"][string] | undefined,
 ) =>
-  change(({ leftovers: { [scope]: _, ...leftovers }, ...now }) => ({
+  change((now) => ({
     ...now,
-    leftovers: rest ? { ...leftovers, [scope]: rest } : leftovers,
+    leftovers: withKey(now.leftovers, scope, rest),
   }));
 
 /** What someone should know before they answer. */
@@ -417,7 +433,7 @@ function Notices({ finish }: { finish: Cook }) {
       {cook.data?.snapshot.undone_record_id && (
         <Card tone="notice" className="grid gap-1 p-4">
           <p className="font-bold">
-            This cook was taken back, and its stock is as it was before.
+            This cook was taken back, and its stock was put back.
           </p>
           <p>Change what you like and press Done again.</p>
           {!!stayed.length && (

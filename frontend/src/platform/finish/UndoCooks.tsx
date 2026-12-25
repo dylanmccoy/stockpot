@@ -62,8 +62,7 @@ export function UndoCooks({ children }: { children: ReactNode }) {
             () => void undo(recordId),
           );
         say(sentence(why?.message ?? "It could not be taken back"));
-        const copy = (e as { detail?: { cook_session_id?: string } }).detail
-          ?.cook_session_id;
+        const copy = why?.cook_session_id;
         if (why?.code === "already_closed" && copy) await show(copy);
       }
     },

@@ -9,7 +9,7 @@ from platform_app.cook_replies import CookPin, CookScope, Face, SavedAnswers, Sa
 Tracking = Literal["untracked", "always", "presence", "quantity"]
 
 
-class HeldStock(TypedDict):
+class CountedStock(TypedDict):
     unit: str
     state: str
     basis: str
@@ -17,7 +17,7 @@ class HeldStock(TypedDict):
     estimated: bool
 
 
-class UnusedStock(HeldStock):
+class UnusedStock(CountedStock):
     """`stale` waits for a count."""
     stale: bool
 
@@ -54,7 +54,7 @@ class _StockLine(TypedDict):
 class CookReviewLine(_StockLine):
     """`taken` is what Done takes if nobody changes a line. `available` is null when nothing can be taken for it."""
     available: str | None
-    on_hand: list[HeldStock]
+    on_hand: list[CountedStock]
     needs_approval: bool
     taken: str
     changes: list[PlannedTaking]
@@ -333,3 +333,10 @@ class SingleCookReview(TypedDict):
 
 class SingleCookReviews(TypedDict):
     cook_reviews: list[SingleCookReview]
+
+
+class RecipeProposal(TypedDict):
+    """The recipe with what a record of it suggests, for the editor. Nothing is saved."""
+    document: dict[str, Any]
+    reason: str
+    base_revision: str

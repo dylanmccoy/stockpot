@@ -91,13 +91,18 @@ async function open(page: Page, id: string) {
   await page.goto(finishAt(id));
   await expect(done(page)).toBeEnabled();
 }
-type Record = {
+type ListedCook = {
   id: string;
   dishes: Array<{ rating: number | null; note: string | null }>;
 };
 const records = async (page: Page) =>
-  (await call<{ cook_records: Record[] }>(page, "GET", "/cook-records/meals"))
-    .cook_records;
+  (
+    await call<{ cook_records: ListedCook[] }>(
+      page,
+      "GET",
+      "/cook-records/meals",
+    )
+  ).cook_records;
 /** What there is of a food, also when that is nothing. */
 async function balance(page: Page, food: string) {
   const { foods } = await call<{
@@ -203,6 +208,10 @@ test("without lowering stock", async ({ page }) => {
   await expect(said(page, /^Saved/)).toBeVisible();
   expect(await inStockNow(page, BUTTER[1]!)).toBe("500");
   expect(await balance(page, "food:garlic")).toBe("0");
+  await page.goto(finishAt(cook.id));
+  await expect(
+    page.getByText("Stock of Garlic went from 500 g to 0 g"),
+  ).toBeVisible();
 });
 
 test("every Finish opens the page, and Back does not", async ({ page }) => {
@@ -362,6 +371,8 @@ test("Curry now and Rice later", async ({ page }) => {
   );
   await done(page).click();
   await expect(page).toHaveURL("/meals");
+  await expect(said(page, "Saved")).toBeVisible();
+  await expect(button(page, "Undo")).toHaveCount(0);
   expect(await records(page)).toHaveLength(2);
   expect(await inStockNow(page, BUTTER[1]!)).toBe("440");
 });

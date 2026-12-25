@@ -1,4 +1,10 @@
-import { cleanup, fireEvent, screen, within } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { fakeAudio } from "../cooking/audio.fixture";
 import { listedCook, timerOf } from "../cooking/cooking.fixture";
@@ -24,6 +30,7 @@ import {
   title,
   type,
 } from "./finish.fixture";
+import { RecordView } from "./RecordView";
 
 beforeEach(() => {
   vi.useFakeTimers({ now: FRIDAY });
@@ -138,6 +145,43 @@ test.each([
   finishing({ lines: { curry: lines } });
   await open();
   expect(stock()).toContain(words);
+});
+
+test("what ran out leaves stock too", async () => {
+  finishing({ lines: { curry: [] } });
+  await open();
+  await press("Basil");
+  expect(stock()).toContain("Only what ran out leaves stock");
+  expect(main()).toContain(
+    "Basil ran out, so stock has none of it after Done.",
+  );
+  await tick("Lower stock by what was used");
+  expect(stock()).toContain(
+    "This cook does not lower stock, apart from what ran out",
+  );
+});
+
+test("a record says what ran out took from stock", async () => {
+  const place = { unit: "g", state: "", basis: "" };
+  const made = finishing().record("sam", ["curry"]);
+  render(
+    <RecordView
+      record={{
+        ...{ ...made, deducted: false },
+        ran_out: [
+          {
+            ...{ food_id: "garlic", food: "Garlic", mode: "quantity" },
+            shopping_item_id: "item",
+            stock_changes: [{ id: "c", ...place, before: "500", after: "0" }],
+          },
+        ],
+      }}
+    />,
+  );
+  expect(
+    shown("This cook did not lower stock by what was used."),
+  ).toBeVisible();
+  expect(shown("Stock of Garlic went from 500 g to 0 g")).toBeVisible();
 });
 
 test("a declined estimate", async () => {
@@ -409,6 +453,30 @@ test("Curry now and Rice later", async () => {
   await press("Done");
   expect(dones()[1].dishes).toMatchObject([{ scope_id: "rice", rating: 1 }]);
   expect(address()).toBe("/meals");
+  // The server takes back no cook that has two records.
+  expect(shown("Saved")).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+});
+
+test("leftovers of the whole meal wait for the Done that ends it", async () => {
+  const { dones } = finishing({ cook: dinner() });
+  await open();
+  await press("More leftovers of the whole meal");
+  await tick("Rice");
+  await press("Done");
+  expect(dones()[0].leftovers).toEqual([]);
+  cleanup();
+  await open();
+  await press("Done");
+  expect(dones()[1].leftovers).toMatchObject([{ scope_id: null, portions: 1 }]);
+});
+
+test("only a batch is still open", async () => {
+  const made = withDough();
+  made.record("sam", ["curry"]);
+  await open();
+  expect(title()).toHaveTextContent("Finish Dough for Pizza");
+  expect(screen.queryByRole("button", { name: /^Clean plates/ })).toBeNull();
 });
 
 test("the same amounts are sent again", async () => {
@@ -461,6 +529,27 @@ test("a smaller amount waits for another press", async () => {
   expect(said()).toContain("Butter: 20 g, was 50 g");
   expect(said()).toContain("Nothing is saved yet");
   expect(world.records).toHaveLength(0);
+  await press("Done");
+  expect(dones()).toHaveLength(1);
+  expect(world.records).toHaveLength(1);
+});
+
+test("a refused Done whose new amounts are lost says that nothing is saved", async () => {
+  const { world, dones } = finishing();
+  await open();
+  await press(CLEAN);
+  const answer = vi.mocked(fetch).getMockImplementation()!;
+  let refused = false;
+  vi.mocked(fetch).mockImplementation(async (url, init) => {
+    if (refused && String(url).endsWith("/cook-reviews")) return lost();
+    if (refused || !String(url).endsWith("/complete")) return answer(url, init);
+    refused = true;
+    return refuse(409, { code: "stock_changed", message: "Stock changed" });
+  });
+  await press("Done");
+  expect(said()).toContain("Nothing is saved yet.");
+  expect(button(CLEAN)).toHaveAttribute("aria-pressed", "true");
+  vi.mocked(fetch).mockImplementation(answer);
   await press("Done");
   expect(dones()).toHaveLength(1);
   expect(world.records).toHaveLength(1);

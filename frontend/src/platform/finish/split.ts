@@ -1,13 +1,13 @@
 import type { Reply } from "../api";
-import { measured, typedAmount } from "../readableAmount";
+import { measured } from "../readableAmount";
 
 /** What a batch was planned to make, and where what is left could go. */
 export type BatchOutput = Reply<"PlannedOutput">;
-export type KeepableFood = Reply<"KeepableFood">;
+type KeepableFood = Reply<"KeepableFood">;
 
 type Exact = [bigint, bigint];
 const PARTS = ["made", "used", "discarded"] as const;
-export type SplitPart = (typeof PARTS)[number];
+type SplitPart = (typeof PARTS)[number];
 /** How the cook splits what one batch made. The rest is kept. */
 export type Split = Record<SplitPart, string> & {
   /** What it is kept as: a food ID, `NEW`, `RECORD` or nothing yet. */
@@ -112,9 +112,6 @@ export const sentOutput = (scope_id: string, split: Split) => ({
         ? { new_food: { name: split.name.trim(), mode: "quantity" as const } }
         : { food_id: split.food },
 });
-
-/** The box of an amount shows a saved fraction as people write it. */
-export const boxText = (raw: string, unit: string) => typedAmount(raw, unit);
 
 /** Whether the server takes two food names for one. */
 export const sameName = (one: string, other: string) => {

@@ -1,5 +1,12 @@
 import { expect, it } from "vitest";
-import { cookedOn, dayOf, dishIn, placeWords, questionOf } from "./words";
+import {
+  cookedOn,
+  dayOf,
+  dishIn,
+  placeWords,
+  questionOf,
+  wentTo,
+} from "./words";
 
 const FRIDAY = "2026-12-25";
 
@@ -39,6 +46,10 @@ it("says a day of the next week by its name, and any other by its date", () => {
   expect(
     placeWords({ planned_on: "2026-12-26", slot: "lunch" }, "2026-12-27"),
   ).toBe("Saturday lunch");
+  // By its name it could be the next one.
+  expect(
+    wentTo({ planned_on: "2026-12-26", slot: "lunch" }, "2026-12-27"),
+  ).toBe("lunch on 26 December");
 });
 
 it("goes by the day of this device", () => {

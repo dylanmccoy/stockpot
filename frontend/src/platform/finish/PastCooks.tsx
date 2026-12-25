@@ -213,10 +213,14 @@ function OldCook({
   const { rating, feedback, discrepancies, retained, effects } = record;
   const propose = () =>
     run(async () => {
-      const found = await read<{ document: Document; reason: string }>(
+      const found = await read<Reply<"RecipeProposal">>(
         `/cook-records/${encodeURIComponent(record.id)}/proposal`,
       );
-      if (found) onPropose?.({ draft: found.document, reason: found.reason });
+      if (found)
+        onPropose?.({
+          draft: found.document as Document,
+          reason: found.reason,
+        });
     });
   return (
     <Entry

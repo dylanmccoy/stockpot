@@ -1,6 +1,6 @@
 """What the reads and writes of a cook session reply. It only documents, as in measurement_evidence.py.
 
-The recipe page, the bar and the cook's own page read these. The schedule is `Any` until a screen that
+The recipe page, the bar, the cook's own page and its finish page read these. The schedule is `Any` until a screen that
 reads it describes it.
 """
 from typing import Any, Literal, NotRequired, TypedDict

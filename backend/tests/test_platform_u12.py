@@ -27,7 +27,8 @@ def model_of(app, reply):
 READ = {("POST", "/api/cook-sessions/{cook_session_id}/cook-reviews"), ("POST", "/api/cook-sessions/{cook_session_id}/complete"),
         ("GET", "/api/cook-sessions/{cook_session_id}"), ("GET", RECORDS), ("GET", RECORDS + "/{record_id}"),
         ("POST", RECORDS + "/{record_id}/undo/preview"), ("POST", RECORDS + "/{record_id}/undo"),
-        ("GET", SINGLE + "cook-reviews"), ("GET", SINGLE + "cook-records")}
+        ("GET", SINGLE + "cook-reviews"), ("GET", SINGLE + "cook-records"),
+        ("GET", "/api/cook-records/{record_id}/proposal")}
 
 
 @pytest.fixture
@@ -76,7 +77,8 @@ def finish_alone(client):
 
 def cook_the_old_way(client):
     _, _, dinner, _ = sauced(client, ingredients=[ranged()])
-    record_single(client, review_single(client, dinner, "old review"), "old cook", rating=4, feedback="Less salt", retained="Two jars")
+    old = record_single(client, review_single(client, dinner, "old review"), "old cook", rating=4, feedback="Less salt", retained="Two jars")
+    assert client.get(f"/api/cook-records/{old['id']}/proposal").json()["reason"] == "Cook feedback: Less salt"
     review_single(client, dinner, "never finished")
     for kind in ("cook-records", "cook-reviews"):
         assert len(client.get(f"/api/recipes/{dinner['id']}/{kind}").json()[kind.replace("-", "_")]) == 1

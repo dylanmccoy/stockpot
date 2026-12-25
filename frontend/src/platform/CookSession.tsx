@@ -183,7 +183,7 @@ export function CookSession({
             {shown.undone ? (
               <p className="cook-flag">
                 <strong>{shown.undone.undone_by} took this cook back.</strong>{" "}
-                Its stock is as it was before.{" "}
+                Its stock was put back.{" "}
                 {shown.undone.cook_session_id && (
                   <Link to={finishOf({ id: shown.undone.cook_session_id })}>
                     Go on with it

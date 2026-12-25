@@ -19,7 +19,7 @@ import { FACES, placeWords, portionsWords, type Face } from "./words";
 
 export type Review = Reply<"MealCookReview">;
 export type ReviewLine = Reply<"CookReviewLine">;
-export type ReviewFood = Reply<"CookReviewFood">;
+type ReviewFood = Reply<"CookReviewFood">;
 /** Done, as the server takes it. The key goes along when it is sent. */
 export type Done = Omit<
   Body<"platform_app__meal_completion__Complete">,
@@ -169,9 +169,15 @@ export function leaving(review: Review, answers: Answers) {
 }
 /** The line just above Done. */
 export function stockLine(review: Review, answers: Answers) {
-  if (!answers.deduct) return "This cook does not lower stock";
+  const gone = review.foods.some(({ id }) => id in answers.gone);
+  if (!answers.deduct)
+    return (
+      "This cook does not lower stock" +
+      (gone ? ", apart from what ran out" : "")
+    );
   const { count, estimates } = leaving(review, answers);
-  if (!count) return "Nothing leaves stock";
+  if (!count)
+    return gone ? "Only what ran out leaves stock" : "Nothing leaves stock";
   const all =
     count === 1 ? "1 amount leaves stock" : `${count} amounts leave stock`;
   if (!estimates) return all;

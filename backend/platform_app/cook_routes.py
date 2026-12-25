@@ -45,7 +45,7 @@ def install(app, authenticate, engine):
     def complete_cook(payload: cook_records.Complete, actor=Depends(authenticate)):
         return cook_records.complete(engine, actor, payload)
 
-    @app.get("/api/cook-records/{record_id}/proposal")
+    @app.get("/api/cook-records/{record_id}/proposal", responses={200: {"model": replies.RecipeProposal}})
     def propose_cook(record_id: str, actor=Depends(authenticate)):
         with read_transaction(engine) as connection:
             return cook_records.proposal(connection, actor, record_id)
