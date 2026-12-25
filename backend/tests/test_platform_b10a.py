@@ -433,7 +433,7 @@ def test_a_food_is_listed_once(platform):
     assert remove(client, next(each for each in shopping(client)["items"] if each["id"] == second)).is_success
 
     # A line that a cook typed by hand says the same without a food, and another food with this name does not.
-    typed, = add(client, " BUTTER", key="type")
+    typed, = add(client, {"name": " BUTTER", "food_id": None}, key="type")
     assert (typed["food"], ran_out("typed", "Butter")) == (None, [None])
     assert remove(client, typed, "typed away").is_success
     add(client, {"name": "Butter", "food_id": OIL}, key="add other")
@@ -673,7 +673,7 @@ def test_a_meal_takes_a_very_long_fraction(platform):
 def test_the_record_keeps_what_an_undo_needs(platform):
     evening = Dinner(platform.register())
     client, sent = evening.client, evening.body
-    add(client, "butter")
+    add(client, {"name": "butter", "food_id": None})
     record = evening.press().json()["cook_record"]
     assert client.get(f"{RECORDS}/{record['id']}").json() == record
     answers = record["answers"]

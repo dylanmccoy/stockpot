@@ -223,6 +223,11 @@ The household's one running list of things to buy, whatever they are for. Anyone
 household can add an item, change it, tick it or remove it.
 _Avoid_: grocery list (that belongs to one recipe or meal)
 
+**Shopping offer**:
+A food the app suggests to buy and why: something to buy soon, a usual item, or one that would complete recipes.
+Only a person puts it on the shopping list.
+_Avoid_: recommendation, reminder
+
 **Received purchase**:
 Groceries marked as bought, and added to stock where the food is tracked. On the shopping list
 it can be undone, all of it or nothing.
