@@ -82,8 +82,6 @@ it("finds a class from another component's stylesheet", () => {
 // From before this check. Remove a line once its class moves to platform.css. Add one only for
 // a print or kitchen rule about another component's part, which has to stay in its sheet.
 const KNOWN = [
-  "CookingPart cook-flag",
-  "CookingPart cook-lines",
   "DiagramSummary repair-link",
   "LocalConversionPanel local-request",
   "MealReference meal-flag",
@@ -200,8 +198,6 @@ it("refuses a color outside the theme", () => {
 // removes its line. If you change an old sheet, correct its number. Add no line.
 const OLD_COLORS = [
   "ConversionTransfer.css 1",
-  "CookSession.css 2",
-  "CookTimers.css 3",
   "MealEditor.css 2",
   "MealPrintSheet.css 1",
   "MealReference.css 2",
@@ -226,6 +222,9 @@ const NEW_PANELS = [
   "ChallengePanel",
   "ChoicePicker",
   "ComponentLinks",
+  "CookSession",
+  "CookTimers",
+  "CookingPart",
   "DiagramLayout",
   "DiagramStep",
   "DinnerTime",

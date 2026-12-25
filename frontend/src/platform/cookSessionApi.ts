@@ -1,13 +1,14 @@
 import type { Body, Document, Line, Reply } from "./api";
 import type { ScaledInput } from "./EngineeringTable";
 import type { MealWarning } from "./mealApi";
-import {
-  pathNames,
-  type PlanBatch,
-  type PlanExpansion,
-  type PlanSelection,
-  type PlanUse,
+import { partName } from "./cooking/cooks";
+import type {
+  PlanBatch,
+  PlanExpansion,
+  PlanSelection,
+  PlanUse,
 } from "./PlanBatches";
+import { savedOn } from "./recipe/savedOn";
 
 export type CheckKind = "ingredient" | "step";
 /** One checked line of one dish or batch. Every other line is unchecked. */
@@ -167,7 +168,7 @@ export type StoredCookSession = Omit<Progress, "timers"> & {
 /** One dish or batch to cook from, with the uses it is made of. */
 export type Part = {
   scope: Scope;
-  /** Tells repeated dishes and batches apart. */
+  /** As the cooking panel says it. It tells repeated dishes and batches apart. */
   name: string;
   plan: PlannedPart;
   batch: PinnedBatch | null;
@@ -181,23 +182,21 @@ export function partsOf({ snapshot }: StoredCookSession): Part[] {
     const index = order.get(scope.dish_id);
     if (index === undefined) return [];
     const dish = snapshot.dishes[index];
-    const dishName = `Dish ${index + 1}: ${dish.title}`;
+    const name = partName(snapshot.scopes, scope);
     if (!scope.batch_id)
       return {
         scope,
-        name: dishName,
+        name,
         plan: dish,
         batch: null,
         uses: dish.uses.filter((use) => use.path.length === 1),
       };
     const batch = dish.batches.find((b) => b.batch_id === scope.batch_id);
     if (!batch) return [];
-    const names = pathNames(dish.uses);
     const paths = batch.paths.map((path) => JSON.stringify(path));
-    const used = paths.map((path) => names.get(path) ?? batch.title);
     return {
       scope,
-      name: `${batch.title} batch for ${used.join(", ")} in ${dishName}`,
+      name,
       plan: batch,
       batch,
       uses: dish.uses.filter((use) =>
@@ -207,4 +206,15 @@ export function partsOf({ snapshot }: StoredCookSession): Part[] {
   });
 }
 
-export const startedAt = (raw: string) => new Date(raw).toLocaleString();
+/** One change of a check as the cook reads it, such as “Check “Let it rest.” in Mash”. */
+export function checkInWords(parts: Part[], key: string, checked: boolean) {
+  const [scope, kind, id] = JSON.parse(key) as [string, CheckKind, string];
+  const at = parts.find((part) => part.scope.scope_id === scope);
+  const lines =
+    at?.plan.document[kind === "step" ? "steps" : "ingredients"] ?? [];
+  const text = lines.find((line) => line.id === id)?.text;
+  return `${checked ? "Check" : "Uncheck"} “${text}” in ${at?.name}`;
+}
+
+/** When a cook or a pause began, written as everywhere else. */
+export const startedAt = savedOn;

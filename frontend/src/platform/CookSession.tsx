@@ -1,19 +1,38 @@
-import { useEffect, useRef, useState, type RefObject } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from "react";
 import { Link, useLocation } from "react-router-dom";
-import type { Line } from "./api";
-import { CookingPart } from "./CookingPart";
-import { keyOf, partsOf, startedAt, type CheckKind } from "./cookSessionApi";
+import { CookingPart, type LineCheck, type View } from "./CookingPart";
+import {
+  checkInWords,
+  keyOf,
+  partsOf,
+  startedAt,
+  type Part,
+  type StoredCookSession,
+} from "./cookSessionApi";
 import { finishOf, partName } from "./cooking/cooks";
 import { CookSchedule } from "./cooking/CookSchedule";
 import { DropCook } from "./cooking/DropCook";
+import { UnsavedChecks } from "./cooking/UnsavedChecks";
 import { useCooking } from "./cooking/useCooking";
 import { useKeepAwake } from "./cooking/useKeepAwake";
 import { CookTimers } from "./CookTimers";
 import { RecordOf } from "./finish/RecordView";
+import { useOnline } from "./pages/useOnline";
 import { Band } from "./parts/Band";
 import { Button, buttonLook } from "./parts/Button";
+import { Card } from "./parts/Card";
+import { Chip, Chips } from "./parts/Chip";
+import { Failed, Loading } from "./parts/States";
+import { useSteadyPage } from "./steadyPage";
 import { recordedIn, useCookSession } from "./useCookSession";
-import "./CookSession.css";
+
+type Cooked = ReturnType<typeof useCookSession>;
 
 const controlId = (key: string) => "cook-check-" + encodeURIComponent(key);
 
@@ -27,18 +46,21 @@ const WAKE_TEXT = {
 };
 
 /** Keeps this page and the bar below it alike, whichever of the two hears of a change first. */
-function useFollowed(id: string, cook: ReturnType<typeof useCookSession>) {
+function useFollowed(id: string, cook: Cooked) {
   const { cooks, look } = useCooking();
   const listed = cooks?.find((each) => each.id === id)?.version;
+  const known = !!cooks;
   const { version, state } = cook.session ?? {};
+  const loaded = version !== undefined;
   const latest = useRef(cook);
   latest.current = cook;
-  const was = useRef<number>(undefined);
+  // Also what changed while the page was loading.
   useEffect(() => {
-    const before = was.current;
-    was.current = listed;
-    if (before !== undefined && before !== listed) void latest.current.look();
-  }, [listed]);
+    const { session } = latest.current;
+    if (!known || !loaded || session?.state !== "active") return;
+    if (listed === undefined || listed > session.version)
+      void latest.current.look();
+  }, [known, listed, loaded]);
   const said = useRef<string>(undefined);
   useEffect(() => {
     if (version === undefined) return;
@@ -76,10 +98,267 @@ function useOpenedAt(
   }, [loaded, heading]);
 }
 
-/** The old panels around the diagram, which is made of parts and so stands outside them. */
-const OLD = "grid justify-items-start gap-3 px-4 md:px-6 ";
+/** Every timer, and what keeps this device awake to ring for them. */
+function Timers({
+  cook,
+  session: { timers },
+  parts,
+  wake,
+}: {
+  cook: Cooked;
+  session: StoredCookSession;
+  parts: Part[];
+  wake: ReturnType<typeof useKeepAwake>;
+}) {
+  const { now, silence } = useCooking();
+  const counting = timers.some(
+    (timer) =>
+      timer.deadline_at !== null && Date.parse(timer.deadline_at) > now(),
+  );
+  // While it still asks nobody knows.
+  const awake = ["held", "asking"].includes(wake.status);
+  return (
+    <CookTimers
+      timers={timers}
+      offset={cook.offset}
+      parts={parts}
+      change={(timer, action) => {
+        // This device is silent at once, as after “Stop” in the bar.
+        if (action === "acknowledge") silence(timer.id);
+        return cook.changeTimer(timer, action);
+      }}
+      start={cook.startTimer}
+      forget={cook.forgetStart}
+      said={cook.message}
+    >
+      <div
+        role="group"
+        aria-label="While cooking"
+        className="grid justify-items-start gap-1"
+      >
+        <Chip
+          chosen={wake.requested}
+          disabled={!wake.supported}
+          onClick={wake.toggle}
+        >
+          Keep screen awake
+        </Chip>
+        {!wake.supported && (
+          <p className="text-sm">
+            This browser cannot keep the screen awake. Timers go on without it.
+          </p>
+        )}
+        <p role="status" className="text-sm empty:hidden">
+          {WAKE_TEXT[wake.status]}
+        </p>
+        {counting && !awake && (
+          <p className="text-sm">This device makes no sound while it sleeps</p>
+        )}
+      </div>
+    </CookTimers>
+  );
+}
 
-/** One cook session, cooked from what was pinned at Start. Each check is saved as it is made. */
+/** How a cook ended, before anything else on its page. */
+function Ended({
+  cook,
+  session,
+}: {
+  cook: Cooked;
+  session: StoredCookSession;
+}) {
+  const { undone, state, cook_record_id, cook_records: records } = session;
+  return (
+    <Card
+      tone="notice"
+      className="grid justify-items-start gap-2 px-4 py-3 text-lg"
+    >
+      {undone ? (
+        <>
+          <p>
+            <strong>{undone.undone_by} took this cook back.</strong> Its stock
+            was put back.
+          </p>
+          {undone.cook_session_id && (
+            <Link
+              to={finishOf({ id: undone.cook_session_id })}
+              className={buttonLook()}
+            >
+              Go on with it
+            </Link>
+          )}
+        </>
+      ) : state === "completed" ? (
+        <>
+          <p>
+            <strong>Recorded.</strong> It cannot be resumed, and its checks can
+            no longer change.
+          </p>
+          {!cook_record_id && (
+            <Button
+              busy={cook.busy && "Loading…"}
+              onClick={() => void cook.refresh()}
+            >
+              Load the cook record
+            </Button>
+          )}
+        </>
+      ) : (
+        <p>
+          <strong>Dropped.</strong> It cannot be resumed, and its checks can no
+          longer change.
+          {!!records.length &&
+            " What was recorded stays recorded, with its stock changes. The rest was not recorded."}
+        </p>
+      )}
+      <p role="status" className="empty:hidden">
+        {cook.message}
+      </p>
+    </Card>
+  );
+}
+
+/** One dish at a time with its lines, and which one that is if there are several. */
+function Dishes({
+  cook,
+  session,
+  parts,
+}: {
+  cook: Cooked;
+  session: StoredCookSession;
+  parts: Part[];
+}) {
+  const { saved, changes, pending, conflict } = cook.checks;
+  const recorded = recordedIn(session);
+  const active = session.state === "active";
+  // It never changes by itself, also when the dish on screen is recorded.
+  const [chosen, choose] = useState(
+    () =>
+      (parts.find(({ scope }) => !recorded.has(scope.scope_id)) ?? parts[0])
+        .scope.scope_id,
+  );
+  const [view, setView] = useState<View>("recipe");
+  const [options, setOptions] = useState<boolean | null>(null);
+  const part = parts.find(({ scope }) => scope.scope_id === chosen) ?? parts[0];
+  /** Only what is saved counts. */
+  const count = ({ scope, plan: { document } }: Part) => {
+    const keys = [
+      ...document.ingredients.map(({ id }) =>
+        keyOf(scope.scope_id, "ingredient", id!),
+      ),
+      ...document.steps.map(({ id }) => keyOf(scope.scope_id, "step", id!)),
+    ];
+    const done = keys.filter((key) => saved.has(key)).length;
+    return `${done} of ${keys.length} checked`;
+  };
+  return (
+    <>
+      {parts.length > 1 && (
+        <Chips label="Dish or batch" className="flex-wrap">
+          {parts.map((each) => (
+            <Chip
+              key={each.scope.scope_id}
+              chosen={each === part}
+              onClick={() => choose(each.scope.scope_id)}
+            >
+              {each.name} · {count(each)}
+              {session.state !== "completed" &&
+                recorded.has(each.scope.scope_id) &&
+                " · Recorded"}
+            </Chip>
+          ))}
+        </Chips>
+      )}
+      <CookingPart
+        key={part.scope.scope_id}
+        part={part}
+        warnings={session.snapshot.warnings}
+        tooManyPaths={!!session.snapshot.expansion.problem}
+        {...{ view, options }}
+        onView={setView}
+        onOptions={setOptions}
+        check={(kind, line): LineCheck => {
+          const key = keyOf(part.scope.scope_id, kind, line.id!);
+          const waiting = pending.includes(key);
+          return {
+            id: controlId(key),
+            checked: waiting && !conflict ? changes[key] : saved.has(key),
+            note: !waiting
+              ? undefined
+              : conflict
+                ? `Your change is not saved: ${changes[key] ? "check" : "uncheck"}`
+                : "Not saved yet",
+            held: conflict,
+            onCheck: active
+              ? (checked) => cook.checks.check(key, checked)
+              : undefined,
+          };
+        }}
+      >
+        {active && recorded.has(part.scope.scope_id) && (
+          <p>
+            <strong>Recorded.</strong> You can go on checking it. That changes
+            no stock.
+          </p>
+        )}
+      </CookingPart>
+    </>
+  );
+}
+
+/** The last thing on the page. It waits for a check that is on its way. */
+function Drop({
+  cook,
+  title,
+  recorded,
+  active,
+  onGone,
+}: {
+  cook: Cooked;
+  title: string;
+  /** Some of it is in a cook record already. */
+  recorded: boolean;
+  active: boolean;
+  /** Where the focus goes once the button that asked is gone with the cook. */
+  onGone: () => HTMLElement | null;
+}) {
+  const [asking, setAsking] = useState(false);
+  const { saving } = cook.checks;
+  return (
+    <>
+      {active && (
+        <div className="grid justify-items-start gap-1 border-t border-line pt-5">
+          <Button
+            look="danger"
+            disabled={saving}
+            focusableWhenDisabled
+            aria-describedby="why-not-dropped"
+            onClick={() => {
+              cook.seenBeforeDrop();
+              setAsking(true);
+            }}
+          >
+            Drop this cook
+          </Button>
+          {/* Its room stays, so that a check does not make the page longer. */}
+          <p id="why-not-dropped" className="min-h-6 text-sm">
+            {saving && "Wait until your check is saved."}
+          </p>
+        </div>
+      )}
+      <DropCook
+        name={title}
+        recorded={recorded}
+        open={asking && active}
+        onClose={() => setAsking(false)}
+        onDrop={cook.abandon}
+        returnTo={() => (active ? null : onGone())}
+      />
+    </>
+  );
+}
+
+/** One cook, from what was pinned when it started. Each check is saved as it is made. */
 export function CookSession({
   id,
   onOpenRecipe,
@@ -92,26 +371,15 @@ export function CookSession({
   /** Leaves for a recipe, to record a missing time for future cooks. */
   onOpenRecipe: (recipeId: string) => void;
   onList: () => void;
-  /** There is no such cook session. */
+  /** There is no such cook. */
   onMissing: () => void;
   /** It was recorded or dropped, here or on another device. */
   onEnded: () => void;
   onClose: () => void;
 }) {
   const cook = useCookSession(id, onMissing);
-  const { session: shown, checks, busy, error, message } = cook;
-  const { saved, changes, pending, conflict } = checks;
-  const [scopeId, setScopeId] = useState<string | null>(null);
-  const [engineering, setEngineering] = useState(false);
-  const [dropping, setDropping] = useState(false);
+  const { session: shown, checks, error } = cook;
   const heading = useRef<HTMLHeadingElement>(null);
-  // The line to focus once it can be checked again.
-  const refocus = useRef("");
-  useEffect(() => {
-    if (!refocus.current || conflict) return;
-    window.document.getElementById(controlId(refocus.current))?.focus();
-    refocus.current = "";
-  });
 
   const active = shown?.state === "active";
   const ended = !!shown && !active;
@@ -120,64 +388,46 @@ export function CookSession({
   }, [ended]); // eslint-disable-line react-hooks/exhaustive-deps
   const wake = useKeepAwake(active);
   useFollowed(id, cook);
+  useSteadyPage(shown ? "a cook" : null, "[data-cook-line]");
   const planned = useRef<HTMLHeadingElement>(null);
   useOpenedAt("#schedule", planned, active);
+  // Without a cook on screen nothing else asks for it once there is a connection.
+  const online = useOnline();
+  const wasOnline = useRef(online);
+  useEffect(() => {
+    if (online && !wasOnline.current && !shown) void cook.load();
+    wasOnline.current = online;
+  }, [online]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const parts = shown ? partsOf(shown) : [];
   const records = shown?.cook_records ?? [];
-  const recorded = shown ? recordedIn(shown) : new Set<string>();
-  const part = parts.find((p) => p.scope.scope_id === scopeId) ?? parts[0];
   const title =
     shown?.snapshot.meal?.name ??
     shown?.snapshot.dishes.map((dish) => dish.title).join(", ");
-  const done = (
-    name: string,
-    document: { ingredients: Line[]; steps: Line[] },
-  ) =>
-    (["ingredient", "step"] as const).reduce(
-      (sum, kind) =>
-        sum +
-        document[kind === "step" ? "steps" : "ingredients"].filter((line) =>
-          saved.has(keyOf(name, kind, line.id!)),
-        ).length,
-      0,
-    );
-  /** A line as the cook reads it, for a change that may belong to another dish. */
-  const describe = (key: string) => {
-    const [scope, kind, line] = JSON.parse(key) as [string, CheckKind, string];
-    const at = parts.find((p) => p.scope.scope_id === scope);
-    const text = at?.plan.document[
-      kind === "step" ? "steps" : "ingredients"
-    ].find((l) => l.id === line)?.text;
-    return `${changes[key] ? "Check" : "Uncheck"} “${text}” in ${at?.name}`;
-  };
-
   const scopes = parts.map(({ scope }) => scope);
   const names = Object.fromEntries(
     scopes.map((scope) => [scope.scope_id, partName(scopes, scope)]),
   );
-  /** What was recorded so far. After an undo it is no longer so. An old box would restyle it. */
-  const history = !shown?.undone && !!records.length && (
-    <section
-      aria-label="What was recorded"
-      className="grid gap-4 px-4 py-5 md:px-6"
-    >
+  /** What was recorded so far. After an undo it is no longer so. */
+  const history: ReactNode = !shown?.undone && !!records.length && (
+    <section aria-label="What was recorded" className="grid gap-4">
       <h2 className="text-xl leading-snug font-bold">What was recorded</h2>
       {records.map(({ id }) => (
         <RecordOf key={id} id={id} names={names} said />
       ))}
     </section>
   );
+  const started = shown && (
+    <p>
+      Started {startedAt(shown.started_at)} by {shown.started_by}. It follows
+      the recipes as they were then.
+    </p>
+  );
 
   return (
-    <section aria-label="Cook session">
-      <Band
-        title={title ? "Cooking " + title : "Cook session"}
-        titleRef={heading}
-      >
-        <div className="flex flex-wrap gap-2">
-          <Button onClick={onClose}>Back to recipes</Button>
-          <Button onClick={onList}>All cook sessions</Button>
+    <section aria-label="Cook">
+      <Band title={title ? "Cooking " + title : "Cooking"} titleRef={heading}>
+        <div className="flex flex-wrap gap-2 md:justify-self-end">
           {active && (
             <Link
               to={finishOf({ id })}
@@ -186,301 +436,74 @@ export function CookSession({
               Finish
             </Link>
           )}
+          <Button onClick={onClose}>Back to recipes</Button>
+          <Button onClick={onList}>Cooking now</Button>
         </div>
       </Band>
-      <div className="mx-auto max-w-page pb-5">
-        {!active && history}
-        <div data-old className={OLD + "pt-5 pb-3"}>
-          {error && <p role="alert">{error}</p>}
-          {cook.behind && (
-            <p role="alert">
+      <div className="mx-auto grid max-w-page gap-6 px-4 py-5 md:px-6">
+        {!shown &&
+          (error ? (
+            <Failed
+              title="This cook could not be loaded"
+              onRetry={() => void cook.load()}
+            >
+              <p>{error}</p>
+            </Failed>
+          ) : (
+            <Loading words="Loading the cook…" />
+          ))}
+        {shown && !cook.behind && error && <p role="alert">{error}</p>}
+        {cook.behind && (
+          <Card
+            tone="notice"
+            role="alert"
+            className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3"
+          >
+            <p className="grow basis-60">
               The progress shown may be out of date. {cook.behind}
             </p>
-          )}
-          {!shown && busy && <p role="status">Loading the cook session…</p>}
-          {!shown && !busy && (
-            <button type="button" onClick={() => void cook.load()}>
-              Load it again
-            </button>
-          )}
-          {message && <p role="status">{message}</p>}
-          {shown && part && (
-            <>
-              <p>
-                Started {startedAt(shown.started_at)} by {shown.started_by}. It
-                follows the recipes as they were then.
-              </p>
-              {shown.undone ? (
-                <p className="cook-flag">
-                  <strong>{shown.undone.undone_by} took this cook back.</strong>{" "}
-                  Its stock was put back.{" "}
-                  {shown.undone.cook_session_id && (
-                    <Link to={finishOf({ id: shown.undone.cook_session_id })}>
-                      Go on with it
-                    </Link>
-                  )}
-                </p>
-              ) : (
-                shown.state === "completed" && (
-                  <>
-                    <p className="cook-flag">
-                      <strong>Recorded.</strong> It cannot be resumed, and its
-                      checks can no longer change.
-                    </p>
-                    {!shown.cook_record_id && (
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => void cook.refresh()}
-                      >
-                        Load the cook record
-                      </button>
-                    )}
-                  </>
-                )
-              )}
-              {shown.state === "abandoned" && (
-                <p className="cook-flag">
-                  <strong>Dropped.</strong> It cannot be resumed, and its checks
-                  can no longer change.
-                  {!!records.length &&
-                    " What was recorded stays recorded, with its stock changes. The rest was not recorded."}
-                </p>
-              )}
-              {active && (
-                <div role="group" aria-label="While cooking">
-                  <button
-                    type="button"
-                    aria-pressed={wake.requested}
-                    disabled={!wake.supported}
-                    onClick={wake.toggle}
-                  >
-                    Keep screen awake
-                  </button>
-                  {!wake.supported && (
-                    <p>
-                      This browser cannot keep the screen awake. Timers go on
-                      without it.
-                    </p>
-                  )}
-                  <p role="status">{WAKE_TEXT[wake.status]}</p>
-                </div>
-              )}
-              {active && (
-                <CookTimers
-                  timers={shown.timers}
-                  offset={cook.offset}
-                  parts={parts}
-                  change={cook.changeTimer}
-                  start={cook.startTimer}
-                  forget={cook.forgetStart}
-                />
-              )}
-            </>
-          )}
-        </div>
-        {active && (
-          <CookSchedule
-            {...{ cook, session: shown, parts, names, onOpenRecipe }}
-            headingRef={planned}
-            onGone={() => heading.current?.focus()}
-          />
+            <Button onClick={() => void cook.look()}>Try again</Button>
+          </Card>
         )}
-        <div data-old className={OLD + "py-3"}>
-          {shown && part && (
-            <>
-              {conflict && (
-                <section aria-label="Changed on another device">
-                  <p role="alert">
-                    Another device changed this cook session. Its current checks
-                    are shown. Not saved from this device:
-                  </p>
-                  <ul>
-                    {pending.map((key) => (
-                      <li key={key}>{describe(key)}</li>
-                    ))}
-                  </ul>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => {
-                      refocus.current = pending[0];
-                      checks.apply();
-                    }}
-                  >
-                    Apply my changes again
-                  </button>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => {
-                      checks.drop();
-                      heading.current?.focus();
-                    }}
-                  >
-                    Drop my changes
-                  </button>
-                </section>
-              )}
-              {!conflict && !!pending.length && (
-                <div className="cook-pending">
-                  {checks.saving ? (
-                    <p role="status">Saving…</p>
-                  ) : (
-                    <>
-                      <p role="alert">
-                        Not saved yet: {pending.map(describe).join("; ")}.{" "}
-                        {checks.error}
-                      </p>
-                      <button type="button" onClick={checks.save}>
-                        Save checks again
-                      </button>
-                    </>
-                  )}
-                  {!checks.stored && (
-                    <p>
-                      This tab cannot keep a copy if you leave before it saves.
-                    </p>
-                  )}
-                </div>
-              )}
-              {parts.length > 1 && (
-                <div
-                  role="group"
-                  aria-label="Dish or batch"
-                  className="cook-parts"
-                >
-                  {parts.map(({ scope, name, plan }) => (
-                    <button
-                      key={scope.scope_id}
-                      type="button"
-                      aria-pressed={scope === part.scope}
-                      onClick={() => setScopeId(scope.scope_id)}
-                    >
-                      {name} · {done(scope.scope_id, plan.document)} of{" "}
-                      {plan.document.ingredients.length +
-                        plan.document.steps.length}{" "}
-                      checked
-                      {shown.state !== "completed" &&
-                        recorded.has(scope.scope_id) &&
-                        " · Recorded"}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </>
-          )}
-        </div>
-        {shown && part && (
-          <>
-            <section aria-label={part.name}>
-              <CookingPart
-                key={part.scope.scope_id}
-                part={part}
-                warnings={shown.snapshot.warnings}
-                tooManyPaths={!!shown.snapshot.expansion.problem}
-                engineering={engineering}
-                head={
-                  <>
-                    <h3>{part.name}</h3>
-                    {active && recorded.has(part.scope.scope_id) && (
-                      <p>
-                        <strong>Recorded.</strong> You can go on checking it.
-                        That changes no stock.
-                      </p>
-                    )}
-                    {part.plan.document.engineering?.complete && (
-                      <div
-                        role="group"
-                        aria-label="Format"
-                        className="cook-parts"
-                      >
-                        <button
-                          type="button"
-                          aria-pressed={!engineering}
-                          onClick={() => setEngineering(false)}
-                        >
-                          Traditional
-                        </button>
-                        <button
-                          type="button"
-                          aria-pressed={engineering}
-                          onClick={() => setEngineering(true)}
-                        >
-                          Engineering
-                        </button>
-                      </div>
-                    )}
-                  </>
-                }
-                check={(kind, line, index) => {
-                  const key = keyOf(part.scope.scope_id, kind, line.id!);
-                  const waiting = pending.includes(key);
-                  const checked =
-                    waiting && !conflict ? changes[key] : saved.has(key);
-                  if (!active)
-                    return (
-                      <span>
-                        {line.text}
-                        {checked && " · Checked"}
-                      </span>
-                    );
-                  return (
-                    <label>
-                      <input
-                        id={controlId(key)}
-                        type="checkbox"
-                        checked={checked}
-                        disabled={busy || conflict}
-                        onChange={(e) => checks.check(key, e.target.checked)}
-                      />
-                      <span>
-                        <span className="visually-hidden">
-                          {kind === "step" ? "Step" : "Ingredient"} {index + 1}{" "}
-                          of {part.name}:{" "}
-                        </span>
-                        {line.text}
-                        {waiting &&
-                          (conflict
-                            ? ` · Your change is not saved: ${changes[key] ? "check" : "uncheck"}`
-                            : " · Not saved yet")}
-                      </span>
-                    </label>
-                  );
-                }}
-              />
-            </section>
-            {active && (
-              <div data-old className={OLD + "pt-3"}>
-                <button
-                  type="button"
-                  disabled={busy || checks.saving || !!pending.length}
-                  onClick={() => void cook.refresh()}
-                >
-                  Refresh progress
-                </button>
-                <Button
-                  look="danger"
-                  disabled={busy || checks.saving}
-                  onClick={() => setDropping(true)}
-                >
-                  Drop this cook
-                </Button>
-              </div>
-            )}
-            {active && history}
-          </>
+        {shown && ended && <Ended cook={cook} session={shown} />}
+        {ended && history}
+        {shown && active && (
+          <Timers {...{ cook, parts, wake }} session={shown} />
         )}
+        {shown && !!parts.length && (
+          <Dishes {...{ cook, parts }} session={shown} />
+        )}
+        {started}
+        {shown && active && (
+          <div className="-mx-4 -my-3 md:-mx-6">
+            <CookSchedule
+              {...{ cook, session: shown, parts, names, onOpenRecipe }}
+              headingRef={planned}
+              onGone={() => heading.current?.focus()}
+            />
+          </div>
+        )}
+        {active && history}
+        <Drop
+          cook={cook}
+          title={title ?? "this cook"}
+          recorded={!!records.length}
+          active={active}
+          onGone={() => heading.current}
+        />
       </div>
-      <DropCook
-        name={title ?? "this cook"}
-        recorded={!!records.length}
-        open={dropping}
-        onClose={() => setDropping(false)}
-        onDrop={() => cook.abandon(() => undefined)}
-        // The button that asked is gone with the cook.
-        returnTo={() => (active ? null : heading.current)}
-      />
+      {active && (
+        <UnsavedChecks
+          checks={checks}
+          describe={(key) => checkInWords(parts, key, checks.changes[key])}
+          // The line is still there unless another dish is on screen.
+          onGone={(key) =>
+            (
+              window.document.getElementById(controlId(key)) ?? heading.current
+            )?.focus()
+          }
+        />
+      )}
     </section>
   );
 }

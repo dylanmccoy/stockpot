@@ -4,15 +4,19 @@ import {
   useRef,
   useState,
   type FormEvent,
+  type ReactNode,
 } from "react";
 import type { Part, ScopedAction, Timer } from "./cookSessionApi";
+import { agoInWords, clockTime } from "./cooking/time";
 import { sameValue } from "./draftMerge";
+import { Button } from "./parts/Button";
+import { Input, Select } from "./parts/Field";
+import { More } from "./parts/More";
+import { Problem, Section } from "./parts/Section";
 import { NoAnswer, type NewTimer, type TimerAction } from "./useCookSession";
-import { clockTime, inWords } from "./cooking/time";
 import { useFocusLost } from "./useFocusLost";
 import { usePanelRequest } from "./usePanelRequest";
 import { useTurned } from "./useTurned";
-import "./CookTimers.css";
 
 const WEEK = 7 * 24 * 60 * 60;
 
@@ -82,48 +86,58 @@ function TimerRow({
     void run(() => change(timer, action));
   }
   const button = (action: TimerAction, text: string) => (
-    <button
-      type="button"
+    <Button
+      look={action === "acknowledge" ? "main" : "plain"}
       ref={action === "cancel" ? cancelRef : undefined}
       // Disabling it would drop keyboard focus. A second press does nothing meanwhile.
       aria-disabled={busy}
       onClick={() => act(action)}
     >
-      {text}
-      <span className="visually-hidden"> {name}</span>
-    </button>
+      <span>
+        {text}
+        <span className="sr-only"> {name}</span>
+      </span>
+    </Button>
   );
   return (
     <li
       ref={row}
       tabIndex={-1}
-      className={overdue ? "cook-timer overdue" : "cook-timer"}
+      className={
+        "flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-xl border px-3 py-2 " +
+        (overdue ? "border-ink bg-notice" : "border-line")
+      }
     >
-      <p>
-        <strong>{timer.label}</strong>
-        {linked && " · " + linked}
-      </p>
-      {overdue && (
-        <p role="alert" className="visually-hidden">
-          Timer finished: {name}
+      <div className="min-w-0 grow basis-40 leading-snug wrap-anywhere">
+        <p className="font-bold">
+          {timer.label}
+          {overdue && " is done"}
         </p>
+        {linked && <p className="text-sm">{linked}</p>}
+        <p className="flex flex-wrap items-baseline gap-x-3">
+          <span className={overdue ? "" : "text-xl font-bold tabular-nums"}>
+            {overdue ? agoInWords(-left) : clockTime(Math.max(0, left))}
+            {timer.state === "paused" && " · paused"}
+          </span>
+          <span role="status" className="text-sm">
+            {busy && "Sending…"}
+          </span>
+        </p>
+      </div>
+      <div className="flex flex-wrap gap-2">
+        {/* One button that changes, so it keeps the focus. */}
+        {overdue
+          ? button("acknowledge", "Stop")
+          : timer.state === "paused"
+            ? button("resume", "Resume")
+            : button("pause", "Pause")}
+        {!overdue && button("cancel", "Cancel this timer")}
+      </div>
+      {error && (
+        <div className="basis-full">
+          <Problem>{error}</Problem>
+        </div>
       )}
-      <p className="cook-timer-time">
-        {timer.state === "paused"
-          ? `Paused with ${clockTime(left)} left`
-          : overdue
-            ? `Finished · ${inWords(-left)} overdue`
-            : `${clockTime(left)} left`}
-      </p>
-      {/* One button that changes, so it keeps the focus. */}
-      {overdue
-        ? button("acknowledge", "Stop")
-        : timer.state === "paused"
-          ? button("resume", "Resume")
-          : button("pause", "Pause")}
-      {!overdue && button("cancel", "Cancel")}
-      {busy && <p role="status">Sending…</p>}
-      {error && <p role="alert">{error}</p>}
     </li>
   );
 }
@@ -211,67 +225,68 @@ function StartTimer({
     void settle(typed);
   }
   return (
-    <form onSubmit={submit} noValidate>
-      <label>
-        Timer name
-        <input
-          ref={labelInput}
-          value={label}
-          maxLength={100}
-          onChange={(e) => setLabel(e.target.value)}
+    <form
+      onSubmit={submit}
+      noValidate
+      className="grid max-w-text justify-items-start gap-3"
+    >
+      <Input
+        label="Timer name"
+        ref={labelInput}
+        value={label}
+        maxLength={100}
+        onChange={(e) => setLabel(e.target.value)}
+        className="w-full"
+      />
+      <div className="grid w-full grid-cols-2 gap-3">
+        <Input
+          label="Minutes"
+          inputMode="numeric"
+          value={minutes}
+          onChange={(e) => setMinutes(e.target.value.trim())}
         />
-      </label>
-      <div className="cook-timer-length">
-        <label>
-          Minutes
-          <input
-            inputMode="numeric"
-            value={minutes}
-            onChange={(e) => setMinutes(e.target.value.trim())}
-          />
-        </label>
-        <label>
-          Seconds
-          <input
-            inputMode="numeric"
-            value={seconds}
-            onChange={(e) => setSeconds(e.target.value.trim())}
-          />
-        </label>
+        <Input
+          label="Seconds"
+          inputMode="numeric"
+          value={seconds}
+          onChange={(e) => setSeconds(e.target.value.trim())}
+        />
       </div>
       {!!actions.length && (
-        <label>
-          Step (optional)
-          <select value={linked} onChange={(e) => setLinked(e.target.value)}>
-            <option value="">No step</option>
-            {actions.map(({ action, name }) => {
-              const value = JSON.stringify(action);
-              return (
-                <option key={value} value={value}>
-                  {name}
-                </option>
-              );
-            })}
-          </select>
-        </label>
+        <Select
+          label="Step (optional)"
+          value={linked}
+          onChange={(e) => setLinked(e.target.value)}
+          className="w-full"
+        >
+          <option value="">No step</option>
+          {actions.map(({ action, name }) => {
+            const value = JSON.stringify(action);
+            return (
+              <option key={value} value={value}>
+                {name}
+              </option>
+            );
+          })}
+        </Select>
       )}
-      <button type="submit" aria-disabled={busy}>
+      <Button type="submit" look="main" busy={busy && "Starting the timer…"}>
         Start timer
-      </button>
-      {busy && <p role="status">Starting the timer…</p>}
+      </Button>
       {invalid && (
-        <p role="alert">
+        <Problem>
           Name the timer and give it whole minutes or seconds, up to 7 days.
-        </p>
+        </Problem>
       )}
-      {error && <p role="alert">{error}</p>}
+      {error && <Problem>{error}</Problem>}
     </form>
   );
 }
 
 /**
  * Every timer that has not ended, counted down on this device from the server's clock.
- * It sends nothing by itself, and a finished timer stays until someone stops it.
+ * It sends nothing by itself, and a finished timer stays until someone stops it. The bar at the
+ * bottom of the screen says aloud that one ended, so this does not say it again.
  */
 export function CookTimers({
   timers,
@@ -280,6 +295,8 @@ export function CookTimers({
   change,
   start,
   forget,
+  said,
+  children,
 }: {
   timers: Timer[];
   /** What to add to this device's clock to get the server's, in milliseconds. */
@@ -288,6 +305,10 @@ export function CookTimers({
   change: Change;
   start: (timer: NewTimer) => Promise<boolean>;
   forget: (timer: NewTimer) => void;
+  /** What the last change came to, if that is worth saying. */
+  said?: string;
+  /** What else belongs to the timers, such as keeping the screen awake. */
+  children?: ReactNode;
 }) {
   const heading = useRef<HTMLHeadingElement>(null);
   const [, tick] = useState(0);
@@ -301,41 +322,44 @@ export function CookTimers({
     actionsOf(parts).map(({ action, name }) => [JSON.stringify(action), name]),
   );
   return (
-    <section aria-label="Timers">
-      <h3 ref={heading} tabIndex={-1}>
-        Timers
-      </h3>
-      {!timers.length && <p>No timers.</p>}
-      <ul className="cook-timers">
-        {timers.map((timer) => (
-          <TimerRow
-            key={timer.id}
-            timer={timer}
-            linked={
-              timer.action
-                ? (names.get(
-                    JSON.stringify({
-                      scope_id: timer.action.scope_id,
-                      action_id: timer.action.action_id,
-                    }),
-                  ) ?? "a step")
-                : undefined
-            }
-            now={Date.now() + offset}
-            change={change}
-            onGone={() => heading.current?.focus()}
-          />
-        ))}
-      </ul>
-      <details>
-        <summary>Start a timer</summary>
+    <Section title="Timers" headingRef={heading}>
+      {timers.length ? (
+        <ul className="grid w-full gap-2">
+          {timers.map((timer) => (
+            <TimerRow
+              key={timer.id}
+              timer={timer}
+              linked={
+                timer.action
+                  ? (names.get(
+                      JSON.stringify({
+                        scope_id: timer.action.scope_id,
+                        action_id: timer.action.action_id,
+                      }),
+                    ) ?? "A step")
+                  : undefined
+              }
+              now={Date.now() + offset}
+              change={change}
+              onGone={() => heading.current?.focus()}
+            />
+          ))}
+        </ul>
+      ) : (
+        <p>No timers.</p>
+      )}
+      <p role="status" className="font-semibold empty:hidden">
+        {said}
+      </p>
+      {children}
+      <More title="Start a timer" className="w-full">
         <StartTimer
           parts={parts}
           timers={timers}
           start={start}
           forget={forget}
         />
-      </details>
-    </section>
+      </More>
+    </Section>
   );
 }

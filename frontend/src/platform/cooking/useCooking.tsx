@@ -102,6 +102,8 @@ const NOBODY = {
     cookId: string,
     step: Step,
   ) => Promise<void>,
+  /** Rings no more for this timer on this device. */
+  silence: (() => undefined) as (timerId: string) => void,
   /** False when nobody knows whether it arrived. A refusal says that somebody else was first. */
   changeTimer: (async () => true) as (
     cook: Cook,
@@ -523,9 +525,11 @@ export function CookingProvider({ children }: { children: ReactNode }) {
     const move: Cooking["move"] = (...asked) =>
       (moving = moving.then(() => moveNow(...asked)));
 
+    const silence = (timerId: string) =>
+      setSilenced((all) => new Set(all).add(timerId));
+
     const changeTimer: Cooking["changeTimer"] = async (cook, timer, action) => {
-      if (action === "acknowledge")
-        setSilenced((all) => new Set(all).add(timer.id));
+      if (action === "acknowledge") silence(timer.id);
       try {
         const reply = await write<Reply<"SavedCook">>(
           `${urlOf(cook.id)}/timers/${encodeURIComponent(timer.id)}/${action}`,
@@ -549,7 +553,7 @@ export function CookingProvider({ children }: { children: ReactNode }) {
       }
     }
     return {
-      ...{ say, start, startMeal, startTimer, move, changeTimer },
+      ...{ say, start, startMeal, startTimer, move, changeTimer, silence },
       stillCooking: (cook: Cook) =>
         tell(cook, "/still-cooking", {
           // A new one each time, or a much later answer would be taken for this one.

@@ -116,9 +116,10 @@ export const pressOver = () => press?.over;
 /**
  * Keeps the control last used, or else the topmost one in view, or else the topmost words, where
  * it is on the screen when the page changes. It replaces the browser's own anchoring, which Safari
- * lacks. `reading` names what is on the page, or null when it is not one to read.
+ * lacks. `reading` names what is on the page, or null when it is not one to read. `first` selects
+ * what to keep before anything else that nobody has used, such as the lines of a recipe.
  */
-export function useSteadyPage(reading: string | null) {
+export function useSteadyPage(reading: string | null, first?: string) {
   useLayoutEffect(() => {
     if (!reading) return;
     const root = document.documentElement;
@@ -151,7 +152,7 @@ export function useSteadyPage(reading: string | null) {
       const node =
         used?.isConnected && inView(used)
           ? used
-          : (topmost(CONTROLS) ?? topmost(WORDS));
+          : (first && topmost(first)) || (topmost(CONTROLS) ?? topmost(WORDS));
       kept = node ? { node, place: place(node) } : null;
       scroll = window.scrollY;
     };
@@ -194,7 +195,7 @@ export function useSteadyPage(reading: string | null) {
       root.style.minHeight = "";
       leave(0);
     };
-  }, [reading]);
+  }, [reading, first]);
 }
 
 /** What a reader sees at the top of the screen, without asking every control where it is. */

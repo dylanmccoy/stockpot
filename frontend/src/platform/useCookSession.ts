@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import {
+  checkInWords,
   keysOf,
   minutesOf,
+  partsOf,
   sameMinutes,
   type Guidance,
   type Progress,
@@ -15,6 +17,7 @@ import {
   type Timer,
 } from "./cookSessionApi";
 import { sameValue } from "./draftMerge";
+import { useVisible } from "./pages/useOnline";
 import {
   errorText,
   isFinal,
@@ -22,6 +25,7 @@ import {
   whyRefused,
   type Refusal,
 } from "./usePanelRequest";
+import { usePoll } from "./usePoll";
 import { useRecoverableDraft } from "./useRecoverableDraft";
 
 /** The checks this device wants to change, by line, and the version a save of them names. */
@@ -67,6 +71,20 @@ type Made = Progress &
 /** A change to repeat. It may have been made, unless the server was `busy` each time. */
 type Unanswered = { version: number; seen: unknown; busy?: boolean };
 
+/** Why it failed, for a cook. A browser has words of its own for no answer, and the server for a cook. */
+const because = (e: unknown) =>
+  e instanceof TypeError
+    ? "The server did not answer."
+    : errorText(e).replace(/cook session/g, "cook");
+/** Runs it, and says why it failed in those words. */
+async function plainly<T>(action: () => Promise<T>) {
+  try {
+    return await action();
+  } catch (e) {
+    throw new Error(because(e));
+  }
+}
+
 /** The change may have been made. Doing it again repeats the same request. */
 export class NoAnswer extends Error {
   constructor(cause: unknown, busy = false) {
@@ -74,7 +92,7 @@ export class NoAnswer extends Error {
       (busy
         ? ""
         : "No answer came, so it may or may not have been done. Do it again to make sure. ") +
-        errorText(cause),
+        because(cause),
     );
   }
 }
@@ -312,25 +330,30 @@ export function useCookSession(id: string, onMissing: () => void) {
   // An unconfirmed save may have arrived, so even a line set back is not settled.
   const pending = draft.unconfirmed ? Object.keys(changes) : differing;
 
+  /** Names the checks that this tab would give up on if the cook ended now. */
+  let unsaved = "";
+  if (session && differing.length) {
+    const parts = partsOf(session);
+    const lines = differing.map((key) =>
+      checkInWords(parts, key, changes[key]),
+    );
+    const how = draft.unconfirmed ? "may not have been" : "was not";
+    unsaved = `This ${how} saved: ${lines.join("; ")}.`;
+  }
+
   // Keeps the unsaved checks on the newest progress, whatever told it. A save on its way
   // settles itself.
   useEffect(() => {
     if (!session || !draft.record || saver.busy) return;
     if (session.state !== "active") {
-      if (differing.length)
-        setMessage(
-          draft.unconfirmed
-            ? closedText(session.state) +
-                " Your last change may not have been saved."
-            : notSaved(session.state),
-        );
+      if (unsaved) setMessage(closedText(session.state) + " " + unsaved);
       if (Object.keys(changes).length) draft.start(session);
     } else if (String(session.checks_version) !== draft.revision) {
       if (!differing.length) draft.start(session);
       else if (!draft.unconfirmed && latest?.version !== session.version)
         draft.review(session);
     }
-  }, [session, draft, saver.busy, differing.length, changes, latest]);
+  }, [session, draft, saver.busy, differing, unsaved, changes, latest]);
 
   /** Reads what the server has, and what time it is there. Null when there is nothing new to show. */
   async function reread() {
@@ -346,7 +369,7 @@ export function useCookSession(id: string, onMissing: () => void) {
         if (!known.current || whyRefused(e)?.code !== "not_found") {
           if (!slow || !first) throw e;
           // Enough to open it with.
-          setBehind(errorText(e));
+          setBehind(because(e));
           return slow;
         }
         // Only an abandoned one can go, with a recipe that was removed.
@@ -381,7 +404,7 @@ export function useCookSession(id: string, onMissing: () => void) {
     try {
       await reread();
     } catch (e) {
-      if (turn === looks.current) setBehind(errorText(e));
+      if (turn === looks.current) setBehind(because(e));
     }
   }
   /** Another device abandoned or recorded it, so nothing sent from here can be saved. */
@@ -400,13 +423,14 @@ export function useCookSession(id: string, onMissing: () => void) {
       try {
         found = await reread();
       } catch (e) {
-        if (known.current || whyRefused(e)?.code !== "not_found") throw e;
+        if (known.current || whyRefused(e)?.code !== "not_found")
+          throw new Error(because(e));
         return onMissing();
       }
       if (!found) return;
-      if (found.state !== "active") draft.start(found);
-      // Only this tab's own check came between, so there is nothing to compare.
-      else if (await draft.open(found)) draft.keep();
+      // Also for a cook that has ended, because this tab can hold a check that was never saved.
+      // If only this tab's own check came between, there is nothing to compare.
+      if (await draft.open(found)) draft.keep();
     });
   useEffect(() => {
     void load();
@@ -450,7 +474,7 @@ export function useCookSession(id: string, onMissing: () => void) {
     saver.run(async () => {
       setMessage("");
       const repeated = draft.unconfirmed;
-      await flush();
+      await plainly(flush);
       // A repeated save gets its first reply, however much has changed since.
       if (repeated) await look();
     });
@@ -523,7 +547,7 @@ export function useCookSession(id: string, onMissing: () => void) {
         }
         if (why?.code !== "cook_session_changed") {
           if (why && GONE.includes(why.code)) await look();
-          throw new Error("It was not done. " + errorText(e));
+          throw new Error("It was not done. " + because(e));
         }
         learnRefusal(why);
         if (!sameValue(about(known.current!), seen)) {
@@ -531,7 +555,7 @@ export function useCookSession(id: string, onMissing: () => void) {
           return null;
         }
         if (why.version! <= version)
-          throw new Error("It was not done. " + errorText(e));
+          throw new Error("It was not done. " + because(e));
         version = known.current!.version;
       }
     }
@@ -667,54 +691,85 @@ export function useCookSession(id: string, onMissing: () => void) {
     return true;
   }
 
-  /** Never sent again by itself. The cook confirms after seeing what changed. */
-  const abandon = (done: () => void) =>
-    main.run(async () => {
-      setMessage("");
-      const before = known.current!;
-      let checksVersion = before.checks_version;
-      /** What differs from the screen the cook confirmed, apart from checks saved here. */
-      const moved = () => differences(before, known.current!, checksVersion);
-      try {
-        // A check with no answer may have been saved, which moves the version.
-        const settled = !draft.unconfirmed || !!latest || (await flush());
-        if (settled) checksVersion = known.current!.checks_version;
-        if (settled && !moved().length) {
-          const { version } = known.current!;
-          const body = { version };
-          const progress = await main.write<Progress>(
-            url + "/abandon",
-            "POST",
-            body,
-          );
-          if (!progress) return;
-          draft.start({ ...before, ...progress });
-          learn(progress);
-          setMessage(
-            progress.cook_records.length
-              ? "Dropped. What was recorded stays recorded, and nothing else was taken from stock."
-              : "Dropped. Nothing was taken from stock.",
-          );
+  // Someone answers the question from what was on screen when it was asked.
+  const seen = useRef<StoredCookSession | null>(null);
+  const seenBeforeDrop = () => {
+    seen.current = known.current;
+  };
+  /**
+   * Never sent again by itself. The cook confirms after hearing what changed. Throws why it was not
+   * dropped, or that nobody knows.
+   */
+  async function abandon() {
+    setMessage("");
+    const before = seen.current ?? known.current!;
+    let asked = false;
+    let lost = unsaved;
+    let checksVersion = before.checks_version;
+    /** What differs from the screen the cook confirmed, apart from checks saved here. */
+    const moved = () => differences(before, known.current!, checksVersion);
+    try {
+      // A check with no answer may have been saved, which moves the version.
+      let settled = true;
+      if (draft.unconfirmed && !latest) {
+        settled = await flush();
+        if (settled) {
+          checksVersion = known.current!.checks_version;
+          lost = "";
         }
-      } catch (e) {
-        const why = whyRefused(e);
-        if (why?.code === "already_closed") {
-          setMessage(closedText(why.state));
-          await closed(why.state);
-        } else if (why?.code === "cook_session_changed") learnRefusal(why);
-        else throw e;
       }
-      if (known.current!.state === "active")
-        setMessage(
-          `The ${moved().join(" and ") || "progress"} changed, so it was not dropped. Drop it again if you still want to.`,
+      if (settled && !moved().length) {
+        const { version } = known.current!;
+        const body = { version };
+        asked = true;
+        const progress = await main.write<Progress>(
+          url + "/abandon",
+          "POST",
+          body,
         );
-      done();
-    });
+        if (!progress) return;
+        draft.start({ ...before, ...progress });
+        learn(progress);
+        // The page itself says that it was dropped.
+        setMessage(
+          `${progress.cook_records.length ? "Nothing else" : "Nothing"} was taken from stock. ${lost}`.trim(),
+        );
+      }
+    } catch (e) {
+      const why = whyRefused(e);
+      if (why?.code === "already_closed") {
+        setMessage(closedText(why.state));
+        await closed(why.state);
+      } else if (why?.code === "cook_session_changed") learnRefusal(why);
+      else
+        throw new Error(
+          (asked && !isFinal(e)
+            ? "No answer came, so it may or may not have been dropped. Press “Yes, drop it” again to make sure. "
+            : "It was not dropped. ") + because(e),
+        );
+    }
+    if (known.current!.state !== "active") return;
+    const what = moved().join(" and ") || "progress";
+    seenBeforeDrop();
+    throw new Error(
+      `The ${what} changed, so it was not dropped. Drop it again if you still want to.`,
+    );
+  }
   const refresh = () =>
     main.run(async () => {
       setMessage("");
-      if (await reread()) setMessage("Progress is up to date.");
+      await plainly(reread);
     });
+  // After a failed read nothing else would ask again before the next change.
+  const visible = useVisible();
+  usePoll({
+    watch: behind && visible && session?.state === "active" ? id : null,
+    ask: async () => {
+      await look();
+      return null;
+    },
+    show: () => undefined,
+  });
 
   return {
     session,
@@ -735,6 +790,8 @@ export function useCookSession(id: string, onMissing: () => void) {
     refresh,
     look,
     abandon,
+    /** Call it when the question whether to drop the cook opens. */
+    seenBeforeDrop,
     checks: {
       saved,
       changes,
