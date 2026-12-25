@@ -144,7 +144,9 @@ export function ItemPart({
       /** Returns what was saved. The list can have shown a later state of it by now. */
       const got = (reply: Item, sent: Fields) => {
         const shown = newest.current;
-        if (shown && shown.base.version > reply.version) now = shown;
+        // What was typed after the press waits for the next one.
+        if (shown && shown.base.version > reply.version)
+          now = typedSince(shown.base, sent, now.fields);
         else move((typed) => typedSince(reply, sent, typed));
         return now.base;
       };

@@ -265,6 +265,29 @@ describe("typed since a lost save", () => {
   });
 });
 
+test.each(["80", "8000", "80/"])(
+  "%s, typed while a lost save is asked again and the list goes on, waits for another press",
+  async (typed) => {
+    const again = held();
+    const s = await start(
+      inTurn(lost, again.route, v(4, { amount: "800", ticked_by: "bob" })),
+    );
+    await type(s.user, "Amount", "700");
+    await s.press();
+    await s.tried(1);
+    await type(s.user, "Amount", "800");
+    await s.press();
+    await waitFor(() => expect(s.patches()).toHaveLength(2));
+    await type(s.user, "Amount", typed);
+    await s.show([v(3, { amount: "700", ticked_by: "bob" })]);
+    await again.answer(v(2, { amount: "700" }));
+    await waitFor(() => expect(s.patches()).toHaveLength(3));
+    expect(s.patches()[2]).toEqual({ version: 3, amount: "800" });
+    await says("Saved 800 g flour");
+    expect(await field("Amount")).toHaveValue(typed);
+  },
+);
+
 describe("a save that the list has shown is done", () => {
   const saved = v(2, { amount: "700" });
   const theirs = v(3, { amount: "900" });
