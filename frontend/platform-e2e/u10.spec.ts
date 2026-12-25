@@ -711,10 +711,16 @@ test("no ID in chef mode", async ({ page }) => {
   await open(page, made);
   const technical =
     /[0-9a-f]{8}-?[0-9a-f]{4}|food:|temp:|_|\brevision\b|\bversion\b|engineering|abandon|acknowledge|\b[23]\/[23]\b/i;
-  const words = () => page.locator("body").innerText();
+  // The name of the person is an ID only in these tests.
+  const words = async () =>
+    (await page.locator("body").innerText()).replace(
+      /\bfixture_[\w-]+/g,
+      "sam",
+    );
   await expect(bar(page)).toContainText("Rice is done");
   expect(await words()).not.toMatch(technical);
   await openCooks(page);
+  await expect(button(page, /^Resume Weeknight chicken curry/)).toBeVisible();
   expect(await words()).not.toMatch(technical);
 });
 
