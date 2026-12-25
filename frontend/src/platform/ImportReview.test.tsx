@@ -1218,7 +1218,10 @@ test("the original says no more than it knows", async () => {
   await showOriginal();
   expect(screen.getByText(/^This line was not found/)).toBeVisible();
   await press(/^Edit 1 tbsp oil/);
-  expect(screen.getByText("The page does not show this line.")).toBeVisible();
+  // The doubt says it, and now the original does too.
+  expect(screen.getAllByText("The page does not show this line.")).toHaveLength(
+    2,
+  );
 });
 
 test("the next person reads nothing of a refused Undo", async () => {
