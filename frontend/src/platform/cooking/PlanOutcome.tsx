@@ -3,13 +3,13 @@ import type { Schedule, ScheduledTask } from "../cookSessionApi";
 import { listOf } from "../finish/words";
 import { Card } from "../parts/Card";
 import type { PlanClock } from "./planClock";
-import { lacksTime, standingOf } from "./planFacts";
+import { lacksMinutes, lacksTime, standingOf } from "./planFacts";
 import { duration, inWords } from "./time";
 import { useSeconds } from "./useCooking";
 
 const MOST_NAMED = 3;
 /** “Dress for Salad”, and only how many there are of a long list. */
-export const namesOf = (names: string[]) =>
+const namesOf = (names: string[]) =>
   names.length > MOST_NAMED
     ? listOf([
         ...names.slice(0, MOST_NAMED),
@@ -60,14 +60,19 @@ export function PlanOutcome({
     schedule.tasks.every(({ completed_at }) => completed_at);
   const ended = allMarked || (!!schedule.tasks.length && !left.length);
 
-  const untimed = left.filter(lacksTime);
+  const open = left.filter(lacksTime);
+  const untimed = open.filter(lacksMinutes);
+  // Their minutes are known, and their place among the other steps is not.
+  const unplaced = open.filter((task) => !lacksMinutes(task));
+  const why = [
+    untimed.length &&
+      `${namesOf(untimed.map(fullName))} ${untimed.length === 1 ? "has" : "have"} no time`,
+    unplaced.length &&
+      `the recipes do not fully say when ${namesOf(unplaced.map(fullName))} can be done`,
+  ].filter(Boolean);
   const noFinish = standing.timeless
     ? "No finish can be given, because the recipes do not say how long their tasks take."
-    : `No finish can be given, because ${
-        untimed.length
-          ? `${namesOf(untimed.map(fullName))} ${untimed.length === 1 ? "has" : "have"} no time`
-          : "not every task has a time"
-      }.`;
+    : `No finish can be given, because ${why.join(", and ") || "not every task has a time"}.`;
 
   /** The one line that is read first, and what it stands on. */
   function headline(): [string, ReactNode?] {
@@ -118,15 +123,28 @@ export function PlanOutcome({
     if (latest_start_at && !standing.timeless)
       return [
         `Start by ${time(latest_start_at)} at the latest to be ready by ${target}`,
-        `Start earlier to fit the work without a time. ${noFinish} So no task has a clock time.`,
+        `${
+          untimed.length
+            ? "Start earlier to fit the work without a time."
+            : "Start earlier to be sure."
+        } ${noFinish} So no task has a clock time.`,
       ];
     if (earliest_finish_at && !standing.timeless)
-      return [`Not ready before ${time(earliest_finish_at)}`, noFinish];
+      return [
+        `Not ready before ${time(earliest_finish_at)}`,
+        standing.unsureStart
+          ? `${noFinish} Nothing is marked as started, and it is later still if cooking did not begin at ${start}.`
+          : noFinish,
+      ];
     return ["No clock times", noFinish];
   }
   const [title, words] = headline();
   const passed =
-    over || standing.unstarted || standing.behind || standing.tooLate;
+    over ||
+    standing.unstarted ||
+    standing.unsureStart ||
+    standing.behind ||
+    standing.tooLate;
   const late = paused
     ? null
     : finish

@@ -28,7 +28,7 @@ import { recordedIn, type Place, type useCookSession } from "../useCookSession";
 import { useFocusLost } from "../useFocusLost";
 import { usePanelRequest } from "../usePanelRequest";
 import { clockOf, placeOf } from "./planClock";
-import { lacksTime, leftOf } from "./planFacts";
+import { isWhole, lacksTime, leftOf } from "./planFacts";
 import { PlanOutcome } from "./PlanOutcome";
 import { saidOfCook } from "./presses";
 import { duration } from "./time";
@@ -171,7 +171,7 @@ function Again({ cook, needed }: { cook: Cooked; needed: boolean }) {
 }
 
 /** What shows a plan, and leaves the page while a newer one is on its way. */
-function Leaves({
+function PlanShown({
   onGone,
   children,
 }: {
@@ -291,9 +291,9 @@ function Tasks({
       )}
       {schedule.tasks.some(lacksTime) && (
         <p>
-          You can cook what has no time at your own pace. This cook keeps its
-          recipes as they were, so a time that you add to a recipe helps only
-          the next cooks.
+          You can cook what has no clock time at your own pace. This cook keeps
+          its recipes as they were, so a change to a recipe helps only the next
+          cooks.
         </p>
       )}
       <Timeline
@@ -345,8 +345,12 @@ export function CookSchedule({
   const nameOf = (scopeId: string) => names[scopeId] ?? "A dish";
   const told = {
     ...{ ...shown, nameOf },
-    fullName: ({ label, scope_id }: ScheduledTask) =>
-      several && scope_id ? `${label} for ${nameOf(scope_id)}` : label,
+    fullName: (task: ScheduledTask) => {
+      const { label, scope_id } = task;
+      if (!several || !scope_id) return label;
+      const dish = nameOf(scope_id);
+      return isWhole(task) ? dish : `${label} for ${dish}`;
+    },
   };
   const plan = !behind && schedule;
   const unsure = !online || old || cook.behind;
@@ -379,9 +383,9 @@ export function CookSchedule({
           <Button onClick={() => void cook.refresh()}>Load the plan</Button>
         )}
         {plan && (
-          <Leaves onGone={() => headingRef.current?.focus()}>
+          <PlanShown onGone={() => headingRef.current?.focus()}>
             <Outcome {...told} schedule={plan} />
-          </Leaves>
+          </PlanShown>
         )}
         <div ref={form} className="w-full">
           <More
@@ -416,12 +420,12 @@ export function CookSchedule({
           planned={!!schedule}
         />
         {plan && (
-          <Leaves onGone={() => headingRef.current?.focus()}>
+          <PlanShown onGone={() => headingRef.current?.focus()}>
             <Tasks
               {...{ ...told, answers, memory, onOpenRecipe }}
               schedule={plan}
             />
-          </Leaves>
+          </PlanShown>
         )}
       </Section>
     </div>

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import {
   keysOf,
   minutesOf,
+  sameMinutes,
   type Guidance,
   type Progress,
   type Schedule,
@@ -102,20 +103,22 @@ export type Place =
   | `task:${ScheduledTask["id"]}`;
 export type Said = { at: Place; words: string };
 const PLAN_SAVED = "The plan is saved.";
-/** Whether two plans were asked for alike. The server writes a time and an amount in its own way. */
+/** Whether two plans were asked for alike. The server writes a time in its own way too. */
 function sameRequest(one: ScheduleRequest, other: ScheduleRequest) {
   const asked = (plan: ScheduleRequest) => [
     plan.mode,
     plan.ready_by_at && Date.parse(plan.ready_by_at),
     plan.time_zone,
-    minutesOf(plan.plating_minutes),
     plan.equipment_answers
       .map(({ task_ids, use, temperature }) =>
         JSON.stringify([[...task_ids].sort(), use, temperature]),
       )
       .sort(),
   ];
-  return sameValue(asked(one), asked(other));
+  return (
+    sameMinutes(one.plating_minutes, other.plating_minutes) &&
+    sameValue(asked(one), asked(other))
+  );
 }
 /** Why the plan on screen is another one than before, although nobody here changed it. */
 function planNews(

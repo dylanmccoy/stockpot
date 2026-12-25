@@ -7,8 +7,8 @@ import type {
   Schedule,
 } from "./cookSessionApi";
 import { isSure } from "./cooking/planFacts";
-import { namesOf } from "./cooking/PlanOutcome";
 import { sameValue } from "./draftMerge";
+import { listOf } from "./finish/words";
 import { Button } from "./parts/Button";
 import { Card } from "./parts/Card";
 import { Input } from "./parts/Field";
@@ -172,7 +172,7 @@ function Compared({
       {!!silent.length && (
         <p>
           The recipes do not say which tools are needed for{" "}
-          {namesOf(silent.map(fullName))}, so{" "}
+          {listOf(silent.map(fullName))}, so{" "}
           {silent.length === 1 ? "it" : "these"} may need the oven at the same
           time as another task.
         </p>
@@ -252,6 +252,10 @@ export function Equipment({
     const asksHeat =
       choice.use === "shared" &&
       (task_ids.some((id) => unclear.has(id)) || !!answer?.temperature);
+    const under = tasks.filter(({ id }) => {
+      const task = schedule.tasks.find((each) => each.id === id);
+      return task?.started_at && !task.completed_at;
+    });
     /** The cook said that they fit, and the temperatures of two of them do not. */
     const heatApart =
       answer?.use === "shared" &&
@@ -301,7 +305,9 @@ export function Equipment({
                 ? `Saved answer: ${SAID[answer.use]}${answer.temperature ? `, at ${answer.temperature} where the recipe is unclear` : ""}.`
                 : "No answer is saved."}
               {heatApart &&
-                " Their temperatures differ, so they still take turns."}
+                (under.length > 1
+                  ? " Their temperatures differ, and more than one of them is started."
+                  : " Their temperatures differ, so they still take turns.")}
               {chosen[key] && " Your choice below is not saved yet."}
             </p>
             {option("exclusive", "One at a time")}

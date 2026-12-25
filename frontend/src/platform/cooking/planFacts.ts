@@ -14,9 +14,15 @@ export const isSure = (task: ScheduledTask) =>
 /** What a change to the recipe would settle. The other reasons follow from these. */
 export const lacksTime = (task: ScheduledTask) =>
   !!task.reason && !["waits", "after_untimed_step"].includes(task.reason);
+/** Its minutes are not all written in the recipe. What lacks a time can have them, and lack its place in the order. */
+export const lacksMinutes = (task: ScheduledTask) =>
+  task.active_minutes === null || task.passive_minutes === null;
 /** Nothing of it is written in the recipe. */
 const hasNoMinutes = (task: ScheduledTask) =>
   task.active_minutes === null && task.passive_minutes === null;
+
+/** A recipe without a diagram is one task, called as the recipe, so the name of its dish says it all. */
+export const isWhole = (task: ScheduledTask) => task.kind === "recipe";
 
 const spanOf = (task: ScheduledTask): Span | null =>
   isSure(task)
@@ -141,6 +147,8 @@ export type Standing = {
   over: boolean;
   /** Nothing is marked as started, and the first start has passed. */
   unstarted: boolean;
+  /** There is no finish, nothing is marked as started, and the first start has passed. */
+  unsureStart: boolean;
   /** Something is marked, and something else should have started or ended by now. */
   behind: boolean;
   /** Only a latest start is known, and that has passed. */
@@ -181,6 +189,7 @@ export function standingOf(
       left.every((task) => task.kind === "plating" || hasNoMinutes(task)),
     over,
     unstarted: !!finish_at && !over && !begun && passed(first),
+    unsureStart: !finish_at && !begun && passed(first),
     behind: !!finish_at && !over && begun && left.some(overdue),
     tooLate: !finish_at && !begun && passed(latest_start_at),
     finished: [

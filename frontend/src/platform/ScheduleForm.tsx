@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
-  minutesOf,
+  sameMinutes,
   type Schedule,
   type ScheduleRequest,
 } from "./cookSessionApi";
@@ -33,12 +33,11 @@ const typedFrom = (saved: Schedule | null): Typed => ({
   plating: saved?.plating_minutes ?? "0",
 });
 
-/** Whether both ask for the same plan. The server writes 5.0 minutes as 5. */
+/** Whether both ask for the same plan. */
 const asksSame = (typed: Typed, saved: Typed) =>
   typed.mode === saved.mode &&
   (typed.mode === "start_now" || typed.readyBy === saved.readyBy) &&
-  (typed.plating === saved.plating ||
-    minutesOf(typed.plating) === minutesOf(saved.plating));
+  sameMinutes(typed.plating, saved.plating);
 
 /** Asks when to cook. What was typed stays until it is saved. */
 export function ScheduleForm({

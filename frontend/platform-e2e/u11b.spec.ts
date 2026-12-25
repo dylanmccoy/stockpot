@@ -119,6 +119,7 @@ test("from the panel to the schedule", async ({ page }) => {
   await expect(page).toHaveURL(`/cooking/${id}/finish`);
 
   await page.goto("/recipes/" + made[0].id);
+  await recipeLoaded(page);
   await panel(page).getByRole("link", { name: "Checks and timers" }).click();
   await expect(page).toHaveURL("/cooking/" + id);
   await expect(plan(page)).toBeVisible();
@@ -452,9 +453,7 @@ for (const [device, viewport] of Object.entries(SCREENS))
 test("contrast, focus, names and target sizes", async ({ page }) => {
   await page.setViewportSize(SCREENS.phone);
   await register(page, { chef: true });
-  for await (const name of looks(page)) {
-    // U13 has the rest of the page of a meal, and U09A the panel.
-    if (name === "meal" || name === "panel") continue;
+  for await (const _ of looks(page)) {
     await expectReadable(page);
     await expectTouchable(page);
   }

@@ -11,6 +11,7 @@ import type { PlanClock } from "./cooking/planClock";
 import {
   aroundEach,
   isSure,
+  isWhole,
   lacksTime,
   type Around,
   type ToolBeside,
@@ -125,11 +126,11 @@ function Besides({
       )}
       {!!hands.length && (
         <p>
-          <strong>Hands are needed twice.</strong>{" "}
+          <strong>Hands were needed twice.</strong>{" "}
           {hands
             .map(
               ({ task: other, to }) =>
-                `${fullName(other)} needs them at the same time, until ${clock(to)}.`,
+                `${fullName(other)} needed them at the same time, until ${clock(to)}.`,
             )
             .join(" ")}
         </p>
@@ -190,7 +191,9 @@ export function Timeline({
   const done = (scope: string | null) => !!scope && recorded.has(scope);
 
   const rows = schedule.tasks.map((task) => {
-    const dish = dishOf(task);
+    const alone = isWhole(task) && !!dishOf(task);
+    const label = alone ? dishOf(task) : task.label;
+    const dish = alone ? "" : dishOf(task);
     const finished = done(task.scope_id);
     const state = task.completed_at
       ? "Done"
@@ -212,7 +215,7 @@ export function Timeline({
             {task.optional && <Tag>Optional</Tag>}
           </div>
           <p className="text-lg leading-snug">
-            <strong>{task.label}</strong>
+            <strong>{label}</strong>
             {dish && ` · ${dish}`}
           </p>
           {guided &&
@@ -261,7 +264,7 @@ export function Timeline({
           {guided && !finished && (
             <TaskActions
               task={task}
-              name={dish ? `${task.label}, ${dish}` : task.label}
+              name={dish ? `${label}, ${dish}` : label}
               said={reported.get(task.id)}
               memory={memory}
               change={changeTask}

@@ -60,6 +60,9 @@ export function minutesOf(minutes: string) {
   const [over, under = "1"] = minutes.split("/");
   return Number(over) / Number(under);
 }
+/** Whether two amounts of minutes are one. The server writes 5.0 as 5. */
+export const sameMinutes = (one: string, other: string) =>
+  one === other || minutesOf(one) === minutesOf(other);
 export type Guidance = "self_paced" | "guided";
 /** What every write returns. It never tells the time, because a retry gets an old reply. */
 export type Progress = {

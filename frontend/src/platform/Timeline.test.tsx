@@ -419,7 +419,7 @@ test("repair names the task and opens its recipe", async () => {
     }),
   );
   expect(
-    screen.getByText(/a time that you add to a recipe helps only the next/),
+    screen.getByText(/a change to a recipe helps only the next/),
   ).toBeVisible();
   // Nothing in the recipe of a task that only waits needs repair.
   const repair = screen.getAllByRole("button", { name: /^Open the recipe/ });
@@ -629,6 +629,24 @@ test("each task shows its tool, and only some tasks name a tool", () => {
   expect(text[0]).toContain("Tool: Oven, 180 °C");
   expect(text[1]).toContain("Tool: Oven");
   expect(text[3]).not.toContain("Tool");
+});
+
+test("every task that names no tool is named", () => {
+  const labels = ["Boil", "Drain", "Toss", "Stir", "Chop"];
+  ask({
+    tasks: [
+      task("mash", "Bake", ["0", "20"], "17:45", "18:05", {
+        equipment: "Oven",
+      }),
+      ...labels.map((label) =>
+        task("salad", label, ["5", "0"], "17:45", "17:50", {
+          id: id("salad", label),
+        }),
+      ),
+    ],
+  });
+  for (const label of labels)
+    expect(equipment()).toHaveTextContent(label + " for Salad");
 });
 
 test("no recipe names a tool", () => {
@@ -1165,6 +1183,40 @@ test("a task without minutes", () => {
     "Not ready before 6:25 PMNo finish can be given, because Dress for Salad has no time.",
   );
   expect(rows()[2]).toMatch(/^No clock time \| Dress · Salad/);
+  expect(page).not.toHaveTextContent("Nothing is marked");
+  expect(saysAt("18:24", now)).toHaveTextContent(
+    "Nothing is marked as started, and it is later still if cooking did not begin at 5:50 PM.",
+  );
+});
+
+test("minutes that are known, and no place in the order", () => {
+  const tasks = RICE.map((each) => ({
+    ...each,
+    ...{ start_at: null, finish_at: null, reason: "incomplete_graph" as const },
+  }));
+  const over = { ...none, latest_start_at: at("17:50") };
+  const page = saysAt("17:00", supper({ ...over, tasks: [...tasks, CHOP] }));
+  expect(page).toHaveTextContent(
+    "Start by 5:50 PM at the latest to be ready by 6:30 PMStart earlier to be sure. No finish can be given, because the recipes do not fully say when Boil for Rice and Fluff for Rice can be done.",
+  );
+  expect(page).not.toHaveTextContent(/no time/);
+  const mixed = saysAt("17:00", supper({ ...over, tasks: [...tasks, DRESS] }));
+  expect(mixed).toHaveTextContent(
+    "because Dress for Salad has no time, and the recipes do not fully say when Boil for Rice and Fluff for Rice can be done.",
+  );
+});
+
+test("a dish without a diagram is named once", () => {
+  const salad = task("salad", "Salad", [null, null], null, null, {
+    ...{ kind: "recipe", reason: "not_worked_out" },
+  });
+  const now = supper({
+    ...{ ...none, mode: "start_now", ready_by_at: null },
+    earliest_finish_at: at("18:25"),
+    tasks: [...RICE, salad],
+  });
+  expect(saysAt("17:45", now)).toHaveTextContent("because Salad has no time.");
+  expect(rows()[2]).toMatch(/^No clock time \| Salad \|/);
 });
 
 test("a latest start that has passed", () => {
@@ -1273,12 +1325,12 @@ test("two tasks that needed hands at once", () => {
   const chop = { ...marked(CHOP, "17:46"), finish_at: at("17:56") };
   saysAt("17:47", supper({ tasks: [boil, chop, RICE[1]] }));
   expect(rows()[0]).toContain(
-    "Hands are needed twice. Chop for Salad needs them at the same time, until 5:50 PM.",
+    "Hands were needed twice. Chop for Salad needed them at the same time, until 5:50 PM.",
   );
   expect(rows()[1]).toContain(
-    "Boil for Rice needs them at the same time, until 5:50 PM.",
+    "Boil for Rice needed them at the same time, until 5:50 PM.",
   );
-  expect(rows()[2]).not.toContain("Hands are");
+  expect(rows()[2]).not.toContain("Hands");
 });
 
 // Two bakes of 20 minutes, both by 18:30.

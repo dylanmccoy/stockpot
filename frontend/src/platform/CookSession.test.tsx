@@ -2520,12 +2520,12 @@ test("planning again keeps the request", async () => {
     }),
     [SCHEDULE]: inTurn(
       moved(scheduled(3, 2)),
-      madeAt(4, { ...evening, finish_at: at("19:20"), late_minutes: "80" }),
+      madeAt(4, { ...evening, finish_at: at("19:20"), late_minutes: "50" }),
     ),
   });
   await planText("The time of this plan has passed");
   await user.click(button("Plan the rest again"));
-  await planText("1 hour 20 minutes late.");
+  await planText("50 minutes late.");
   expect(sent(calls, SCHEDULE)[1].body).toEqual({
     ...{ operation_id: expect.any(String), version: 3 },
     ...evening,
