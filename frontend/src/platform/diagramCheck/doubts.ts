@@ -155,11 +155,13 @@ export function doubtsOf(review: Review, blockers = review.blockers): Doubt[] {
         words: `${about}The step does not say ${typedAmount(amount)} for ${food}.`,
       });
     } else {
-      // Only a food that several uses share has to say how much goes where.
+      // Only a food that several uses share has to say how much goes where, and only if the recipe
+      // gives an amount of it. The server says which it is.
+      const unstated = message === "The recipe gives no amount for this use.";
       const uses = actions
         .flatMap((each) => each.inputs)
         .filter((each) => each.source_id === input?.source_id).length;
-      add(uses > 1 ? "share" : null, {
+      add(uses > 1 && !unstated ? "share" : null, {
         id: key,
         places,
         words: `${about}Nothing says how much ${food} goes in here.`,

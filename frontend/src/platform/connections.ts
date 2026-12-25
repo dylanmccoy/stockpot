@@ -105,6 +105,32 @@ export function amountText(doc: Document, input: EngineeringInput): string {
   return unit ? quantity + " " + unit : quantity;
 }
 
+/** A number or a measure, also a vague one, as in "dozen eggs", "a pinch of salt" and "flour 100g". */
+const STATES_AMOUNT =
+  /[\d¼½¾⅓⅔⅛⅜⅝⅞]|^an?\b|\b(?:of|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|half|quarter|dozen|couple|few|several|tsps?|teaspoons?|tbsps?|tablespoons?|cups?|grams?|kg|kilograms?|ml|millilit(?:er|re)s?|lit(?:er|re)s?|oz|ounces?|lbs?|pounds?|pints?|quarts?|gallons?|cloves?|cans?|box(?:es)?|slices?|pinch(?:es)?|handfuls?|blocks?|bags?|bulbs?|bunch(?:es)?|heads?|jars?|knobs?|packages?|packets?|sprigs?|stalks?|sticks?|bottles?|cartons?|dash(?:es)?|drops?|loaf|loaves|pieces?|sheets?|splash(?:es)?|strips?|drizzles?|dollops?|squeezes?)\b|\[unreadable\]/i;
+
+/**
+ * Whether steps can share this without saying how much each takes: a food that the recipe gives no
+ * amount of, such as "salt". The server decides on a save. In doubt this asks for an amount.
+ */
+function hasNoAmount(doc: Document, source: Source): boolean {
+  const line =
+    source.source === "ingredient" &&
+    doc.ingredients.find((each) => each.id === source.source_id);
+  if (!line || line.unresolved || STATES_AMOUNT.test(line.text)) return false;
+  if (doc.engineering?.totals.some((t) => t.ingredient_id === line.id))
+    return false;
+  const reading = line.interpretation;
+  if (!reading || reading.automatic) return true;
+  return (
+    !reading.needs_review &&
+    (!reading.source_text || reading.source_text === line.text) &&
+    reading.requirements.every(({ choices }) =>
+      choices.every(({ amount }) => amount.kind !== "measured"),
+    )
+  );
+}
+
 const uses = (doc: Document, source: Source) =>
   actionsOf(doc).flatMap((a) =>
     a.inputs
@@ -248,12 +274,13 @@ function allocationProblems(doc: Document, edit: ConnectionEdit): string[] {
   const found: string[] = [];
   const over = excess(after, input);
   if (over) found.push(over);
-  if (others.length && !measured(input))
+  const unstated = hasNoAmount(doc, input);
+  if (others.length && !measured(input) && !unstated)
     found.push(
       `${name} is already used by ${names(others)}. Give this connection an amount or make it the remainder.`,
     );
   const open = others.filter((u) => !measured(u.input));
-  if (open.length && measured(input))
+  if (open.length && measured(input) && !unstated)
     found.push(
       `${names(open)} uses ${name} without an amount. Give that connection an amount first.`,
     );

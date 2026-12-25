@@ -1,5 +1,6 @@
 """Revision-owned engineering actions and allocation validation."""
 from fractions import Fraction
+from functools import cache
 import re
 from typing import Literal
 
@@ -132,6 +133,39 @@ def check_total(total, line, convention):
             raise ValueError("Engineering total disagrees with ingredient amount or unit")
 
 
+def states_no_amount(line):
+    """Whether a line proves that the recipe gives no amount of it, as in "salt" or "olive oil, to taste".
+
+    Steps can share such a food without saying how much each takes. The parser reads many counted lines as
+    unspecified, such as "dozen eggs", so the words themselves must hold no number and no measure either.
+    """
+    from platform_app.amount_evidence import has_number
+    from platform_app.ingredient_parser import SAYS_AMOUNT, interpret, unreadable
+    text = line.get("text") or ""
+    reading = line.get("interpretation") or {}
+    if reading.get("automatic"):
+        reading = {}  # As in `check_total`.
+    if line.get("unresolved") or reading.get("needs_review") or reading.get("source_text") not in (None, text):
+        return False
+    if unreadable(text) or has_number(text) or SAYS_AMOUNT.search(text.casefold()) or _measures().search(text):
+        return False
+    if not reading.get("requirements"):
+        reading = interpret(text).model_dump()
+    needs = reading.get("requirements") or []
+    return bool(needs) and not reading.get("needs_review") and not any(
+        choice["amount"].get("kind", "measured") == "measured" or choice.get("package") or choice.get("additional")
+        or choice.get("equivalents") for need in needs for choice in need["choices"])
+
+
+@cache
+def _measures():
+    """Any word that measures or counts a food, and the "of" that may follow one, as in "pat of butter"."""
+    from platform_app.ingredient_parser import INFORMAL, LINE_COUNTED, LINE_UNITS, SHORT_COUNTED
+    # "Bay leaves" is the food itself.
+    words = {*LINE_UNITS, *LINE_COUNTED, *LINE_COUNTED.values(), *SHORT_COUNTED, *INFORMAL, "of"} - {"leaf", "leaves"}
+    return re.compile(rf"(?<!\w)(?:{'|'.join(sorted(map(re.escape, words), key=len, reverse=True))})(?:e?s)?(?!\w)", re.I)
+
+
 def validate_graph(graph, ingredients, steps, document=None):
     actions = graph["actions"]
     complete = graph["complete"]
@@ -244,6 +278,7 @@ def validate_graph(graph, ingredients, steps, document=None):
 
     for identity in ids:
         visit(identity)
+    own_lines = {line["id"]: line for line in (document or {}).get("ingredients", [])}
     for key, items in allocations.items():
         remainders = sum(bool(item.get("remainder")) for item in items)
         amounts = sum((Fraction(item["quantity"]) if item.get("quantity") is not None else
@@ -253,7 +288,8 @@ def validate_graph(graph, ingredients, steps, document=None):
             raise ValueError("Invalid allocation or excess quantity")
         if complete and key in totals and not remainders and all(i.get("quantity") is not None or i.get("fraction") is not None for i in items) and amounts != totals[key]:
             raise ValueError("Complete allocation must match its total or include a remainder")
-        if complete and len(items) > 1 and any(not i.get("remainder") and i.get("quantity") is None and i.get("fraction") is None for i in items):
+        if complete and len(items) > 1 and any(not i.get("remainder") and i.get("quantity") is None and i.get("fraction") is None for i in items) and not (
+                key[0] == "ingredient" and key not in totals and states_no_amount(own_lines.get(key[1], {}))):
             raise ValueError("Shared allocations require quantities or an explicit remainder")
         if complete and remainders and key not in totals:
             raise ValueError("A remainder requires a known total")

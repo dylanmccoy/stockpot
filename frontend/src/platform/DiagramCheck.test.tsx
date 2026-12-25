@@ -156,9 +156,10 @@ test("each doubt has its words and place", () => {
     ],
     ["s1", "Nothing says how much salt goes in here.", ""],
   ]);
-  // Salt in two steps is what the server refuses. Salt in one is not.
+  // The server refuses a food in two steps only if the recipe gives an amount of it. Salt has none.
   const unknown = "The amount for this use is unknown.";
-  const salted = (ids: string[]) =>
+  const unstated = "The recipe gives no amount for this use.";
+  const salted = (ids: string[], message = unknown) =>
     words(
       reviewOf({
         document: drawnBy(
@@ -173,7 +174,7 @@ test("each doubt has its words and place", () => {
           })),
         ),
         warnings: ids.map((id) =>
-          warn("allocation", `actions.${id}.inputs.1`, unknown),
+          warn("allocation", `actions.${id}.inputs.1`, message),
         ),
         blockers: [NEVER, SHARED],
       }),
@@ -186,6 +187,11 @@ test("each doubt has its words and place", () => {
     ["s1", "blocks"],
     ["s3", "blocks"],
     ["s2,s3", "fixable"],
+  ]);
+  expect(salted(["melt", "rest"], unstated)).toEqual([
+    ["s2,s3", "fixable"],
+    ["s1", ""],
+    ["s3", ""],
   ]);
   const later = ACTIONS.map((action) =>
     action.id === "melt" ? { ...action, prerequisites: ["rest"] } : action,
