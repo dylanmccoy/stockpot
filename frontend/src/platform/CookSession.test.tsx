@@ -2471,8 +2471,9 @@ test("the schedule is found once", async () => {
   expect(scroll).toHaveBeenCalledTimes(1);
   unmount();
   // Someone who pressed something meanwhile stays where they are.
-  let answer!: (reply: object) => void;
-  serve({ [READ]: () => new Promise((resolve) => (answer = resolve)) });
+  let answer!: () => void;
+  const answered = new Promise<void>((resolve) => (answer = resolve));
+  serve({ [READ]: () => answered.then(() => session()) });
   const props = { ...{ onOpenRecipe: vi.fn(), onList: vi.fn() }, onMissing };
   renderPanel(
     <Around address="/cooking/k#schedule">
@@ -2480,7 +2481,7 @@ test("the schedule is found once", async () => {
     </Around>,
   );
   fireEvent.pointerDown(document.body);
-  await act(async () => answer(session()));
+  act(answer);
   await screen.findByText(/^Started /);
   expect(title()).not.toHaveFocus();
   expect(scroll).toHaveBeenCalledTimes(1);
@@ -2629,4 +2630,37 @@ test("offline", async () => {
   expect(plan()).toHaveTextContent("Boil");
   expect(calls.filter(({ method }) => method !== "GET")).toEqual([]);
   online.mockRestore();
+});
+
+test("each state of the schedule", async () => {
+  setClock("12:00");
+  // Loading, before the cook is known.
+  let answer: () => unknown = () => new Promise(() => {});
+  serve({ [READ]: () => answer() });
+  const props = { ...{ onOpenRecipe: vi.fn(), onList: vi.fn() }, onMissing };
+  const { unmount } = renderPanel(
+    <Around>
+      <CookSession id="k" {...props} onEnded={vi.fn()} onClose={vi.fn()} />
+    </Around>,
+  );
+  expect(screen.getByText(/^Loading/)).toBeVisible();
+  expect(screen.queryByRole("region", { name: "Finish together" })).toBeNull();
+  unmount();
+  // Empty, and then a failed read of a cook that is on screen.
+  answer = () => session();
+  await open({ [READ]: () => answer() });
+  expect(plan()).toHaveTextContent("Plan the times");
+  expect(button("Save plan")).toBeVisible();
+  answer = lost;
+  goesOn();
+  await planText("The server gave no answer, so what you see here may be old.");
+  answer = () =>
+    session({ version: 2, schedule: planned(2, { tasks: [boil()] }) });
+  goesOn();
+  await planText("Start at 12:00 PM to be ready at 12:05 PM");
+  expect(plan()).not.toHaveTextContent("may be old");
+  answer = lost;
+  goesOn();
+  await planText("The server gave no answer, so this plan may be old.");
+  expect(plan()).toHaveTextContent("Boil");
 });

@@ -149,7 +149,10 @@ const byKeyboard = async ({ page }: PlaywrightTestArgs) => {
   await register(page);
   await cook(page, [...four, salad]);
   await open(page, "Potatoes");
-  await plan(page).getByText("Plan the times").focus();
+  await plan(page)
+    .locator("summary")
+    .filter({ hasText: "Plan the times" })
+    .focus();
   await page.keyboard.press("Tab");
   await expect(page.getByLabel("Start now")).toBeFocused();
   await page.keyboard.press("ArrowDown");
@@ -193,6 +196,7 @@ test("signing out leaves no schedule behind", async ({ page }) => {
   await open(page, "Secret stew");
   await button(page, "Save plan").click();
   await expect(page.getByText("The plan is saved.")).toBeVisible();
+  await plan(page).getByText("Change the plan").click();
   await page.getByLabel(/Plating time/).fill("44");
   await signOut(page);
   await expect(page.getByLabel("Username")).toBeVisible();

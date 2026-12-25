@@ -87,18 +87,23 @@ function Guided({
   planned: boolean;
 }) {
   const { run, busy, error, setError } = usePanelRequest();
+  // It shows what was pressed at once, and goes back if that was not saved.
+  const [wanted, setWanted] = useState<boolean | null>(null);
   useEffect(() => {
     setError("");
   }, [guided, setError]);
+  const turn = () =>
+    void run(async () => {
+      setWanted(!guided);
+      try {
+        await cook.setGuidance(guided ? "self_paced" : "guided");
+      } finally {
+        setWanted(null);
+      }
+    });
   return (
     <div className="grid justify-items-start gap-1">
-      <Checkbox
-        checked={guided}
-        aria-busy={busy}
-        onChange={() =>
-          void run(() => cook.setGuidance(guided ? "self_paced" : "guided"))
-        }
-      >
+      <Checkbox checked={wanted ?? guided} aria-busy={busy} onChange={turn}>
         Guided cooking
       </Checkbox>
       <p>

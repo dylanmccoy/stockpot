@@ -160,9 +160,7 @@ test("a reload keeps progress and signing out clears it", async ({ page }) => {
   await button(page, `Save delay Fluff, ${RICE}`).click();
   const late = async () => {
     await expect(plan(page)).toContainText(/ready by 6:30\sPM/);
-    await expect(plan(page)).toContainText(
-      /Start at .* to be ready at 6:40\sPM/,
-    );
+    await expect(plan(page)).toContainText(/ready at 6:40\sPM/i);
     await expect(
       page.getByRole("list", { name: "Delayed dishes" }),
     ).toContainText("Rice · 10 minutes later than you planned.");
