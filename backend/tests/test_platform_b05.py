@@ -4,6 +4,7 @@ Driven over HTTP and through `Worker.tick` with the fake loopback queue and a fa
 """
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
+import copy
 import json
 from pathlib import Path
 import time
@@ -14,6 +15,7 @@ from sqlalchemy.exc import DBAPIError, IntegrityError
 
 from platform_app import conversion, conversion_generate, conversion_suggestions, import_links, owned_jobs, queue_client
 from platform_app.database import write_transaction
+from platform_app.engineering import Action, Input, Output
 from platform_app.queue_client import Provider
 from platform_app.worker_ticks import Worker
 from platform_deploy import app as deployed
@@ -620,36 +622,72 @@ def test_what_counts_as_a_doubt(bench):
     assert "yield" in {warning["kind"] for warning in review["warnings"]} and review["doubt_count"] == 0
 
 
-def test_an_invented_claim_is_never_accepted_in_one_press(bench):
-    """Nothing in a step proves how much it makes, and a temperature has to stand there in the same words."""
-    recipe = bench.imported("Baked sauce", page("Baked sauce", [*STEPS[:2], "Bake at 180°C for 5 minutes."]))
+def test_an_answer_keeps_only_what_its_step_can_prove(bench):
+    """Links, names, ingredient amounts and a time that the step states. Each other field is a claim, a new one too."""
+    source = bench.draft(bench.imported("Baked sauce", page("Baked sauce", [*STEPS, "Bake at 180°C."])))["source"]
+    plain = e03a3.graph({"source": {**source, "steps": source["steps"][:3]}})
+    stir, rest = plain["engineering"]["actions"][1:3]
+    stir["outputs"] = [{"id": "sauce", "label": "Sauce"}]
+    rest["inputs"] = [{"source": "output", "source_id": "sauce"}]
+    rest["passive_minutes"] = "5"
+    bake = {"id": "bake", "step_id": source["steps"][3]["id"], "label": "Bake", "prerequisites": ["rest"]}
+    rest["id"] = "rest"
+    plain["engineering"]["actions"].append(bake)
+
+    claimed = copy.deepcopy(plain)
+    melt, stir, rest, bake = claimed["engineering"]["actions"]
+    claimed["engineering"]["complete"] = True
+    # "180°C" stands in the step, and still "medium onion" is no medium heat: no wording is searched for one.
+    bake.update(temperature="180°C", equipment="Oven", cue="Until brown", optional=True)
+    melt["inputs"][0].update(scale_mode="custom", custom_factor="3", reference="B")
+    stir["inputs"][0].update(scale_mode="fixed", reference="B")
+    stir["outputs"][0].update(quantity="500", unit="g", reference="S")
+    rest["inputs"][0].update(fraction="1/2", scale_mode="fixed", reference="S")
+
+    def checked(answer):
+        return conversion_generate.check(source, "review", json.dumps(answer))["engineering"]
+
+    kept = checked(plain)
+    assert checked(claimed) == kept
+    assert kept["totals"] == plain["engineering"]["totals"]
+    assert [action["label"] for action in kept["actions"]] == ["Melt", "Stir", "Rest", "Bake"]
+    assert [(share.get("quantity"), share.get("remainder")) for action in kept["actions"][:2] for share in action["inputs"]] == [
+        ("60", False), (None, True)]
+    assert kept["actions"][2]["passive_minutes"] == "5"
+    assert kept["actions"][2]["inputs"][0]["source_id"] == kept["actions"][1]["outputs"][0]["id"]
+    assert kept["actions"][3]["prerequisites"] == [kept["actions"][2]["id"]]
+    # A field that is added to the model needs an answer here: is it proved, or left out?
+    assert set(Action.model_fields) == {
+        "id", "step_id", "label", "prerequisites", "inputs", "outputs", "active_minutes", "passive_minutes",
+        "equipment", "temperature", "cue", "optional"}
+    assert set(Input.model_fields) == {
+        "source", "source_id", "quantity", "fraction", "remainder", "scale_mode", "custom_factor", "reference"}
+    assert set(Output.model_fields) == {"id", "label", "quantity", "unit", "reference"}
+
+
+@pytest.mark.parametrize("claim,scale,planned", [
+    ({"scale_mode": "custom", "custom_factor": "3"}, "1", "100"), ({"scale_mode": "fixed"}, "2", "200")])
+def test_an_invented_scaling_never_reaches_a_plan(bench, claim, scale, planned):
+    recipe = bench.imported(body=page(steps=["Melt 100 g butter."]))
+    [line], [step] = recipe["document"]["ingredients"], recipe["document"]["steps"]
     draft = bench.draft(recipe)
-    answer = e03a3.graph(draft)
-    melt, stir, bake = answer["engineering"]["actions"]
-    melt["temperature"], bake["temperature"] = "80°C", "180°C"
-    stir["outputs"] = [{"id": "sauce", "label": "Sauce", "quantity": "500", "unit": "g"}]
-    bake["inputs"] = [{"source": "output", "source_id": "sauce", "fraction": "1"}]
     bench.submit()
-    bench.answer(answer)
-    [listed] = bench.listed(recipe)
-    assert (listed["answer_ready"], listed["doubt_count"]) == (True, 0)
+    bench.answer({"decision": "graph", "engineering": {
+        "totals": [{"ingredient_id": line["id"], "quantity": "100", "unit": "g"}],
+        "actions": [{"id": "melt", "step_id": step["id"], "label": "Melt", "inputs": [
+            {"source": "ingredient", "source_id": line["id"], "quantity": "100", **claim}],
+            "outputs": [{"id": "melted", "label": "Melted butter", "quantity": "500", "unit": "g"}]}]}})
+    assert bench.listed(recipe)[0]["doubt_count"] == 0
     saved = bench.accept(bench.view(draft))
     assert saved.status_code == 200, saved.text
-    actions = bench.latest(recipe["id"])["document"]["engineering"]["actions"]
-    [output], [share] = actions[1]["outputs"], actions[2]["inputs"]
-    assert (output["label"], output.get("quantity"), output.get("unit")) == ("Sauce", None, None)
-    assert (share["source_id"], share.get("quantity"), share.get("fraction")) == (output["id"], None, None)
-    assert [action.get("temperature") for action in actions] == [None, None, "180°C"]
-
-
-@pytest.mark.parametrize("temperature,step,kept", [
-    ("180°C", "Bake at 180°C.", True), ("180°c", "Bake at  180°C.", True), ("medium heat", "Fry over medium heat.", True),
-    ("80°C", "Bake at 180°C.", False), ("350°F", "Bake at 180°C.", False), ("medium", "Fry until done.", False),
-    ("18", "Bake at 180°C.", False)])
-def test_a_temperature_is_kept_only_in_the_words_of_its_step(temperature, step, kept):
-    graph = {"actions": [{"step_id": "s", "temperature": temperature, "inputs": [], "outputs": []}]}
-    conversion_generate._clear_unproved(graph, {"s": step})
-    assert graph["actions"][0]["temperature"] == (temperature if kept else None)
+    recipe = bench.latest(recipe["id"])
+    [output] = recipe["document"]["engineering"]["actions"][0]["outputs"]
+    assert (output["label"], output.get("quantity")) == ("Melted butter", None)
+    preview = bench.alice.post(f"/api/recipes/{recipe['id']}/cooking-plan/preview", json={
+        "base_revision": recipe["revision_id"], "version": 0, "scale": scale, "selections": {}, "checked": [],
+        "component_choices": []})
+    assert preview.status_code == 200, preview.text
+    assert [need["amount"]["value"] for need in preview.json()["requirements"]] == [planned]
 
 
 def test_whether_a_model_can_make_one(bench):

@@ -284,18 +284,22 @@ def _clear_unstated_times(graph, steps):
                 action[name] = None
 
 
-def _clear_unproved(graph, steps):
-    """Nothing in a step proves how much it makes, so a result has no amount and neither has a share of it. A
-    temperature stays only where the step has the same words."""
-    for action in graph["actions"]:
-        for output in action["outputs"]:
-            output["quantity"] = output["unit"] = None
-        for item in action["inputs"]:
-            if item["source"] == "output":
-                item["quantity"], item["fraction"], item["remainder"] = None, None, False
-        said, step = (" ".join((text or "").split()) for text in (action["temperature"], steps[action["step_id"]]))
-        if not said or not re.search(rf"(?<![\w.,/-]){re.escape(said)}(?!\w)", step, re.I):
-            action["temperature"] = None
+def _only_proved(graph):
+    """The links and names of an answer, with the amounts and times that something later proves or refuses.
+
+    Everything else is a claim that no step proves, so it is left out. So is any field that is added later.
+    """
+    def only(item, *names):
+        return {name: item[name] for name in names}
+
+    return {"complete": False, "totals": graph["totals"], "actions": [{
+        **only(action, "id", "step_id", "label", "prerequisites", "active_minutes", "passive_minutes"),
+        # Nothing proves how much an action makes, so a share of a result has no amount either.
+        "inputs": [only(item, "source", "source_id", *(
+            ("quantity", "fraction", "remainder") if item["source"] == "ingredient" else ()))
+            for item in action["inputs"]],
+        "outputs": [only(output, "id", "label") for output in action["outputs"]],
+    } for action in graph["actions"]]}
 
 
 def _assign_ids(graph, review_id):
@@ -362,13 +366,8 @@ def check(source, review_id, answer):
         raise owner_work.Invalid("The answer holds no action. Answer unknown instead.")
     _check_ids(graph, source)
     _assign_ids(graph, review_id)
-    graph["complete"] = False
-    for action in graph["actions"]:
-        for item in [*action["inputs"], *action["outputs"]]:
-            item["reference"] = None
-    steps = {line["id"]: line["text"] for line in source["steps"]}
-    _clear_unstated_times(graph, steps)
-    _clear_unproved(graph, steps)
+    graph = _only_proved(graph)
+    _clear_unstated_times(graph, {line["id"]: line["text"] for line in source["steps"]})
     try:
         document = conversion._proposal(Document.model_validate({**source, "engineering": graph}), source)
     except HTTPException as error:
