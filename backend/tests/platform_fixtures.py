@@ -13,11 +13,20 @@ from fastapi.testclient import TestClient
 import pytest
 from sqlalchemy import event
 
-from platform_app import automatic_foods
+from platform_app import accounts, automatic_foods, conversion_generate, conversion_jobs, food_resolution, recognition, recognition_jobs
 from platform_app.backup import create_platform_backup, stage_restore
 from platform_app.ingredient_models import Interpretation
 from platform_app.main import create_app
 from tests.fake_queue import FakeQueue
+
+# These modules queue work at `time.time()`. The `clock` fixture gives them the clock of the test.
+QUEUEING = (conversion_generate, conversion_jobs, food_resolution, recognition, recognition_jobs)
+
+# The first use of a session on a new UTC day changes its row, so a test that compares the whole database
+# before and after would fail at midnight. The day in which the tests started lasts an hour longer here.
+STARTED = int(time.time())
+_session_end = accounts._session_end
+accounts._session_end = lambda now: _session_end(STARTED if 0 <= now - STARTED < 3600 else now)
 
 
 class Platform:
@@ -221,9 +230,23 @@ def queue():
         yield fake
 
 
+class _TimeOf:
+    """The `time` module with another clock."""
+
+    def __init__(self, clock):
+        self.time = clock
+
+    def __getattr__(self, name):
+        return getattr(time, name)
+
+
 @pytest.fixture
-def clock():
-    return Clock()
+def clock(monkeypatch):
+    """The only clock of a worker test. Work that a route queues is due at once, however long the setup took."""
+    clock = Clock()
+    for module in QUEUEING:
+        monkeypatch.setattr(module, "time", _TimeOf(clock))
+    return clock
 
 
 def meal(client, dishes, operation="meal", name="Steak dinner", multiplier="2"):

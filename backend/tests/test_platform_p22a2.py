@@ -11,7 +11,6 @@ import sqlite3
 import subprocess
 import sys
 from threading import Event, Thread
-import time
 
 import pytest
 from sqlalchemy import text
@@ -159,7 +158,6 @@ class Bench:
 
 @pytest.fixture
 def bench(tmp_path, queue, clock, unread_lines):
-    clock.value = time.time()  # Routes queue work with the real time.
     with fixtures.installation(tmp_path / "platform.sqlite", inference=Provider(queue.url)) as platform:
         yield Bench(platform, queue, clock)
 
@@ -641,7 +639,6 @@ def test_first_reading_is_shown(bench):
 
 
 def test_manual_choice_without_provider(tmp_path, queue, clock, unread_lines):
-    clock.value = time.time()
     for number, (provider, reason) in enumerate((
             (None, "Local AI is not configured"),
             (Provider(queue.url, verification="disabled"), "Local AI checks are disabled"),

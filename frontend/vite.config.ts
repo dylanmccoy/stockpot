@@ -28,6 +28,8 @@ export default defineConfig({
     maxWorkers: Math.min(8, Math.max(1, availableParallelism() - 1)),
     minWorkers: 1,
     globals: true,
+    // The default of 5 s fails long forms on a busy runner. `findBy` and `waitFor` keep their second.
+    testTimeout: 15_000,
     setupFiles: ["./src/setupTests.ts"],
     // Styles are left out, except for the test that reads them as text.
     css: { include: /\.css\?raw$/ },
