@@ -281,7 +281,7 @@ test("a cook from the saved plan", async ({ page }) => {
   await expect(section).toBeFocused();
   await saveChoices(section);
   await cook(page).click();
-  await page.getByRole("link", { name: "Checks and schedule" }).click();
+  await page.getByRole("link", { name: "Checks and timers" }).click();
   await expect(page).toHaveURL(/\/cooking\//);
   await expect(bar(page)).toContainText("Cooking Boiled water");
   expect(await cooks(page)).toHaveLength(1);

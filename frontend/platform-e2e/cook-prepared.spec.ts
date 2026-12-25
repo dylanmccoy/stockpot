@@ -92,7 +92,7 @@ test("a recorded cook takes its prepared sauce out of stock", async ({
   await saveChoices(section, pressEnter);
 
   await pressEnter(page.getByRole("button", { name: "Cook", exact: true }));
-  await pressEnter(page.getByRole("link", { name: "Checks and schedule" }));
+  await pressEnter(page.getByRole("link", { name: "Checks and timers" }));
   await pressEnter(page.getByRole("link", { name: "Finish", exact: true }));
   await pressEnter(
     page.locator("summary").filter({ hasText: "1 amount leaves stock" }),

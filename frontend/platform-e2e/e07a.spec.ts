@@ -177,7 +177,7 @@ onEachDevice(() => {
       path: `shots/e07a/choices-touch-${page.viewportSize()!.width}.png`,
     });
     await page.getByRole("button", { name: "Cook", exact: true }).tap();
-    await page.getByRole("link", { name: "Checks and schedule" }).tap();
+    await page.getByRole("link", { name: "Checks and timers" }).tap();
     await expect(
       page.getByRole("heading", { name: "Cooking Mash" }),
     ).toBeVisible();

@@ -131,7 +131,7 @@ for (const [screen, viewport] of Object.entries(SCREENS))
 
       await saveChoices(await openChoices(page, pressEnter), pressEnter);
       await pressEnter(page.getByRole("button", { name: "Cook", exact: true }));
-      await pressEnter(page.getByRole("link", { name: "Checks and schedule" }));
+      await pressEnter(page.getByRole("link", { name: "Checks and timers" }));
       const pinned = page.getByRole("checkbox", {
         name: "Step 1 of Dish 1: Stew: Bake for an hour.",
       });

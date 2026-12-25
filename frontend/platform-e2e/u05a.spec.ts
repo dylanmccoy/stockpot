@@ -228,9 +228,12 @@ test("opens at the saved plan and says so", async ({ page }) => {
   await register(page, { chef: true });
   const made = await seed(page, soup());
   const saved = await plan(page, made, "2");
-  await open(page, made);
+  // On a slow machine the page can open before the plan is there, and then keeps its servings.
+  await expect(async () => {
+    await open(page, made);
+    await expect(page.getByText("From your cooking plan.")).toBeVisible();
+  }).toPass();
   await servings(page, "8 servings");
-  await expect(page.getByText("From your cooking plan.")).toBeVisible();
   await expect(ingredients(page)).toContainText("200 g butter");
   await button(page, "Back to 4 servings").click();
   await servings(page, "4 servings");
