@@ -188,7 +188,11 @@ test.each<[string, Parameters<typeof changedWords>]>([
     ["Beans", { ...none, needs_count: true }, [], { undo: true }],
   ],
   [
-    "The count of Beans was taken back.",
+    "Beans needs a count again, cooked.",
+    ["Beans", { ...none, needs_count: true }, [balance("5")], { undo: true }],
+  ],
+  [
+    "The change to Beans was taken back.",
     ["Beans", none, [], { undo: true, first: true }],
   ],
 ])("a message says “%s”", (words, change) => {

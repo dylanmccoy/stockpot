@@ -98,7 +98,7 @@ export function lookOf({
 
 /**
  * What a message says once a balance is confirmed. A food is only out if none of its `others` can
- * have something. `first` is for a count that nothing was known before.
+ * have something. `first` is for an undo after which nothing is recorded.
  */
 export function changedWords(
   name: string,
@@ -109,16 +109,17 @@ export function changedWords(
   others: Balance[],
   { undo = false, first = false } = {},
 ) {
-  if (undo && now.needs_count) return `${name} needs a count again.`;
-  if (undo && first) return `The count of ${name} was taken back.`;
-  const says = (words: string) =>
-    undo ? `${name} is back to ${words}.` : `${name} is ${words} now.`;
-  if (now.value !== "0") return says(balanceWords(now));
-  if (others.every(({ value, stale }) => value === "0" && !stale))
-    return says(LEVELS.out);
+  if (undo && first) return `The change to ${name} was taken back.`;
+  const onlyThis = others.every(({ value, stale }) => value === "0" && !stale);
   const which =
     [now.state, now.basis && `(${now.basis})`].filter(Boolean).join(" ") ||
     "in " + unitName(now.unit);
+  if (undo && now.needs_count)
+    return `${name} needs a count again${onlyThis ? "" : ", " + which}.`;
+  const says = (words: string) =>
+    undo ? `${name} is back to ${words}.` : `${name} is ${words} now.`;
+  if (now.value !== "0") return says(balanceWords(now));
+  if (onlyThis) return says(LEVELS.out);
   return undo ? says("none left " + which) : `${name}: none left ${which}.`;
 }
 

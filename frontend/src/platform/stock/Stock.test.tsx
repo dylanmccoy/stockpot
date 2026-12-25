@@ -215,7 +215,7 @@ test("Undo of a first count does not say that nothing is left", async () => {
   await screen.findByText("Lemon is 3 now.");
   await user.click(button("Undo"));
   expect(
-    await screen.findByText("The count of Lemon was taken back."),
+    await screen.findByText("The change to Lemon was taken back."),
   ).toBeVisible();
 });
 
