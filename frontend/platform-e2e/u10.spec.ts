@@ -330,7 +330,7 @@ test("finished, dropped and undone elsewhere", async ({ browser, page }) => {
   await expect(panel(other)).toHaveCount(0);
   await expect(bar(other)).toHaveCount(0);
   await undo();
-  await atStep(other, 5);
+  await atStep(other, 4);
   await expect(bar(other)).not.toContainText("Rice");
   await expect(other.getByText(/finished elsewhere/)).toHaveCount(0);
   const [{ id, version }] = await cooks(page);
