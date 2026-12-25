@@ -115,6 +115,7 @@ export function useLineAmounts({
         ),
       );
       if (mine !== turn.current || answers.flat().includes(null)) return;
+      const convention = answers[0]?.[0]?.convention;
       const amounts = needs.flatMap((need, n) => {
         const ways = answers[scales.indexOf(factors[n])].map((shown) =>
           (shown!.lines[line.id!] ?? []).filter(
@@ -130,7 +131,17 @@ export function useLineAmounts({
             ...{ id: metric.id, food: metric.food, or: i > 0 },
             optional: metric.optional,
             texts: [
-              ...new Set(both.map((v) => sayAmount(v.text, v.estimated))),
+              ...new Set(
+                both.map((v) => {
+                  const words = sayAmount(v.text, v.estimated);
+                  // The recipe's own cups are of another size.
+                  return convention !== "us_customary" &&
+                    v !== metric &&
+                    /(cup|tbsp|tsp|fl oz|pint|quart|gallon)s?$/.test(words)
+                    ? words + " (US)"
+                    : words;
+                }),
+              ),
             ],
             additional: metric.additional.map(
               (more) =>

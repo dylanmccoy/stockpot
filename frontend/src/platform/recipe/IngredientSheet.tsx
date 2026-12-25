@@ -18,20 +18,31 @@ import { Later } from "./line/Later";
 import { LineAmounts } from "./line/LineAmounts";
 import { Part } from "./line/Part";
 import { useLineAmounts } from "./line/useLineAmounts";
-import { useLineFood, type LineFoodState } from "./line/useLineFood";
+import {
+  useLineFood,
+  type LineChoice,
+  type LineFoodState,
+} from "./line/useLineFood";
 import { readBefore } from "./readLine";
 import { servingsText } from "./servings";
 
-/** What the server made of a line, in plain words. Nothing when it read all of it. */
-function howRead(line: Line) {
+/**
+ * What the server made of a line, in plain words. Nothing when it read all of it. A line without a
+ * saved reading was read only now, for `choices`, or not at all.
+ */
+function howRead(line: Line, choices: LineChoice[] | undefined) {
   const { interpretation: read, unresolved } = line;
   if (readBefore(line))
     return "This line changed after it was read, so its amounts may be wrong. Check it in the editor.";
+  const known = !!read?.requirements.length;
+  if (!known && !choices) return "";
   // Such as a line that someone left open when they checked an import.
-  if (unresolved && read?.requirements.length)
+  if (unresolved && (known || choices?.length))
     return "Nobody was sure about this line, so it is not counted anywhere. If it is right, choose its food here or say so in the editor.";
-  if (!read?.requirements.length)
-    return "Nobody could read an amount and a food in this line, so it is not counted anywhere.";
+  if (!known)
+    return choices?.length
+      ? "This line has no food yet, so it is not counted anywhere."
+      : "Nobody could read an amount and a food in this line, so it is not counted anywhere.";
   if (read.unresolved.length)
     return `A part of this line is not counted: ${read.unresolved
       .map((words) => `“${words}”`)
@@ -117,7 +128,7 @@ function AboutLine({
   const { found, failed } = foods;
   const archived = !!recipe.archived;
   const fixed = reading || archived;
-  const problem = howRead(line);
+  const problem = howRead(line, found?.choices);
   const edit = () => onEdit(recipe.document.ingredients.indexOf(line));
   if (gone)
     return (

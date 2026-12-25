@@ -27,7 +27,7 @@ test("regional display and scaling preserve the saved recipe", async ({
   await pressEnter(page.getByRole("button", { name: "Save recipe" }));
   await expect(page.getByText("Revision 1")).toBeVisible();
   const sheet = await openLine(page, "1 cup milk", pressEnter);
-  await expect(sheet.getByText("1 cup · 250 ml")).toBeVisible();
+  await expect(sheet.getByText("about 1.06 cups (US) · 250 ml")).toBeVisible();
   await pressEnter(sheet.getByRole("button", { name: "Close" }));
   await openUnits(page, pressEnter);
   await page.getByLabel("Display units").selectOption("metric");

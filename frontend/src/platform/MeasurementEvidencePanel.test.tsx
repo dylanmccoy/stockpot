@@ -219,7 +219,7 @@ test("editing a failed submission uses a new operation ID and preserves fields o
     await user.type(input, value);
     await user.click(button);
     await waitFor(() =>
-      expect(screen.getAllByRole("alert").at(-1)).toHaveTextContent(
+      expect(screen.getAllByRole("alert").slice(-1)[0]).toHaveTextContent(
         "Idempotency key was used for different input",
       ),
     );

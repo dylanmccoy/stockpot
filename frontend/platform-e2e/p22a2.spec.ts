@@ -51,7 +51,9 @@ const RANKED = /^The local AI ranked these foods/;
 const rank = (sheet: Locator, line = LINE) =>
   sheet.getByRole("button", { name: "Rank with local AI: " + line });
 const food = (sheet: Locator, name: string, line = LINE) =>
-  sheet.getByRole("button", { name: `Choose ${name} (fresh) for ${line}` });
+  sheet.getByRole("button", {
+    name: new RegExp(`^Choose ${name}( \\(fresh\\))? for ${line}$`),
+  });
 /** The food that the line has, once the server confirmed it. */
 const saved = (sheet: Locator, name: string) =>
   sheet.getByRole("link", { name, exact: true });

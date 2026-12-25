@@ -652,7 +652,7 @@ test("told in words, after the server confirmed", async () => {
     recipeWith("v1", unread),
   );
   expect(
-    screen.getByText(/^Nobody could read an amount and a food/),
+    await screen.findByText(/^Nobody could read an amount and a food/),
   ).toBeVisible();
   expect(screen.getByText(/^Other units come with its food/)).toBeVisible();
   await user.click(await button("Review ingredient"));

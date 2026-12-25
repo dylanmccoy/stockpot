@@ -40,7 +40,7 @@ const latest = (page: Page, { id }: Seeded) =>
 const button = (part: Page | Locator, name: string | RegExp) =>
   part.getByRole("button", { name });
 const food = (sheet: Locator, name: string, text = ONION) =>
-  button(sheet, `Choose ${name} (fresh) for ${text}`);
+  button(sheet, new RegExp(`^Choose ${name}( \\(fresh\\))? for ${text}$`));
 const chosen = (sheet: Locator, name: string) =>
   sheet.getByRole("link", { name, exact: true });
 const strip = (page: Page) =>
@@ -246,11 +246,13 @@ test("a ranking stays and saves nothing", async ({ page }) => {
 });
 
 test("kitchen view and an archived recipe", async ({ page }) => {
-  const made = await start(page);
+  const made = await start(page, soup(ONION, "1 cup milk"));
   await fromMenu(page, "Kitchen view");
-  let sheet = await openLine(page, ONION);
+  let sheet = await openLine(page, "1 cup milk");
+  await expect(sheet.getByText("1 cup · about 237 ml")).toBeVisible();
+  await button(sheet, "Close").click();
+  sheet = await openLine(page, ONION);
   const saves = /^(Choose|Change|Save|Undo|Rank|Search|Review)/;
-  await expect(sheet.getByText("200 g · about 7.05 oz")).toBeVisible();
   await expect(sheet.getByText("No food is chosen yet.")).toBeVisible();
   await expect(button(sheet, saves)).toHaveCount(0);
   await button(sheet, "Close").click();
@@ -262,13 +264,19 @@ test("kitchen view and an archived recipe", async ({ page }) => {
   await recipeLoaded(page);
   sheet = await openLine(page, ONION);
   await expect(sheet.getByText(/^Unarchive the recipe first/)).toBeVisible();
-  await expect(sheet.getByText("200 g · about 7.05 oz")).toBeVisible();
   await expect(button(sheet, "Review ingredient")).toBeDisabled();
   await expect(button(sheet, /^(Choose|Change|Rank|Search)/)).toHaveCount(0);
 });
 
 test("units for the servings on the page", async ({ page }) => {
   await start(page, soup(ONION, "1 cup milk", "2 eggs"));
+  const onion = await openLine(page, ONION);
+  await expect(
+    onion.getByText(/^Other units come with its food/),
+  ).toBeVisible();
+  await food(onion, "Yellow onion").click();
+  await expect(onion.getByText("200 g · about 7.05 oz")).toBeVisible();
+  await button(onion, "Close").click();
   for (let press = 0; press < 4; press++)
     await button(page, "More servings").click();
   await expect(page.getByText("8 servings").first()).toBeVisible();
@@ -430,6 +438,7 @@ const STATES = {
     await deeper(sheet, /More$/).click();
     await expect(sheet.getByLabel("Trust estimated deductions")).toBeVisible();
     await expect(button(sheet, /^Review with local AI/)).toBeVisible();
+    await deeper(sheet, /More$/).evaluate((node) => node.scrollIntoView());
   },
   "5-whole-recipe": async (page: Page) => {
     await fromMenu(page, "Units and measurements");
