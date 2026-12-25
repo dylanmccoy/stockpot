@@ -7,8 +7,9 @@ import { tabToken } from "../signIn";
  *
  * A request can end after its page was left, when another visit shows the same thing. So `change`
  * starts from what is kept and not from what is on screen, and `refresh` shows what is kept. An
- * edit of something saved has a version to compare, so that one uses `useRecoverableDraft`. Only
- * Stock keeps edits here, because it has some for several foods at once. It compares their versions.
+ * edit of something saved has a version to compare, so that one uses `useRecoverableDraft`. Two keep
+ * edits here and compare the version themselves: Stock, which has some for several foods at once, and
+ * the drawing of a recipe, which is replaced whole and has nothing to merge.
  */
 export function useKept<T>(scope: string, empty: T) {
   const owner = useRef(tabToken()).current;
