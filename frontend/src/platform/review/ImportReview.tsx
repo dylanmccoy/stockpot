@@ -1,7 +1,8 @@
-import { useRef, useState } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import type { Reply } from "../api";
 import { DishDrawing } from "../dish/DishDrawing";
+import { isImage } from "../images/image";
 import { useMode } from "../mode";
 import { useGo } from "../pages/address";
 import { useOnline, useVisible } from "../pages/useOnline";
@@ -24,6 +25,7 @@ import {
   fromOriginal,
   lineOf,
   openLine,
+  takenFrom,
   type Box,
   type Field,
   type Import,
@@ -31,7 +33,7 @@ import {
 import { Earlier } from "./Earlier";
 import { ImportTools } from "./ImportTools";
 import { boxId, EditedLines, PlainLines } from "./Lines";
-import { Original } from "./Original";
+import { Original, Texts } from "./Original";
 import { Reject } from "./Reject";
 import { SamePage } from "./SamePage";
 import { useReview, type Review } from "./useReview";
@@ -77,7 +79,8 @@ function useServerCheck(
     return running.current;
   };
   usePoll({
-    watch: dev || closed || paused ? null : newest.id,
+    // An image has no such check.
+    watch: dev || closed || paused || isImage(newest) ? null : newest.id,
     now: true,
     ask: () => read<Reply<"ImportCheck">>(`/imports/${newest.id}/check`),
     show: ({ check }) => hear(check),
@@ -145,8 +148,28 @@ function OpenOnes({ review }: { review: Review }) {
   );
 }
 
-/** One import: as the recipe it will be, with each thing to check at its place, or as it ended. */
-export function ImportReview({ item }: { item: Import }) {
+/** What an image has in place of the parts that only an import has. */
+export type ImageParts = {
+  /** The whole image and where it is from. */
+  whole: ReactNode;
+  /** What stands above the recipe. */
+  above: (review: Review) => ReactNode;
+  onChangeText: () => void;
+  reject: (review: Review) => ReactNode;
+  tools: (review: Review) => ReactNode;
+};
+
+/**
+ * One import, or the text of an image: as the recipe it will be, with each thing to check at its
+ * place, or as it ended.
+ */
+export function ImportReview({
+  item,
+  image,
+}: {
+  item: Import;
+  image?: ImageParts;
+}) {
   const review = useReview(item);
   const { dev } = useMode();
   const go = useGo();
@@ -199,7 +222,8 @@ export function ImportReview({ item }: { item: Import }) {
   };
 
   function saved(made: Import) {
-    if (recipe) say(nameOf(made.document.title) + " is saved");
+    // Only the recipe of an import can be undone.
+    if (recipe || image) say(nameOf(made.document.title) + " is saved");
     else sayHow(made);
     // A page with another recipe stays, so that one can be checked next.
     if ((evidence.candidates?.length ?? 0) < 2 && made.recipe_id)
@@ -227,7 +251,7 @@ export function ImportReview({ item }: { item: Import }) {
   if (!draft)
     return (
       <main data-ui ref={page} className="mx-auto max-w-page px-4 py-5 md:px-6">
-        <Loading words="Loading the import…" />
+        <Loading words={image ? "Loading the image…" : "Loading the import…"} />
       </main>
     );
 
@@ -239,6 +263,20 @@ export function ImportReview({ item }: { item: Import }) {
   ].filter(Boolean);
   const reasonsAt = (place: string) =>
     found.reasons.filter(({ code }) => reasonOf(code, newest).place === place);
+  // A text that the cook has put in the recipe is in it.
+  const taken = [...shown.ingredients, ...shown.steps].map(({ id }) =>
+    takenFrom(id ?? ""),
+  );
+  const inOriginal = {
+    item: closed || newer ? newest : review.view,
+    above: image?.whole,
+    // Nobody knows which texts were put in a recipe that is saved.
+    unused:
+      image && !closed
+        ? evidence.unassigned.filter((at) => !taken.includes(at))
+        : undefined,
+    tapped,
+  };
   const showOriginal = (
     <Button
       aria-expanded={original}
@@ -316,7 +354,7 @@ export function ImportReview({ item }: { item: Import }) {
               Open the recipe
             </Link>
           )}
-          {showOriginal}
+          {!(closed && image) && showOriginal}
           {!closed && !newer && (
             <p role="status" className={count ? "-ml-2" : ""}>
               {count ? (
@@ -353,6 +391,7 @@ export function ImportReview({ item }: { item: Import }) {
             </p>
           </Card>
         )}
+        {image?.above(review)}
         <SamePage review={review} ways={ways} />
         {!closed && !newer && reasonsAt("above").length > 0 && (
           <div className="grid gap-1 rounded-xl bg-notice p-2">
@@ -371,6 +410,14 @@ export function ImportReview({ item }: { item: Import }) {
           <div className={"grid gap-8 " + (original ? "lg:col-span-2" : "")}>
             {newer && !closed ? (
               <Newer review={review} />
+            ) : closed && image ? (
+              <div className="grid items-start gap-8 md:grid-cols-2">
+                {image.whole}
+                <section className="grid gap-2">
+                  <h2 className="px-2 text-xl font-bold">Its text</h2>
+                  <Texts {...inOriginal} above={null} />
+                </section>
+              </div>
             ) : (
               <div
                 className={
@@ -414,12 +461,24 @@ export function ImportReview({ item }: { item: Import }) {
               </div>
             )}
             {closed && <LeftOver review={review} />}
-            {!closed && !newer && <div>{showOriginal}</div>}
+            {!closed && !newer && (
+              <div className="flex flex-wrap gap-2">
+                {showOriginal}
+                {image && (
+                  <Button
+                    onClick={() => {
+                      if (!review.unread()) image.onChangeText();
+                    }}
+                  >
+                    Change the text
+                  </Button>
+                )}
+              </div>
+            )}
           </div>
           <Original
-            item={closed || newer ? newest : review.view}
-            tapped={tapped}
-            open={original}
+            {...inOriginal}
+            open={original && !(closed && image)}
             onClose={() => {
               setOriginal(false);
               shower.current?.focus();
@@ -428,8 +487,11 @@ export function ImportReview({ item }: { item: Import }) {
             onAdd={closed || newer ? undefined : add}
           />
         </div>
-        {!closed && !newer && <Reject review={review} />}
-        {dev && (
+        {image
+          ? (!closed || newest.recipe_removed) && image.reject(review)
+          : !closed && !newer && <Reject review={review} />}
+        {dev && image?.tools(review)}
+        {dev && !image && (
           <ImportTools
             review={review}
             onSaved={saved}

@@ -1,3 +1,4 @@
+import { isImage } from "../images/image";
 import { Button } from "../parts/Button";
 import { Card } from "../parts/Card";
 import { closeBox, untouched, type Draft } from "./draft";
@@ -24,7 +25,10 @@ export function Newer({ review }: { review: Review }) {
     <>
       <Card tone="notice" role="alert" className="grid gap-3 p-4">
         <p className="font-bold">
-          This import was changed somewhere else. Your edits are still here.
+          {isImage(newest)
+            ? "The text of this image was changed."
+            : "This import was changed somewhere else."}{" "}
+          Your edits are still here.
         </p>
         <div className="flex flex-wrap gap-2">
           <Button onClick={keepMine}>Keep my edits</Button>

@@ -15,19 +15,23 @@ import {
   type Document,
 } from "../api";
 import { sameValue } from "../draftMerge";
+import { isImage } from "../images/image";
 import { say } from "../parts/Toast";
 import { isFinal, usePanelRequest, whyRefused } from "../usePanelRequest";
 import { useRecoverableDraft } from "../useRecoverableDraft";
+import { asksFor } from "./requests";
 import {
   answersToSend,
   canTakeBack,
   carried,
   closeBox,
   inStep,
+  marked,
   movedOnto,
   stillOpen,
   takenBack,
   untouched,
+  withCarried,
   type Change,
   type Draft,
   type Import,
@@ -38,24 +42,30 @@ import {
 const NEW_DOUBTS =
   "Something new to check came up, so nothing was saved yet. Look at it, then save again.";
 
+const NEW_TEXT =
+  "The text of this image was changed, so nothing was saved yet. Look at the new recipe, then save it.";
+
 /** The server could not say what an edit settled, so every doubt that is not answered stays open. */
 const UNHEARD: Now = {
   review_reasons: [],
   reason_lines: {},
   doubt_ids: [],
+  doubt_lines: {},
   knew: [],
 };
 const UNREAD = "Apply or cancel the open ingredient review first.";
 
 /**
- * One import while someone checks it: the recipe they made of it so far, what still needs a look
- * and the ways to end it. The server applies no answer, so what is saved is only ever `draft`.
+ * One import, or the text of one image, while someone checks it: the recipe they made of it so far,
+ * what still needs a look and the ways to end it. The server applies no answer, so what is saved is
+ * only ever `draft`.
  */
 export function useReview(first: Import) {
   const { read, write, run, busy, error, setError } = usePanelRequest();
-  const path = "/imports/" + first.id;
+  const [asks] = useState(() => asksFor(first));
+  const { path } = asks;
   const edit = useRecoverableDraft<Import, Draft>({
-    scope: (item) => "import-review:" + item.id,
+    scope: () => asks.scope,
     revision: (item) => item.draft_id,
     value: untouched,
     prepare: (draft) => {
@@ -64,7 +74,7 @@ export function useReview(first: Import) {
     },
     adopt: (draft, sent, saved) =>
       carried(
-        draft,
+        { ...draft, asked: saved.asked },
         adoptIdentities(draft.document, sent.document, saved.document),
       ),
     merge: (draft, latest, base) =>
@@ -76,19 +86,15 @@ export function useReview(first: Import) {
           latest.document,
           base.document,
         ),
+        base.document,
       ),
-    send: ({ id, revision, value: { document, sent } }) => {
-      const body = { operation_id: id, draft_id: revision, document };
-      return sent
-        ? write<Import>(path + "/approve", "POST", { ...body, doubts: sent })
-        : write<Import>(path, "PUT", body);
-    },
+    send: (save, item) => asks.save(write, save, item),
     // What was opened or called fine is no edit.
     kept: ({ document, answers }) => ({ document, answers }),
     // The answers have to fit the document that they go with.
     completes: true,
   });
-  const { open, close, save: saveDraft, review, start } = edit;
+  const { open, close, save: saveDraft, review, start, touched } = edit;
   /** The same draft with doubts that came since, from the server's own check or a refused save. */
   const [fresh, setFresh] = useState<Import | null>(null);
   /** The last save went through before the edits that are on screen. */
@@ -103,6 +109,13 @@ export function useReview(first: Import) {
     if (waiting) void waiting.then(setLate, () => undefined);
   }, [open, first]);
   useLayoutEffect(() => close, [close]);
+  // A new text of an image stands beside the edits, or takes the place of a recipe without any.
+  const replaces = isImage(first);
+  const { latest: theirs, unconfirmed } = edit;
+  useLayoutEffect(() => {
+    if (replaces && theirs?.state === "review" && !unconfirmed && !touched())
+      start(theirs);
+  }, [replaces, theirs, unconfirmed, touched, start]);
   // The reply to a save was lost before the page loaded again. Asking once more says how it went.
   const unanswered = edit.unconfirmed && !edit.latest;
   const askedAgain = useRef(first.state === "review");
@@ -118,7 +131,11 @@ export function useReview(first: Import) {
   const record = edit.record ?? first;
   const newest = edit.latest ?? record;
   const closed = newest.state !== "review";
-  const view = fresh?.draft_id === edit.revision ? fresh : record;
+  const served = fresh?.draft_id === edit.revision ? fresh : record;
+  const view = useMemo(
+    () => (edit.value ? withCarried(served, edit.value) : served),
+    [served, edit.value],
+  );
 
   // Ahead of the render, so that two changes in one turn build on each other.
   const latest = useRef(edit.value);
@@ -189,8 +206,8 @@ export function useReview(first: Import) {
   // What the server says of the document as it is now.
   const doc = edit.value?.document;
   const changed = useMemo(
-    () => !!doc && !sameValue(doc, withFacts(view.document)),
-    [doc, view.document],
+    () => !!doc && !sameValue(doc, withFacts(served.document)),
+    [doc, served.document],
   );
   const [now, setNow] = useState<Now | null>(null);
   const said = useRef<{ about: string; now: Now } | null>(null);
@@ -215,7 +232,7 @@ export function useReview(first: Import) {
       return;
     }
     let current = true;
-    ask(view, doc).then(
+    ask(served, doc).then(
       (reply) => current && reply && setNow(reply),
       // The reasons stay. A page without a connection says so itself.
       () => undefined,
@@ -223,7 +240,7 @@ export function useReview(first: Import) {
     return () => {
       current = false;
     };
-  }, [asking, doc, view, ask]);
+  }, [asking, doc, served, ask]);
 
   const found = useMemo(
     () =>
@@ -248,7 +265,7 @@ export function useReview(first: Import) {
       if (!draft || unread()) return;
       const settled = closeBox(draft);
       const same = sameValue(settled.document, withFacts(view.document));
-      const heard = same ? null : await ask(view, settled.document);
+      const heard = same ? null : await ask(served, settled.document);
       // The page was left.
       if (!same && !heard) return;
       const { reasons } = stillOpen(settled, view, heard);
@@ -270,17 +287,17 @@ export function useReview(first: Import) {
 
   /** Reads the import again. The edits stay, whatever became of it. */
   const look = useCallback(async () => {
-    const item = await read<Import>(path);
+    const item = await asks.look(read);
     if (!item) return;
     if (item.state === "review" && item.draft_id === edit.revision)
       setFresh(item);
     else review(item);
-  }, [read, path, edit.revision, review]);
+    return item;
+  }, [read, asks, edit.revision, review]);
 
   /** Shows what the server has now, if that is why it refused. */
   async function showedWhy(e: unknown) {
-    const code = whyRefused(e)?.code;
-    if (code !== "import_changed" && code !== "already_closed") return false;
+    if (!asks.moved(e)) return false;
     await look();
     return true;
   }
@@ -291,7 +308,9 @@ export function useReview(first: Import) {
    */
   async function dropUnsent() {
     if (!edit.unconfirmed) return;
-    const item = await read<Import>(path);
+    const item = await asks.look(read).catch((e: unknown) => {
+      throw asks.explained(e);
+    });
     if (item?.state === "review" && item.draft_id === edit.revision)
       edit.unsent();
   }
@@ -334,13 +353,17 @@ export function useReview(first: Import) {
       const closed = closeBox(draft);
       let heard: Now | null = null;
       if (!sameValue(closed.document, withFacts(view.document))) {
-        heard = await ask(view, closed.document).catch(() => UNHEARD);
+        heard = await ask(served, closed.document).catch(() => UNHEARD);
         // The page was left.
         if (!heard) return null;
       }
       if (latest.current !== draft) continue;
       const { doubts } = stillOpen(closed, view, heard);
-      return { ...closed, sent: answersToSend(closed, view, doubts) };
+      return {
+        ...closed,
+        document: marked(closed, doubts),
+        sent: answersToSend(closed, served, doubts),
+      };
     }
   }
 
@@ -364,7 +387,10 @@ export function useReview(first: Import) {
           await look();
           throw new Error(NEW_DOUBTS);
         }
-        if (!(await showedWhy(e))) throw e;
+        if (!asks.moved(e)) throw asks.explained(e);
+        const item = await look();
+        if (replaces && item?.state === "review" && !touched())
+          throw new Error(NEW_TEXT);
       }
     }).finally(() => setSaving(false));
 

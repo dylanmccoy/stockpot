@@ -5,7 +5,7 @@ import { Band } from "../parts/Band";
 import { Button } from "../parts/Button";
 import { Problem } from "../parts/Section";
 import { planChanges } from "../planNotes";
-import { usePictureUrl } from "../StoredPicture";
+import { usePictureUrl } from "../images/usePictureUrl";
 import { usePanelRequest } from "../usePanelRequest";
 import { useTurned } from "../useTurned";
 import type { CookPlanView } from "./planView";

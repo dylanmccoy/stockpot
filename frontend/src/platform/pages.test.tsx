@@ -12,6 +12,7 @@ import { App } from "./App";
 import { listedCook } from "./cooking/cooking.fixture";
 import type { Recipe } from "./api";
 import { held, inTurn, lost, refuse, sent, serve } from "./fakeServer";
+import { image, words } from "./image.fixture";
 import { summarized } from "./recipes.fixture";
 import { bundleFile, NO_RUNS } from "./renderEvaluations";
 
@@ -410,66 +411,32 @@ test("a late refusal for one picture says nothing about the next", async () => {
   URL.revokeObjectURL = () => undefined;
   const save = held();
   const record = (id: string) => ({
-    ["GET /image-sources/" + id]: {
-      id,
-      state: "review",
-      version: 1,
-      attribution: null,
-      captured_at: "2026-12-24T10:00:00Z",
-      recipe_id: null,
-      recipe_removed: false,
-      transcript_id: id,
-      origin: null,
-      approved_version: null,
-      width: 9,
-      height: 9,
-      recognition: null,
-      local: {
-        configured: false,
-        images: false,
-        destination: null,
-        reason: "Off",
-        can_recognize: false,
-        worker: { alive: false },
-      },
-    },
-    ["GET /image-sources/" + id + "/transcript"]: {
-      text: "Card " + id,
-      version: 1,
-      reading: {
-        document: { title: "Card", ingredients: [], steps: [] },
-        unassigned: [],
-        warnings: [],
-      },
-    },
+    ["GET /image-sources/" + id]: image({ id }),
+    ["GET /image-sources/" + id + "/transcript"]: words(""),
     ["GET /image-sources/" + id + "/image"]: () => new Response("stored"),
   });
   const { user } = visit("/images/b", {
     ...record("a"),
     ...record("b"),
     "PATCH /image-sources/a/transcript": save.route,
-    "PUT /image-sources/a/transcript": save.route,
   });
-  expect(await screen.findByLabelText("Transcription")).toHaveValue("Card b");
+  const box = () => screen.findByLabelText("The text of the image");
+  await user.type(await box(), "Card b");
   await move(() => {
     // As the router would, so Back leads to another entry.
     window.history.pushState({ key: "a" }, "", "/images/a");
     window.dispatchEvent(new PopStateEvent("popstate"));
   });
-  await waitFor(() =>
-    expect(screen.getByLabelText("Transcription")).toHaveValue("Card a"),
-  );
-  await user.type(screen.getByLabelText("Transcription"), "!");
-  await press("Save text");
+  await waitFor(async () => expect(await box()).toHaveValue(""));
+  await user.type(await box(), "Card a");
+  await press("Use this text");
   await move(() => window.history.back());
-  await waitFor(() =>
-    expect(screen.getByLabelText("Transcription")).toHaveValue("Card b"),
-  );
+  await waitFor(async () => expect(await box()).toHaveValue("Card b"));
   await save.answer(refuse(404, "Not found"));
   expect(screen.queryByRole("alert")).toBeNull();
-  expect(screen.getByLabelText("Transcription")).toHaveValue("Card b");
-  await user.type(screen.getByLabelText("Transcription"), "!");
-  expect(screen.getByRole("button", { name: "Save text" })).toBeEnabled();
+  expect(await box()).toHaveValue("Card b");
+  await user.type(await box(), "!");
+  expect(screen.getByRole("button", { name: "Use this text" })).toBeEnabled();
 });
 
 test("the menu says which place is open, and the bar what cooks", async () => {
