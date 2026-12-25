@@ -2825,7 +2825,7 @@ test("the words in chef mode", async () => {
   );
 });
 
-test("opens on the first dish that is not recorded, and stays there", async () => {
+test("opens on the first dish still to record, and stays there", async () => {
   const made = (...scope_ids: string[]) => ({
     cook_records: [{ id: "record", scope_ids }],
   });
@@ -2971,7 +2971,7 @@ test("a cook that ended while the page loads", async () => {
   expect(await screen.findByText("Dropped.")).toBeVisible();
 });
 
-test("a failed read is tried again", async () => {
+test("a read without an answer is asked again", async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   await open({
     [READ]: inTurn(
