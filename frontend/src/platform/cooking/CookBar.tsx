@@ -28,7 +28,8 @@ function TimerChip({ cook, timer }: { cook: Cook; timer: CookTimer }) {
   const left = secondsLeft(timer, now());
   const [open, setOpen] = useState<TimerAction | null>(null);
   const [lost, setLost] = useState<TimerAction | null>(null);
-  const justTurned = useTurned(ended ? "done" : paused ? "paused" : "running");
+  // Stop comes where the running timer was.
+  const justTurned = useTurned(ended ? "done" : "going");
   const press = async (action: TimerAction) => {
     if (justTurned()) return;
     setOpen(action);

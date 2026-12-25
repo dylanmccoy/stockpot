@@ -81,7 +81,7 @@ function PartNow({
       aria-label={name}
       className="grid gap-3"
     >
-      {name && <h3 className="font-bold text-bar-accent">{name}</h3>}
+      {name && <p className="font-bold text-bar-accent">{name}</p>}
       {now && at ? (
         <div className="flex gap-3 md:gap-4">
           <span className="grid size-9 flex-none place-items-center rounded-round bg-bar-accent font-bold text-bar">
@@ -89,7 +89,7 @@ function PartNow({
             {now.step_number}
             <span className="sr-only"> of {now.step_count}</span>
           </span>
-          <div className="flex-1 pt-1 text-xl leading-snug font-semibold">
+          <p className="flex-1 pt-1 text-xl leading-snug font-semibold">
             <StepText
               step={{ ...line, id: now.step_id, text: now.text }}
               at={at}
@@ -116,7 +116,7 @@ function PartNow({
                 />
               )}
             />
-          </div>
+          </p>
         </div>
       ) : (
         <p className="text-xl font-semibold">All steps are done</p>

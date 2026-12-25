@@ -1,4 +1,9 @@
-import { expect, type Page, type PlaywrightTestArgs } from "@playwright/test";
+import {
+  expect,
+  type Locator,
+  type Page,
+  type PlaywrightTestArgs,
+} from "@playwright/test";
 import {
   call,
   dish,
@@ -26,7 +31,7 @@ type Session = {
   checks: object[];
   paused_at: string | null;
 };
-const button = (page: Page, name: string | RegExp) =>
+const button = (page: Page | Locator, name: string | RegExp) =>
   page.getByRole("button", { name });
 const box = (page: Page, name: string) => page.getByRole("checkbox", { name });
 const melt = "Step 1 of Dish 1: Mash: Melt the butter.";
@@ -162,13 +167,19 @@ test("the countdown follows the server and sends nothing", async ({ page }) => {
   await session.write("/timers", { label: "Boil", duration_seconds: 600 });
   await open(page);
   expect(Math.abs((await left(page)) - 600)).toBeLessThan(5);
+  // The bar asks for the cooks every few seconds. Without an answer it waits, and what is counted
+  // here is this page alone.
+  const LIST = /\/api\/cook-sessions$/;
+  await page.route(LIST, () => undefined);
   const sent: string[] = [];
-  page.on("request", (request) => sent.push(request.url()));
+  page.on("request", (request) => {
+    if (!LIST.test(request.url())) sent.push(request.url());
+  });
   await page.clock.runFor(60_000);
   expect(Math.abs((await left(page)) - 540)).toBeLessThan(8);
   await page.clock.runFor(11 * 60_000);
   await expect(timers(page)).toContainText(/Finished · 2 minutes .*overdue/);
-  await expect(button(page, "Stop Boil")).toBeVisible();
+  await expect(button(timers(page), "Stop Boil")).toBeVisible();
   await expect(box(page, melt)).not.toBeChecked();
   expect(sent).toEqual([]);
   await page.screenshot({ path: "shots/e07b/overdue.png", fullPage: true });
@@ -182,6 +193,9 @@ test("checks and timers on two devices never block each other", async ({
   const session = await cook(page);
   await open(page);
   await open(other);
+  // Neither hears of the other one by itself.
+  for (const device of [page, other])
+    await device.route("**/api/cook-sessions", (route) => route.abort());
   await box(page, melt).check();
   await expect(button(page, "Dish 1: Mash · 1 of 3 checked")).toBeVisible();
   // This device has not heard of the check.
@@ -242,11 +256,11 @@ const byKeyboard = async ({ page }: PlaywrightTestArgs) => {
 
   await session.write("/timers", { label: "Rest", duration_seconds: 1 });
   await press(page, button(page, "Refresh progress"));
-  await expect(button(page, "Stop Rest")).toBeVisible();
+  await expect(button(timers(page), "Stop Rest")).toBeVisible();
   // It can have been Pause until now, and a press within a second could be meant for that.
   // eslint-disable-next-line no-restricted-syntax -- The wait is the rule under test.
   await page.waitForTimeout(1100);
-  await press(page, button(page, "Stop Rest"));
+  await press(page, button(timers(page), "Stop Rest"));
   await expect(timers(page)).toContainText("No timers.");
   await expect(page.getByRole("heading", { name: "Timers" })).toBeFocused();
 };
@@ -316,7 +330,7 @@ onEachDevice(() => {
     await session.write("/timers", { label: "Rest", duration_seconds: 1 });
     await session.write("/timers", { label: "Chill", duration_seconds: 5400 });
     await button(page, "Refresh progress").tap();
-    await expect(button(page, "Stop Rest")).toBeVisible();
+    await expect(button(timers(page), "Stop Rest")).toBeVisible();
     await fits(page);
     await page.screenshot({
       path: `shots/e07b/timers-${page.viewportSize()!.width}.png`,
@@ -327,7 +341,7 @@ onEachDevice(() => {
     // It can have been Pause until now, and a tap within a second could be meant for that.
     // eslint-disable-next-line no-restricted-syntax -- The wait is the rule under test.
     await page.waitForTimeout(1100);
-    await button(page, "Stop Rest").tap();
+    await button(timers(page), "Stop Rest").tap();
     await openCooks(page, tap);
     await expect(page.getByText("Cooking is paused")).toHaveCount(0);
     expect((await session.now()).timers.map((t) => t.label)).toEqual(["Chill"]);

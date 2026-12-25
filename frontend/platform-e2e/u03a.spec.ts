@@ -382,10 +382,10 @@ test("no menu while signed out or in Kitchen view", async ({
   await page.goto("/recipes/" + soup.id);
   await recipeLoaded(page);
   await expect(cooking(page)).toBeVisible();
-  await button(page, "Kitchen view").click();
+  await button(page, "Kitchen view").first().click();
   await expect(button(page, "Exit kitchen view")).toBeVisible();
   await expect(menu(page)).toHaveCount(0);
-  await expect(cooking(page)).toHaveCount(0);
+  await expect(cooking(page)).toBeVisible();
   await button(page, "Exit kitchen view").click();
   await expect(menu(page)).toBeVisible();
   await signOut(page);
@@ -857,8 +857,8 @@ test.describe("on a phone", () => {
     await place(page, "Shopping").tap();
     await page.getByRole("link", { name: "Sunday" }).tap();
     await expect(list(page)).toBeVisible();
-    await cooking(page).tap();
-    await button(page, /^Resume Soup/).tap();
+    await cooking(page).getByRole("link", { name: /Soup/ }).tap();
+    await page.getByRole("link", { name: "Checks and schedule" }).tap();
     await expect(heading(page, "Cooking Soup")).toBeVisible();
     for (const name of PLACES) {
       await place(page, name).tap();

@@ -16,10 +16,10 @@ export type Place = {
   has: (step: Line) => boolean;
 };
 const CIRCLE =
-  "grid size-8 flex-none place-items-center rounded-round text-base font-bold after:relative after:content-[attr(data-number)] ";
+  "grid size-8 flex-none place-items-center rounded-round text-base font-bold before:relative before:z-1 before:content-[attr(data-number)] ";
 /** The whole step takes the press, but not a time in it, which lies above. */
 const WHOLE =
-  "before:absolute before:inset-0 before:rounded-xl hover:before:bg-hover";
+  "after:absolute after:inset-0 after:rounded-xl hover:after:bg-hover";
 
 /** Every step, with its number in the whole recipe. While it cooks, a press on one goes there. */
 export function Steps({
@@ -47,7 +47,7 @@ export function Steps({
         key={step.id}
         aria-current={now ? "step" : undefined}
         className={
-          "relative -mx-3 flex gap-3 rounded-xl px-3 py-1.5 " +
+          "relative isolate -mx-3 flex gap-3 rounded-xl px-3 py-1.5 " +
           (now ? "bg-notice text-xl" : "")
         }
       >
@@ -62,7 +62,7 @@ export function Steps({
         ) : (
           <span data-number={number} className={circle} />
         )}
-        <div
+        <p
           className={
             "relative flex-1 " +
             // A press on the words is one on the step.
@@ -82,7 +82,7 @@ export function Steps({
               The recipe that you are cooking does not have this step.
             </span>
           )}
-        </div>
+        </p>
       </li>
     );
   };

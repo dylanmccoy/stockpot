@@ -115,6 +115,8 @@ test("two devices cook one dinner by keyboard, and the losing check is applied a
   await press(page, button(page, /^Sauce batch for Sauce in Dish 3: Pasta/));
   await expect(page.getByText("Stir until smooth.")).toBeVisible();
 
+  // The other device does not hear of it before its next check.
+  await other.route("**/api/cook-sessions", (route) => route.abort());
   await press(page, button(page, "Drop this cook"));
   await press(page, button(page, "Yes, drop it"));
   await expect(page.getByText("Dropped.", { exact: true })).toBeVisible();
@@ -122,6 +124,7 @@ test("two devices cook one dinner by keyboard, and the losing check is applied a
   await box(other, rest).focus();
   await other.keyboard.press("Space");
   await expect(other.getByText(/was already dropped/)).toBeVisible();
+  await other.unroute("**/api/cook-sessions");
   await press(other, button(other, "All cook sessions"));
   await expect(other.getByText(/Nothing is being cooked/)).toBeVisible();
 

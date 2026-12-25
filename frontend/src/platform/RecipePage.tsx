@@ -67,6 +67,9 @@ type Props = {
 export function RecipePage({ waiting = false, ...props }: Props) {
   const { opening, begin } = useOpening();
   const here = useCookHere(props.recipe);
+  const { waiting: asking } = here;
+  // Counted like any other read, so that the amounts for a cook found on arrival are in time too.
+  useEffect(() => (asking ? begin() : undefined), [asking, begin]);
   return (
     <OpeningContext.Provider value={begin}>
       <Page
