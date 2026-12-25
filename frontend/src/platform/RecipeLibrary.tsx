@@ -4,7 +4,7 @@ import { DishDrawing } from "./dish/DishDrawing";
 import { useLinkTo } from "./pages/address";
 import { Card, CardLink } from "./parts/Card";
 import { Chip, Chips } from "./parts/Chip";
-import { useFoodLines } from "./recipes/useFoodLines";
+import { FOOD_LINE, useFoodLines } from "./recipes/useFoodLines";
 import {
   historyText,
   minutesText,
@@ -110,7 +110,7 @@ function Cards({
     <ul
       ref={grid}
       aria-label="Recipes"
-      className="relative grid grid-cols-[repeat(auto-fill,minmax(min(100%,10.5rem),1fr))] gap-3 md:gap-5 lg:grid-cols-4"
+      className="relative grid grid-cols-[repeat(auto-fill,minmax(min(100%,10.75rem),1fr))] gap-3 md:grid-cols-[repeat(auto-fill,minmax(min(100%,13rem),1fr))] md:gap-5 lg:grid-cols-4"
     >
       {recipes.map((recipe) => (
         <li
@@ -157,10 +157,14 @@ function OneCard({ recipe, food }: { recipe: ShownRecipe; food: string }) {
         </p>
         <p
           data-food
-          className={
-            "text-sm font-semibold whitespace-nowrap " +
-            (status === "ready" ? "text-good" : "")
-          }
+          className={[
+            FOOD_LINE,
+            status === "ready" && "text-good",
+            // These words cannot be fewer, so on a phone they come close to the edge.
+            status === "unsure" && "max-md:-mr-2 max-md:text-xs",
+          ]
+            .filter(Boolean)
+            .join(" ")}
         >
           {food}
         </p>

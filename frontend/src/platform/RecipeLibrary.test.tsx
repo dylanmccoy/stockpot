@@ -348,7 +348,7 @@ test("pasting a text", async () => {
   expect(uploads()).toEqual([]);
   await user.click(within.getByRole("button", { name: "Import" }));
   expect(await screen.findByText("Coconut dal is saved")).toBeVisible();
-  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(screen.queryByLabelText("Text of the recipe")).toBeNull();
   expect(uploads()).toMatchObject([
     {
       text: "Dal",
@@ -788,7 +788,9 @@ test("order and chips", async () => {
 });
 
 test("the line about food", () => {
-  const room = (letters: number) => (line: string) => line.length <= letters;
+  const room = (letters: number) => (names: string[], others: number) =>
+    `Missing ${names.join(", ")}${others ? " +" + others : ""}`.length <=
+    letters;
   const says = (changes: Partial<ShownRecipe>, letters = 99) =>
     foodLine(recipe("R", changes), room(letters));
   const three = missing(3, 8, "Lemons", "Parmesan", "Basil");

@@ -106,7 +106,9 @@ const toolsOf = (recipe: string): Tool[] => [
 async function waysIn(page: Page, soup: string, draft: string, dev: boolean) {
   const count = dev ? 1 : 0;
   await page.goto("/recipes");
-  await expect(button(page, "Soup")).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "Soup", exact: true }),
+  ).toBeVisible();
   await expect(button(page, "Evaluation runs")).toHaveCount(count);
   await expect(page.getByText("⋯ Advanced import")).toHaveCount(count);
   await page.goto("/recipes/" + soup);
@@ -489,6 +491,8 @@ for (const [name, path, waits, control, tool] of LATE)
     test(`a late mode moves no control · ${name}, ${pressed ? "pressed" : "last used"}`, async ({
       signedInPage: page,
     }) => {
+      // A recipe card under the pointer lifts, which is not what is measured.
+      await page.emulateMedia({ reducedMotion: "reduce" });
       const { soup } = await recipes(page);
       const address = path.replace("ID", soup.id);
       // In time: the control comes together with the tools.

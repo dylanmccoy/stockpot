@@ -35,6 +35,9 @@ const recipe = (page: Page, name: string) =>
     .getByRole("link", { name, exact: true });
 const control = (page: Page, name: string | RegExp) =>
   page.getByRole("region", { name: "Imports" }).getByRole("button", { name });
+/** A message is a dialog too. */
+const panel = (page: Page) =>
+  page.getByRole("dialog", { name: "Paste or upload a recipe" });
 const at = (page: Page) => new URL(page.url()).pathname;
 const links = async (page: Page) =>
   (await call<{ links: object[] }>(page, "GET", "/imports/links")).links;
@@ -116,7 +119,10 @@ const EVERY_LINE: Shown[] = [
     title: "C eleven, and a title that takes more than one line on a phone",
     missing: Array.from({ length: 11 }, (_, i) => "Food " + i),
   },
-  { title: "D long name", missing: ["Black mustard seeds from the shop"] },
+  {
+    title: "D long name",
+    missing: ["Black mustard seeds from the shop around the corner"],
+  },
   { title: "E six", missing: FOODS },
   { title: "F three", missing: FOODS.slice(0, 3), minutes: null },
   { title: "G unsure", unsure: 12 },
@@ -176,11 +182,7 @@ for (const [name, viewport, size] of [
     const said = cards.map(({ line }) => line);
     expect(said[0]).toBe("You have everything");
     expect(said[2]).toBe("Missing 11 of 12");
-    expect(said[3]).toBe(
-      viewport.width === 390 && size === 100
-        ? "Missing 1 thing"
-        : expect.stringMatching(/^Missing (1 thing|black mustard)/),
-    );
+    expect(said[3]).toBe("Missing 1 thing");
     expect(said[5]).toMatch(/^Missing lemons(, parmesan)?(, basil| \+\d)$/);
     await expectNoSideways(page);
   });
@@ -226,7 +228,7 @@ test("a blocked page is pasted instead", async ({ page }) => {
   await control(page, "Paste the text: kitchen.example").click();
   await page.getByLabel("Text of the recipe").fill(PLAIN);
   await button(page, "Import").click();
-  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(panel(page)).toHaveCount(0);
   await expect.poll(() => links(page)).toEqual([]);
 });
 
@@ -362,6 +364,8 @@ test("Undo after an edit", async ({ page }) => {
 });
 
 test("Back finds the same place", async ({ page }) => {
+  // A card under the pointer lifts, which is not what is measured.
+  await page.emulateMedia({ reducedMotion: "reduce" });
   await page.setViewportSize(SCREENS.phone);
   await register(page, { chef: true });
   const { id } = await seed(page, {
@@ -452,6 +456,8 @@ const FAILED = {
 };
 
 test("a card that changes moves nothing under a finger", async ({ page }) => {
+  // A card under the pointer lifts, which is not what is measured.
+  await page.emulateMedia({ reducedMotion: "reduce" });
   await page.setViewportSize(SCREENS.phone);
   await register(page, { chef: true });
   const now = { links: [one(), two()] as object[] };
@@ -551,7 +557,7 @@ for (const [name, viewport] of Object.entries({
     await expectTouchable(page);
     await expectReadable(page);
     await button(page, "Paste or upload a recipe").click();
-    await expect(page.getByRole("dialog")).toBeVisible();
+    await expect(panel(page)).toBeVisible();
     await expectNoSideways(page);
     await expectTouchable(page);
     await expectReadable(page);
@@ -569,7 +575,7 @@ test("nothing moves with reduced motion", async ({ page }) => {
   await recipe(page, "A none").hover();
   await openMore(page);
   await button(page, "Paste or upload a recipe").click();
-  await expect(page.getByRole("dialog")).toBeVisible();
+  await expect(panel(page)).toBeVisible();
   expect(
     await page.evaluate(
       () =>
@@ -674,14 +680,14 @@ for (const [name, act, viewport] of [
       await use(control(page, "Paste the text: kitchen.example"));
       await expect(page.getByLabel("Text of the recipe")).toBeVisible();
       await page.keyboard.press("Escape");
-      await expect(page.getByRole("dialog")).toHaveCount(0);
+      await expect(panel(page)).toHaveCount(0);
       await use(control(page, "Dismiss: kitchen.example"));
       await expect(card(page, /could not be imported$/)).toHaveCount(0);
       await use(button(page, /^Can make now/));
       await use(button(page, /^All/));
-      await use(page.locator("summary").getByText("More", { exact: true }));
+      await openMore(page, use);
       await use(button(page, "Paste or upload a recipe"));
-      await expect(page.getByRole("dialog")).toBeVisible();
+      await expect(panel(page)).toBeVisible();
       await page.keyboard.press("Escape");
       await openCard(recipe(page, "Coconut dal"));
       await expect(page).toHaveURL(/\/recipes\/.+/);

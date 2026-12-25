@@ -1726,7 +1726,7 @@ async function editing(
   if (!saved)
     await user.click(await screen.findByRole("button", { name: "New recipe" }));
   else {
-    await user.click(await screen.findByRole("button", { name: saved.title }));
+    await user.click(await screen.findByRole("link", { name: saved.title }));
     await user.click(
       await screen.findByRole("button", { name: "Edit recipe" }),
     );

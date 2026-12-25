@@ -246,17 +246,17 @@ export function Recipes() {
             </>
           }
         >
-          <div className="grid" ref={room}>
-            <p role="status" className="sr-only">
-              {imports.said}
-            </p>
-            <ImportCards
-              imports={imports}
-              title={title}
-              onPasteText={pasteText}
-              onCorrect={correct}
-            />
-          </div>
+          <p role="status" className="sr-only">
+            {imports.said}
+          </p>
+          {/* Without any height it takes up none of the gap either. */}
+          <div ref={room} className="-mb-4" />
+          <ImportCards
+            imports={imports}
+            title={title}
+            onPasteText={pasteText}
+            onCorrect={correct}
+          />
           {!recipes && state === "loading" && (
             <Loading words="Loading your recipes…" />
           )}

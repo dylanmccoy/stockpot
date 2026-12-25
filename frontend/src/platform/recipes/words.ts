@@ -21,11 +21,11 @@ export const shownNames = (recipe: ShownRecipe) =>
     ? []
     : recipe.missing.map((food) => plainName(food.name));
 
-/** One line about what a recipe lacks. `fits` says whether a line has room. */
-export function foodLine(
-  recipe: ShownRecipe,
-  fits: (line: string) => boolean = () => true,
-) {
+/** Whether a line has room for these names and the number of `others`. */
+export type Fits = (names: string[], others: number) => boolean;
+
+/** One line about what a recipe lacks. */
+export function foodLine(recipe: ShownRecipe, fits: Fits = () => true) {
   const { status, missing_count, food_count, unsure_count } = recipe;
   if (status === "ready") return "You have everything";
   if (status === "unsure")
@@ -36,11 +36,9 @@ export function foodLine(
   const names = shownNames(recipe);
   for (let shown = names.length; shown; shown--) {
     const others = names.length - shown;
-    const line =
-      "Missing " +
-      names.slice(0, shown).join(", ") +
-      (others ? ` +${others}` : "");
-    if (fits(line)) return line;
+    const named = names.slice(0, shown);
+    if (fits(named, others))
+      return `Missing ${named.join(", ")}${others ? " +" + others : ""}`;
   }
   return "Missing " + things(missing_count, "thing");
 }

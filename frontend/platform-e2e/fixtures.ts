@@ -84,7 +84,7 @@ export async function openLibrary(
 export const openMore = (
   page: Page,
   press = (control: Locator) => control.click(),
-) => press(page.locator("summary").getByText("More", { exact: true }));
+) => press(page.locator("summary").filter({ hasText: /More$/ }));
 
 /** Opens the cooks from the menu. It looks for one that began elsewhere only on a page change. */
 export async function openCooks(
