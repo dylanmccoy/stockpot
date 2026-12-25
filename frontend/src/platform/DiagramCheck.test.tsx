@@ -867,7 +867,7 @@ test("the rest that was left out can still come back", async () => {
   expect(screen.queryByRole("button", { name: /^Leave it out/ })).toBeNull();
   await press("Put it back: Stir");
   await waitFor(() => expect(sent(calls, "PATCH " + DRAFT)).toHaveLength(1));
-  const { body } = sent(calls, "PATCH " + DRAFT)[0] as {
+  const { body } = sent(calls, "PATCH " + DRAFT)[0] as unknown as {
     body: { resolutions: object; document: ReturnType<typeof drawnBy> };
   };
   expect(body.resolutions).toEqual({ "action:stir": "repaired" });

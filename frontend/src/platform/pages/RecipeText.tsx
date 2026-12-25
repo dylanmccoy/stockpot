@@ -1,10 +1,12 @@
 import { useSearchParams } from "react-router-dom";
 import type { Recipe } from "../api";
 import { InterchangePanel, type InterchangeFormat } from "../InterchangePanel";
+import { Failed, Loading } from "../parts/States";
 import { useInside } from "./address";
 import { DevPage } from "./mode";
-import { Old, OldState } from "./Old";
+import { NotFound } from "./NotFound";
 import { useRecipe } from "./Recipe";
+import { ToolPage } from "./ToolPage";
 import { useLoad } from "./useLoad";
 
 type Way = "edit" | "export";
@@ -35,17 +37,24 @@ function Text({ mode, title }: { mode: Way; title: string }) {
     // Text that someone edits stays as it is when the recipe moves on.
     { key: mode === "export" ? format + recipe.revision_id : format },
   );
+  if (text.state === "missing") return <NotFound />;
   if (text.state !== "ready")
     return (
-      <OldState
-        title={title}
-        words="Writing the recipe as text…"
-        {...text}
-        onRetry={() => void text.again()}
-      />
+      <ToolPage title={title}>
+        {text.state === "failed" ? (
+          <Failed
+            title="This page could not load."
+            onRetry={() => void text.again()}
+          >
+            <p>{text.error}</p>
+          </Failed>
+        ) : (
+          <Loading words="Writing the recipe as text…" />
+        )}
+      </ToolPage>
     );
   return (
-    <Old title={title}>
+    <ToolPage title={title}>
       <InterchangePanel<Recipe>
         key={text.data.format + text.data.revision_id}
         mode={mode}
@@ -62,6 +71,6 @@ function Text({ mode, title }: { mode: Way; title: string }) {
         }}
         onCancel={() => leave(address)}
       />
-    </Old>
+    </ToolPage>
   );
 }

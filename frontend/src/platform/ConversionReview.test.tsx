@@ -1030,7 +1030,10 @@ test("a conflict is put back or discarded, survives a reload and is saved with t
 });
 
 test("two actions of one step come back in their order", () => {
-  const act = (id: string, prerequisites: string[] = []) => ({
+  const act = (
+    id: string,
+    prerequisites: string[] = [],
+  ): EngineeringAction => ({
     ...proposal.engineering!.actions[1],
     ...{ id, label: id, step_id: saved.steps[0].id!, prerequisites },
     inputs: [],
@@ -1043,7 +1046,7 @@ test("two actions of one step come back in their order", () => {
     inputs: [{ source: "output" as const, source_id: "made by warm" }],
   };
   const other = act("other");
-  const back = (missing: typeof chop, ...there: Array<typeof chop>) =>
+  const back = (missing: EngineeringAction, ...there: EngineeringAction[]) =>
     putBack(
       {
         ...{ id: "action:" + missing.id, kind: "action", label: missing.id },

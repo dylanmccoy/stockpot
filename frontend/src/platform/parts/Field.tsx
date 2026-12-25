@@ -10,12 +10,16 @@ type Words = {
   error?: ReactNode;
   /** Only for its place: margin, width or grid. */
   className?: string;
-  /** `line` is one of many short texts below each other, such as an ingredient. */
-  look?: "box" | "line";
+  /**
+   * `line` is one of many short texts below each other, such as an ingredient. `code` is YAML, JSON
+   * or another text where each space counts.
+   */
+  look?: "box" | "line" | "code";
 };
 const LOOKS = {
   box: "min-h-12 rounded-lg bg-card px-4 ",
   line: "block min-h-11 resize-none rounded-md bg-transparent px-3 field-sizing-content ",
+  code: "min-h-12 rounded-lg bg-card px-4 font-mono text-sm ",
 };
 type Control = {
   id: string;

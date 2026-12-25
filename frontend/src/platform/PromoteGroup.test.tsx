@@ -126,6 +126,7 @@ function panel(props: Partial<Parameters<typeof PromoteGroup>[0]> = {}) {
         recipe={recipe}
         dirty={false}
         awaitingReview={false}
+        busy={false}
         {...calls}
         {...extra}
       />

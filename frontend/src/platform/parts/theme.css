@@ -176,6 +176,8 @@
     --color-dish-rim-amber: #c58a2c;
 
     --font-sans: "Bricolage Grotesque", system-ui, sans-serif;
+    /* YAML, JSON and other text where each space counts. */
+    --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
     --font-old: system-ui, sans-serif;
     --font-weight-normal: 400;
     --font-weight-medium: 500;

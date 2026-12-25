@@ -1,5 +1,4 @@
-import { useEffect, useRef, useState, type ComponentProps } from "react";
-import { AmountBox } from "./AmountBox";
+import { useEffect, useRef, useState } from "react";
 import { typedAmount } from "./readableAmount";
 import type {
   ComponentUse,
@@ -54,17 +53,6 @@ export const yieldText = (output: Pick<RecipeOutput, "yield">) =>
       output.yield.unit
     : "yield unknown";
 const temp = () => "temp:" + crypto.randomUUID();
-
-export function AmountInput(props: ComponentProps<typeof AmountBox>) {
-  return (
-    <AmountBox
-      pattern={AMOUNT}
-      title="A number or fraction above zero"
-      maxLength={32}
-      {...props}
-    />
-  );
-}
 
 /** The server's view of each link. Only the answer to the latest question is kept. */
 export function useLinkStates(uses: ComponentUse[]) {

@@ -1,5 +1,9 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { numberChangeText, type NumberChange } from "./api";
+import { Button } from "./parts/Button";
+import { Card } from "./parts/Card";
+import { Select, TextArea } from "./parts/Field";
+import { Section } from "./parts/Section";
 import { errorText, usePanelRequest, whyRefused } from "./usePanelRequest";
 
 export type InterchangeFormat = "yaml" | "json";
@@ -79,6 +83,13 @@ export function InterchangePanel<TRecipe>({
   const [conflictMessage, setConflictMessage] = useState("");
   const [archivedMessage, setArchivedMessage] = useState("");
   const { read, write, run, busy } = usePanelRequest();
+  const [doing, setDoing] = useState<"check" | "save" | null>(null);
+
+  const act = (kind: "check" | "save", action: () => Promise<void>) =>
+    void run(async () => {
+      setDoing(kind);
+      await action();
+    }).finally(() => setDoing(null));
 
   function resetPreview() {
     setPreview(null);
@@ -209,209 +220,204 @@ export function InterchangePanel<TRecipe>({
 
   if (mode === "export") {
     return (
-      <section aria-label={`Export ${format.toUpperCase()}`}>
-        <h2>Export {format.toUpperCase()}</h2>
-        <p>
+      <Section title={`Export ${format.toUpperCase()}`}>
+        <p className="max-w-text">
           Portable Interchange v1 document for{" "}
-          <strong>{recipeTitle ?? "recipe"}</strong>. Private history and
-          observations are excluded.
+          <strong className="font-bold">{recipeTitle ?? "recipe"}</strong>.
+          Private history and observations are excluded.
         </p>
-        <label>
-          Exported {format.toUpperCase()}
-          <textarea
-            className="interchange-editor"
-            readOnly
-            rows={16}
-            value={content}
-          />
-        </label>
+        <TextArea
+          label={`Exported ${format.toUpperCase()}`}
+          look="code"
+          className="w-full"
+          readOnly
+          rows={16}
+          value={content}
+        />
         {statusMessage && <p role="status">{statusMessage}</p>}
-        <div className="interchange-actions">
-          <button type="button" onClick={() => void handleCopy()}>
+        <div className="flex flex-wrap gap-2">
+          <Button look="main" onClick={() => void handleCopy()}>
             Copy
-          </button>
-          <button type="button" onClick={handleDownload}>
-            Download .{format}
-          </button>
-          <button type="button" onClick={onCancel}>
-            Close
-          </button>
+          </Button>
+          <Button onClick={handleDownload}>Download .{format}</Button>
+          <Button onClick={onCancel}>Close</Button>
         </div>
-      </section>
+      </Section>
     );
   }
 
   const canApprove = Boolean(
     preview?.valid && !preview.conflict && !conflictMessage,
   );
+  const summary = preview?.valid && preview.summary;
 
   return (
-    <section
-      aria-label={
-        mode === "import" ? "Import YAML or JSON" : "Edit YAML or JSON"
-      }
+    <Section
+      title={mode === "import" ? "Import YAML or JSON" : "Edit YAML or JSON"}
     >
-      <h2>{mode === "import" ? "Import YAML or JSON" : "Edit YAML or JSON"}</h2>
-      <p>
+      <p className="max-w-text">
         {mode === "import"
           ? "Creates a new recipe and remaps all IDs and internal references into a fresh namespace."
           : "Edits this recipe in place. Existing IDs are preserved across reorders; formatting-only changes create no revision."}
       </p>
-      <label>
-        Format
-        <select
-          value={format}
-          disabled={busy}
-          onChange={(e) => {
-            setFormat(e.target.value as InterchangeFormat);
-            resetPreview();
-          }}
-        >
-          <option value="yaml">YAML</option>
-          <option value="json">JSON</option>
-        </select>
-      </label>
-      <label>
-        Recipe {format.toUpperCase()} document
-        <textarea
-          className="interchange-editor"
-          rows={16}
-          disabled={busy}
-          spellCheck={false}
-          value={content}
-          onChange={(e) => {
-            setContent(e.target.value);
-            resetPreview();
-          }}
-        />
-      </label>
+      <Select
+        label="Format"
+        value={format}
+        disabled={busy}
+        onChange={(e) => {
+          setFormat(e.target.value as InterchangeFormat);
+          resetPreview();
+        }}
+      >
+        <option value="yaml">YAML</option>
+        <option value="json">JSON</option>
+      </Select>
+      <TextArea
+        label={`Recipe ${format.toUpperCase()} document`}
+        look="code"
+        className="w-full"
+        rows={16}
+        disabled={busy}
+        spellCheck={false}
+        value={content}
+        onChange={(e) => {
+          setContent(e.target.value);
+          resetPreview();
+        }}
+      />
 
       {(conflictMessage || archivedMessage) && (
-        <p role="alert" className="interchange-conflict">
+        <Card role="alert" tone="bad" className="w-full p-4 font-semibold">
           {conflictMessage || archivedMessage}
-        </p>
+        </Card>
       )}
 
       {errors.length > 0 && (
-        <div role="alert" className="interchange-errors">
-          <strong>Validation issues ({errors.length})</strong>
-          <ul>
-            {errors.map((err, index) => (
-              <li key={`${err.path}-${index}`}>
-                <code>{err.path}</code>: {err.message}{" "}
-                <span className="interchange-hint">Hint: {err.hint}</span>
-              </li>
-            ))}
-          </ul>
-        </div>
+        <Card role="alert" tone="bad" className="grid w-full gap-2 p-4">
+          <strong className="font-bold text-bad">
+            Validation issues ({errors.length})
+          </strong>
+          <Issues items={errors} />
+        </Card>
       )}
 
       {!!preview?.broken_links?.length && (
-        <section
+        <Card
+          role="region"
           aria-label="Links this edit breaks"
-          className="interchange-conflict"
+          tone="bad"
+          className="grid w-full gap-2 p-4"
         >
-          <strong>Links this edit breaks</strong>
-          <ul>
+          <strong className="font-bold">Links this edit breaks</strong>
+          <Points>
             {preview.broken_links.map((link, index) => (
               <li key={index}>{link}</li>
             ))}
-          </ul>
-        </section>
+          </Points>
+        </Card>
       )}
 
-      {preview?.valid && preview.summary && (
-        <div role="status" className="interchange-preview">
-          <strong>Preview ready: {preview.summary.title}</strong>
-          {!!preview.summary.unlinked_components_count && (
+      {summary && (
+        <Card role="status" tone="good" className="grid w-full gap-2 p-4">
+          <strong className="font-bold">Preview ready: {summary.title}</strong>
+          {!!summary.unlinked_components_count && (
             <p>
               Linked recipes to relink after saving:{" "}
-              {preview.summary.unlinked_components_count}
+              {summary.unlinked_components_count}
             </p>
           )}
-          {isEditSummary(preview.summary) ? (
-            <ul>
-              <li>
-                {preview.summary.unchanged
-                  ? "No changes detected — approving will not create a new revision."
-                  : "Changes ready to save as a new revision."}
-              </li>
-              <li>
-                Ingredient groups: {preview.summary.ingredient_groups.kept}{" "}
-                kept, {preview.summary.ingredient_groups.added} added,{" "}
-                {preview.summary.ingredient_groups.removed} removed
-              </li>
-              <li>
-                Ingredients: {preview.summary.ingredients.kept} kept,{" "}
-                {preview.summary.ingredients.added} added,{" "}
-                {preview.summary.ingredients.removed} removed
-              </li>
-              <li>
-                Instruction groups: {preview.summary.instruction_groups.kept}{" "}
-                kept, {preview.summary.instruction_groups.added} added,{" "}
-                {preview.summary.instruction_groups.removed} removed
-              </li>
-              <li>
-                Steps: {preview.summary.steps.kept} kept,{" "}
-                {preview.summary.steps.added} added,{" "}
-                {preview.summary.steps.removed} removed
-              </li>
-              {preview.summary.number_changes?.map((change) => (
-                <li key={change.field}>{numberChangeText(change)}</li>
-              ))}
-              {preview.summary.unresolved_count > 0 && (
+          <Points>
+            {isEditSummary(summary) ? (
+              <>
                 <li>
-                  Unresolved lines: {preview.summary.unresolved_count} (excluded
-                  from calculations)
+                  {summary.unchanged
+                    ? "No changes detected — approving will not create a new revision."
+                    : "Changes ready to save as a new revision."}
                 </li>
-              )}
-            </ul>
-          ) : (
-            <ul>
-              <li>
-                Ingredient groups: {preview.summary.ingredient_groups_count},
-                Ingredients: {preview.summary.ingredients_count}
-              </li>
-              <li>
-                Instruction groups: {preview.summary.instruction_groups_count},
-                Steps: {preview.summary.steps_count}
-              </li>
-              <li>
-                Fresh IDs to assign: {preview.summary.remapped_ids_count}{" "}
-                remapped
-              </li>
-              {preview.summary.unresolved_count > 0 && (
+                <li>{moved("Ingredient groups", summary.ingredient_groups)}</li>
+                <li>{moved("Ingredients", summary.ingredients)}</li>
                 <li>
-                  Unresolved lines: {preview.summary.unresolved_count} (excluded
-                  from calculations)
+                  {moved("Instruction groups", summary.instruction_groups)}
                 </li>
-              )}
-            </ul>
-          )}
-        </div>
+                <li>{moved("Steps", summary.steps)}</li>
+                {summary.number_changes?.map((change) => (
+                  <li key={change.field}>{numberChangeText(change)}</li>
+                ))}
+              </>
+            ) : (
+              <>
+                <li>
+                  Ingredient groups: {summary.ingredient_groups_count},
+                  Ingredients: {summary.ingredients_count}
+                </li>
+                <li>
+                  Instruction groups: {summary.instruction_groups_count}, Steps:{" "}
+                  {summary.steps_count}
+                </li>
+                <li>
+                  Fresh IDs to assign: {summary.remapped_ids_count} remapped
+                </li>
+              </>
+            )}
+            {summary.unresolved_count > 0 && (
+              <li>
+                Unresolved lines: {summary.unresolved_count} (excluded from
+                calculations)
+              </li>
+            )}
+          </Points>
+        </Card>
       )}
 
-      {statusMessage && <p role="status">{statusMessage}</p>}
-
-      <div className="interchange-actions">
-        <button
-          type="button"
+      {!preview && !busy && !errors.length && (
+        <p>Validate the preview first. Only then can you approve it.</p>
+      )}
+      <div className="flex flex-wrap gap-2">
+        <Button
+          look={canApprove ? "plain" : "main"}
           disabled={busy}
-          onClick={() => void run(validate)}
+          busy={doing === "check" && "Checking…"}
+          onClick={() => act("check", validate)}
         >
           Validate preview
-        </button>
-        <button
-          type="button"
+        </Button>
+        <Button
+          look="main"
           disabled={busy || !canApprove}
-          onClick={() => void run(approve)}
+          busy={doing === "save" && "Saving…"}
+          onClick={() => act("save", approve)}
         >
           {mode === "import" ? "Approve import" : "Approve save"}
-        </button>
-        <button type="button" disabled={busy} onClick={onCancel}>
+        </Button>
+        <Button disabled={busy} onClick={onCancel}>
           Cancel
-        </button>
+        </Button>
       </div>
-    </section>
+    </Section>
   );
 }
+
+const moved = (name: string, { kept, added, removed }: DiffCounts) =>
+  `${name}: ${kept} kept, ${added} added, ${removed} removed`;
+
+export const Points = ({ children }: { children: ReactNode }) => (
+  <ul className="grid list-disc gap-1 pl-5">{children}</ul>
+);
+
+/** What is wrong in a document: where, what and how to put it right. */
+export const Issues = ({
+  items,
+}: {
+  items: Array<Omit<InterchangeErrorItem, "hint"> & { hint?: string }>;
+}) => (
+  <Points>
+    {items.map((item, index) => (
+      <li key={index}>
+        <code className="font-mono text-sm">{item.path}</code>: {item.message}
+        {item.hint && (
+          <span className="block text-quiet">Hint: {item.hint}</span>
+        )}
+      </li>
+    ))}
+  </Points>
+);

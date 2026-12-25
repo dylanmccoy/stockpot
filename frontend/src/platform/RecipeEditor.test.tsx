@@ -690,6 +690,43 @@ test("a value that went is still named after another change in the details", asy
   expect(await screen.findByText(/^Recipe saved\..*120 g went/)).toBeVisible();
 });
 
+test("a corrected reading that never fitted its words goes with the next change, and is named", async () => {
+  // An older app changed the words after someone read them.
+  const line = { ...setByHand("i1", "1 egg", {}), text: "2 eggs" };
+  const { user, press, saved } = await edit(soup(1, { ingredients: [line] }));
+  await press("Details of 2 eggs");
+  await retype(user, screen.getByLabelText("How much"), "5");
+  await saved();
+  await press("Edit recipe");
+  await retype(user, boxes("Ingredient")[0], "2 eggs, beaten");
+  const { interpretation } = (await saved()).ingredients[0];
+  expect(interpretation).toBeNull();
+  expect(
+    await screen.findByText(/^Recipe saved\..*“2 eggs, beaten”: 5 went/),
+  ).toBeVisible();
+});
+
+test("a wrong amount in the diagram's tools stops the save, but not one of the promotion", async () => {
+  const { user, press, save, saves } = await edit(
+    soup(1, {
+      ...carbonara(),
+      title: "Soup",
+      instruction_groups: [{ id: "g", title: "Start" }],
+    }),
+  );
+  await press("Promote a group");
+  await user.type(screen.getByLabelText("Promoted yield amount"), "x{Enter}");
+  expect(saves()).toHaveLength(0);
+  const amount = screen.getAllByLabelText("active minutes")[0];
+  await user.type(amount, "x");
+  await save();
+  expect(amount).toBeInvalid();
+  expect(saves()).toHaveLength(0);
+  await user.clear(amount);
+  await save();
+  await waitFor(() => expect(saves()).toHaveLength(1));
+});
+
 test("no field can change between the new words and their reading", async () => {
   const late = held();
   const { user, press, saved, reads } = await edit(
