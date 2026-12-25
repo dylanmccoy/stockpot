@@ -316,10 +316,13 @@ def _entries(c, household, foods, identity):
 
 
 def _refuse_reversal(c, household, redirects, targets, mode):
-    """Refuse to undo a change twice, or one that a later check or merge already settled."""
+    """Refuse to undo a change twice, or one that a later check or merge already settled.
+
+    A later change that was undone settled nothing. Undoing a cook or a purchase is stricter, see `_protection`.
+    """
     if _reversed(c, targets):
         raise HTTPException(409, "Change already reversed")
-    if _settled_by(c, household, redirects, targets, mode):
+    if _settled_by(c, household, redirects, targets, mode, standing=True):
         raise HTTPException(409, PROTECTED)
 
 
@@ -328,17 +331,20 @@ def _reversed(c, targets):
                ids=encode([target["id"] for target in targets])) is not None
 
 
-def _settled_by(c, household, redirects, targets, mode):
-    """The kinds of later entries that keep this change from being undone."""
+def _settled_by(c, household, redirects, targets, mode, standing=False):
+    """The kinds of later entries that keep this change from being undone. `standing` leaves out what was undone, and each undo."""
     # A check of the survivor covers the foods merged into it. A redirect does not say when it was made,
     # so one from before the merge counts too.
     after = {food for target in targets for food in food_redirects.path(redirects, target["food_id"])}
+    # Undoing any entry of a change undoes them all. No reversal names an entry of a merge.
     return set(execute(c, """SELECT DISTINCT action FROM stock_changes WHERE household_id=:h
             AND food_id IN (SELECT value FROM json_each(:foods))
             AND sequence>:seq AND (action='mode' OR (unit=:u AND state=:s AND basis=:b
-            AND (:presence OR action IN ('recalibrate','reverse','transfer','transfer_back','split'))))""", h=household, foods=encode(sorted(after)),
-            seq=targets[-1]["sequence"], u=targets[0]["unit"], s=targets[0]["state"], b=targets[0]["basis"],
-            presence=mode == "presence").scalars())
+            AND (:presence OR action IN ('recalibrate','reverse','transfer','transfer_back','split'))))
+            AND NOT (:standing AND (action='reverse' OR COALESCE(first_id,id) IN (SELECT COALESCE(undone.first_id,undone.id)
+                FROM stock_changes undo JOIN stock_changes undone ON undone.id=undo.reverses_id WHERE undo.household_id=:h)))""",
+            h=household, foods=encode(sorted(after)), seq=targets[-1]["sequence"], u=targets[0]["unit"], s=targets[0]["state"],
+            b=targets[0]["basis"], presence=mode == "presence", standing=standing).scalars())
 
 
 # What can have happened to a food since a change that keeps the change from being undone, in the order to say it.
@@ -781,37 +787,91 @@ def _highest(entries, package):
             sums[entry["food_id"]] = sums.get(entry["food_id"], Fraction()) + _difference(entry)
     # An undone merge, or a split that gives back what was brought, leaves both foods as if they never met.
     gone = {merge for merge, sums in moved.items() if not any(sums.values())}
-    # `held` is what was there at the time, and `now` is without the merges that are gone.
-    # `counted` has the foods with a count since there was nothing.
-    held, now, highest, counted = {}, {}, {}, set()
-    for change in _standing(_brought(entries)):
+    changes = _standing(_brought(entries))
+    while used := (replay := _Replay(changes, package, gone)).used:
+        # Some of what these brought was used up when another food was split off, so they left a trace after all.
+        gone -= used
+    return replay.highest
+
+
+class _Replay:
+    """The most that each food held, when the merges in `gone` leave no trace.
+
+    What such a merge brought is a guest of its survivor until it goes back. A later merge of the survivor takes its
+    guests along. That one has to end first, and then they come back with the survivor. `used` has the merges in
+    `gone` for which this cannot be, because another merge or split moved some of what they brought.
+    """
+
+    def __init__(self, changes, package, gone):
+        # `held` is what was there at the time, and `now` is that without guests.
+        self.held, self.now, self.highest = {}, {}, {}
+        # The foods with a count since there was nothing.
+        self.counted = set()
+        # The guests of each food, and those that went along with it, as amounts by merge and the food they came from.
+        self.guests, self.along = {}, {}
+        self.package, self.gone, self.used = package, gone, set()
+        for change in changes:
+            self._follow(change, change[0]["merge_id"] in gone)
+            if self.used:
+                return
+
+    def _follow(self, change, traceless):
+        # The first entry of a move is the food that the amount came from.
+        source, along = change[0]["food_id"], self._move_guests(change, traceless) if change[0]["merge_id"] else Fraction()
         for entry in change:
-            # The first entry of a move is the food that the amount came from.
-            food, source, amount = entry["food_id"], change[0]["food_id"], _difference(entry)
-            held[food] = held.get(food, Fraction()) + amount
-            if entry["merge_id"] in gone:
+            food, amount = entry["food_id"], _difference(entry)
+            self.held[food] = self.held.get(food, Fraction()) + amount
+            if traceless:
                 continue
-            now[food] = now.get(food, Fraction()) + amount
-            if food != source and source in counted:
-                counted.add(food)
+            amount -= along if amount > 0 else -along
+            self.now[food] = self.now.get(food, Fraction()) + amount
+            if food != source and source in self.counted:
+                self.counted.add(food)
             if entry["action"] == "transfer" and food != source:
-                highest[food] = highest.get(food, Fraction()) + highest.pop(source, Fraction())
-            elif entry["action"] in ("split", "transfer_back") and food != source and held[source] + amount > 0:
+                self.highest[food] = self._most(food) + self.highest.pop(source, Fraction())
+            elif entry["action"] in ("split", "transfer_back") and food != source and self.now[source] + amount > 0:
                 # The same part of the highest goes along, so both foods get the same level.
-                share = highest[source] * amount / (held[source] + amount)
-                highest[food], highest[source] = highest.get(food, Fraction()) + share, highest[source] - share
-            elif entry["action"] == "recalibrate" and food not in counted:
-                counted.add(food)
-                highest[food] = max(package(food), highest.get(food, Fraction()))
-            highest[food] = max(now[food], highest.get(food, Fraction()))
+                share = self.highest[source] * amount / (self.now[source] + amount)
+                self.highest[food], self.highest[source] = self._most(food) + share, self.highest[source] - share
+            elif entry["action"] == "recalibrate" and food not in self.counted:
+                self.counted.add(food)
+                self.highest[food] = max(self.package(food), self._most(food))
+            self.highest[food] = max(self.now[food], self._most(food))
         for entry in change:
             food = entry["food_id"]
-            if entry["merge_id"] in gone and entry["action"] == "transfer":
+            if traceless and entry["action"] == "transfer":
                 continue  # What an undone merge took away did not run out.
-            if held[food] <= 0 and now.get(food, 0) <= 0:
-                highest[food] = Fraction()
-                counted.discard(food)
-    return highest
+            if self.held[food] <= 0 and self.now.get(food, 0) <= 0:
+                self.highest[food] = Fraction()
+                self.counted.discard(food)
+
+    def _most(self, food):
+        return self.highest.get(food, Fraction())
+
+    def _move_guests(self, change, traceless):
+        """Settle where the guests are after this part of a merge or split. Returns how much of the move they are."""
+        came, went = change[0], change[-1]
+        joins, amount = went["action"] == "transfer", _difference(went)
+        # What a merge brought is known by the food it came from.
+        guest = came["merge_id"], (came if joins else went)["food_id"]
+        there, here = (self.guests.setdefault(entry["food_id"], {}) for entry in (came, went))
+        if traceless:
+            if joins:
+                here[guest] = amount
+            elif there.pop(guest, None) is None:
+                self.used.add(came["merge_id"])
+            return Fraction()
+        moving = dict(there) if joins else self.along.pop(guest, {})
+        if joins:
+            self.along[guest] = moving
+        for each in moving:
+            there.pop(each, None)
+        here.update(moving)
+        along = sum(moving.values(), Fraction())
+        left = self.now.get(came["food_id"], Fraction()) - (amount - along)
+        if amount < along or left < 0:
+            self.used |= {merge for merge, _ in (*moving, *there)}
+        return along
 
 
 def _brought(entries):
