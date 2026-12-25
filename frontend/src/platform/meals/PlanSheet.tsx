@@ -129,10 +129,11 @@ function Form({
     if (isDeleted) void retryList();
   }, [isDeleted, retryList]);
   const servings = dishes.recipe(pick?.recipe_id ?? null)?.servings;
-  // The sheet can open before the recipes are read.
+  // The recipe can be read, or change, while the sheet is open. A refusal can bring old servings back.
+  const picked = pick?.servings;
   useEffect(() => {
     if (servings) setChoice((now) => inServings(now, servings));
-  }, [servings, setChoice]);
+  }, [servings, picked, setChoice]);
   const counted = countedIn(choice);
   // It only chooses the words. `mode` and `plan` say what is sent.
   const gone = problem?.code === "gone";

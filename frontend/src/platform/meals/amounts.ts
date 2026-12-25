@@ -66,17 +66,20 @@ const sameAmount = (a: string, b: string) =>
     same(exact(a.trim()), exact(b.trim())));
 
 /**
- * A choice that was opened before its recipe was read, now that its servings are known. An amount
- * that the cook typed meanwhile keeps what it counts.
+ * A choice whose recipe was read since, with the servings that it has now. An amount that the cook
+ * did not touch follows them. One that was typed stays as it is and keeps what it counts.
  */
 export function inServings(choice: Choice, servings: number): Choice {
-  const { mode, kind, plan, pick, amount } = choice;
-  if (mode !== "edit" || kind !== "recipe" || !plan || !pick) return choice;
-  if (pick.servings || amount !== typedAmount(plan, null)) return choice;
+  const { kind, plan, pick, amount } = choice;
+  if (kind !== "recipe" || !pick || pick.servings === servings) return choice;
+  const start = (of: number | null) =>
+    plan ? typedAmount(plan, of) : firstAmount(kind, of);
+  const touched = amount !== start(pick.servings);
+  if (touched && !pick.servings) return choice;
   return {
     ...choice,
     pick: { ...pick, servings },
-    amount: typedAmount(plan, servings),
+    amount: touched ? amount : start(servings),
   };
 }
 

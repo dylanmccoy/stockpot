@@ -342,3 +342,39 @@ test("an amount typed before the recipes are read keeps what it counts", async (
   await pick("Save");
   expect(writes()[0].body.scale).toBe("3");
 });
+
+/** Soup for 4 is for 6 now, and this page reads it again. */
+async function forSix(world: ReturnType<typeof kitchen>["world"]) {
+  world.recipes = [recipeOf("Soup", { servings: 6 })];
+  await visibility("hidden");
+  await visibility("visible");
+}
+
+test("the sheet of a plan follows a recipe whose servings change", async () => {
+  const { world, writes } = kitchen({
+    plans: [planOf({ recipe_id: "soup", scale: "2" })],
+    recipes: [recipeOf("Soup", { servings: 4 })],
+  });
+  await open();
+  await choose(/^More for Soup/, "Change day, meal or amount");
+  expect(screen.getByLabelText("Servings")).toHaveValue("8");
+  await forSix(world);
+  expect(screen.getByLabelText("Servings")).toHaveValue("12");
+  type("Servings", "9");
+  await pick("Save");
+  expect(writes()[0].body.scale).toBe("3/2");
+});
+
+test("servings that were typed stay when the recipe changes", async () => {
+  const { world, writes } = kitchen({
+    recipes: [recipeOf("Soup", { servings: 4 })],
+  });
+  await open();
+  await press("Add to Thursday");
+  await pick("Soup");
+  type("Servings", "3");
+  await forSix(world);
+  expect(screen.getByLabelText("Servings")).toHaveValue("3");
+  await pick("Plan it");
+  expect(writes()[0].body.scale).toBe("1/2");
+});
