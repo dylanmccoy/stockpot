@@ -943,11 +943,11 @@ test("a line that was left open is found and cleared", async ({ page }) => {
   await recipeLoaded(page);
   const line = (words: string) =>
     page.getByRole("listitem").filter({ hasText: words });
-  await expect(line("2 cups flour").first()).toContainText("unresolved");
-  await line("2 cups flour")
-    .first()
-    .getByRole("button", { name: "Review ingredient" })
-    .click();
+  await expect(line("2 cups flour").first()).toContainText("Not sure");
+  await line("2 cups flour").first().getByRole("button").click();
+  const sheet = page.getByRole("dialog", { name: "2 cups flour" });
+  await expect(sheet).toContainText("Nobody was sure about this line");
+  await button(page, "Review ingredient").click();
   await expect(page.getByLabel("Ingredient 1")).toBeFocused();
   await button(page, "This line is right: 2 cups flour").click();
   await page.getByLabel("Ingredient 2").fill("2 cups milk");
