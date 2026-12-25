@@ -5,7 +5,7 @@ import {
   type Page,
   type PlaywrightTestArgs,
 } from "@playwright/test";
-import { SCREENS, register, test, openLibrary } from "./fixtures";
+import { SCREENS, register, test, openLibrary, signOut } from "./fixtures";
 import { pressEnter } from "./keyboard";
 import { recipeLoaded } from "./loaded";
 
@@ -309,7 +309,7 @@ test.describe("with automatic checks", () => {
           ).length,
       );
     expect(await pending()).toBe(1);
-    await page.getByRole("button", { name: "Sign out" }).click();
+    await signOut(page);
     await expect(page.getByLabel("Username")).toBeVisible();
     expect(await pending()).toBe(0);
   });

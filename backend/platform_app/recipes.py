@@ -13,7 +13,7 @@ from platform_app.food_uses import PINNED, Use, reading
 from platform_app.observations import Choice, Observation, record
 from platform_app.ingredient_models import Interpretation, identify_interpretation
 from platform_app.units import Convention
-from platform_app.engineering import Engineering, normalize_graph
+from platform_app.engineering import Engineering, fits_unfinished, normalize_graph
 from platform_app import automatic_foods, components as component_links, food_redirects, operations, recipe_facts
 from platform_app.refusals import refuse
 from platform_app.stale import recipe_changed
@@ -299,9 +299,12 @@ def normalize(document, previous):
             })
         result[field] = cleaned
         line_maps[field] = {**{line["id"]: line["id"] for line in cleaned}, **line_map}
+    drawn = (document.engineering, line_maps["ingredients"], line_maps["steps"], result)
     try:
-        graph = normalize_graph(document.engineering, line_maps["ingredients"], line_maps["steps"], result)
+        graph = normalize_graph(*drawn)
     except ValueError as exc:
+        if fits_unfinished(*drawn):
+            raise refuse(422, "diagram_does_not_fit", str(exc)) from exc
         raise HTTPException(422, str(exc)) from exc
     result["engineering"] = graph
     for field in component_links.FIELDS:

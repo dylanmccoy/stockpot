@@ -2,18 +2,29 @@ import { useSearchParams } from "react-router-dom";
 import type { Recipe } from "../api";
 import { InterchangePanel, type InterchangeFormat } from "../InterchangePanel";
 import { useInside } from "./address";
+import { DevPage } from "./mode";
 import { Old, OldState } from "./Old";
 import { useRecipe } from "./Recipe";
 import { useLoad } from "./useLoad";
 
+type Way = "edit" | "export";
+
 /** The recipe as YAML or JSON, to edit or to take along. `?format=json` picks JSON. */
-export function RecipeText({ mode }: { mode: "edit" | "export" }) {
+export function RecipeText({ mode }: { mode: Way }) {
+  const title = mode === "edit" ? "Edit as text" : "Export a recipe";
+  return (
+    <DevPage title={title}>
+      <Text mode={mode} title={title} />
+    </DevPage>
+  );
+}
+
+function Text({ mode, title }: { mode: Way; title: string }) {
   const { leave } = useInside();
   const { recipe, show } = useRecipe();
   const [query] = useSearchParams();
   const format = query.get("format") === "json" ? "json" : "yaml";
   const address = "/recipes/" + recipe.id;
-  const title = mode === "edit" ? "Edit as text" : "Export a recipe";
   const text = useLoad(
     (read) =>
       read<{
