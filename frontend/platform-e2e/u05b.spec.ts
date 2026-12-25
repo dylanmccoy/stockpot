@@ -716,7 +716,8 @@ for (const [device, viewport] of Object.entries(SCREENS))
     await check();
     await button(sheet(page), "Corn").click();
     await button(sheet(page), "Back").click();
-    await expectReadable(page);
+    // axe cannot measure what lies half under a question, so u02.spec.ts checks the question itself.
+    await expectNoSideways(page);
     await button(page, "Go back without saving").click();
     await choose(page, await photo(page));
     await expect(frame(page)).toHaveAccessibleDescription(/arrow keys move it/);
