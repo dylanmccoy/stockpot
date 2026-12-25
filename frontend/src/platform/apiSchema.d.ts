@@ -8907,6 +8907,13 @@ export interface components {
              * @description The doubts of the saved draft that still hold.
              */
             doubt_ids: string[];
+            /**
+             * Doubt Lines
+             * @description The lines of this document that no step uses or that name two foods, by the rule of the doubt. It says so of every line, also of those that the saved draft lacks.
+             */
+            doubt_lines: {
+                [key: string]: string[];
+            };
             /** Reason Lines */
             reason_lines: {
                 [key: string]: string[];

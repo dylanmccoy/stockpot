@@ -14,7 +14,12 @@ export const REASONS = "POST /image-sources/s/reasons";
 export const REMOVE = "DELETE /image-sources/s";
 export const ASK = "POST /image-sources/s/recognize";
 export const ACCEPT = "POST /image-sources/s/recognize/accept";
-const STILL = { review_reasons: [], reason_lines: {}, doubt_ids: [] };
+const STILL = {
+  review_reasons: [],
+  reason_lines: {},
+  doubt_ids: [],
+  doubt_lines: {},
+};
 
 /** What jsdom lacks and these pages use. Call it before each test. */
 export function drawing() {

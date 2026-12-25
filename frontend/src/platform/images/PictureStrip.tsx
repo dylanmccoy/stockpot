@@ -1,3 +1,4 @@
+import { percent } from "./image";
 import { useEffect, useRef } from "react";
 import type { Region } from "../pageReading";
 
@@ -9,8 +10,6 @@ export const rowsAround = ({ top, bottom }: Region) => ({
   top: Math.max(0, top - DRIFT),
   bottom: Math.min(1, bottom + DRIFT),
 });
-
-const percent = (value: number) => value * 100 + "%";
 
 /**
  * The page around a box the model drew, over the full width. The box itself is not shown, because it

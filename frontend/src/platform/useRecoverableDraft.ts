@@ -42,6 +42,11 @@ export type DraftKind<Saved, Value> = {
   /** What a save keeps of the value. The rest is about the screen. Without it all is kept. */
   kept?: (value: Value) => unknown;
   /**
+   * The value is kept or replaced as a whole. So beside a newer version it is something to choose
+   * even if it was saved before, and this tab keeps it.
+   */
+  whole?: boolean;
+  /**
    * The screen completes each value before it is sent. So when a repeated save is refused, `save`
    * rethrows that and does not send the later edits by itself.
    */
@@ -139,8 +144,8 @@ export function useRecoverableDraft<Saved, Value>(
       const next = { ...before, ...change };
       if (next.scope !== before.scope || next.revision !== before.revision)
         drop(before);
-      const { value, base, pending } = next;
-      if (!pending && sameValue(value, base)) {
+      const { value, base, pending, latest } = next;
+      if (!pending && !(latest && of().whole) && sameValue(value, base)) {
         drop(next);
         next.stored = true;
       } else

@@ -1,5 +1,6 @@
 import {
   act,
+  cleanup,
   fireEvent,
   render,
   screen,
@@ -499,6 +500,11 @@ test.each([
     expect(new Set(sent(calls, KEEP).map(({ body }) => body.text)).size).toBe(
       1,
     );
+    // Another reload brings both back.
+    cleanup();
+    visit(server.routes);
+    await waitFor(() => expect(elsewhere()).toBeVisible());
+    expect(await box()).toHaveValue("Pancakes one" + more);
     await press("Keep my text");
     await press("Use this text");
     expect(await title("Pancakes one" + more)).toBeVisible();

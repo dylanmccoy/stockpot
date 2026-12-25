@@ -2,6 +2,7 @@ import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { RequestError, type Reply } from "../api";
 import { errorText, usePanelRequest, whyRefused } from "../usePanelRequest";
 import { usePoll } from "../usePoll";
+import { unusedReading } from "./readingState";
 import { useRecoverableDraft } from "../useRecoverableDraft";
 import {
   pathOf,
@@ -13,13 +14,16 @@ import {
 
 const GONE =
   "This image was removed on another device. Your text is still here, so copy what you need.";
-/** What a refusal says here. The page shows what is there now. */
-const REFUSED: Record<string, string> = {
-  transcript_changed:
-    "The text of this image was changed somewhere else. Look at it, then try again.",
-  recognition_changed:
-    "This image was read again on another device. This is the newer reading.",
-};
+/** The page shows the other text then. */
+const CHANGED =
+  "The text of this image was changed somewhere else. Look at it, then try again.";
+/** A reading that was asked for elsewhere can be on its way still, or have come to nothing. */
+const readAgain = (source?: ImageSource) =>
+  source && unusedReading(source)
+    ? "This image was read again on another device. This is the newer reading."
+    : source?.recognition && !source.recognition.done
+      ? "The local AI is reading this image again, because another device asked. So the reading you looked at cannot be used."
+      : "Another device asked for a new reading of this image. So the reading you looked at cannot be used.";
 
 /** One image: the text saved for it, the text that someone types and how its reading goes. */
 export function useImage(first: Saved) {
@@ -41,6 +45,7 @@ export function useImage(first: Saved) {
     prepare: (text) => text,
     adopt: (text) => text,
     merge: (text) => text,
+    whole: true,
     send: async ({ id: key, revision, value }) => {
       const done = await write<Reply<"SavedText">>(
         path + "/transcript",
@@ -77,9 +82,9 @@ export function useImage(first: Saved) {
   /** Shows what the server has. A typed text stays, beside a newer saved one. */
   const adopt = useCallback(
     (next: Saved) => {
-      const { value, changed, unconfirmed, revision } = now.current;
+      const { value, changed, unconfirmed, latest, revision } = now.current;
       setSaved(next);
-      if (!(changed || unconfirmed) || value === next.transcript.text)
+      if (!(changed || unconfirmed || latest) || value === next.transcript.text)
         start(next);
       else if (revisionOf(next) !== revision) review(next);
     },
@@ -122,8 +127,10 @@ export function useImage(first: Saved) {
       if (e instanceof RequestError && e.status === 404) throw new Error(GONE);
       const why = whyRefused(e);
       if (why?.stale || why?.code === "blocked") {
-        await look();
-        if (REFUSED[why.code]) throw new Error(REFUSED[why.code]);
+        const now = await look();
+        if (why.code === "recognition_changed")
+          throw new Error(readAgain(now?.source));
+        if (why.code === "transcript_changed") throw new Error(CHANGED);
       }
       throw e;
     },
@@ -146,7 +153,7 @@ export function useImage(first: Saved) {
           // Another device wrote over it since.
           setSaved(other);
           review(other);
-          throw new Error(REFUSED.transcript_changed);
+          throw new Error(CHANGED);
         };
         let outcome = await save();
         if (outcome?.edited) {
@@ -168,7 +175,7 @@ export function useImage(first: Saved) {
     saved,
     draft,
     /** Something typed that the server may not have. */
-    typed: draft.changed || draft.unconfirmed,
+    typed: draft.changed || draft.unconfirmed || !!draft.latest,
     look,
     adopt,
     settle,

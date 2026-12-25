@@ -26,6 +26,7 @@ import {
   carried,
   closeBox,
   inStep,
+  marked,
   movedOnto,
   stillOpen,
   takenBack,
@@ -49,6 +50,7 @@ const UNHEARD: Now = {
   review_reasons: [],
   reason_lines: {},
   doubt_ids: [],
+  doubt_lines: {},
   knew: [],
 };
 const UNREAD = "Apply or cancel the open ingredient review first.";
@@ -306,7 +308,9 @@ export function useReview(first: Import) {
    */
   async function dropUnsent() {
     if (!edit.unconfirmed) return;
-    const item = await asks.look(read);
+    const item = await asks.look(read).catch((e: unknown) => {
+      throw asks.explained(e);
+    });
     if (item?.state === "review" && item.draft_id === edit.revision)
       edit.unsent();
   }
@@ -355,7 +359,11 @@ export function useReview(first: Import) {
       }
       if (latest.current !== draft) continue;
       const { doubts } = stillOpen(closed, view, heard);
-      return { ...closed, sent: answersToSend(closed, served, doubts) };
+      return {
+        ...closed,
+        document: marked(closed, doubts),
+        sent: answersToSend(closed, served, doubts),
+      };
     }
   }
 

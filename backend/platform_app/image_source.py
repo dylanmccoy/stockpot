@@ -156,7 +156,10 @@ def _read(text):
 
 def reading(text):
     """The recipe that approving this text would save, and the lines it would leave out."""
-    document, evidence = _read(text)
+    return _reading(*_read(text))
+
+
+def _reading(document, evidence):
     unused = set(evidence["unassigned"])
     lines = [{"locator": span["locator"], "text": span["text"], "unused": span["locator"] in unused} for span in evidence["spans"]]
     return {"rules": evidence["version"], "document": document, "lines": lines,
@@ -193,7 +196,7 @@ def transcript(row):
     document, evidence = _read(row["text"])
     draft = _named(document)
     view = {"id": row["transcript_id"], "source_id": row["id"], "version": row["version"], "text": row["text"],
-            "reading": {**reading(row["text"]), "document": draft}, "drawing": recipe_drawings.draw(draft, {})}
+            "reading": {**_reading(document, evidence), "document": draft}, "drawing": recipe_drawings.draw(draft, {})}
     if row["state"] != "review":
         return {**view, "doubts": [], "split_lines": {}, "review_reasons": [], "reason_lines": {}}
     found = _doubts(draft)
@@ -204,13 +207,16 @@ def transcript(row):
 def reasons_now(row, document):
     """What still needs a look in a document that a person made of the text, with its lines as `document` names them."""
     if row["state"] != "review":
-        return {"review_reasons": [], "reason_lines": {}, "doubt_ids": []}
+        return {"review_reasons": [], "reason_lines": {}, "doubt_ids": [], "doubt_lines": {}}
     read, evidence = _read(row["text"])
     draft, edited = _named(read), document.model_dump()
     held = import_doubts.held(_doubts(draft), draft, draft, edited)
     told = _reasons_of(edited, evidence)
-    return {**told, "reason_lines": {code: [line for line in lines if line] for code, lines in told["reason_lines"].items()},
-            "doubt_ids": [doubt.identity for doubt in held]}
+
+    def named(found):
+        return {code: [line for line in lines if line] for code, lines in found.items()}
+    return {**told, "reason_lines": named(told["reason_lines"]), "doubt_ids": [doubt.identity for doubt in held],
+            "doubt_lines": named(import_doubts.doubt_lines(edited))}
 
 
 def _changed(row, message):

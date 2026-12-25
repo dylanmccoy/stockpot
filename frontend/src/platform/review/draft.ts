@@ -38,9 +38,11 @@ export type Draft = {
   /** The doubts of the version that the edits started from. A tab can hold a draft from before this. */
   asked?: Asked;
   /** Those of an earlier version about a line that only the edits still have. See `movedOnto`. */
-  carried?: Asked;
+  carried?: Carried;
 };
 type Asked = Pick<Import, "doubts" | "split_lines">;
+/** `texts` has the words of each line that such a doubt is about. */
+type Carried = Asked & { texts: Record<string, string> };
 export type Change = (draft: Draft) => Draft;
 
 /** An import as it stands, before anyone changed anything. */
@@ -65,8 +67,6 @@ export const withCarried = (item: Import, { carried }: Draft): Import =>
         split_lines: { ...item.split_lines, ...carried.split_lines },
       }
     : item;
-const isCarried = ({ carried }: Draft, { id }: Doubt) =>
-  !!carried?.doubts.some((doubt) => doubt.id === id);
 
 export const FIELDS = ["ingredients", "steps"] as const;
 const GROUPS = {
@@ -90,6 +90,11 @@ export const sourceOf = (id: string) =>
 /** The ID of a line that is a text of the original, with the place of that text. */
 export const fromOriginal = (locator: number) =>
   `temp:span:${locator}:${crypto.randomUUID()}`;
+/** The place of the text of the original that a line was taken from, if it was. */
+export const takenFrom = (id: string) => {
+  const [, locator] = /^temp:span:(\d+):/.exec(sourceOf(id)) ?? [];
+  return locator ? Number(locator) : null;
+};
 const madeFrom = (id: string) =>
   `temp:from:${sourceOf(id)}:${crypto.randomUUID()}`;
 export const addedFor = (doubt: Doubt) => "temp:" + doubt.id;
@@ -119,13 +124,27 @@ function reworded(line: Line, text: string): Line {
   return { ...rest, text, unresolved: false };
 }
 
-/** The document with these ingredients marked as not sure, or not. */
-const marked = (doc: Document, ids: string[], unresolved: boolean) => ({
-  ...doc,
-  ingredients: doc.ingredients.map((line) =>
-    ids.includes(line.id!) ? { ...line, unresolved } : line,
-  ),
-});
+const idsOf = ({ line_id, more_line_ids }: Doubt) =>
+  [line_id, ...more_line_ids].filter((id) => id !== null);
+/**
+ * The document with the lines of the carried doubts marked as not sure while they are open. The
+ * server marks those of its own doubts.
+ */
+export function marked({ document, carried }: Draft, open: Doubt[]): Document {
+  if (!carried?.doubts.length) return document;
+  const about = carried.doubts.flatMap(idsOf);
+  const unsure = carried.doubts
+    .filter(({ id }) => open.some((doubt) => doubt.id === id))
+    .flatMap(idsOf);
+  return {
+    ...document,
+    ingredients: document.ingredients.map((line) =>
+      about.includes(line.id!)
+        ? { ...line, unresolved: unsure.includes(line.id!) }
+        : line,
+    ),
+  };
+}
 
 /** The document with these lines, without the sections that nothing is in, in the order of the lines. */
 function withLines(doc: Document, field: Field, lines: Line[]): Document {
@@ -343,7 +362,7 @@ export function answered(
   const { document: doc } = draft;
   const done = (document: Document): Draft => ({
     ...draft,
-    document: isCarried(draft, doubt) ? marked(document, ids, false) : document,
+    document,
     answers: { ...draft.answers, [doubt.id]: answer },
   });
   switch (answer) {
@@ -582,10 +601,16 @@ export type Now = ReasonsNow & { knew: string[] };
 /** What still needs a look. `now` is null for a document that nobody changed. */
 export function stillOpen(draft: Draft, view: Import, now: Now | null) {
   const { document: doc } = draft;
+  const { doubts: brought = [], texts = {} } = draft.carried ?? {};
   const settled = ({ id, ...doubt }: Doubt) => {
-    // Its line is marked until an answer or other words take the mark away.
-    if (isCarried(draft, { id, ...doubt }))
-      return !lineOf(doc, doubt.line_id)?.unresolved;
+    if (brought.some((each) => each.id === id)) {
+      const about = idsOf({ id, ...doubt });
+      if (about.some((line) => lineOf(doc, line)?.text !== texts[line]))
+        return true;
+      // The server knows the doubt no more, but it says of every line whether this is true.
+      const still = now?.doubt_lines[doubt.rule];
+      return !!still && !still.includes(doubt.line_id!);
+    }
     if (settledByHand({ id, ...doubt }, doc, view.document)) return true;
     if (!now?.knew.includes(id) || now.doubt_ids.includes(id)) return false;
     // One line that was put in settles one doubt, and not another with the same words.
@@ -631,26 +656,23 @@ export function answersToSend(
 }
 
 /**
- * The open doubts about ingredients that the newer version lacks and the edits still have. Its own
- * doubts say nothing of them, so without this they would be saved as if someone had checked them.
+ * The doubts about ingredients that the newer version lacks and the edits still have. Its own doubts
+ * say nothing of them, so without this they would be saved as if someone had checked them.
  */
-function leftOpen(draft: Draft, base: Document, latest: Document) {
+function broughtAlong(draft: Draft, base: Document, latest: Document) {
   const { asked, carried, document: doc, answers } = draft;
-  const open = (doubt: Doubt, isOpen: (id: string) => boolean) =>
+  const fits = (doubt: Doubt, textOf: (id: string) => string | undefined) =>
     doubt.field === "ingredients" &&
     !!doubt.line_id &&
     !(doubt.id in answers) &&
     !lineOf(latest, doubt.line_id) &&
-    [doubt.line_id, ...doubt.more_line_ids].every(isOpen);
+    idsOf(doubt).every((id) => lineOf(doc, id)?.text === (textOf(id) ?? null));
   return [
     ...(asked?.doubts ?? []).filter((doubt) =>
-      open(doubt, (id) => {
-        const line = lineOf(doc, id);
-        return !!line && line.text === lineOf(base, id)?.text;
-      }),
+      fits(doubt, (id) => lineOf(base, id)?.text),
     ),
     ...(carried?.doubts ?? []).filter((doubt) =>
-      open(doubt, (id) => !!lineOf(doc, id)?.unresolved),
+      fits(doubt, (id) => carried!.texts[id]),
     ),
   ];
 }
@@ -675,35 +697,33 @@ export function movedOnto(
     }),
     doc,
   );
-  const now = (id: string) => {
-    const at = draft.document.ingredients.findIndex((line) => line.id === id);
-    return named.ingredients[at]?.id ?? id;
-  };
-  const left = leftOpen(draft, base, latest.document).map((doubt) => ({
+  // The doubts can be other ones now, and their lines are marked again before a save.
+  const document = marked(
+    { ...draft, document: canonicalizeDraftGroups(named) },
+    [],
+  );
+  const now = (id: string) =>
+    named.ingredients[
+      draft.document.ingredients.findIndex((line) => line.id === id)
+    ].id!;
+  const doubts = broughtAlong(draft, base, latest.document).map((doubt) => ({
     ...doubt,
     line_id: now(doubt.line_id!),
     more_line_ids: doubt.more_line_ids.map(now),
   }));
-  const about = left.flatMap((each) => [each.line_id, ...each.more_line_ids]);
-  // The newer version has these lines again, with its own doubts about them.
-  const back = (draft.carried?.doubts ?? [])
-    .map(({ line_id }) => line_id!)
-    .filter((id) => lineOf(latest.document, id));
-  const parts = {
-    ...draft.asked?.split_lines,
-    ...draft.carried?.split_lines,
-  };
-  const { asked } = untouched(latest);
+  const parts = { ...draft.asked?.split_lines, ...draft.carried?.split_lines };
   return {
-    ...carried(
-      draft,
-      marked(marked(canonicalizeDraftGroups(named), back, false), about, true),
-    ),
-    asked,
+    ...carried(draft, document),
+    asked: untouched(latest).asked,
     carried: {
-      doubts: left,
+      doubts,
       split_lines: Object.fromEntries(
-        left.flatMap(({ id }) => (id in parts ? [[id, parts[id]]] : [])),
+        doubts.flatMap(({ id }) => (id in parts ? [[id, parts[id]]] : [])),
+      ),
+      texts: Object.fromEntries(
+        doubts
+          .flatMap(idsOf)
+          .map((id) => [id, lineOf(named, id)!.text] as const),
       ),
     },
     answers: Object.fromEntries(

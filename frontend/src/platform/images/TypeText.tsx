@@ -7,7 +7,7 @@ import { TextArea } from "../parts/Field";
 import { Problem } from "../parts/Section";
 import { hasText, type Saved } from "./image";
 import { SENDS } from "./Reading";
-import { readingState, unusedReading } from "./readingState";
+import { unusedReading } from "./readingState";
 import type { TextDraft } from "./useImage";
 
 const MOST = 100_000;
@@ -57,7 +57,7 @@ export function TypeText({
   const length = lengthOf(text);
   const elsewhere = draft.latest?.transcript;
   // After a lost reply the server may hold either text.
-  const typed = draft.changed || draft.unconfirmed;
+  const typed = draft.changed || draft.unconfirmed || !!elsewhere;
   const why = elsewhere
     ? "Choose which text to keep first."
     : !text.trim()
@@ -65,7 +65,6 @@ export function TypeText({
       : length > MOST
         ? `Shorten this text to ${number(MOST)} characters. It has ${number(length)}.`
         : "";
-  const state = readingState(source);
   const mayRead = local && source.local.can_recognize && !unusedReading(source);
   return (
     <main data-ui>
@@ -185,7 +184,7 @@ export function TypeText({
               )}
             </div>
             {error && <Problem>{error}</Problem>}
-            {local && (state || unusedReading(source) || progress) && progress}
+            {local && progress}
           </div>
         </div>
         {end}

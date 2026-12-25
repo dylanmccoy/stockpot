@@ -3,7 +3,6 @@ from pydantic import TypeAdapter
 import pytest
 
 from platform_app import line_parts
-from platform_app.ingredient_parser import interpret
 from tests.disputed_page import DECISIONS, page
 from tests.platform_fixtures import clock, platform, queue
 from tests.test_platform_b03b import card, count, done, everything, marks, opened, recipe_of, refusal, save_picture
@@ -83,15 +82,20 @@ def test_the_reasons_of_an_edited_document_are_only_read(platform):
     flour, seasoning = [doubt["id"] for doubt in view["doubts"]]
     document = view["reading"]["document"]
     before = everything(platform)
-    assert reasons(alice, source, document) == {"review_reasons": ["lines_left_out"], "reason_lines": {}, "doubt_ids": [flour, seasoning]}
+    assert reasons(alice, source, document) == {
+        "review_reasons": ["lines_left_out"], "reason_lines": {}, "doubt_ids": [flour, seasoning],
+        "doubt_lines": {"no_step_uses": [lines_of(view)["2 cups flour"]], "two_foods": [lines_of(view)["Salt and pepper, to taste"]]}}
     document["steps"].append({**document["steps"][0], "id": "temp:new", "text": "Mix in the flour."})
     assert reasons(alice, source, document)["doubt_ids"] == [seasoning]
     # A line is named as it was sent.
     document["ingredients"].append({**document["ingredients"][0], "id": "temp:tip", "text": "Notes:"})
     assert reasons(alice, source, document)["reason_lines"] == {"heading_as_line": ["temp:tip"]}
+    # It says so of a line that the text lacks too, which can be of an earlier text.
+    document["ingredients"].append({**document["ingredients"][0], "id": "temp:rice", "text": "1 cup rice"})
+    assert "temp:rice" in reasons(alice, source, document)["doubt_lines"]["no_step_uses"]
     assert everything(platform) == before
     done(save_picture(alice, source, view))
-    assert reasons(alice, source, document) == {"review_reasons": [], "reason_lines": {}, "doubt_ids": []}
+    assert reasons(alice, source, document) == {"review_reasons": [], "reason_lines": {}, "doubt_ids": [], "doubt_lines": {}}
 
 
 def test_the_reasons_route_is_for_the_household(platform):
@@ -109,16 +113,13 @@ def test_the_reasons_route_is_for_the_household(platform):
 
 
 def test_a_line_with_plus_can_be_split(platform):
-    """Whether the reader finds the second food depends on its rules. A doubt without lines to split it into is no help."""
     text = "1 lb chicken breast, plus 2 cups chicken broth"
     alice = platform.register()
     _, view = typed(alice, ["Soup", "Ingredients", text, "Steps", "Simmer the chicken breast in the chicken broth."])
     draft = opened(alice, card([text], ["Simmer the chicken breast in the chicken broth."]))
-    several = len(interpret(text).requirements) > 1
     for shown in (view, draft):
-        found = [doubt["id"] for doubt in shown["doubts"] if doubt["rule"] == "two_foods"]
-        assert shown["split_lines"] == {each: ["1 lb chicken breast", "2 cups chicken broth"] for each in found}
-        assert len(found) == several
+        [found] = [doubt["id"] for doubt in shown["doubts"] if doubt["rule"] == "two_foods"]
+        assert shown["split_lines"] == {found: ["1 lb chicken breast", "2 cups chicken broth"]}
 
 
 @pytest.mark.parametrize("text", ["1 cup sugar, plus more for dusting", "2 tbsp butter, plus 1 tbsp, melted", "1 cup plus 2 tbsp flour"])

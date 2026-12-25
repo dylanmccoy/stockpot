@@ -1,9 +1,8 @@
 import { useState } from "react";
 import type { Region } from "../pageReading";
 import { Button } from "../parts/Button";
+import { percent } from "./image";
 import { usePictureUrl } from "./usePictureUrl";
-
-const percent = (value: number) => value * 100 + "%";
 
 /** The whole image in a box of its own, to enlarge and turn. Neither changes the image. */
 export function WholeImage({

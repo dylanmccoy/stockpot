@@ -8,6 +8,7 @@ import {
   lineOf,
   plain,
   sourceOf,
+  takenFrom,
   type Field,
   type Import,
 } from "./draft";
@@ -17,8 +18,8 @@ import { addressOf } from "./words";
 export function placeInOriginal(item: Import, id: string) {
   const { spans } = item.evidence;
   const source = sourceOf(id);
-  const [, taken] = /^temp:span:(\d+):/.exec(source) ?? [];
-  if (taken) return Number(taken);
+  const taken = takenFrom(id);
+  if (taken !== null) return taken;
   const [doubt] = doubtsOf(item, id);
   const first = item.original_document;
   const line = lineOf(first, source) ?? lineOf(item.document, source);

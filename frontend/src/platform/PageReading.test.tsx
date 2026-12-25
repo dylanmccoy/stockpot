@@ -635,6 +635,54 @@ test("a second reading", async () => {
   expect(sent(calls, ASK)).toEqual([]);
 });
 
+test.each([
+  [
+    recognition("queued", { job_id: "k" }),
+    /^The local AI is reading this image again, because another device asked\./,
+  ],
+  [
+    recognition("failed", { job_id: "k" }),
+    /^Another device asked for a new reading of this image\./,
+  ],
+])("a second reading that is not there yet · %#", async (newer, told) => {
+  let asked = false;
+  visit({
+    [ONE]: () => ours({ recognition: asked ? newer : read(), local: running }),
+    [TEXT]: words("Typed text"),
+    [ACCEPT]: () => {
+      asked = true;
+      return refuse(409, { code: "recognition_changed", message: "Changed." });
+    },
+  });
+  await title("Typed text");
+  await press("Look at it");
+  await opened();
+  await decide();
+  await press("Use this text");
+  expect(await screen.findByRole("alert")).toHaveTextContent(told);
+  expect(await title("Typed text")).toBeVisible();
+});
+
+test("a reading used beside edits of the recipe", async () => {
+  visit(used(CURRY).routes);
+  await title("Weeknight curry");
+  await press(/^Edit step 1/);
+  fireEvent.change(screen.getByLabelText("Step"), {
+    target: { value: "Brown it." },
+  });
+  await press("Done");
+  await press("Look at it");
+  await opened();
+  await decide();
+  await press("Use this text");
+  expect(
+    await screen.findByRole("region", { name: "Your edits" }),
+  ).toHaveTextContent("Brown it.");
+  expect(
+    screen.getByRole("region", { name: "The newer version" }),
+  ).toHaveTextContent(ACCEPTED.split("\n")[0]);
+});
+
 test("reading it again says what goes and what stays", async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   const { calls } = visit({

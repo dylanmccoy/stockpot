@@ -25,7 +25,7 @@ import {
   fromOriginal,
   lineOf,
   openLine,
-  sourceOf,
+  takenFrom,
   type Box,
   type Field,
   type Import,
@@ -265,12 +265,16 @@ export function ImportReview({
     found.reasons.filter(({ code }) => reasonOf(code, newest).place === place);
   // A text that the cook has put in the recipe is in it.
   const taken = [...shown.ingredients, ...shown.steps].map(({ id }) =>
-    Number(/^temp:span:(\d+):/.exec(sourceOf(id ?? ""))?.[1] ?? NaN),
+    takenFrom(id ?? ""),
   );
   const inOriginal = {
     item: closed || newer ? newest : review.view,
     above: image?.whole,
-    unused: image && evidence.unassigned.filter((at) => !taken.includes(at)),
+    // Nobody knows which texts were put in a recipe that is saved.
+    unused:
+      image && !closed
+        ? evidence.unassigned.filter((at) => !taken.includes(at))
+        : undefined,
     tapped,
   };
   const showOriginal = (

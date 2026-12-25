@@ -83,3 +83,6 @@ export const whereFrom = ({
   origin,
 }: Pick<ImageSource, "attribution" | "origin">) =>
   [attribution, origin].filter(Boolean).join(" · ");
+
+/** A part of a side of the image, as CSS has it. */
+export const percent = (value: number) => value * 100 + "%";

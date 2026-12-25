@@ -246,6 +246,21 @@ test("the text changes under the edits", async ({ page }) => {
     "Salt and pepper, to taste ?",
   ]);
 
+  // Unless a step of these edits uses it.
+  await open(page);
+  await correctLine(page, /^Edit step 1/, "Brown the chicken in the flour.");
+  await expect(button(page, "Keep it: 2 cups flour")).toHaveCount(0);
+  await button(page, "Change the text").click();
+  await box(page).fill(TEXT.replace("2 cups", "3 cups"));
+  await button(page, "Use this text").click();
+  await button(page, "Keep my edits").click();
+  await expect(count(page, "2 things")).toBeVisible();
+  expect((await saved(page)).ingredients).toEqual([
+    "2 cups flour",
+    "1 lb chicken",
+    "Salt and pepper, to taste ?",
+  ]);
+
   // Without an edit there is nothing to choose.
   await open(page);
   await button(page, "Change the text").click();

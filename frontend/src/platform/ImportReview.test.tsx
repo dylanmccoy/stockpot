@@ -40,6 +40,7 @@ const STILL = (item: Import) => ({
   review_reasons: item.review_reasons,
   reason_lines: item.reason_lines,
   doubt_ids: item.doubts.map(({ id }) => id),
+  doubt_lines: {},
 });
 const saved = (item: Import, changes: Partial<Import> = {}): Import => ({
   ...item,
@@ -466,6 +467,7 @@ test("a reason goes with its cause", async () => {
       review_reasons: ["lines_left_out", "heading_as_line"],
       reason_lines: { heading_as_line: ["i2"] },
       doubt_ids: [],
+      doubt_lines: {},
     },
   });
   await ready();
@@ -494,7 +496,12 @@ test("a late answer, or none, changes nothing", async () => {
   await edit(/^Edit 2 cups flour/, "flour");
   await edit(/^Edit flour/, "rye flour");
   // The answer about "flour".
-  await asked.answer({ review_reasons: [], reason_lines: {}, doubt_ids: [] });
+  await asked.answer({
+    review_reasons: [],
+    reason_lines: {},
+    doubt_ids: [],
+    doubt_lines: {},
+  });
   expect(count("1 thing")).toBeVisible();
   await edit(/^Edit rye flour/, "oats");
   expect(count("1 thing")).toBeVisible();
@@ -507,7 +514,14 @@ test("a late answer, or none, changes nothing", async () => {
 test("splitting by hand", async () => {
   const { calls, user } = visit(
     imported({ doubts: [SALT], split_lines: { salt: null } }),
-    { [REASONS]: { review_reasons: [], reason_lines: {}, doubt_ids: [] } },
+    {
+      [REASONS]: {
+        review_reasons: [],
+        reason_lines: {},
+        doubt_ids: [],
+        doubt_lines: {},
+      },
+    },
   );
   await ready();
   await press(/^Split them/);
@@ -984,6 +998,7 @@ test("Undo of an answer keeps later edits", async () => {
         review_reasons: [],
         reason_lines: {},
         doubt_ids: body.document.ingredients.length === 2 ? ["salt"] : [],
+        doubt_lines: {},
       }),
     },
   );
@@ -1522,6 +1537,7 @@ test("a recipe from an image", async () => {
         review_reasons: ["lines_left_out"],
         reason_lines: {},
         doubt_ids: ["salt"],
+        doubt_lines: {},
       },
     },
     { mode: "dev" },
@@ -1662,11 +1678,14 @@ test.each([
   expect(!!screen.queryByRole("button", { name: "Remove the image" })).toBe(
     !link,
   );
+  // Its recipe can hold a text that was put in by hand.
+  expect(screen.getByText("Serves 4", { exact: true })).toBeVisible();
+  expect(screen.queryByText("Not in the recipe")).toBeNull();
   expect(screen.queryByRole("button", { name: "Reject" })).toBeNull();
 });
 
 /** An image whose text another device changes once the page is open. */
-function changes() {
+function changes(routes = {}) {
   let latest = words(CURRY, 2, ASKED);
   const { calls, unmount } = visitImage({
     [IMAGE]: () => image({ version: latest.version }),
@@ -1676,6 +1695,7 @@ function changes() {
         ? { ...done, version: latest.version }
         : refuse(409, { code: "transcript_changed", message: "Changed." }),
     "GET /recipes/r": recipe,
+    ...routes,
   });
   return {
     calls,
@@ -1745,6 +1765,75 @@ test("an open doubt stays with a line that the new text lacks", async () => {
     false,
   ]);
   expect(doubts).toEqual([]);
+});
+
+test.each(["before", "after"])(
+  "a step that uses the line settles its doubt · %s “Keep my edits”",
+  async (when) => {
+    const { calls, change } = changes({
+      "POST /image-sources/s/reasons": ({
+        document,
+      }: {
+        document: Import["document"];
+      }) => ({
+        review_reasons: [],
+        reason_lines: {},
+        doubt_ids: [],
+        doubt_lines: {
+          no_step_uses: document.steps.some(({ text }) => /flour/.test(text))
+            ? []
+            : [document.ingredients[0].id],
+          two_foods: [document.ingredients[2].id],
+        },
+      }),
+    });
+    await ready();
+    await edit(
+      /^Edit step 1/,
+      when === "before" ? "Mix in the flour." : "Brown it.",
+    );
+    change();
+    await press("Save recipe");
+    await screen.findByText("Your edits");
+    await press("Keep my edits");
+    if (when === "after") await edit(/^Edit step 1/, "Mix in the flour.");
+    expect(
+      await screen.findByRole("button", { name: "1 thing to check" }),
+    ).toBeVisible();
+    await press("Save recipe");
+    await waitFor(() => expect(sent(calls, APPROVE)).toHaveLength(2));
+    const { document } = sent(calls, APPROVE)[1].body as Pick<
+      Import,
+      "document"
+    >;
+    expect(document.ingredients.map(({ unresolved }) => !!unresolved)).toEqual([
+      false,
+      false,
+      true,
+    ]);
+  },
+);
+
+test("an image that is gone after a lost save says so", async () => {
+  let gone = false;
+  const missing = refuse(404, "Image source not found");
+  visitImage({
+    [IMAGE]: () => (gone ? missing : image()),
+    [TEXT]: () => (gone ? missing : words()),
+    [APPROVE]: lost,
+  });
+  await ready();
+  await press("Save recipe");
+  await screen.findByRole("alert");
+  await edit(/^Edit step 1/, "Brown it.");
+  gone = true;
+  await press("Save recipe");
+  expect(
+    await screen.findByText(
+      "This image was removed on another device. Your edits are still here, so copy what you need.",
+    ),
+  ).toBeVisible();
+  expect(shown("Steps")[0]).toBe("Brown it.");
 });
 
 test("a new text stands beside an answer", async () => {
