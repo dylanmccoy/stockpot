@@ -100,7 +100,7 @@ export function AmountFields({
         </Select>
       )}
       {amount.kind === "measured" && !sum && (
-        <div className={PAIR}>
+        <div className="grid grid-cols-2 items-start gap-3">
           {(amount.min !== null || amount.max !== null
             ? (["min", "max"] as const)
             : (["value"] as const)

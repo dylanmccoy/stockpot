@@ -11,6 +11,7 @@ import {
   complete,
   moveOnto,
   ProblemError,
+  UnreadError,
   type EditorDraft,
   type Problem,
 } from "../editor/draft";
@@ -185,7 +186,7 @@ export function RecipeDraft({
         await action();
         update({ cutOff: false });
       } catch (e) {
-        const why = e instanceof Error && e.cause ? e.cause : e;
+        const why = e instanceof UnreadError ? e.reason : e;
         if (why instanceof TypeError) update({ cutOff: true });
         throw e;
       }

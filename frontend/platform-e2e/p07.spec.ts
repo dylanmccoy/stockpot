@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { pressEnter } from "./keyboard";
-import { devMode, openLibrary } from "./fixtures";
+import { openRarer, devMode, openLibrary } from "./fixtures";
 
 test("refresh proposal keeps a household edit and applies only the source step change", async ({
   page,
@@ -29,6 +29,7 @@ test("refresh proposal keeps a household edit and applies only the source step c
 
   await page.getByRole("button", { name: "Edit recipe" }).click();
   await page.getByLabel("Ingredient 1").fill("Sea salt");
+  await openRarer(page);
   await page.getByLabel("Revision reason").fill("Household salt");
   await page.getByRole("button", { name: "Save recipe" }).click();
   await expect(page.getByRole("button", { name: "Sea salt" })).toBeVisible();
@@ -89,6 +90,7 @@ test("competing ingredient edit is resolved by keyboard on a phone", async ({
 
   await page.getByRole("button", { name: "Edit recipe" }).click();
   await page.getByLabel("Ingredient 1").fill("Sea salt");
+  await openRarer(page);
   await page.getByLabel("Revision reason").fill("Household salt");
   await page.getByRole("button", { name: "Save recipe" }).click();
   await expect(page.getByRole("button", { name: "Sea salt" })).toBeVisible();

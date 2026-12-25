@@ -217,7 +217,7 @@ test("pasted text stays after another page, a reload and a conflict, and signing
   await page.paste("Salt\nPepper");
   await page.press("Details of 1 egg");
   await page.user.click(await screen.findByLabelText("Optional"));
-  fireEvent.click(screen.getByText("More"));
+  fireEvent.click(screen.getByText("More about this recipe"));
   await page.user.type(screen.getByLabelText(/^Revision reason/), "Less salt");
   await page.reload();
   expect(screen.getByLabelText(BOX)).toHaveValue("Salt\nPepper");

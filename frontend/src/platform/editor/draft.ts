@@ -54,6 +54,15 @@ export type Problem = {
     | { entry: string };
   words: string;
 };
+/** A line could not be read, so nothing was sent. */
+export class UnreadError extends Error {
+  constructor(
+    words: string,
+    readonly reason: unknown,
+  ) {
+    super(words);
+  }
+}
 export class ProblemError extends Error {
   constructor(readonly problem: Problem) {
     super(problem.words);
@@ -299,9 +308,9 @@ export async function complete(
       const result = await mergeReading(read, todo.own, todo.words, text).catch(
         (e: unknown) => {
           if (e instanceof RequestError && e.status === 401) throw e;
-          throw new Error(
+          throw new UnreadError(
             `Nothing was saved, because “${text}” could not be read. Save again to retry. ${errorText(e)}`,
-            { cause: e },
+            e,
           );
         },
       );

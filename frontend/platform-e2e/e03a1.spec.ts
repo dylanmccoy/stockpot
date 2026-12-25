@@ -113,18 +113,15 @@ test("a cook reviews, resumes and approves a conversion on a phone by keyboard",
     "100 g butter (remainder)",
   );
 
-  // Removing a line in the recipe editor names the actions and allocations it would break.
+  // Removing a line in the recipe editor says that the diagram used it, and can be taken back.
   await pressEnter(page.getByRole("button", { name: "Edit recipe" }));
-  const warned = page.waitForEvent("dialog").then(async (dialog) => {
-    await dialog.dismiss();
-    return dialog.message();
-  });
-  await pressEnter(
-    page.getByRole("button", { name: "Remove", exact: true }).first(),
-  );
-  expect(await warned).toContain(
-    "Affected actions: Melt, Stir gently; allocations: Melt · 100 g butter, Stir gently · 100 g butter.",
-  );
+  await pressEnter(page.getByRole("button", { name: /^Details of / }).first());
+  await pressEnter(page.getByRole("button", { name: /^Remove: / }));
+  await expect(
+    page.getByText(/^Removed: .* The diagram used it and is unfinished now\.$/),
+  ).toBeVisible();
+  await pressEnter(page.getByRole("button", { name: "Undo" }));
+  await expect(page.getByText("The diagram used it")).toHaveCount(0);
 });
 
 /** Reach a control with Tab alone and confirm the focus ring can be seen. */

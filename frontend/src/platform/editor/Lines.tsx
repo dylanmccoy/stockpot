@@ -147,6 +147,8 @@ export function Lines({
           const before = savedLine(saved, field, id);
           const rows = rowsOfLine(draft, line, before);
           const name = `${NAME[field]} ${i + 1}`;
+          // Named by its place while it is empty.
+          const called = rows[0] ?? `the empty ${single} on line ${i + 1}`;
           const at = problem?.at;
           const wrong =
             typeof at === "object" && "line" in at && at.line === id
@@ -161,6 +163,7 @@ export function Lines({
                 )}
               <EditedLine
                 name={name}
+                words={called}
                 number={field === "steps" ? i + 1 : undefined}
                 line={line}
                 split={(text) => rowsOfLine(draft, { ...line, text }, before)}
@@ -181,7 +184,7 @@ export function Lines({
                   {i > 0 && (
                     <Button
                       data-part="up"
-                      aria-label={"Move up: " + (rows[0] ?? name)}
+                      aria-label={"Move up: " + called}
                       onClick={() => move(i, -1)}
                     >
                       Move up
@@ -190,7 +193,7 @@ export function Lines({
                   {i < lines.length - 1 && (
                     <Button
                       data-part="down"
-                      aria-label={"Move down: " + (rows[0] ?? name)}
+                      aria-label={"Move down: " + called}
                       onClick={() => move(i, 1)}
                     >
                       Move down
@@ -198,7 +201,7 @@ export function Lines({
                   )}
                   <Button
                     look="danger"
-                    aria-label={"Remove: " + (rows[0] ?? name)}
+                    aria-label={"Remove: " + called}
                     onClick={() => onRemove(id)}
                   >
                     Remove
@@ -329,6 +332,7 @@ export function Lines({
 /** One line: its words, what to know about it and, once opened, its details. */
 function EditedLine({
   name,
+  words,
   number,
   line,
   split,
@@ -342,6 +346,8 @@ function EditedLine({
   children,
 }: {
   name: string;
+  /** What its buttons call it. */
+  words: string;
   number?: number;
   line: Line;
   /** The lines that a save makes of a text in its box. */
@@ -359,7 +365,6 @@ function EditedLine({
   const rows = split(line.text);
   const [first = ""] = rows;
   const reading = line.interpretation;
-  const words = first || name;
   function type(text: string) {
     const [now = ""] = split(text);
     onChange({

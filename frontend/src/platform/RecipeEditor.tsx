@@ -300,7 +300,7 @@ export function RecipeEditor({
             <fieldset disabled={busy}>{promote}</fieldset>
           </div>
         )}
-        <More title="More">
+        <More title="More about this recipe">
           <Select
             label="Source measurement convention"
             hint="Which cups and spoons the recipe means."

@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { pressEnter } from "./keyboard";
-import { devMode, openLibrary } from "./fixtures";
+import { openRarer, devMode, openLibrary } from "./fixtures";
 import { openLine } from "./loaded";
 
 test("regional display and scaling preserve the saved recipe", async ({
@@ -17,11 +17,12 @@ test("regional display and scaling preserve the saved recipe", async ({
   await expect(page.getByRole("button", { name: "New recipe" })).toBeEnabled();
   await pressEnter(page.getByRole("button", { name: "New recipe" }));
   await page.getByLabel("Title").fill("Regional milk");
+  await openRarer(page);
   await page.getByLabel("Source measurement convention").selectOption("metric");
   await pressEnter(page.getByRole("button", { name: "Add ingredient" }));
   await page.getByLabel("Ingredient 1").fill("1 cup milk");
-  await pressEnter(page.getByRole("button", { name: "Review interpretation" }));
-  await pressEnter(page.getByRole("button", { name: "Apply interpretation" }));
+  await pressEnter(page.getByRole("button", { name: "Details of 1 cup milk" }));
+  await pressEnter(page.getByRole("button", { name: "This is right" }));
   await pressEnter(page.getByRole("button", { name: "Add step" }));
   await page.getByLabel("Step 1").fill("Bake at 350 °F");
   await pressEnter(page.getByRole("button", { name: "Save recipe" }));

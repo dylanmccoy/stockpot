@@ -64,7 +64,7 @@ async function edit(first: Recipe, routes: Record<string, unknown> = {}) {
     async saved() {
       await user.click(screen.getByRole("button", { name: "Save recipe" }));
       await screen.findByRole("button", { name: "Edit recipe" });
-      return (sent(calls, SAVE).at(-1)!.body as unknown as Sent).document;
+      return (sent(calls, SAVE).slice(-1)[0].body as unknown as Sent).document;
     },
   };
 }
@@ -289,7 +289,7 @@ test("a line keeps its text, details and focus when another one moves or goes", 
   const { user, press } = await edit(soup(1));
   for (const text of ["1 egg", "2 onions", "3 cups milk"]) {
     await press("Add ingredient");
-    expect(boxes("Ingredient").at(-1)).toHaveFocus();
+    expect(boxes("Ingredient").slice(-1)[0]).toHaveFocus();
     await user.keyboard(text);
   }
   await press("Details of 2 onions");
