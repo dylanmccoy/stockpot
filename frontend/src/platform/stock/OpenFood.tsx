@@ -43,9 +43,12 @@ function useFocusKept(waits: boolean, onLost: () => void) {
   useLayoutEffect(() => {
     if (waits || !last.current || !isLost(last.current)) return;
     last.current = null;
-    // A browser takes the focus off a button that takes no press only when it draws.
-    const now = document.activeElement as HTMLElement | null;
-    if (!now || now === document.body || isLost(now)) onLost();
+    // A browser takes the focus off a button that takes no press only when it draws. By then the
+    // cook can be in another field, which keeps it.
+    requestAnimationFrame(() => {
+      const now = document.activeElement as HTMLElement | null;
+      if (!now || now === document.body || isLost(now)) onLost();
+    });
   });
   return {
     onFocus: (e: FocusEvent) => {

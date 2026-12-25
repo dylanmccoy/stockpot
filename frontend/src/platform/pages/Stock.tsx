@@ -156,13 +156,13 @@ export function Stock() {
     setMoreOthers(false);
     setFound("");
   };
+  const putFocus = (id: string, scroll: boolean) =>
+    window.document
+      .querySelector<HTMLElement>(`#${CSS.escape("stock-" + id)} button`)
+      ?.focus({ preventScroll: !scroll });
   /** Puts the focus on a food, once it is drawn. */
   const focusOn = (id: string, scroll = true) =>
-    requestAnimationFrame(() =>
-      window.document
-        .querySelector<HTMLElement>(`#${CSS.escape("stock-" + id)} button`)
-        ?.focus({ preventScroll: !scroll }),
-    );
+    requestAnimationFrame(() => putFocus(id, scroll));
   /** Opens a food from elsewhere on the page, also one that the search or the chip hides. */
   const look = (id: string) => {
     type("");
@@ -195,7 +195,7 @@ export function Stock() {
       corrections={corrections}
       onLook={() => void again()}
       onTracked={onTracked}
-      onFocusLost={() => focusOn(openFood.id, false)}
+      onFocusLost={() => putFocus(openFood.id, false)}
     />
   );
   const grid = { open, notes, onOpen: show, children: panel };

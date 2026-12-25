@@ -6,7 +6,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { expect, test } from "vitest";
+import { expect, test, onTestFinished } from "vitest";
 import { held, inTurn, lost, refuse, sent, signOut } from "../fakeServer";
 import type { ShownItem } from "../shopping/lines";
 import { item } from "../shopping/shopping.fixture";
@@ -1332,6 +1332,22 @@ test("the focus stays near what was pressed", async () => {
   button("Discard").focus();
   await user.keyboard("{Enter}");
   await waitFor(async () => expect(await row("Flour")).toHaveFocus());
+});
+
+test("the focus is not taken from a field that got it since", async () => {
+  const { user } = openStock(kitchen(butter()));
+  await user.click(await row("Butter"));
+  await user.type(screen.getByLabelText("How much"), "400");
+  const frames: FrameRequestCallback[] = [];
+  const later = vi
+    .spyOn(window, "requestAnimationFrame")
+    .mockImplementation((frame) => frames.push(frame));
+  onTestFinished(() => later.mockRestore());
+  await user.click(button("Save"));
+  await waitFor(() => expect(frames).not.toHaveLength(0));
+  await user.click(screen.getByLabelText("How much"));
+  frames.forEach((frame) => frame(0));
+  expect(screen.getByLabelText("How much")).toHaveFocus();
 });
 
 test("a late reply shows on no other food", async () => {
