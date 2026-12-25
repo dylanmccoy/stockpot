@@ -1,7 +1,7 @@
 /** A butter sauce of three steps and a diagram of it, as the server replies them. */
 import type { Document, EngineeringAction, Recipe } from "../api";
 import type { Conflict } from "../ConversionReview";
-import type { Listed, Review, ReviewList } from "./review";
+import type { Review, ReviewList } from "./review";
 
 export const NEVER = "Tick Complete graph when every link is reviewed.";
 export const SHARED =
@@ -105,19 +105,12 @@ export const reviewOf = (over: Partial<Review> = {}): Review => ({
   ...over,
 });
 
-/** The draft as the list of its recipe has it. */
-export const listedOf = (review: Review): Listed => ({
-  ...{ id: review.id, recipe_id: review.recipe_id, state: review.state },
-  ...{ version: review.version, base_revision: review.base_revision },
-  origin_engineering_conversion_id: review.origin_engineering_conversion_id,
-  ...{ stale: review.stale, provenance: review.provenance },
-  ...{ answer_ready: review.answer_ready, doubt_count: review.doubt_count },
-});
+/** `serve` answers the first read of a draft with what the list held, so that is all of it. */
 export const listOf = (
   reviews: Review[] = [],
   local: Partial<ReviewList["local"]> = {},
 ): ReviewList => ({
-  engineering_conversions: reviews.map(listedOf),
+  engineering_conversions: reviews,
   local: {
     ...{ configured: true, reason: null, worker: { alive: true } },
     ...local,

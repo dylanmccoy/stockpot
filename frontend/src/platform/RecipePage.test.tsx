@@ -2,6 +2,7 @@ import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, test, vi } from "vitest";
 import { RequestError, type Recipe, type StepDetails } from "./api";
+import { drawnBy, listOf, reviewOf } from "./diagramCheck/review.fixture";
 import { renderPanel, scripted } from "./fakeServer";
 import {
   dishOf,
@@ -897,4 +898,70 @@ test("Recipe and Diagram switch in place and save nothing", async () => {
   await user.click(tab("Recipe"));
   expect(words("Ingredients")).toHaveLength(2);
   expect(calls.filter(({ method }) => method !== "GET")).toEqual([]);
+});
+
+test("the line about a diagram", async () => {
+  const ready = reviewOf();
+  let list = listOf([ready]);
+  const onCheckDiagram = vi.fn();
+  const serveList = () => {
+    world.answer = ({ path }) =>
+      path === "/recipes/r1/engineering-conversions" ? list : undefined;
+  };
+  serveList();
+  const words = "A diagram is ready to check";
+  const { user, again, unmount } = await open({ onCheckDiagram });
+  // Above both tabs.
+  const line = screen.getByText(words);
+  expect(
+    line.compareDocumentPosition(screen.getByRole("tabpanel")) &
+      Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  await user.click(tab("Diagram"));
+  expect(screen.getByText(words)).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Make a diagram" })).toBeNull();
+  await user.click(button("Check it"));
+  expect(onCheckDiagram).toHaveBeenCalledWith("d1");
+  again({ kitchen: true, onCheckDiagram });
+  expect(screen.queryByText(words)).toBeNull();
+  unmount();
+  // A draft that a transfer opened has no answer of its own.
+  list = listOf([
+    reviewOf({ id: "d3", answer_ready: false }),
+    reviewOf({
+      ...{ id: "d2", answer_ready: false, stale: true },
+      origin_engineering_conversion_id: "d0",
+    }),
+    ready,
+  ]);
+  const stale = await open({ onCheckDiagram });
+  expect(
+    screen.getByText("The recipe changed after someone worked on its diagram"),
+  ).toBeVisible();
+  await stale.user.click(button("Look at it"));
+  expect(onCheckDiagram).toHaveBeenLastCalledWith("d2");
+  stale.unmount();
+  world.recipe = toast({ archived: true });
+  await open();
+  expect(screen.queryByRole("button", { name: "Look at it" })).toBeNull();
+});
+
+test("a list of diagrams that failed shows only in the Diagram tab", async () => {
+  world.answer = ({ path }) => {
+    if (path === "/recipes/r1/engineering-conversions")
+      throw new RequestError("Out of order", 500);
+  };
+  const { user } = await open();
+  expect(screen.queryByText("Out of order")).toBeNull();
+  await user.click(tab("Diagram"));
+  expect(screen.getByText("Out of order")).toBeVisible();
+});
+
+test("a recipe opens on the diagram that was just accepted", async () => {
+  world.recipe.document.engineering = drawnBy([]).engineering;
+  world.recipe.document.engineering!.complete = true;
+  const { user } = await open({ onDiagram: true });
+  expect(tab("Diagram")).toHaveAttribute("aria-selected", "true");
+  await user.click(tab("Recipe"));
+  expect(tab("Recipe")).toHaveAttribute("aria-selected", "true");
 });
