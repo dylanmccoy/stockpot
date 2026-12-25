@@ -115,7 +115,7 @@ test("a blocked reason disables the action and stands beside it", async () => {
   await open("extraction");
   expect(
     screen.getByRole("button", { name: "Regenerate extraction" }),
-  ).toBeDisabled();
+  ).toHaveAttribute("aria-disabled", "true");
   expect(screen.getByRole("status")).toHaveTextContent("newer source");
 });
 
@@ -126,7 +126,7 @@ test("a removed source disables regeneration with its reason", async () => {
     await screen.findByRole("button", {
       name: "Preview extraction regeneration",
     }),
-  ).toBeDisabled();
+  ).toHaveAttribute("aria-disabled", "true");
   expect(screen.getByRole("status")).toHaveTextContent(
     "The saved source was removed.",
   );

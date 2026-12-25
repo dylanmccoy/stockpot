@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import type { Recipe } from "./api";
 import { inTurn, lost, refuse, renderPanel, sent, serve } from "./fakeServer";
@@ -15,6 +15,8 @@ const recipe: Recipe = {
   source_import_id: "i",
   document: { version: 1, title: "Cake", ingredients: [], steps: [] },
 };
+
+const props = { recipe, onChange: vi.fn(), onRefresh: vi.fn() };
 
 const merged = {
   outcome: "merged",
@@ -59,18 +61,16 @@ it("requires a choice for competing edits before applying", async () => {
     [LOAD]: { proposal: null },
     [CHECK]: { outcome: "proposed", ...proposal },
   });
-  renderPanel(<RefreshPanel recipe={recipe} onChange={vi.fn()} />);
-  await screen.findByRole("button", { name: "Check source" });
-  fireEvent.click(screen.getByRole("button", { name: "Check source" }));
+  renderPanel(<RefreshPanel {...props} />);
+  await screen.findByRole("button", { name: "Check the web page" });
+  fireEvent.click(screen.getByRole("button", { name: "Check the web page" }));
 
   const apply = await screen.findByRole("button", {
-    name: "Apply selected changes",
+    name: "Apply the changes",
   });
-  expect(apply).toBeDisabled();
-  expect(
-    screen.getByText(/Choose a value for: Ingredients/),
-  ).toBeInTheDocument();
-  fireEvent.click(screen.getAllByLabelText("Keep household")[0]);
+  expect(apply).toHaveAttribute("aria-disabled", "true");
+  expect(screen.getByText("Choose for: Ingredients")).toBeInTheDocument();
+  fireEvent.click(screen.getAllByLabelText("Keep yours")[0]);
   expect(apply).toBeEnabled();
 });
 
@@ -81,13 +81,13 @@ it("applies the chosen fields with the reviewed head and base revision", async (
     [CHECK]: { outcome: "proposed", ...proposal },
     [MERGE]: merged,
   });
-  renderPanel(<RefreshPanel recipe={recipe} onChange={onChange} />);
-  fireEvent.click(await screen.findByRole("button", { name: "Check source" }));
-  await screen.findByRole("form", { name: "Source changes" });
-  fireEvent.click(screen.getAllByLabelText("Use source")[0]);
+  renderPanel(<RefreshPanel {...props} onChange={onChange} />);
   fireEvent.click(
-    screen.getByRole("button", { name: "Apply selected changes" }),
+    await screen.findByRole("button", { name: "Check the web page" }),
   );
+  await screen.findByRole("form", { name: "Changes from the web page" });
+  fireEvent.click(screen.getAllByLabelText("Take the web page")[0]);
+  fireEvent.click(screen.getByRole("button", { name: "Apply the changes" }));
 
   await waitFor(() =>
     expect(onChange).toHaveBeenCalledWith(
@@ -104,11 +104,9 @@ it("applies the chosen fields with the reviewed head and base revision", async (
 it("cancels a proposal without changing the saved recipe", async () => {
   const onChange = vi.fn();
   const calls = serve({ [LOAD]: { proposal }, "POST /imports/p/reject": {} });
-  renderPanel(<RefreshPanel recipe={recipe} onChange={onChange} />);
-  fireEvent.click(
-    await screen.findByRole("button", { name: "Cancel proposal" }),
-  );
-  await screen.findByText("Proposal cancelled. Saved recipe unchanged.");
+  renderPanel(<RefreshPanel {...props} onChange={onChange} />);
+  fireEvent.click(await screen.findByRole("button", { name: "Cancel" }));
+  await screen.findByText("Cancelled. Your recipe stays as it was.");
   expect(sent(calls, "POST /imports/p/reject")[0].body).toMatchObject({
     draft_id: "pv",
   });
@@ -117,10 +115,14 @@ it("cancels a proposal without changing the saved recipe", async () => {
 
 it("reports an unchanged source without showing a proposal", async () => {
   serve({ [LOAD]: { proposal: null }, [CHECK]: { outcome: "unchanged" } });
-  renderPanel(<RefreshPanel recipe={recipe} onChange={vi.fn()} />);
-  fireEvent.click(await screen.findByRole("button", { name: "Check source" }));
-  await screen.findByText("Source unchanged.");
-  expect(screen.queryByRole("form", { name: "Source changes" })).toBeNull();
+  renderPanel(<RefreshPanel {...props} />);
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Check the web page" }),
+  );
+  await screen.findByText("The web page is still the same.");
+  expect(
+    screen.queryByRole("form", { name: "Changes from the web page" }),
+  ).toBeNull();
 });
 
 it("recovers from a 409 by reloading the latest proposal", async () => {
@@ -131,16 +133,18 @@ it("recovers from a 409 by reloading the latest proposal", async () => {
       message: "This recipe changed. Your edits are preserved.",
     }),
   });
-  renderPanel(<RefreshPanel recipe={recipe} onChange={vi.fn()} />);
-  await screen.findByRole("form", { name: "Source changes" });
-  fireEvent.click(screen.getAllByLabelText("Keep household")[0]);
-  fireEvent.click(
-    screen.getByRole("button", { name: "Apply selected changes" }),
-  );
+  renderPanel(<RefreshPanel {...props} />);
+  await screen.findByRole("form", { name: "Changes from the web page" });
+  fireEvent.click(screen.getAllByLabelText("Keep yours")[0]);
+  fireEvent.click(screen.getByRole("button", { name: "Apply the changes" }));
   await screen.findByRole("alert");
-  expect(screen.getByRole("alert")).toHaveTextContent("This recipe changed");
+  expect(screen.getByRole("alert")).toHaveTextContent(
+    "Someone changed this recipe meanwhile, so nothing was applied.",
+  );
   await waitFor(() =>
-    expect(screen.queryByRole("form", { name: "Source changes" })).toBeNull(),
+    expect(
+      screen.queryByRole("form", { name: "Changes from the web page" }),
+    ).toBeNull(),
   );
   expect(sent(calls, LOAD)).toHaveLength(2);
 });
@@ -155,9 +159,9 @@ it.each([
     [LOAD]: { proposal },
     [MERGE]: inTurn(failure, merged),
   });
-  renderPanel(<RefreshPanel recipe={recipe} onChange={onChange} />);
-  fireEvent.click((await screen.findAllByLabelText("Use source"))[0]);
-  const apply = screen.getByRole("button", { name: "Apply selected changes" });
+  renderPanel(<RefreshPanel {...props} onChange={onChange} />);
+  fireEvent.click((await screen.findAllByLabelText("Take the web page"))[0]);
+  const apply = screen.getByRole("button", { name: "Apply the changes" });
   fireEvent.click(apply);
   await screen.findByRole("alert");
   fireEvent.click(apply);
@@ -173,9 +177,9 @@ it.each([
 
 it("starts a new merge after a refusal", async () => {
   const calls = serve({ [LOAD]: { proposal }, [MERGE]: refuse(422) });
-  renderPanel(<RefreshPanel recipe={recipe} onChange={vi.fn()} />);
-  fireEvent.click((await screen.findAllByLabelText("Use source"))[0]);
-  const apply = screen.getByRole("button", { name: "Apply selected changes" });
+  renderPanel(<RefreshPanel {...props} />);
+  fireEvent.click((await screen.findAllByLabelText("Take the web page"))[0]);
+  const apply = screen.getByRole("button", { name: "Apply the changes" });
   fireEvent.click(apply);
   await screen.findByRole("alert");
   fireEvent.click(apply);
@@ -186,24 +190,22 @@ it("starts a new merge after a refusal", async () => {
 
 it("signs out when the session has ended", async () => {
   serve({ [LOAD]: refuse(401, "Sign in again") });
-  const { signOut } = renderPanel(
-    <RefreshPanel recipe={recipe} onChange={vi.fn()} />,
-  );
+  const { signOut } = renderPanel(<RefreshPanel {...props} />);
   await waitFor(() => expect(signOut).toHaveBeenCalledOnce());
 });
 
 it("keeps competing choices exclusive and enables apply once resolved", async () => {
   serve({ [LOAD]: { proposal } });
-  renderPanel(<RefreshPanel recipe={recipe} onChange={vi.fn()} />);
-  const keep = (await screen.findAllByLabelText("Keep household"))[0];
-  const use = screen.getAllByLabelText("Use source")[0];
+  renderPanel(<RefreshPanel {...props} />);
+  const keep = (await screen.findAllByLabelText("Keep yours"))[0];
+  const use = screen.getAllByLabelText("Take the web page")[0];
   keep.focus();
   fireEvent.keyDown(keep, { key: " " });
   fireEvent.click(keep);
   expect(keep).toBeChecked();
   expect(use).not.toBeChecked();
   expect(
-    screen.getByRole("button", { name: "Apply selected changes" }),
+    screen.getByRole("button", { name: "Apply the changes" }),
   ).toBeEnabled();
 });
 
@@ -229,7 +231,7 @@ const regenerated = {
 
 it("compares previous, proposed and household values", async () => {
   serve({ [LOAD]: { proposal: null, regenerated } });
-  renderPanel(<RefreshPanel recipe={recipe} onChange={vi.fn()} />);
+  renderPanel(<RefreshPanel {...props} />);
   const form = await screen.findByRole("form", {
     name: "Regenerated extraction",
   });
@@ -240,7 +242,7 @@ it("compares previous, proposed and household values", async () => {
   ).toBeInTheDocument();
   expect(
     screen.getByRole("button", { name: "Apply regenerated fields" }),
-  ).toBeDisabled();
+  ).toHaveAttribute("aria-disabled", "true");
   expect(
     screen.getByRole("radio", { name: "Keep household Ingredients" }),
   ).not.toBeChecked();
@@ -258,7 +260,7 @@ it("a conflict keeps the field choices", async () => {
     ),
     "POST /imports/g/merge": refuse(409, reason),
   });
-  renderPanel(<RefreshPanel recipe={recipe} onChange={vi.fn()} />);
+  renderPanel(<RefreshPanel {...props} />);
   const kept = await screen.findByRole("radio", {
     name: "Keep household Ingredients",
   });
@@ -269,7 +271,7 @@ it("a conflict keeps the field choices", async () => {
   await waitFor(() =>
     expect(
       screen.getByRole("button", { name: "Apply regenerated fields" }),
-    ).toBeDisabled(),
+    ).toHaveAttribute("aria-disabled", "true"),
   );
   expect(kept).toBeChecked();
   expect(screen.getAllByText(reason).length).toBeGreaterThan(0);
@@ -281,15 +283,15 @@ it("a removed source disables regeneration with its reason", async () => {
     "GET /imports/s": refuse(404, "Import not found"),
   });
   renderPanel(
-    <RefreshPanel
-      recipe={{ ...recipe, source_import_id: "s" }}
-      onChange={vi.fn()}
-    />,
+    <RefreshPanel {...props} recipe={{ ...recipe, source_import_id: "s" }} />,
   );
   const name = "Preview extraction regeneration";
   fireEvent.click(await screen.findByRole("button", { name }));
   await screen.findByText("The saved source was removed.");
-  expect(screen.getByRole("button", { name })).toBeDisabled();
+  expect(screen.getByRole("button", { name })).toHaveAttribute(
+    "aria-disabled",
+    "true",
+  );
 });
 
 it("states, reasons and names are text", async () => {
@@ -302,10 +304,10 @@ it("states, reasons and names are text", async () => {
       },
     },
   });
-  renderPanel(<RefreshPanel recipe={recipe} onChange={vi.fn()} />);
+  renderPanel(<RefreshPanel {...props} />);
   expect(
     await screen.findByRole("button", { name: "Apply regenerated fields" }),
-  ).toBeDisabled();
+  ).toHaveAttribute("aria-disabled", "true");
   expect(
     screen.getByText("The recipe is archived. Unarchive it first."),
   ).toBeVisible();
@@ -337,10 +339,7 @@ it("a refused regeneration keeps the field choices", async () => {
     }),
   });
   renderPanel(
-    <RefreshPanel
-      recipe={{ ...recipe, source_import_id: "s" }}
-      onChange={vi.fn()}
-    />,
+    <RefreshPanel {...props} recipe={{ ...recipe, source_import_id: "s" }} />,
   );
   const kept = await screen.findByRole("radio", {
     name: "Keep household Ingredients",
@@ -356,34 +355,145 @@ it("a refused regeneration keeps the field choices", async () => {
   expect(kept).toBeChecked();
 });
 
-it("labels both fields", async () => {
-  const offered = (field: string, incoming: string) => ({
-    field,
-    status: "incoming",
-    default: "incoming",
-    choices: ["incoming", "household"],
-    incoming: [incoming],
-    household: [],
-  });
+const field = (name: string, over: object) => ({
+  ...{ field: name, status: "incoming", default: "incoming" },
+  ...{ choices: ["incoming", "household"], previous: [] },
+  ...{ incoming: [], household: [], ...over },
+});
+const KEEP = { default: "household", choices: ["household"] };
+/** An open proposal with these fields. */
+const about = (...fields: object[]) => ({
+  proposal: {
+    ...proposal,
+    preview: { base_revision: "v", conflicts: [], fields },
+  },
+});
+const group = (name: string) => screen.findByRole("group", { name });
+const radio = (part: HTMLElement, name: string) =>
+  within(part).getByRole("radio", { name });
+
+it("what the web page changed, in words", async () => {
+  const flour = ["200 g flour", "2 eggs"];
   serve({
-    [LOAD]: {
-      proposal: {
-        ...proposal,
-        preview: {
-          base_revision: "v",
-          conflicts: [],
-          fields: [
-            offered("servings", "4"),
-            offered("total_minutes", "90 min"),
-          ],
-        },
-      },
-    },
+    [LOAD]: about(
+      field("title", { ...KEEP, status: "unchanged" }),
+      field("servings", { incoming: ["4"] }),
+      field("ingredients", {
+        ...{ incoming: [...flour, "1 cup sugar"], status: "conflict" },
+        ...{ household: [...flour, "2 cups sugar"], default: null },
+      }),
+      field("steps", {
+        ...{ ...KEEP, status: "household" },
+        ...{ incoming: ["Bake"], household: ["Bake", "Rest"] },
+      }),
+      field("engineering", { incoming: ["Mix"], household: ["Mix"] }),
+      field("total_minutes", {
+        ...KEEP,
+        status: "same",
+        household: ["90 min"],
+      }),
+    ),
   });
-  renderPanel(<RefreshPanel recipe={recipe} onChange={vi.fn()} />);
-  const servings = await screen.findByRole("row", { name: /^Servings / });
-  expect(servings).toHaveTextContent("Source changed4—");
-  expect(screen.getByRole("row", { name: /^Total time / })).toHaveTextContent(
-    "Source changed90 min—",
+  renderPanel(<RefreshPanel {...props} />, undefined, "chef");
+  const servings = await group("Servings");
+  expect(servings).toHaveTextContent(
+    "The web page changed this.Take the web page4Keep yoursNot given",
   );
+  expect(radio(servings, "Take the web page")).toBeChecked();
+  expect(screen.queryByRole("group", { name: "Title" })).toBeNull();
+  const ingredients = await group("Ingredients");
+  expect(ingredients).toHaveTextContent(
+    "Take the web page1 cup sugarKeep yours2 cups sugar2 other lines are the same.",
+  );
+  for (const each of within(ingredients).getAllByRole("radio"))
+    expect(each).not.toBeChecked();
+  expect(await group("Steps")).toHaveTextContent(
+    "Only your household changed this, so it stays.The web pageLeaves this outYour recipeRest1 other line is the same.",
+  );
+  expect(within(await group("Steps")).queryByRole("radio")).toBeNull();
+  expect(await group("Diagram")).toHaveTextContent(
+    "The words are the same. Their order or details differ.",
+  );
+  expect(await group("Total time")).toHaveTextContent(
+    "The web page and your recipe say the same now.90 min",
+  );
+  expect(
+    screen.getByRole("button", { name: "Apply the changes" }),
+  ).toHaveAccessibleDescription("Choose for: Ingredients");
+  // Reading the saved copy again is for dev mode.
+  expect(screen.queryByText(/regenerat/i)).toBeNull();
+});
+
+it("someone else saved", async () => {
+  // Bob changed the steps too. Alice never chose for them, so she has to now.
+  const mine = field("ingredients", {
+    ...{ status: "conflict", default: null },
+    ...{ incoming: ["1 cup sugar"], household: ["2 cups sugar"] },
+  });
+  const steps = { incoming: ["Bake"], household: ["Boil"] };
+  const calls = serve({
+    [LOAD]: inTurn(
+      about(mine, field("steps", steps)),
+      about(
+        mine,
+        field("steps", { ...steps, status: "conflict", default: null }),
+      ),
+    ),
+    [MERGE]: refuse(409, { code: "recipe_changed", message: "Changed" }),
+  });
+  const onRefresh = vi.fn();
+  renderPanel(
+    <RefreshPanel {...props} onRefresh={onRefresh} />,
+    undefined,
+    "chef",
+  );
+  fireEvent.click(radio(await group("Ingredients"), "Keep yours"));
+  const apply = screen.getByRole("button", { name: "Apply the changes" });
+  fireEvent.click(apply);
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    /^Someone changed this recipe meanwhile, so nothing was applied/,
+  );
+  expect(onRefresh).toHaveBeenCalledOnce();
+  expect(radio(await group("Ingredients"), "Keep yours")).toBeChecked();
+  expect(radio(await group("Steps"), "Take the web page")).not.toBeChecked();
+  expect(apply).toHaveAccessibleDescription("Choose for: Steps");
+  expect(sent(calls, MERGE)[0].body).toMatchObject({
+    choices: { ingredients: "household", steps: "incoming" },
+  });
+});
+
+it.each([
+  "This recipe did not come from a web page, so there is no page to check.",
+  "The page could not be fetched",
+])("a page that cannot be checked: %s", async (message) => {
+  const calls = serve({
+    [LOAD]: { proposal: null },
+    [CHECK]: refuse(422, { message, fallback: "paste" }),
+  });
+  const onChange = vi.fn();
+  renderPanel(<RefreshPanel {...props} onChange={onChange} />);
+  await waitFor(() => expect(sent(calls, LOAD)).toHaveLength(1));
+  expect(sent(calls, CHECK)).toHaveLength(0);
+  fireEvent.click(screen.getByRole("button", { name: "Check the web page" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent(message);
+  expect(onChange).not.toHaveBeenCalled();
+});
+
+it("a page that changed, but not the recipe, and one without an answer", async () => {
+  const calls = serve({
+    [LOAD]: { proposal: null },
+    [CHECK]: inTurn(lost, { outcome: "no_source_change" }),
+  });
+  renderPanel(<RefreshPanel {...props} />);
+  const check = await screen.findByRole("button", {
+    name: "Check the web page",
+  });
+  fireEvent.click(check);
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    /^The server gave no answer/,
+  );
+  fireEvent.click(check);
+  await screen.findByText("The web page changed, but not this recipe.");
+  const [first, second] = sent(calls, CHECK);
+  expect(second.body).toEqual(first.body);
 });

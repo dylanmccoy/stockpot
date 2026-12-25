@@ -338,10 +338,9 @@ test("surviving placements stay when an action is removed or a revision restored
   await pressEnter(page.getByRole("button", { name: "Cancel", exact: true }));
 
   await press(page, "History and lifecycle");
-  const history = page.getByRole("region", { name: "Recipe history" });
-  await history.getByLabel("Revision to use").selectOption(recipe.revision_id);
+  await press(page, "Bring back version 1");
   await pressEnter(
-    history.getByRole("button", { name: "Restore selected revision" }),
+    page.getByRole("button", { name: "Bring back", exact: true }),
   );
   await expect.poll(revisions).toBe(3);
   await open(page);

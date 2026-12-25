@@ -8,6 +8,7 @@ import {
 } from "./RecognitionPanel";
 import { Picture, type Region } from "./StoredPicture";
 import { useMode } from "./mode";
+import { Button } from "./parts/Button";
 import { Loading } from "./parts/States";
 import {
   errorText,
@@ -137,15 +138,16 @@ export function ImageOrigin({
     };
   }, [id, read]);
   return (
-    <section aria-label="Image source">
+    <section
+      aria-label="Image source"
+      className="grid justify-items-start gap-3"
+    >
       {source ? (
         <Attribution source={source} />
       ) : (
         <p>This recipe came from an image.</p>
       )}
-      <button type="button" onClick={onOpen}>
-        View source image
-      </button>
+      <Button onClick={onOpen}>View source image</Button>
     </section>
   );
 }

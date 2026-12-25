@@ -36,21 +36,19 @@ test("refresh proposal keeps a household edit and applies only the source step c
       /\/api\/recipes\/[^/]+\/refresh$/.test(r.url()) &&
       r.request().method() === "POST",
   );
-  await page.getByRole("button", { name: "Check source" }).click();
+  await page.getByRole("button", { name: "Check the web page" }).click();
   expect((await checked).status()).toBe(200);
-  const review = page.getByRole("form", { name: "Source changes" });
+  const review = page.getByRole("form", { name: "Changes from the web page" });
   await expect(review).toContainText("Simmer gently");
-  await expect(review.getByRole("row", { name: /Ingredients/ })).toContainText(
-    "Kept household",
-  );
   await expect(
-    page.getByRole("status").filter({ hasText: "Source changed" }),
+    review.getByRole("group", { name: "Ingredients" }),
+  ).toContainText("Only your household changed this, so it stays.");
+  await expect(
+    page.getByText("The web page changed. Choose what to take over."),
   ).toBeVisible();
-  await pressEnter(
-    review.getByRole("button", { name: "Apply selected changes" }),
-  );
+  await pressEnter(review.getByRole("button", { name: "Apply the changes" }));
   await expect(
-    page.getByText("Applied source changes as a new revision."),
+    page.getByText("The changes are in your recipe, as a new version."),
   ).toBeVisible();
 
   await page.reload();
@@ -89,38 +87,36 @@ test("competing ingredient edit is resolved by keyboard on a phone", async ({
   await expect(page.getByRole("button", { name: "Sea salt" })).toBeVisible();
 
   // The saved text shows before the form is enabled again, and a key press does not wait for that.
-  const check = page.getByRole("button", { name: "Check source" });
+  const check = page.getByRole("button", { name: "Check the web page" });
   await expect(check).toBeEnabled();
   await pressEnter(check);
-  const review = page.getByRole("form", { name: "Source changes" });
+  const review = page.getByRole("form", { name: "Changes from the web page" });
   await expect(review).toContainText("Kosher salt");
-  const apply = review.getByRole("button", { name: "Apply selected changes" });
+  const apply = review.getByRole("button", { name: "Apply the changes" });
   await expect(apply).toBeDisabled();
-  await expect(page.getByText("Choose a value for: Ingredients")).toBeVisible();
+  await expect(page.getByText("Choose for: Ingredients")).toBeVisible();
 
   // Reload keeps the open proposal and its unresolved choice.
   await page.reload();
   await openLibrary(page, pressEnter);
   await pressEnter(page.getByRole("button", { name: "Cake", exact: true }));
   await expect(
-    page.getByRole("form", { name: "Source changes" }),
+    page.getByRole("form", { name: "Changes from the web page" }),
   ).toContainText("Kosher salt");
-  await expect(page.getByText("Choose a value for: Ingredients")).toBeVisible();
+  await expect(page.getByText("Choose for: Ingredients")).toBeVisible();
 
   // Keyboard only: focus the household choice for ingredients, select it with Space, then move on.
   // The proposal reads before the controls of the page appear, and a hidden one takes no focus.
-  await expect(review.getByLabel("Keep household").first()).toBeVisible();
-  await review.getByLabel("Keep household").first().focus();
+  await expect(review.getByLabel("Keep yours").first()).toBeVisible();
+  await review.getByLabel("Keep yours").first().focus();
   await page.keyboard.press("Space");
-  await expect(review.getByLabel("Keep household").first()).toBeChecked();
-  await expect(page.getByText("Choose a value for: Ingredients")).toHaveCount(
-    0,
-  );
+  await expect(review.getByLabel("Keep yours").first()).toBeChecked();
+  await expect(page.getByText("Choose for: Ingredients")).toHaveCount(0);
   await expect(apply).toBeEnabled();
   await pressEnter(apply);
 
   await expect(
-    page.getByText("Applied source changes as a new revision."),
+    page.getByText("The changes are in your recipe, as a new version."),
   ).toBeVisible();
   await page.reload();
   await openLibrary(page, pressEnter);
