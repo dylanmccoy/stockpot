@@ -560,6 +560,46 @@ test("by keyboard", async ({ page }) => {
 
 test.describe("on a phone", () => {
   test.use({ viewport: SCREENS.phone, hasTouch: true, isMobile: true });
+  test("nothing hides behind what is cooking", async ({ page }) => {
+    await openStock(page, async () => {
+      await household(page);
+      for (const title of ["Rice", "Beans", "Curry"])
+        await call(page, "POST", "/cook-sessions", {
+          recipe_id: await dinner(page, title, 1, [EGG, "egg", "1", "unit"]),
+          scale: "1",
+        });
+    });
+    const cooking = page.getByRole("region", { name: "Cooking now" });
+    await expect(
+      cooking.locator(":scope > ul").getByRole("listitem"),
+    ).toHaveCount(3);
+    await row(page, "Soy sauce").tap();
+    await setTo(page, "Full").tap();
+    await expect(page.getByText("Soy sauce was set to Full.")).toBeVisible();
+    const above = async (part: Locator) => {
+      const [at, bar] = [await part.boundingBox(), await cooking.boundingBox()];
+      expect(at!.y + at!.height).toBeLessThanOrEqual(bar!.y + 1);
+      expect(at!.y).toBeGreaterThanOrEqual(0);
+    };
+    await expect(() => above(button(page, "Undo"))).toPass();
+    // Each control that gets the focus comes into view above it.
+    const main = page.getByRole("main");
+    const controls = main.locator("button:enabled, input, select, summary");
+    const seen = new Set<string>();
+    await search(page).focus();
+    for (let i = 0; i < 80; i++) {
+      const focused = main.locator(":focus");
+      if (!(await focused.count())) break;
+      seen.add(await focused.evaluate((node) => node.outerHTML));
+      await expect(() => above(focused)).toPass();
+      await page.keyboard.press("Tab");
+    }
+    expect(seen.size).toBeGreaterThan(15);
+    // And so does the end of the page.
+    await page.evaluate(() => scrollTo(0, document.body.scrollHeight));
+    await expect(() => above(controls.last())).toPass();
+  });
+
   test("by touch at 390 px", async ({ page }) => {
     await openStock(page, () => household(page));
     await expect(soon(page, "Egg")).toBeVisible();
