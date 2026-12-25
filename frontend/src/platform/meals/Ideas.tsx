@@ -141,12 +141,12 @@ export function Ideas({
                     }}
                     className="grid min-h-11 w-full min-w-11 justify-items-center gap-1 rounded-lg p-1"
                   >
-                    <DishDrawing
-                      words={recipe.drawing}
-                      className={
-                        "w-12 max-w-full " + (i === index ? "scale-110" : "")
-                      }
-                    />
+                    <span className="flex h-14 items-center">
+                      <DishDrawing
+                        words={recipe.drawing}
+                        className={i === index ? "w-14" : "w-11"}
+                      />
+                    </span>
                     <span
                       aria-hidden="true"
                       className="block h-1 w-11 max-w-full overflow-hidden rounded-round bg-shade"
@@ -156,7 +156,9 @@ export function Ideas({
                           key={turning.turn}
                           className={
                             "block h-full bg-ink " +
-                            (running ? "origin-left animate-turn" : "")
+                            (running
+                              ? "origin-left motion-safe:animate-turn"
+                              : "")
                           }
                         />
                       )}

@@ -22,6 +22,7 @@ import { Recipe } from "./Recipe";
 import { RecipeHistory } from "./RecipeHistory";
 import { RecipeText } from "./RecipeText";
 import { Recipes } from "./Recipes";
+import { SavedMeals } from "./SavedMeals";
 import { Settings } from "./Settings";
 import { Shopping } from "./Shopping";
 import { Stock } from "./Stock";
@@ -46,7 +47,10 @@ export const Pages = () => (
     </Route>
     <Route path="/imports/:id?" element={<Imports />} />
     <Route path="/images/:id?" element={<Pictures />} />
-    <Route path="/meals/:id?" element={<Meals />} />
+    <Route path="/meals" element={<Meals />} />
+    {/* One element, so that going from the list to a meal keeps what it says. */}
+    <Route path="/meals/saved" element={<SavedMeals />} />
+    <Route path="/meals/:id" element={<SavedMeals />} />
     <Route path="/shopping" element={<Shopping />} />
     <Route path="/shopping/:id" element={<Navigate to="/shopping" replace />} />
     <Route path="/stock" element={<Stock />} />

@@ -1,5 +1,4 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { useLocation } from "react-router-dom";
 import type { Line, Recipe } from "../api";
 import type { CookState } from "../recipe/PageBand";
 import { sameScale, servingsText } from "../recipe/servings";
@@ -29,7 +28,8 @@ export function useCookPresses({
   here: CookHere;
   amounts: Pick<AmountsOnPage, "asked" | "change">;
 }) {
-  const { start, startTimer, move, say, sending, presses } = useCooking();
+  const { start, startTimer, move, say, sending, presses, opened } =
+    useCooking();
   const servings = recipe.document.servings ?? null;
 
   // After a reload the page has the servings of a Cook without an answer, so that the same press
@@ -38,7 +38,7 @@ export function useCookPresses({
     ({ kind, recipe: of }) => kind === "start" && of === recipe.id,
   );
   // One that was opened from its plan has the servings of that plan.
-  const planned = planFrom(useLocation().state, recipe.id);
+  const planned = planFrom(opened, recipe.id);
   const [lost] = useState(
     (open?.body.scale as string | undefined) ??
       (cook ? undefined : (planned?.scale ?? undefined)),

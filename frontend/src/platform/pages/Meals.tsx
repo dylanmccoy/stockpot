@@ -56,7 +56,7 @@ export function Meals() {
     [offers.data],
   );
   const { plans: buying, out } = toBuy(soon ?? [], lacks);
-  const shopping = useWeekShopping(buying, dishes.recipe);
+  const shopping = useWeekShopping(buying, dishes);
   const everyPlan = useMemo(() => {
     const plans = [...(shown ?? []), ...(ahead ?? [])];
     return [...new Map(plans.map((plan) => [plan.id, plan])).values()];

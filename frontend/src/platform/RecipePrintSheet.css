@@ -6,14 +6,6 @@
   margin: 0.75rem 0;
 }
 
-.print-controls label {
-  margin: 0;
-}
-
-.print-controls button {
-  margin: 0;
-}
-
 /* Kitchen view is for reading hands-free; it hides the page's controls. */
 html[data-kitchen] .print-controls {
   display: none;

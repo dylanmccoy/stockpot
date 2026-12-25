@@ -1,13 +1,7 @@
-import {
-  cleanup,
-  render,
-  screen,
-  waitFor,
-  within,
-} from "@testing-library/react";
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, test } from "vitest";
-import { refuse, serve } from "./fakeServer";
+import { refuse, renderPanel, serve } from "./fakeServer";
 import type { Totals } from "./mealApi";
 import {
   batchOf,
@@ -40,7 +34,7 @@ const inFormat = (name: string) =>
 
 /** Reads a dinner in Engineering, or in what `format` names. */
 async function read(plan: Totals, called: Record<string, string> = names) {
-  render(
+  renderPanel(
     <MealReference
       title="Dinner"
       unsaved=""
@@ -814,7 +808,7 @@ test("nothing is drawn while a preview is missing, refused or not ready", async 
     props: Partial<Omit<Parameters<typeof MealReference>[0], "title">>,
   ) => {
     cleanup();
-    render(
+    renderPanel(
       <MealReference
         title="Dinner"
         unsaved=""

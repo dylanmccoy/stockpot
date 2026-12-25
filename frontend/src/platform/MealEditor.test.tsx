@@ -352,7 +352,9 @@ const writes = () =>
     (s) => s.method !== "GET" && !/^\/meals\/(review|preview)$/.test(s.path),
   );
 const titles = () =>
-  screen.getAllByRole("heading", { level: 4 }).map((h) => h.textContent);
+  within(screen.getByRole("list", { name: "Dishes" }))
+    .getAllByRole("heading")
+    .map((h) => h.textContent);
 
 test("a saved dinner reopens in order with its factors and choice", async () => {
   await openDinner();
@@ -643,7 +645,7 @@ test("New meal brings the one-off draft back", async () => {
   await user.selectOptions(await screen.findByLabelText("Add a dish"), "mash");
   await user.click(screen.getByRole("button", { name: "All meals" }));
   await user.click(screen.getByRole("button", { name: "New meal" }));
-  expect(screen.queryAllByRole("heading", { level: 4 })).toHaveLength(1);
+  expect(titles()).toHaveLength(1);
   unmount();
 });
 
@@ -1501,7 +1503,8 @@ test("uncertain, estimated and unmeasured needs never read as definite", async (
   const view = await openDinner();
   await click(view, "Show totals");
   const shown = await region();
-  const rows = [...shown.querySelectorAll(".meal-needs > li")].map((li) =>
+  const needs = within(shown).getByRole("list", { name: "Combined needs" });
+  const rows = [...needs.querySelectorAll(":scope > li")].map((li) =>
     [...li.querySelectorAll(":scope > p")].map((p) => p.textContent),
   );
   expect(rows.map((row) => row[1])).toEqual([
@@ -2676,7 +2679,7 @@ test("deleting a meal says what stays, and nothing happens until it is confirmed
   await click(view, "Delete meal");
   await click(view, "Confirm delete meal");
   expect(await screen.findByText("“Steak dinner” was deleted.")).toBeVisible();
-  expect(screen.getByRole("heading", { name: "Meals" })).toHaveFocus();
+  expect(screen.getByRole("heading", { name: "Saved meals" })).toHaveFocus();
   expect(await screen.findByText("No saved meals.")).toBeVisible();
   expect(deletes()).toEqual([
     {

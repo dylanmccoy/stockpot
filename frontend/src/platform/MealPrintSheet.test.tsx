@@ -1,7 +1,7 @@
-import { act, cleanup, render, screen, within } from "@testing-library/react";
+import { act, cleanup, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, test, vi } from "vitest";
-import { serve } from "./fakeServer";
+import { renderPanel, serve } from "./fakeServer";
 import type { Totals } from "./mealApi";
 import {
   batchOf,
@@ -28,7 +28,7 @@ beforeEach(() => {
 
 async function open(plan: Totals | null, over: Partial<Props> = {}) {
   cleanup();
-  render(
+  renderPanel(
     <MealReference
       title="Sunday dinner"
       unsaved=""

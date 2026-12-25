@@ -7,6 +7,8 @@ import {
   formatAmount,
   type EngineeringReadingProps,
 } from "./EngineeringTable";
+import { Button } from "./parts/Button";
+import { Select } from "./parts/Field";
 import { planNotes } from "./planNotes";
 import { servingsText } from "./recipe/servings";
 import { stepSentence, stepsAt } from "./recipe/stepsAt";
@@ -56,20 +58,18 @@ export function PrintControls({
   }, []);
   return (
     <div className="print-controls">
-      <label>
-        Print format
-        <select
-          value={format}
-          onChange={(e) => setChoice(e.target.value as Format)}
-        >
-          <option value="traditional">{FORMAT_LABEL.traditional}</option>
-          <option value="engineering" disabled={!!incomplete}>
-            {FORMAT_LABEL.engineering}
-          </option>
-        </select>
-      </label>
-      <button
-        type="button"
+      <Select
+        label="Print format"
+        value={format}
+        onChange={(e) => setChoice(e.target.value as Format)}
+      >
+        <option value="traditional">{FORMAT_LABEL.traditional}</option>
+        <option value="engineering" disabled={!!incomplete}>
+          {FORMAT_LABEL.engineering}
+        </option>
+      </Select>
+      <Button
+        size="field"
         disabled={!!waiting}
         onClick={(e) => {
           // Touch browsers may not focus a tapped button; cancel should land here.
@@ -78,7 +78,7 @@ export function PrintControls({
         }}
       >
         Print
-      </button>
+      </Button>
       {incomplete && <p>{incomplete}</p>}
       {waiting && <p role="status">{waiting}</p>}
       {printing && sheet(format)}

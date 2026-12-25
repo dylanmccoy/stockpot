@@ -1,6 +1,11 @@
 import { useRef, useState } from "react";
 import { flushSync } from "react-dom";
+import type { Reply } from "./api";
 import type { SavedMeal } from "./mealApi";
+import { count } from "./meals/planWords";
+import { Button } from "./parts/Button";
+import { Card } from "./parts/Card";
+import { Problem } from "./parts/Section";
 import { usePanelRequest, whyRefused } from "./usePanelRequest";
 
 /** Deletes a saved meal once the cook confirms it. Give it a `key` per saved version. */
@@ -30,11 +35,17 @@ export function DeleteMeal({
 
   async function confirm() {
     try {
-      await write(
+      await write<Reply<"DeletedMeal">>(
         "/meals/" + encodeURIComponent(meal.id),
         "DELETE",
         { version: meal.version },
-        () => onDeleted(`“${meal.name}” was deleted.`),
+        ({ planned_meal_count: planned }) =>
+          onDeleted(
+            `“${meal.name}” was deleted` +
+              (planned
+                ? `, and ${count(planned, "planned meal")} with it.`
+                : "."),
+          ),
       );
     } catch (e) {
       const code = whyRefused(e)?.code;
@@ -49,16 +60,18 @@ export function DeleteMeal({
 
   if (!confirming)
     return (
-      <button
+      <Button
+        look="danger"
         ref={(node) => void (control.current = node)}
-        type="button"
         onClick={() => ask(true)}
       >
         Delete meal
-      </button>
+      </Button>
     );
   return (
-    <div
+    <Card
+      tone="bad"
+      className="grid w-full gap-3 p-4"
       ref={(node) => void (control.current = node)}
       tabIndex={-1}
       role="group"
@@ -66,17 +79,19 @@ export function DeleteMeal({
     >
       <p>
         Delete “{meal.name}” for everyone in your household? This cannot be
-        undone. Its recipes, its cook records and what it put on the shopping
-        list stay.
+        undone. Its planned meals go too. Its recipes, its cook records and what
+        it put on the shopping list stay.
         {edited && " Your unsaved changes to it are lost."}
       </p>
-      {error && <p role="alert">{error}</p>}
-      <button type="button" disabled={busy} onClick={() => void run(confirm)}>
-        Confirm delete meal
-      </button>
-      <button type="button" disabled={busy} onClick={() => ask(false)}>
-        Keep meal
-      </button>
-    </div>
+      {error && <Problem>{error}</Problem>}
+      <div className="flex flex-wrap gap-2">
+        <Button look="danger" disabled={busy} onClick={() => void run(confirm)}>
+          Confirm delete meal
+        </Button>
+        <Button disabled={busy} onClick={() => ask(false)}>
+          Keep meal
+        </Button>
+      </div>
+    </Card>
   );
 }

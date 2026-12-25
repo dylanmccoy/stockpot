@@ -88,7 +88,7 @@ export const aboutPlan = ({ id }: Plan) => "plan:" + id;
 export function useWeekShopping(
   /** The plans that `toBuy` found in the seven days. */
   plans: Plan[],
-  recipe: Dishes["recipe"],
+  known: Pick<Dishes, "list" | "recipe">,
 ) {
   const { read } = usePanelRequest();
   const { waiting, addRecipes } = useShoppingList();
@@ -119,6 +119,12 @@ export function useWeekShopping(
         ids.map((id) => read<Meal>("/meals/" + encodeURIComponent(id))),
       );
       if (meals.some((meal) => !meal)) return;
+      // It has the words that nobody could read, and the message has to name them.
+      const all = known.list
+        ? null
+        : await read<Reply<"SummaryList">>("/recipe-summaries");
+      const recipe: Dishes["recipe"] = (id) =>
+        all ? all.recipes.find((each) => each.id === id) : known.recipe(id);
       const dishes = dishesOf(
         plans,
         { recipe, meal: (id) => meals.find((meal) => meal!.id === id)! },

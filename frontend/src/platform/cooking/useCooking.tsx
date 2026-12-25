@@ -92,6 +92,8 @@ const NOBODY = {
     /** Who had started it before, if anyone. */
     startedBy: string | null;
   } | null>,
+  /** What the open address says it was opened from, for `planFrom`. */
+  opened: null as unknown,
   /** Settles each lost Cook of a plan that these say is cooking or cooked. */
   settlePlans: (() => undefined) as (plans: Plan[]) => void,
   /** Starts a timer. `step` is null for one that the cook does not have. */
@@ -632,7 +634,7 @@ export function CookingProvider({ children }: { children: ReactNode }) {
   const value = useMemo<Cooking>(
     () => ({
       ...{ cooks, old, now, sinceRead, look, learn, said, sending, dropped },
-      settlePlans,
+      ...{ settlePlans, opened },
       ...{ presses, sound: due.length ? sound : null, keepAwake },
       setKeepAwake: (keep) => update({ keepAwake: keep }),
       ...actions,
@@ -648,6 +650,7 @@ export function CookingProvider({ children }: { children: ReactNode }) {
       sending,
       dropped,
       settlePlans,
+      opened,
       presses,
       due.length,
       sound,
