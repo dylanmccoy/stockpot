@@ -10,7 +10,7 @@ import re
 from typing import NamedTuple
 import unicodedata
 
-from platform_app.ingredient_parser import COUNTED, INFORMAL, UNITS, interpret, unreadable
+from platform_app.ingredient_parser import COUNTED, INFORMAL, LINE_COUNTED, UNITS, interpret, unreadable
 from platform_app.step_text import GLYPHS, ONES, TENS
 
 # How a food is handled or how large it is. It stays the same food.
@@ -156,6 +156,7 @@ class Name(NamedTuple):
     words: tuple  # The words that make the food what it is, as sets of forms. The last one is the head.
     extras: frozenset  # Words of the name that only describe it.
     whole: bool  # Whether the wording is plain enough to be recognized.
+    unit: str | None = None  # The unit that is one of these words, as in "2 rosemary sprigs".
 
 
 def _name(food):
@@ -187,16 +188,40 @@ class Ingredient(NamedTuple):
     reading: dict | None  # What the line says, or None when nobody could read it.
 
 
+# The units that a step says before a food. It has no "c", because "180 C" is a temperature.
+_IN_STEPS = {*UNITS, *COUNTED, *COUNTED.values(), *INFORMAL}
+
+
+def _with_unit(text, choice):
+    """The name of a line's food with the unit beside it, where a step would not know that word for a unit."""
+    amount, food = choice["amount"], choice["food"]
+    unit = amount.get("unit")
+    if not unit:
+        return None
+    written = {each for each in (unit, LINE_COUNTED.get(unit)) if each}
+    after = re.search(rf"(?<!\w){re.escape(food)}\s+({'|'.join(map(re.escape, written))})(?!\w)", text, re.I)
+    before = (amount.get("source_unit") or unit).casefold()
+    if not after and before in _IN_STEPS:
+        return None
+    found = _name(f"{food} {after[1]}" if after else f"{before} {food}")
+    return found and found._replace(unit=unit)
+
+
 def ingredient(line):
     """What a step may call this line. It goes by its saved food and by the food its own words name."""
     text, saved = line["text"], line.get("interpretation") or {}
     current = bool(saved.get("requirements")) and not saved.get("needs_review") and saved.get("source_text") in (None, text)
     # The rules alone, as the diagram and its conversion read a line without a saved reading (B13-A21).
     read = interpret(text).model_dump()
+    # Newer rules may find a second food in a line that was saved with one. Its saved reading counts.
+    if current and len(read["requirements"]) > len(saved["requirements"]):
+        read = None
     readings = [reading for reading in (saved if current else None, read) if reading and reading.get("requirements")]
     foods = [choice["food"] for reading in readings for requirement in reading["requirements"] for choice in requirement["choices"]]
     unread = unreadable(text) or not readings
     said = [name for food in dict.fromkeys(foods) if (name := _name(food))] if not unread else []
+    if said and read:
+        said += [name for need in read["requirements"] for choice in need["choices"] if (name := _with_unit(text, choice))]
     naming = {form for name in said for forms in name.words for form in forms}
     if not said:
         measures = {_folded(unit) for unit in (*UNITS, *COUNTED, *COUNTED.values(), *INFORMAL)}
@@ -218,6 +243,7 @@ class Mention(NamedTuple):
     certain: bool  # Names one ingredient, whole, and nothing around it makes it another food.
     single: bool  # Written for one, where the name of the line is for several.
     done: bool  # What the cook does with it, as in "Butter the pan".
+    unit: str | None = None  # The unit that is one of its words, as in "2 rosemary sprigs".
 
 
 class Book:
@@ -306,7 +332,7 @@ class Book:
         certain = (not done and any(name.whole for name in names) and not bare and not another
                    and _opens(text, said, described) and _closes(text, said, index))
         single = not any(name.words[-1] <= head.forms for name in names)
-        return Mention(first, index, frozenset(winners), certain, single, done)
+        return Mention(first, index, frozenset(winners), certain, single, done, names[0].unit)
 
 
 def gap(text, said, index):

@@ -326,11 +326,11 @@ def test_a_recipe_uses_what_it_would_take(platform, buy, at):
 def test_an_unsure_line_uses_nothing(platform, buy):
     alice = platform.register()
     buy(alice, BUTTER, before(5), unit="g", amount="500")
-    for number, text in enumerate(("100 g butter, plus 2 cups chicken broth", "100 g butter, plus 2 tbsp for dusting")):
+    for number, text in enumerate(("100 g butter, then 2 cups chicken broth", "100 g butter, plus 2 tbsp for dusting")):
         made = written(alice, f"Dish {number}", text)
         assert reasons(alice) == {f"Dish {number}": ["Not cooked yet", CHECK]}, text
         archive(alice, made)
-    written(alice, "Bake", "100 g butter, plus 2 cups chicken broth", "50 g butter")
+    written(alice, "Bake", "100 g butter, then 2 cups chicken broth", "50 g butter")
     assert reasons(alice)["Bake"] == ["Butter bought on Saturday", CHECK], "The other line does"
 
 

@@ -51,6 +51,7 @@ const reading = (
   ...more,
 });
 
+const g100 = measured("100", "g");
 const g200 = measured("200", "g");
 const cup = measured("1", "cup");
 const g120 = { amount: measured("120", "g") };
@@ -172,6 +173,40 @@ describe("other words on a line with values set by hand", () => {
     });
     expect(result.reading).not.toHaveProperty("automatic");
     expect([result.lost, result.unmatched]).toEqual([[], false]);
+  });
+
+  test("a reading by older rules never hides an amount", async () => {
+    // The app read this line as 100 g once, and a cook called that right.
+    const sum = { ...measured("0"), value: null, sum: [g100, g200] };
+    const said = "100 g butter, plus 200 g butter";
+    READ[said] = READ[said + ", cold"] = reading(
+      [choice("Butter", "food:butter", sum)],
+      { parser_version: "ingredient-rules-10+x" },
+    );
+    const older = { parser_version: "ingredient-rules-9+x" };
+    const hand = byHand(said, (old) => ({ ...old, amount: g100 }), older);
+    const result = await merge(hand, said, said + ", cold");
+    // It still belongs to the old words, so it counts for nothing until a cook checks it.
+    expect(result.reading?.source_text).not.toBe(said + ", cold");
+    expect(result.unmatched).toBe(true);
+
+    // The same amount under both rules stays the cook's.
+    const plain = byHand("200 g flour", bread, older);
+    const kept = await merge(plain, "200 g flour", "250 g flour");
+    expect(only(kept)).toMatchObject({
+      food: "Bread flour",
+      amount: { value: "250" },
+    });
+
+    // An amount that a cook typed over the rules of now is the cook's too.
+    const now = { parser_version: "1" };
+    const typed = byHand(
+      "200 g flour",
+      (old) => ({ ...old, amount: g100 }),
+      now,
+    );
+    const mine = await merge(typed, "200 g flour", "200 g flour");
+    expect(only(mine)).toMatchObject({ amount: { value: "100" } });
   });
 
   test("the plural of the same food is the same food", async () => {

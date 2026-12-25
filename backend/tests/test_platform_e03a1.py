@@ -241,7 +241,7 @@ def test_approval_validation(client):
 
 def test_warnings_by_field(client):
     auth = register(client)
-    recipe = save(client, auth, {"title": "Stock", "ingredients": [{"text": "a splash of oil"}, {"text": "salt"}],
+    recipe = save(client, auth, {"title": "Stock", "ingredients": [{"text": "a glug of oil"}, {"text": "salt"}],
                                  "steps": [{"text": "Fry for 5 minutes."}, {"text": "Simmer gently."}, {"text": "Serve."}]})
     document = draft(recipe)
     oil, salt = (line["id"] for line in document["ingredients"])

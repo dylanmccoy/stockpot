@@ -31,6 +31,7 @@ from platform_app.catalog_values import key, same_but_for_number
 from platform_app.database import one, read_transaction
 from platform_app.food_uses import EDITABLE, PINNED, Pick, Use
 from platform_app.ingredient_backup import read_line
+from platform_app.ingredient_parser import FURTHER
 from platform_app.line_foods import asks_for
 from platform_app.lists import capped
 from platform_app.observations import Observation, record
@@ -373,6 +374,8 @@ def _finder(c, household):
         amount = choice["amount"]
         number = (amount["value"], amount["unit"]) if amount["value"] else None
         if len(asked) != 1 or remarks.read(reading.get("unresolved") or [], asked, number) != line_remarks.NOTHING:
+            return None
+        if amount.get("sum") and FURTHER.search(reading["source_text"]):  # "100 g butter, plus 200 g butter" may ask for two packs.
             return None
         how_much = {} if sent.intersection(HOW_MUCH) else _how_much(choice)
         return {"food_id": next(iter(asked)), **how_much}
