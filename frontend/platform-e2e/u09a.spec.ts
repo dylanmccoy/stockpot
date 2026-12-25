@@ -536,8 +536,8 @@ test("the cook's own page draws it like the recipe page", async ({ page }) => {
     ...{ recipe_id: id, scale: "1" },
   });
   await page.goto("/cooking/" + cook.id);
-  await button(page, "Engineering").click();
-  await expect(button(page, "Engineering")).toBeFocused();
+  await page.getByRole("tab", { name: "Diagram" }).click();
+  await expect(page.getByRole("tab", { name: "Diagram" })).toBeFocused();
   for (const viewport of [SCREENS.phone, SCREENS.desktop]) {
     await page.setViewportSize(viewport);
     await expect(page.getByRole("table")).toHaveCount(

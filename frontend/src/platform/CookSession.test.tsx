@@ -32,20 +32,25 @@ import {
   sent,
   serve,
 } from "./fakeServer";
+import { ModeContext } from "./mode";
 import { VisitProvider } from "./pages/visit";
+import { POLL_MS } from "./usePoll";
 
 const Around = ({
   children,
   address = "/cooking/k",
+  around,
 }: {
   children: ReactNode;
   address?: string;
+  /** What the bar around the page knows and does. */
+  around?: Partial<ReturnType<typeof useCooking>>;
 }) => (
   <MemoryRouter initialEntries={[address]}>
     <VisitProvider signOut={vi.fn()}>
       {/* The frame puts what stays in sight here. */}
       <div id="page-below" />
-      <CookingContext value={{ ...useCooking(), cooks: null }}>
+      <CookingContext value={{ ...useCooking(), cooks: null, ...around }}>
         {children}
       </CookingContext>
     </VisitProvider>
@@ -200,7 +205,11 @@ const rest = "Step 2 of Mash, 1 of 2: Rest it";
 const box = (name: string) =>
   screen.getByRole("checkbox", { name: new RegExp("^" + name) });
 
-async function open(routes: Record<string, unknown>, address?: string) {
+async function open(
+  routes: Record<string, unknown>,
+  address?: string,
+  around?: Partial<ReturnType<typeof useCooking>>,
+) {
   const calls = serve({
     [READ]: session(),
     ...routes,
@@ -213,7 +222,7 @@ async function open(routes: Record<string, unknown>, address?: string) {
     onClose: vi.fn(),
   };
   const view = renderPanel(
-    <Around address={address}>
+    <Around {...{ address, around }}>
       <CookSession id="k" {...props} />
     </Around>,
   );
@@ -777,6 +786,7 @@ async function fillTimer(user: ReturnType<typeof userEvent.setup>) {
 }
 afterEach(() => {
   vi.useRealTimers();
+  vi.restoreAllMocks();
   delete (document as { visibilityState?: unknown }).visibilityState;
   delete (navigator as { wakeLock?: unknown }).wakeLock;
 });
@@ -2764,4 +2774,384 @@ test("a mark that a reply told of before its plan", async () => {
   await planText(
     "The times changed, because of what someone marked on a task.",
   );
+});
+
+// The page as a cook in chef mode reads it
+
+/** One dish of mash for two, cooked for four. */
+const forTwo = { ...mash.document, servings: 2, engineering: graph };
+const alone = {
+  scopes: [scope("one")],
+  dishes: [dish("one", { ...mash, document: forTwo, engineering_inputs: [] })],
+};
+const place = () => screen.getByRole("heading", { level: 2, name: /^Mash/ });
+const drop = async (user: ReturnType<typeof userEvent.setup>) => {
+  await user.click(button("Drop this cook"));
+  await user.click(button("Yes, drop it"));
+};
+
+test("the words in chef mode", async () => {
+  const read = { source_text: "50 g butter", unresolved: ["soft"] };
+  const [part] = alone.dishes;
+  const document = {
+    ...forTwo,
+    ingredients: [{ id: "i1", text: "50 g butter", interpretation: read }],
+  };
+  await open({
+    [READ]: session({}, { ...alone, dishes: [{ ...part, document }] }),
+  });
+  expect(screen.getByText("For 4 servings")).toBeVisible();
+  expect(screen.getByText(/^Started/)).toHaveTextContent(
+    /^Started Dec 23, 2026, \d+:00\s[AP]M by alice\. It follows/,
+  );
+  // One dish is no choice, and needs no number.
+  expect(screen.queryByRole("group", { name: "Dish or batch" })).toBeNull();
+  expect(box("Step 2 of Mash: Rest it")).not.toBeChecked();
+  expect(box("Ingredient 1 of Mash: 50 g butter")).toHaveAccessibleName(
+    /Plan: 100 g butter/,
+  );
+  expect(screen.getByText("Check this yourself")).toBeVisible();
+  expect(button("Cooking now")).toBeVisible();
+  for (const each of window.document.querySelectorAll("[aria-label]"))
+    expect(each.getAttribute("aria-label")).not.toMatch(/session|scale/i);
+  expect(window.document.body).not.toHaveTextContent(
+    /session|scale|revision|interpretation/i,
+  );
+});
+
+test("opens on the first dish that is not recorded, and stays there", async () => {
+  const made = (...scope_ids: string[]) => ({
+    cook_records: [{ id: "record", scope_ids }],
+  });
+  const { user } = await open({
+    [READ]: inTurn(
+      session(made("one")),
+      session({ version: 2, ...made("one", "two") }),
+    ),
+    "GET /cook-records/meals/record": recordedMeal,
+  });
+  expect(place()).toHaveTextContent("Mash, 2 of 2");
+  const words = "You can go on checking it. That changes no stock.";
+  expect(screen.queryByText(words, { exact: false })).toBeNull();
+  show("visible");
+  expect(await screen.findByText(words, { exact: false })).toBeVisible();
+  expect(place()).toHaveTextContent("Mash, 2 of 2");
+  expect(button("Mash, 2 of 2 · 0 of 3 checked · Recorded")).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await user.click(button(/^Mash, 1 of 2/));
+  expect(place()).toHaveTextContent("Mash, 1 of 2");
+});
+
+test.each([false, true])(
+  "the tabs and their options, dev mode %s",
+  async (dev) => {
+    const drawn = { ...alone.dishes[0], dish_id: "two" };
+    serve({
+      [READ]: session(
+        {},
+        {
+          ...{ scopes: [scope("one"), scope("two"), scope("three", "Rice")] },
+          dishes: [
+            alone.dishes[0],
+            drawn,
+            dish("three", { ...mash, title: "Rice" }),
+          ],
+        },
+      ),
+    });
+    const nothing = vi.fn();
+    renderPanel(
+      <ModeContext value={{ dev, waiting: false }}>
+        <Around>
+          <CookSession
+            id="k"
+            onOpenRecipe={nothing}
+            onList={nothing}
+            onMissing={nothing}
+            onEnded={nothing}
+            onClose={nothing}
+          />
+        </Around>
+      </ModeContext>,
+    );
+    const user = userEvent.setup();
+    const tab = (name: string) => screen.getByRole("tab", { name });
+    expect(await screen.findByRole("tab", { name: "Recipe" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    await user.click(tab("Diagram"));
+    const options = button("Diagram options");
+    expect(options).toHaveAttribute("aria-expanded", String(dev));
+    if (!dev) await user.click(options);
+    expect(options).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("group", { name: /layout/i })).toBeVisible();
+    // The lines with their checks stand below the diagram.
+    const drawing = window.document.querySelector("[data-ingredient-control]")!;
+    expect(
+      drawing.compareDocumentPosition(box(melt)) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    await user.click(button(/^Mash, 2 of 2/));
+    expect(tab("Diagram")).toHaveAttribute("aria-selected", "true");
+    await user.click(button(/^Rice/));
+    expect(screen.queryByRole("tab")).toBeNull();
+    expect(box("Step 1 of Rice: Melt it")).toBeVisible();
+    await user.click(button(/^Mash, 1 of 2/));
+    expect(tab("Diagram")).toHaveAttribute("aria-selected", "true");
+  },
+);
+
+test("a tab without storage says so, also in a conflict", async () => {
+  vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+    throw new Error("Full");
+  });
+  const { user } = await open({
+    [CHECK]: inTurn(lost, changed(2, step("s2"))),
+  });
+  const words = "This tab cannot keep a copy if you leave before it saves.";
+  await user.click(box(melt));
+  await user.click(
+    await screen.findByRole("button", { name: "Save checks again" }),
+  );
+  await waitFor(() => expect(conflict()).toHaveTextContent(words));
+  expect(conflict()).toHaveTextContent("Another device changed this cook.");
+  // The box waits, and keeps the focus it may have.
+  expect(box(melt)).toHaveAttribute("aria-disabled", "true");
+  await user.click(box(melt));
+  expect(box(melt)).not.toBeChecked();
+});
+
+test.each([
+  ["dropped", "abandoned"],
+  ["recorded", "completed"],
+] as const)(
+  "a reload after the cook was %s names the check",
+  async (word, state) => {
+    const first = await open({ [CHECK]: lost });
+    await first.user.click(box(rest));
+    await screen.findByRole("button", { name: "Save checks again" });
+    first.unmount();
+    const { calls } = await open({ [READ]: session({ version: 2, state }) });
+    expect(
+      await screen.findByText(
+        `This cook was already ${word}. This may not have been saved: Check “Rest it” in Mash, 1 of 2.`,
+      ),
+    ).toBeVisible();
+    expect(sent(calls, CHECK)).toEqual([]);
+    expect(JSON.stringify(sessionStorage)).not.toContain("cook-session");
+  },
+);
+
+test("a change while the page loads", async () => {
+  const cooks = [{ id: "k", version: 2 }] as ReturnType<
+    typeof useCooking
+  >["cooks"];
+  const { calls } = await open(
+    {
+      [READ]: inTurn(session(), session({ version: 2, checks: [step("s2")] })),
+    },
+    undefined,
+    { cooks },
+  );
+  await waitFor(() => expect(box(rest)).toBeChecked());
+  expect(sent(calls, READ)).toHaveLength(2);
+});
+
+test("a cook that ended while the page loads", async () => {
+  await open(
+    {
+      [READ]: inTurn(session(), session({ version: 2, state: "abandoned" })),
+    },
+    undefined,
+    { cooks: [] },
+  );
+  expect(await screen.findByText("Dropped.")).toBeVisible();
+});
+
+test("a failed read is tried again", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  await open({
+    [READ]: inTurn(
+      session(),
+      lost,
+      lost,
+      session({ version: 2, checks: [step("s2")] }),
+    ),
+  });
+  show("visible");
+  expect(await screen.findByText(/may be out of date/)).toHaveTextContent(
+    "The progress shown may be out of date. The server did not answer.",
+  );
+  expect(box(rest)).not.toBeChecked();
+  await act(() => vi.advanceTimersByTimeAsync(POLL_MS + 100));
+  expect(screen.getByText(/may be out of date/)).toBeVisible();
+  await act(() => vi.advanceTimersByTimeAsync(POLL_MS + 100));
+  expect(screen.queryByText(/may be out of date/)).toBeNull();
+  expect(box(rest)).toBeChecked();
+});
+
+test("a refused drop says so where it was pressed", async () => {
+  const { calls, user } = await open({
+    [ABANDON]: inTurn(
+      refuse(422, "Not of this cook session"),
+      lost,
+      timed(2, [], { state: "abandoned" }),
+    ),
+  });
+  await drop(user);
+  const question = () => within(screen.getByRole("dialog"));
+  expect(await question().findByRole("alert")).toHaveTextContent(
+    "It was not dropped. Not of this cook",
+  );
+  await user.click(button("Yes, drop it"));
+  await waitFor(() =>
+    expect(question().getByRole("alert")).toHaveTextContent(
+      "No answer came, so it may or may not have been dropped. Press “Yes, drop it” again to make sure.",
+    ),
+  );
+  await user.click(button("Yes, drop it"));
+  expect(await screen.findByText("Dropped.")).toBeVisible();
+  const [, second, third] = sent(calls, ABANDON).map(({ body }) => body);
+  expect(third).toEqual(second);
+});
+
+test("a timer that Sam starts while the question is open stops the drop", async () => {
+  setClock("12:03");
+  const { calls, user } = await open({
+    [READ]: inTurn(session(), session({ version: 2, timers: [timer()] })),
+  });
+  await user.click(button("Drop this cook"));
+  show("visible");
+  await waitFor(() => expect(sent(calls, READ)).toHaveLength(2));
+  await user.click(button("Yes, drop it"));
+  expect(
+    await screen.findByText(/^The timers changed, so it was not dropped/),
+  ).toBeVisible();
+  expect(sent(calls, ABANDON)).toEqual([]);
+});
+
+test("a drop waits for a check", async () => {
+  const slow = held();
+  const { user } = await open({ [CHECK]: slow.route });
+  await user.click(box(melt));
+  const pressed = button("Drop this cook");
+  expect(pressed).toHaveAttribute("aria-disabled", "true");
+  expect(pressed).toHaveAccessibleDescription(
+    "Wait until your check is saved.",
+  );
+  await user.click(pressed);
+  expect(screen.queryByRole("dialog")).toBeNull();
+  await slow.answer(progress(2, step("s1")));
+  expect(pressed).not.toHaveAttribute("aria-disabled", "true");
+  expect(pressed).not.toHaveAccessibleDescription();
+  await user.click(pressed);
+  expect(screen.getByRole("dialog")).toBeVisible();
+});
+
+test("a drop names the check that it gives up", async () => {
+  const { user } = await open({
+    [CHECK]: refuse(422, "Bad"),
+    [ABANDON]: timed(2, [], { state: "abandoned" }),
+  });
+  await user.click(box(melt));
+  await screen.findByRole("button", { name: "Save checks again" });
+  await drop(user);
+  expect(
+    await screen.findByText(
+      "Nothing was taken from stock. This was not saved: Check “Melt it” in Mash, 1 of 2.",
+    ),
+  ).toBeVisible();
+});
+
+test("Stop is silent here before the server answers", async () => {
+  const slow = held();
+  const silence = vi.fn();
+  const { user } = await open(
+    {
+      [READ]: withTimer("12:11"),
+      [TIMERS + "/t1/acknowledge"]: slow.route,
+    },
+    undefined,
+    { silence },
+  );
+  expect(screen.getByText("Boil is done")).toBeVisible();
+  await user.click(button("Stop Boil"));
+  expect(silence).toHaveBeenCalledTimes(1);
+  expect(silence).toHaveBeenCalledWith("t1");
+  await slow.answer(timed(2, []));
+  expect(await screen.findByText("No timers.")).toBeVisible();
+});
+
+test("a sleeping device is said to make no sound, only while a timer runs", async () => {
+  const words = "This device makes no sound while it sleeps";
+  const { user } = await open({
+    [READ]: withTimer("12:03"),
+    [PAUSE]: timed(2, [paused]),
+  });
+  expect(screen.getByText(words)).toBeVisible();
+  await user.click(button("Pause Boil"));
+  await screen.findByText("7:00 · paused");
+  expect(screen.queryByText(words)).toBeNull();
+});
+
+test.each([
+  ["Recorded.", { state: "completed", ...recordedBy }],
+  ["Dropped.", { state: "abandoned" }],
+  [
+    "mia took this cook back.",
+    {
+      state: "completed",
+      ...recordedBy,
+      undone: { undone_by: "mia", cook_session_id: "copy" },
+    },
+  ],
+] as const)("an ended cook says first: %s", async (words, over) => {
+  await open({
+    [READ]: session({
+      version: 2,
+      checks: [step("s1")],
+      timers: [timer()],
+      ...(over as Partial<StoredCookSession>),
+    }),
+    "GET /cook-records/meals/record": recordedMeal,
+  });
+  const first = screen.getByText(words);
+  const line = screen.getByText(/Melt it/).closest("li")!;
+  expect(line).toHaveTextContent("Melt it · Checked");
+  expect(
+    first.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  expect(screen.queryAllByRole("checkbox")).toEqual([]);
+  for (const name of ["Timers", "Finish together"])
+    expect(screen.queryByRole("region", { name })).toBeNull();
+  expect(screen.queryByRole("link", { name: "Finish" })).toBeNull();
+  expect(screen.queryByRole("button", { name: /Drop/ })).toBeNull();
+  if ("undone" in over)
+    expect(screen.getByRole("link", { name: "Go on with it" })).toHaveAttribute(
+      "href",
+      "/cooking/copy/finish",
+    );
+});
+
+test("a page that never loaded can be asked for again", async () => {
+  serve({ [READ]: inTurn(lost, session()) });
+  const nothing = vi.fn();
+  renderPanel(
+    <Around>
+      <CookSession
+        id="k"
+        onOpenRecipe={nothing}
+        onList={nothing}
+        onMissing={nothing}
+        onEnded={nothing}
+        onClose={nothing}
+      />
+    </Around>,
+  );
+  expect(await screen.findByText("The server did not answer.")).toBeVisible();
+  await userEvent.click(button("Try again"));
+  expect(await screen.findByText(/^Started/)).toBeVisible();
 });

@@ -135,7 +135,7 @@ for (const [screen, viewport] of Object.entries(SCREENS))
       await press(page, "Review before cooking");
       await press(page, "Start cooking");
       const pinned = page.getByRole("checkbox", {
-        name: "Step 1 of Dish 1: Stew: Bake for an hour.",
+        name: "Step 1 of Stew: Bake for an hour.",
       });
       await pinned.check();
       const cooking = async () => {

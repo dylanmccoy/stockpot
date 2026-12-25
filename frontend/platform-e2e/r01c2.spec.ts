@@ -265,7 +265,7 @@ const guidedCook = async (page: Page, other: Page) => {
       (await now()) as unknown as Progress;
     return { timers, checks, task_progress, schedule };
   };
-  const melt = "Step 1 of Dish 1: Mash: Melt the butter.";
+  const melt = "Step 1 of Mash: Melt the butter.";
   await openCooks(page, tap);
   await cooking.button(page, /^Resume Mash/).tap();
   await expect(page.getByText(/could not be kept awake/)).toBeVisible();
@@ -285,7 +285,7 @@ const guidedCook = async (page: Page, other: Page) => {
   await checked.tap();
   await expect.poll(async () => (await progress()).checks).toHaveLength(1);
 
-  await button(page, "Engineering").tap();
+  await page.getByRole("tab", { name: "Diagram" }).tap();
   await page
     .getByRole("button", { name: /^Trace 50 g butter/ })
     .first()
@@ -305,10 +305,10 @@ const guidedCook = async (page: Page, other: Page) => {
     expect(await progress()).toEqual(before);
     await fits(page);
   };
-  await button(page, "Traditional").tap();
+  await page.getByRole("tab", { name: "Recipe" }).tap();
   await expect(trace).toHaveCount(0);
   await same();
-  await button(page, "Engineering").tap();
+  await page.getByRole("tab", { name: "Diagram" }).tap();
   await expect(trace).toBeVisible();
   await same();
 
@@ -333,7 +333,7 @@ const guidedCook = async (page: Page, other: Page) => {
   await cooking.button(other, /^Resume Mash/).tap();
   await expect(other.getByText("Cooking is paused")).toBeVisible();
   await expect(other.getByRole("checkbox", { name: melt })).toBeChecked();
-  await button(other, "Engineering").tap();
+  await other.getByRole("tab", { name: "Diagram" }).tap();
   await expect(action(other, "Melt")).toContainText("Melt the butter.");
   await expect(other.getByText("Burn the butter.")).toHaveCount(0);
 
