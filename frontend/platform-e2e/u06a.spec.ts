@@ -291,7 +291,7 @@ test("units for the servings on the page", async ({ page }) => {
     await expect(sheet).toHaveCount(0);
   }
   const sheet = await openLine(page, "milk");
-  await sheet.getByLabel("Unit for milk").selectOption("tbsp");
+  await sheet.getByLabel("Unit for milk").selectOption("US tbsp");
   await expect(sheet.getByText("32 tbsp", { exact: true })).toBeVisible();
 });
 
@@ -353,11 +353,13 @@ test("units from the menu in both modes", async ({ page }) => {
 });
 
 test("looking changes nothing", async ({ page }) => {
-  const made = await start(page);
+  const made = await start(page, soup(ONION, "1 cup milk"));
   const sent = writes(page);
-  const sheet = await openLine(page, ONION);
-  await sheet.getByLabel("Unit for cooking onion").selectOption("oz");
-  await expect(sheet.getByText("about 7.05 oz", { exact: true })).toBeVisible();
+  let sheet = await openLine(page, "1 cup milk");
+  await sheet.getByLabel("Unit for milk").selectOption("ml");
+  await expect(sheet.getByText("about 237 ml", { exact: true })).toBeVisible();
+  await button(sheet, "Close").click();
+  sheet = await openLine(page, ONION);
   await button(sheet, "Search all foods for cooking onion").click();
   await expect(sheet.getByText("Choose a matching food")).toBeVisible();
   await deeper(sheet, /More$/).click();

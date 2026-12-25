@@ -527,6 +527,18 @@ test("someone else saved the recipe first", async () => {
   expect(onChange).toHaveBeenCalledWith(latest);
 });
 
+test("someone else saved first, and their recipe does not load", async () => {
+  const { user } = await open(review(), {
+    [APPROVE]: () =>
+      refuse(409, { code: "recipe_changed", message: "It changed." }),
+    "GET /recipes/r": fake.lost,
+  });
+  await tick(user, "Food “flour”");
+  await user.click(screen.getByRole("button", { name: APPROVE_BUTTON }));
+  await screen.findByText(/Their version could not be loaded/);
+  expect(screen.queryByText(/The page shows their version now/)).toBeNull();
+});
+
 test("a review closed somewhere else keeps the ticked parts", async () => {
   const { user } = await open(review(), {
     [APPROVE]: () => {

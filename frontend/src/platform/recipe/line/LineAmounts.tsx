@@ -6,6 +6,10 @@ import { wellRead } from "../readLine";
 import { Part } from "./Part";
 import type { LineAmounts as State } from "./useLineAmounts";
 
+/** Such as “US cup” for “us cup”. */
+const unitName = (unit: string) =>
+  unit.replace(/^(us|uk) /, (country) => country.toUpperCase());
+
 /** How much of each food the line takes, in metric and US units, for the servings on the page. */
 export function LineAmounts({
   line,
@@ -66,7 +70,9 @@ export function LineAmounts({
                   >
                     <option value="">Metric and US</option>
                     {each.units.map((unit) => (
-                      <option key={unit}>{unit}</option>
+                      <option key={unit} value={unit}>
+                        {unitName(unit)}
+                      </option>
                     ))}
                   </Select>
                 )}
@@ -76,7 +82,7 @@ export function LineAmounts({
                       how && !["exact", "estimated"].includes(how.status),
                   ) && (
                     <p role="status">
-                      This cannot be shown in {units[each.id]}, so the
+                      This cannot be shown in {unitName(units[each.id])}, so the
                       recipe&apos;s own amount stays.
                     </p>
                   )}

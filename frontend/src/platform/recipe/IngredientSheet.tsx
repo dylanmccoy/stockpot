@@ -222,10 +222,10 @@ function AboutLine({
 function WhatHappened({ foods }: { foods: LineFoodState }) {
   const { saved, notice, undoError, busy, undo } = foods;
   const box = useRef<HTMLDivElement>(null);
-  const words = saved ? "Saved: " + saved.name : notice;
+  const words = notice || (saved && "Saved: " + saved.picked.name);
   useEffect(() => {
-    if (words) box.current?.focus();
-  }, [words]);
+    if (saved || notice) box.current?.focus();
+  }, [saved, notice]);
   return (
     <div role="status" ref={box} tabIndex={-1}>
       {words && (

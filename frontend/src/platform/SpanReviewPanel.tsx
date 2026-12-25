@@ -1,5 +1,6 @@
 import {
   useCallback,
+  useContext,
   useEffect,
   useRef,
   useState,
@@ -18,6 +19,7 @@ import { Failed, Loading } from "./parts/States";
 import {
   errorText,
   isFinal,
+  LateSaveContext,
   usePanelRequest,
   whyRefused,
 } from "./usePanelRequest";
@@ -176,6 +178,8 @@ export function SpanReviewPanel({
     setError,
   } = usePanelRequest();
   const base = "/recipes/" + recipe.id + "/food-proposals";
+  /** For a reply that comes after this was closed. */
+  const reloadPage = useContext(LateSaveContext);
   /** The recipe on the page is known to be old. */
   const [unloaded, setUnloaded] = useState(false);
 
@@ -185,9 +189,12 @@ export function SpanReviewPanel({
       const latest = await read<Recipe>("/recipes/" + recipe.id);
       setUnloaded(false);
       if (latest) onChange(latest);
+      else reloadPage();
+      return true;
     } catch {
       setUnloaded(true);
       setError(problem);
+      return false;
     }
   }
 
@@ -200,11 +207,18 @@ export function SpanReviewPanel({
       } catch (e) {
         const why = whyRefused(e);
         if (why?.code === "recipe_changed" || why?.applied_revision) {
-          await reload("The recipe has changed and could not be loaded.");
-          if (why.code === "recipe_changed")
-            return setNotice(
-              "Someone else changed this recipe, so nothing was saved. The page shows their version now.",
-            );
+          const changed = why.code === "recipe_changed";
+          const loaded = await reload(
+            changed
+              ? "Someone else changed this recipe, so nothing was saved. Their version could not be loaded."
+              : "The recipe has changed and could not be loaded.",
+          );
+          if (changed)
+            return loaded
+              ? setNotice(
+                  "Someone else changed this recipe, so nothing was saved. The page shows their version now.",
+                )
+              : undefined;
         }
         // Closed somewhere else. Its parts and ticks stay on screen, with nothing left to do to it.
         const state = why?.state as SpanReview["state"] | undefined;
@@ -425,7 +439,9 @@ export function SpanReviewPanel({
         <Button
           aria-label={"Load the latest recipe for " + line.text}
           onClick={() =>
-            void run(() => reload("The recipe could not be loaded."))
+            void run(async () => {
+              await reload("The recipe could not be loaded.");
+            })
           }
         >
           Load the latest recipe

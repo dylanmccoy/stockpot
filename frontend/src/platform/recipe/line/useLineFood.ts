@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import {
   RequestError,
   type Body,
@@ -9,6 +9,7 @@ import {
 import {
   errorText,
   isFinal,
+  LateSaveContext,
   usePanelRequest,
   whyRefused,
 } from "../../usePanelRequest";
@@ -28,7 +29,8 @@ export type Doubts = Pick<LineFoods, "conflict" | "unsure"> &
 /** Why the chosen food is not saved. The food stays chosen. */
 export type Trouble =
   | { kind: "ask"; doubts: Doubts }
-  | { kind: "changed" }
+  /** The recipe is newer than the save. `own` is what the cook saved in it without an answer. */
+  | { kind: "changed"; own: string | null }
   | { kind: "lost" }
   | { kind: "refused"; message: string; editor: boolean };
 
@@ -61,11 +63,13 @@ export function useLineFood({
   const [picked, setPicked] = useState<Picked | null>(null);
   const [trouble, setTrouble] = useState<Trouble | null>(null);
   const [saved, setSaved] = useState<{
-    name: string;
+    picked: Picked;
     before: string;
     after: string;
   } | null>(null);
   const [undoError, setUndoError] = useState("");
+  /** The food whose Undo got no answer. */
+  const undone = useRef<Picked | null>(null);
   /** What happened to the last press, when nothing else on screen says so. */
   const [notice, setNotice] = useState("");
   /** The save that got no answer. It is sent again as it was, so that it cannot be saved twice. */
@@ -75,12 +79,18 @@ export function useLineFood({
   const address = "/recipes/" + encodeURIComponent(recipe.id);
   const lineId = line.id!;
 
-  /** Puts the newest recipe on the page. Null when this was closed meanwhile. */
+  const reloadPage = useRef(() => {});
+  reloadPage.current = useContext(LateSaveContext);
+  /** Puts the newest recipe on the page. If this was closed meanwhile, the page does so itself. */
   const newest = useCallback(async () => {
     const latest = await read<Recipe>(address);
     if (latest) now.current.onChange(latest);
+    else reloadPage.current();
     return latest;
   }, [read, address]);
+  /** What a repeated save or Undo left. It can be older than the recipe, so it is only the way out. */
+  const showNewest = (reply: Recipe) =>
+    newest().catch(() => now.current.onChange(reply));
 
   const turn = useRef(0);
   const load = useCallback(async () => {
@@ -112,38 +122,45 @@ export function useLineFood({
     void load();
   }, [load, recipe.revision_id]);
 
-  /** What to do when the recipe was saved elsewhere first. */
+  /** What to do when the recipe was saved since the page read it. */
   async function compare(chosen: Picked) {
     const before = now.current.line;
     const latest = await newest();
     if (!latest) return;
+    // A press that got no answer can be what changed it.
+    const [mine, back] = [lost.current?.picked, undone.current];
+    lost.current = undone.current = null;
+    setSaved(null);
+    setUndoError("");
     const line = latest.document.ingredients.find((l) => l.id === lineId);
-    const its = line && foodAt(line, chosen);
-    if (its && its === lost.current?.picked.food_id) {
-      const { name } = lost.current.picked;
-      setPicked(null);
-      setTrouble(null);
-      setNotice(`${name} was saved after all.`);
-    } else if (
-      latest.archived ||
-      line?.text !== before.text ||
-      its !== foodAt(before, chosen)
-    ) {
-      setPicked(null);
-      setTrouble(null);
-      setNotice(
-        latest.archived
+    const has = (food: Picked) => !!line && foodAt(line, food) === food.food_id;
+    const own =
+      mine && has(mine)
+        ? `${mine.name} was saved after all.`
+        : back && line && !has(back)
+          ? `${back.name} was undone after all.`
+          : null;
+    const same =
+      !latest.archived &&
+      line?.text === before.text &&
+      foodAt(line, chosen) === foodAt(before, chosen);
+    if (same) return setTrouble({ kind: "changed", own });
+    setPicked(null);
+    setTrouble(null);
+    setNotice(
+      own && has(chosen)
+        ? own
+        : latest.archived
           ? "Someone archived this recipe in the meantime, so nothing was saved."
-          : CHANGED,
-      );
-    } else setTrouble({ kind: "changed" });
-    lost.current = null;
+          : own
+            ? `${own} ${chosen.name} is not saved.`
+            : CHANGED,
+    );
   }
 
   const save = (chosen: Picked, looked: Doubts | null = null) =>
     run(async () => {
       setNotice("");
-      setSaved(null);
       setPicked(chosen);
       const again =
         lost.current?.picked.food_id === chosen.food_id &&
@@ -169,15 +186,17 @@ export function useLineFood({
         lost.current = null;
         setPicked(null);
         setTrouble(null);
+        setUndoError("");
+        undone.current = null;
         setSaved({
-          name: chosen.name,
+          picked: chosen,
           before: body.base_revision,
           after: reply.revision_id,
         });
         const shown = reply as unknown as Recipe;
         // The first try may have been saved long ago, so the recipe can be newer than its reply.
-        if (!again || !(await newest().catch(() => null)))
-          now.current.onChange(shown);
+        if (again) await showNewest(shown);
+        else now.current.onChange(shown);
       } catch (e) {
         if (e instanceof RequestError && e.status === 401) throw e;
         if (!isFinal(e)) {
@@ -195,6 +214,8 @@ export function useLineFood({
               editor: false,
             }),
           );
+        // It was not saved, so the next press is a new save with its own answers.
+        if (again) lost.current = null;
         const { conflict = null, unsure = false, unread_amount = null } = why;
         setTrouble(
           why.code === "review_required"
@@ -220,7 +241,6 @@ export function useLineFood({
     if (!doubts.conflict && !doubts.unsure && !doubts.unread_amount)
       return void save(chosen);
     setNotice("");
-    setSaved(null);
     setPicked(chosen);
     setTrouble({ kind: "ask", doubts });
   }
@@ -237,14 +257,18 @@ export function useLineFood({
         if (!reply) return;
         setSaved(null);
         setNotice("Undone. The line is as it was before.");
-        if (!undoError || !(await newest().catch(() => null)))
-          now.current.onChange(reply);
+        const again = undone.current;
+        undone.current = null;
+        if (again) await showNewest(reply);
+        else now.current.onChange(reply);
       } catch (e) {
         if (e instanceof RequestError && e.status === 401) throw e;
-        if (!isFinal(e))
+        if (!isFinal(e)) {
+          undone.current = saved.picked;
           return setUndoError(
             "No answer came, so it may be undone already. Try Undo again to be sure.",
           );
+        }
         if (whyRefused(e)?.code !== "recipe_changed")
           return setUndoError(errorText(e));
         setSaved(null);
@@ -280,7 +304,12 @@ export function useLineFood({
       if (lost.current) void newest().catch(() => null);
     },
     undo: () => void undo(),
-    say: setNotice,
+    /** Another save in this sheet. There is no way back past it here. */
+    say: (words: string) => {
+      setSaved(null);
+      setUndoError("");
+      setNotice(words);
+    },
   };
 }
 export type LineFoodState = ReturnType<typeof useLineFood>;

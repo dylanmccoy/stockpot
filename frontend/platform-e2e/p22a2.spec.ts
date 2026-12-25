@@ -50,7 +50,7 @@ const LINE = "1 cooking onion";
 const RANKED = /^The local AI ranked these foods/;
 const rank = (sheet: Locator, line = LINE) =>
   sheet.getByRole("button", { name: "Rank with local AI: " + line });
-const food = (sheet: Locator, name: string, line = LINE) =>
+const food = (sheet: Page | Locator, name: string, line = LINE) =>
   sheet.getByRole("button", {
     name: new RegExp(`^Choose ${name}( \\(fresh\\))? for ${line}$`),
   });
@@ -89,7 +89,7 @@ test("rank and choose", async ({ signedInPage: page }) => {
     await expect(
       sheet
         .getByRole("listitem")
-        .filter({ has: food(sheet, name) })
+        .filter({ has: food(page, name) })
         .getByText(place),
     ).toBeVisible();
   await food(sheet, "Yellow onion").click();

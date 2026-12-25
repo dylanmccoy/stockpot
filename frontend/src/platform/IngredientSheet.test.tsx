@@ -18,6 +18,7 @@ import type { Choice } from "./IngredientReview";
 import { IngredientSheet } from "./recipe/IngredientSheet";
 import type { LineChoice, LineFoods } from "./recipe/line/useLineFood";
 import type { Comparison } from "./recipe/line/useRanking";
+import { LateSaveContext } from "./usePanelRequest";
 
 const TEXT = "200 g cooking onion";
 const wanted = (over: Partial<Choice> = {}): Choice => ({
@@ -113,35 +114,37 @@ const measured = ({ mode, scale }: Record<string, unknown>) => ({
 });
 
 /** The page around the sheet: it shows whichever recipe a save returned. */
-function Page({
-  start,
-  ...over
-}: { start: Recipe } & Partial<Parameters<typeof IngredientSheet>[0]>) {
+function Page({ start, late = () => {}, ...over }: { start: Recipe } & Over) {
   const [recipe, setRecipe] = useState(start);
   const line = recipe.document.ingredients.find((each) => each.id === "l1");
   return (
-    <MemoryRouter>
-      <p>Page shows {recipe.revision_id}</p>
-      <IngredientSheet
-        open
-        recipe={recipe}
-        line={line ?? start.document.ingredients[0]}
-        gone={!line}
-        plan={null}
-        scale="1"
-        waiting={false}
-        reading={false}
-        onChange={setRecipe}
-        onRefresh={vi.fn()}
-        onEdit={vi.fn()}
-        onClose={vi.fn()}
-        returnTo={() => null}
-        {...over}
-      />
-    </MemoryRouter>
+    <LateSaveContext.Provider value={late}>
+      <MemoryRouter>
+        <p>Page shows {recipe.revision_id}</p>
+        <IngredientSheet
+          open
+          recipe={recipe}
+          line={line ?? start.document.ingredients[0]}
+          gone={!line}
+          plan={null}
+          scale="1"
+          waiting={false}
+          reading={false}
+          onChange={setRecipe}
+          onRefresh={vi.fn()}
+          onEdit={vi.fn()}
+          onClose={vi.fn()}
+          returnTo={() => null}
+          {...over}
+        />
+      </MemoryRouter>
+    </LateSaveContext.Provider>
   );
 }
-type Over = Partial<Parameters<typeof IngredientSheet>[0]>;
+type Over = Partial<Parameters<typeof IngredientSheet>[0]> & {
+  /** Reads the page again, for a reply that comes after the sheet closed. */
+  late?: () => void;
+};
 function open(
   routes: Record<string, unknown>,
   over: Over = {},
@@ -750,4 +753,196 @@ test.each([
     expect(await button("Review ingredient")).toBeDisabled();
   }
   expect(calls.filter(({ path }) => path.includes("trusted"))).toEqual([]);
+});
+
+const RECIPE = "GET /recipes/r";
+const refused = () =>
+  refuse(422, "Green onion is a different food from the one this line names.");
+
+test("Undo stays while another food is refused or left", async () => {
+  const { user } = open({
+    [LOOK]: inTurn(foodsWith(), afterSave()),
+    [SAVE]: inTurn(recipeWith("v2", savedLine), refused),
+  });
+  await user.click(await button(YELLOW));
+  await screen.findByText("Saved: Yellow onion");
+  await user.click(await button(/^Change food/));
+  await user.click(await button("Choose Onion (fresh) for " + TEXT));
+  await screen.findByText(/^Green onion is a different food/);
+  await user.click(await button("Cancel"));
+  expect(await button("Undo")).toBeVisible();
+  expect(screen.getByText("Saved: Yellow onion")).toBeVisible();
+});
+
+test("an Undo without an answer is forgotten after the next save", async () => {
+  const { user } = open({
+    [LOOK]: inTurn(foodsWith(), afterSave(), afterSave("v3")),
+    [SAVE]: inTurn(recipeWith("v2", savedLine), recipeWith("v3", savedLine)),
+    [UNDO]: lost,
+  });
+  await user.click(await button(YELLOW));
+  await user.click(await button("Undo"));
+  await screen.findByText(/it may be undone already/);
+  await user.click(await button(/^Change food/));
+  await user.click(await button("Choose Onion (fresh) for " + TEXT));
+  await screen.findByText("Saved: Onion");
+  expect(screen.queryByText(/it may be undone already/)).toBeNull();
+});
+
+test("an answer counts after a repeated save was refused", async () => {
+  const review = () =>
+    refuse(422, {
+      code: "review_required",
+      message: "Look at this line before its food is saved.",
+      conflict: { visible: "page words", structured: ["data words"] },
+      unsure: false,
+      unread_amount: null,
+    });
+  const { calls, user } = open({
+    [SAVE]: inTurn(lost, (body: { reviewed_line: boolean }) =>
+      body.reviewed_line ? recipeWith("v2", savedLine) : review(),
+    ),
+    [RECIPE]: recipeWith(),
+  });
+  await user.click(await button(YELLOW));
+  await screen.findByText(/may be saved already/);
+  await user.click(await button("Save Yellow onion"));
+  await screen.findByText(/page words/);
+  await user.click(await button("Save Yellow onion"));
+  expect(await screen.findByText("Saved: Yellow onion")).toBeVisible();
+  expect(sent(calls, SAVE).map(({ body }) => body.reviewed_line)).toEqual([
+    false,
+    false,
+    true,
+  ]);
+});
+
+test("closing the sheet while the newest recipe loads leaves that to the page", async () => {
+  const latest = held();
+  const onChange = vi.fn();
+  const late = vi.fn();
+  const { calls, user, unmount } = open(
+    {
+      [SAVE]: inTurn(lost, recipeWith("v2", savedLine)),
+      [RECIPE]: latest.route,
+    },
+    { onChange, late },
+  );
+  await user.click(await button(YELLOW));
+  await user.click(await button("Save Yellow onion"));
+  await waitFor(() => expect(sent(calls, RECIPE)).toHaveLength(1));
+  unmount();
+  await latest.answer(recipeWith("v3", savedLine));
+  await waitFor(() => expect(late).toHaveBeenCalled());
+  expect(onChange).not.toHaveBeenCalled();
+});
+
+test("a save without an answer is not blamed on someone else", async () => {
+  const two = lineWith(wanted(), {});
+  two.interpretation!.requirements[0].choices.push(
+    wanted({ id: "c2", food: "zaatar" }),
+  );
+  const saved = lineWith(wanted({ food_id: KEPT.id, food: KEPT.name }), {});
+  saved.interpretation!.requirements[0].choices.push(
+    wanted({ id: "c2", food: "zaatar" }),
+  );
+  const both = (revision_id: string) => {
+    const f = foodsWith({ revision_id });
+    f.choices.push(
+      choiceWith({
+        choice: 1,
+        wanted: "zaatar",
+        candidates: [offered("zaatar", "Zaatar")],
+      }),
+    );
+    return f;
+  };
+  const { calls, user } = open(
+    {
+      [LOOK]: inTurn(both("v1"), both("v2")),
+      [SAVE]: inTurn(
+        lost,
+        refuse(409, { code: "recipe_changed", message: "Changed." }),
+      ),
+      [RECIPE]: recipeWith("v2", saved),
+    },
+    {},
+    recipeWith("v1", two),
+  );
+  await user.click(await button(YELLOW));
+  await screen.findByText(/may be saved already/);
+  await user.click(await button("Choose Zaatar (fresh) for " + TEXT));
+  await screen.findByText("Page shows v2");
+  expect(
+    await screen.findByText(
+      /^Yellow onion was saved after all\. Zaatar is not/,
+    ),
+  ).toBeVisible();
+  expect(screen.queryByText(/Someone else/)).toBeNull();
+  await user.click(await button("Save Zaatar"));
+  expect(sent(calls, SAVE)[2].body).toMatchObject({
+    base_revision: "v2",
+    food_id: "food:zaatar",
+  });
+});
+
+test("a measurement saved after a food is told", async () => {
+  const unreadLine = lineWith(wanted({ food_id: KEPT.id, food: KEPT.name }));
+  unreadLine.interpretation!.unresolved = ["1 cooking"];
+  const terms = [
+    {
+      id: 0,
+      field: "food",
+      start: 6,
+      end: 19,
+      text: "cooking onion",
+      state: "accepted",
+      value: null,
+      reason: null,
+      code: null,
+      message: null,
+      kind: "",
+      opaque: false,
+      can_retry: false,
+    },
+  ];
+  const review = (state = "open", revision_id = "v2") => ({
+    id: "w",
+    recipe_id: "r",
+    revision_id,
+    ingredient_id: "l1",
+    state,
+    stale: false,
+    frozen: { text: TEXT, conflict: null },
+    review: { terms },
+    suggestions: { knowledge: null, tracking: null },
+    worker: { alive: true },
+    ranking: { job_id: "j", state: "complete", done: true },
+    can_rank: false,
+    ranking_blocked: null,
+    challenge: null,
+  });
+  const read = lineWith(wanted({ food_id: KEPT.id, food: KEPT.name }));
+  const { user } = open({
+    [LOOK]: inTurn(foodsWith(), afterSave(), afterSave("v3")),
+    [SAVE]: recipeWith("v2", unreadLine),
+    "GET /recipes/r/food-proposals?task=measurement-spans&ingredient_id=l1": {
+      proposals: [review()],
+      line: { blocked: null, problem: null },
+    },
+    "GET /food-proposals/w": review(),
+    "GET /preferences/trusted-estimates": { enabled: false },
+    "POST /food-proposals/w/approve-terms": review("approved"),
+    [RECIPE]: recipeWith("v3", read),
+  });
+  await user.click(await button(YELLOW));
+  await screen.findByText("Saved: Yellow onion");
+  await user.click(screen.getByText("More"));
+  await user.click(
+    await screen.findByRole("checkbox", { name: /Food “cooking onion”/ }),
+  );
+  await user.click(await button("Approve selected parts of " + TEXT));
+  await screen.findByText("Page shows v3");
+  expect(await screen.findByText("Measurement saved.")).toBeVisible();
+  gone("Undo");
 });

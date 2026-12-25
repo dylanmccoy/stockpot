@@ -75,8 +75,9 @@ export function Question({
       {trouble?.kind === "ask" && <Doubt {...trouble.doubts} />}
       {trouble?.kind === "changed" && (
         <Problem>
-          Someone else changed this recipe, so nothing was saved. The page shows
-          their version now. This line is still the same.
+          {trouble.own
+            ? `${trouble.own} ${name} is not saved yet, because the recipe is newer now.`
+            : "Someone else changed this recipe, so nothing was saved. The page shows their version now. This line is still the same."}
         </Problem>
       )}
       {trouble?.kind === "lost" && (
