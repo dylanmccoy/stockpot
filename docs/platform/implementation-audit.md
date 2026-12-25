@@ -84,6 +84,7 @@ The counts include the screen rules at the end of each screen ticket.
 | [U11A](tickets/U11A.md) · Change what is used | Guided | 13 | Keep saved plans working, and never make this a step before cooking. |
 | [U17C](tickets/U17C.md) · Dev mode: the recipe tools | Guided | 12 | Keep everything the full engineering editor can do. |
 | [U18](tickets/U18.md) · Motion and the final check | Expert | 12 | Automate the whole journey without dev mode, and tick each coverage line in the running app. |
+| [U19](tickets/U19.md) · Small faults before the final check | Guided | 11 | Reproduce each row first. Only reads get a time limit, because a write that is cut off may have been saved. |
 
 ## Developer tools
 
