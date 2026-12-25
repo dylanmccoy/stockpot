@@ -1,16 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { Reply } from "./api";
 import { errorText, usePanelRequest } from "./usePanelRequest";
 
 /** The cases of one imported bundle, as `GET /evaluation-namespaces` lists them. */
-export type Namespace = {
-  namespace_id: string;
-  dataset_version: string;
-  case_count: number;
-  attachment_count: number;
-  byte_size: number;
-  created_at: string;
-};
-type Listing = { namespaces: Namespace[]; namespaces_truncated: boolean };
+export type Namespace = Reply<"ImportedDataset">;
+type Listing = Reply<"ImportedDatasetList">;
 
 export const counted = (count: number, one: string) =>
   `${count.toLocaleString()} ${one}${count === 1 ? "" : "s"}`;

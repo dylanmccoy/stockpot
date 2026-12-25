@@ -15,8 +15,10 @@ from tests.test_platform_p23b4 import (NO_SALT, RUNS, SAVED_AT, SOUP, SQUASH, TO
 from tests.test_platform_t01 import reachable
 
 RUN, COMPARED, OPENED = RUNS + "/{run_id}", RUNS + "/compare", SAVED_AT + "/{qualification_id}"
+IMPORTED = "/api/evaluation-namespaces"
 ROUTES = {("GET", RUNS): 200, ("POST", RUNS): 201, ("POST", RUNS + "/live"): 201, ("GET", RUN): 200,
-          ("POST", COMPARED): 200, ("GET", SAVED_AT): 200, ("POST", SAVED_AT): 201, ("GET", OPENED): 200}
+          ("POST", COMPARED): 200, ("GET", SAVED_AT): 200, ("POST", SAVED_AT): 201, ("GET", OPENED): 200,
+          ("GET", IMPORTED): 200}
 
 
 def route_of(app, method, path):
@@ -51,11 +53,14 @@ def replies(bench, tmp_path, monkeypatch):
     saw("GET", RUNS, bench.alice.get(RUNS).json())
     saw("GET", SAVED_AT, bench.alice.get(SAVED_AT).json())
 
-    # Offline runs: complete, of imported cases, and failed.
+    # Offline runs: complete, with a case left out, of imported cases, and failed.
     first = saw("POST", RUNS, replay(bench, "qualify").json())["run_id"]
     second = replay(bench, "qualify", "library_recipe_scrapers").json()["run_id"]
     read(second, compare_to=first)
+    manifest(tmp_path, monkeypatch, "excluding", ["excl_household_pref", *CASES])
+    assert read(replay(bench, "excluding").json()["run_id"])["report"]["excluded"]
     imported = publish(bench.alice, bundle(entry())).json()["namespace_id"]
+    assert saw("GET", IMPORTED, bench.alice.get(IMPORTED).json())["namespaces"]
     other = replay(bench, imported).json()["run_id"]
     assert read(other)["manifest"]["synthetic"] is False
     assert read(second, compare_to=other)["comparison"]["status"] == "manifest_mismatch"
@@ -91,6 +96,9 @@ def replies(bench, tmp_path, monkeypatch):
     bench.cancel(waiting)
     assert read(waiting)["state"] == "cancelled"
 
+    late = bench.start(manifest_id="qualify", repetitions=1)
+    read(bench.drive(late, lambda number: bench.answer(number, created_at=0, started_at=0, finished_at=3600))["run_id"])
+
     for workflow in (CONSTRAINED, GENERATION, HYBRID):
         done = bench.drive(bench.start(manifest_id="qualify", workflow=workflow, repetitions=1))["run_id"]
         read(done, compare_to=first)
@@ -115,6 +123,7 @@ def replies(bench, tmp_path, monkeypatch):
     clean_pass = ({}, {})
     for report in (compared(clean_pass, ({}, {SQUASH: bake("Bake at 375 degrees for 25 minutes.")})),
                    compared(clean_pass, ({}, {TOAST: said(TOAST, steps=["Melt butter in skillet."])})),
+                   compared(before={"blocked": (TOAST,)}, after={"blocked": (TOAST,)}),
                    compared(clean_pass, clean_pass, after={"builds": ("build-2",)}),
                    compared(clean_pass, clean_pass, after={"versions": {**VERSIONS, "prompt": "2"}})):
         saw("POST", COMPARED, json.loads(json.dumps({"variable": "model", **report})))
@@ -127,7 +136,7 @@ def test_real_replies_fit_their_models(bench, replies):
     assert {route for route, _ in replies} == set(ROUTES)
     states = {(reply["kind"], reply["state"]) for (_, path), reply in replies if path == RUN}
     assert states == {("offline", "complete"), ("offline", "failed"), ("queued", "pending"), ("queued", "running"),
-                      ("queued", "cancelled"), ("queued", "complete")}
+                      ("queued", "cancelled"), ("queued", "failed"), ("queued", "complete")}
 
 
 def records(hint, value):
@@ -156,6 +165,9 @@ def test_a_field_may_be_absent_only_where_a_reply_lacks_it(bench, replies):
     for (method, path), reply in replies:
         for model, record in records(model_of(bench.platform.app, method, path), reply):
             seen.setdefault(model, []).append(record.keys())
+    schema = bench.platform.app.openapi()
+    replied = [schema["paths"][path][method.lower()]["responses"][str(status)] for (method, path), status in ROUTES.items()]
+    assert {model.__name__ for model in seen} == reachable(schema, replied)
     for model, found in seen.items():
         optional = {name for name, hint in get_type_hints(model, include_extras=True).items()
                     if get_origin(hint) is NotRequired}

@@ -4850,6 +4850,28 @@ export interface components {
             /** Source Id */
             source_id: string;
         };
+        /** ImportedDataset */
+        ImportedDataset: {
+            /** Attachment Count */
+            attachment_count: number;
+            /** Byte Size */
+            byte_size: number;
+            /** Case Count */
+            case_count: number;
+            /** Created At */
+            created_at: string;
+            /** Dataset Version */
+            dataset_version: string;
+            /** Namespace Id */
+            namespace_id: string;
+        };
+        /** ImportedDatasetList */
+        ImportedDatasetList: {
+            /** Namespaces */
+            namespaces: components["schemas"]["ImportedDataset"][];
+            /** Namespaces Truncated */
+            namespaces_truncated: boolean;
+        };
         /** IngredientPreview */
         IngredientPreview: {
             /** Text */
@@ -10202,7 +10224,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ImportedDatasetList"];
                 };
             };
             /** @description Validation Error */
