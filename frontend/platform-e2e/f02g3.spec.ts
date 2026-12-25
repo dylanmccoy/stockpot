@@ -428,6 +428,8 @@ for (const width of WIDTHS)
       }
       await page.evaluate(() => window.probe.let_go());
       await expect(history(page)).toBeVisible();
+      // The panel of the other tab is hidden at once, and leaves the page a little later.
+      await expect(page.locator("[role=tabpanel]")).toHaveCount(1);
       await page.getByRole("tab", { name: "Diagram" }).focus();
       const order = [await focused()];
       while (order[order.length - 1] !== -1 && order.length < 200) {

@@ -7,7 +7,7 @@ import { Problem } from "../parts/Section";
 import { usePictureUrl } from "../StoredPicture";
 import { usePanelRequest } from "../usePanelRequest";
 import { nextScale, sameScale, servingsText } from "./servings";
-import type { AmountsOnPage, Summary } from "./useAmounts";
+import { STALE_PLAN, type AmountsOnPage, type Summary } from "./useAmounts";
 
 /** The uploaded photo, or the drawing. Neither says more than the title, so both are silent. */
 function Dish({ recipeId, summary }: { recipeId: string; summary: Summary }) {
@@ -117,7 +117,7 @@ function About({
       {waiting ? (
         `Amounts are still for ${say(shown.scale)}`
       ) : plan.stale ? (
-        "Your saved plan is for an earlier revision, so amounts show the recipe as written."
+        STALE_PLAN
       ) : plan.failed ? (
         "Your cooking plan could not load."
       ) : plan.followed ? (

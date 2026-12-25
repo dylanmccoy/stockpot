@@ -35,6 +35,8 @@ export type EditRequest = {
 
 type Props = {
   recipe: Recipe;
+  /** Something above the page is still on its way, so its controls wait too. */
+  waiting?: boolean;
   /** Kitchen view hides everything but reading. The tools stay mounted. */
   kitchen: boolean;
   onKitchen: () => void;
@@ -56,11 +58,11 @@ type Props = {
 };
 
 /** The recipe reads at once. Its controls follow when nothing above them can still move them. */
-export function RecipePage(props: Props) {
+export function RecipePage({ waiting = false, ...props }: Props) {
   const { opening, begin } = useOpening();
   return (
     <OpeningContext.Provider value={begin}>
-      <Page {...props} opening={opening} />
+      <Page {...props} opening={opening || waiting} />
     </OpeningContext.Provider>
   );
 }
@@ -87,7 +89,7 @@ function Page({
   onImport,
   onImage,
   onLibrary,
-}: Props & { opening: boolean }) {
+}: Omit<Props, "waiting"> & { opening: boolean }) {
   const { document: doc } = recipe;
   const archived = !!recipe.archived;
   const amounts = useAmounts({ recipe, panel: plan, opening, onReload });
@@ -237,12 +239,7 @@ function Page({
                   />
                 </div>
                 <div className="md:col-span-3">
-                  <Steps
-                    recipe={recipe}
-                    steps={shown.steps}
-                    plan={shown.plan}
-                    scale={shown.scale}
-                  />
+                  <Steps recipe={recipe} amounts={shown} />
                 </div>
               </div>
               <LinkedRecipes

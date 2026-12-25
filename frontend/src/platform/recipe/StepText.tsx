@@ -1,50 +1,37 @@
 import type { ReactNode } from "react";
-import type { Line, StepDetails } from "../api";
+import type { Line } from "../api";
 import { Tag } from "../parts/Tag";
-import type { planChanges } from "../planNotes";
-import { stepWords, type StepTime } from "./stepWords";
+import type { StepAt } from "./stepsAt";
+import type { StepTime } from "./stepWords";
 import { PlanNote, Words } from "./Words";
 
 /**
- * The words of one step for the servings on the page. U10 passes `time` to make each written time
- * a button. `changes` is what `planChanges` says, and `takes` the ingredient lines that the step
- * uses.
+ * The words of one step for the servings on the page. `at` comes from `stepsAt`. U10 passes `time`
+ * to make each written time a button.
  */
 export function StepText({
   step,
-  details,
-  scale,
-  changes,
-  takes = [],
+  at: { parts, notes },
   time,
 }: {
   step: Line;
-  details: StepDetails | undefined;
-  scale: string;
-  changes?: ReturnType<typeof planChanges>;
-  takes?: string[];
+  at: StepAt;
   time?: (time: StepTime, words: string) => ReactNode;
 }) {
-  const changed = takes.filter((id) => changes?.has(id));
   return (
     <>
-      <Words
-        parts={stepWords(step, details, scale, (id) => !!changes?.has(id))}
-        time={time}
-      />
+      <Words parts={parts} time={time} />
       {step.optional && (
         <>
           {" "}
           <Tag>Optional</Tag>
         </>
       )}
-      {changed.flatMap((id) =>
-        changes!.get(id)!.map(({ inStep }) => (
-          <span key={id + inStep} className="block">
-            <PlanNote>{inStep}</PlanNote>
-          </span>
-        )),
-      )}
+      {notes.map((note) => (
+        <span key={note} className="block">
+          <PlanNote>{note}</PlanNote>
+        </span>
+      ))}
     </>
   );
 }

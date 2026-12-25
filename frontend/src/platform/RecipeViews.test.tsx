@@ -204,7 +204,7 @@ test("a plain recipe says its plan is for an earlier revision", async () => {
   show({ recipe: plainRecipe(), kitchen: true });
   expect(
     await screen.findByText(
-      "Your saved plan is for an earlier revision, so amounts show the recipe as written.",
+      "Your saved plan is for an earlier revision, so it is not used here.",
     ),
   ).toBeInTheDocument();
   await readsAs("125 g flour");

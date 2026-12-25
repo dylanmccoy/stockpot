@@ -69,6 +69,26 @@ test("at the recipe's own size the words stay", () => {
   expect(stepWords(step, undefined, "1")).toEqual([{ text: TEXT }]);
 });
 
+test("an amount in a unit that the server does not know says that it did not scale", () => {
+  const read = (text: string) =>
+    kinds(stepWords({ id: "s", text }, undefined, "2")).map((part) =>
+      part.replace("unscaled ", ""),
+    );
+  expect(read("Heat 2 glugs oil in a pan.")).toEqual(["2 glugs"]);
+  expect(read("Pour in 2-3 dl cream and two glugs of oil.")).toEqual([
+    "2-3 dl",
+    "two glugs",
+  ]);
+  for (const size of [
+    "Heat the oven to 200°C or 400 F.",
+    "Use a 9 x 13 tin and a 3 quart pot.",
+    "Drain a 14 oz can and a 14-ounce tin.",
+    "Cut it into 8 pieces, each 1 inch thick.",
+    "Nobody but one can see it.",
+  ])
+    expect(read(size)).toEqual([]);
+});
+
 test("a step with a food that the plan changes keeps that amount", () => {
   const parts = stepWords(step, details, "2", (id) => id === "butter");
   expect(kinds(parts)).toEqual([

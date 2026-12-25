@@ -15,13 +15,14 @@ const sheets = read(
     eager: true,
   }),
 );
+/** By the name of the file, whatever its folder, because every sheet stands beside this test. */
 const components = read(
-  import.meta.glob(["./*.tsx", "!./*.test.tsx"], {
+  import.meta.glob(["./**/*.tsx", "!./**/*.test.tsx"], {
     query: "?raw",
     import: "default",
     eager: true,
   }),
-);
+).map(([path, text]) => [path.replace(/^.*\//, ""), text] as const);
 
 /** The classes that the rules of a stylesheet name. */
 function styled(css: string) {
@@ -84,7 +85,6 @@ const KNOWN = [
   "ChallengeAnswer challenge-row",
   "CookingPart cook-flag",
   "CookingPart cook-lines",
-  "CookingPart plan-note",
   "EngineeringTable engineering-table-section",
   "Equipment cook-flag",
   "LocalConversionPanel local-request",
@@ -92,8 +92,8 @@ const KNOWN = [
   "MealTotals meal-flag",
   "PlanBatches component-revisions",
   "PlanBatches meal-flag",
+  "RecipeDiagram repair-link",
   "RecipeProse as-written",
-  "RecipeProse plan-note",
   "RecognitionPanel local-request",
   "TaskActions cook-flag",
   "Timeline cook-flag",

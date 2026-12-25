@@ -137,6 +137,7 @@ test("a cook names an output and links it into another recipe, by keyboard", asy
 test("a linked child output is reviewed again after the child changes, by keyboard", async ({
   page,
 }) => {
+  test.slow(); // It walks through five pages by Tab, which takes over 30 s on a busy machine.
   await page.setViewportSize({ width: 390, height: 844 });
   await register(page);
   const child = await seed(page, sauce("Simmer briefly.", "400"));

@@ -13,10 +13,13 @@ globalThis.AbortSignal = nodeController.signal
   .constructor as typeof AbortSignal;
 
 // jsdom never comes back from `matches(":modal")`, which every menu asks about its parents.
-const { matches } = Element.prototype;
-Element.prototype.matches = function (selectors: string) {
-  return selectors !== ":modal" && matches.call(this, selectors);
-};
+// A file that runs in Node has no `Element`.
+if (typeof Element !== "undefined") {
+  const { matches } = Element.prototype;
+  Element.prototype.matches = function (selectors: string) {
+    return selectors !== ":modal" && matches.call(this, selectors);
+  };
+}
 
 // React 19 leaves the event loop between a render, its effects and the render that
 // they ask for. Testing Library waits one turn after a found element or a user action,

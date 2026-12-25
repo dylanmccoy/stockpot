@@ -1,7 +1,6 @@
 import { exact, FRACTION_GLYPHS, mixed, plus, type Exact } from "./exact";
 
 const GLYPH = `[${Object.keys(FRACTION_GLYPHS).join("")}]`;
-export const FRACTION_SIGN = new RegExp(GLYPH);
 // Not the second half of “80/20”. After a word, as in “1 cup/240 ml”, it is an amount.
 const FREE = `(?<![\\w.,]|[\\d${GLYPH.slice(1)}\\s*/)`;
 const NUMBER = new RegExp(
@@ -9,6 +8,8 @@ const NUMBER = new RegExp(
     `|${FREE}(\\d{1,3}(?:,\\d{3})+|\\d+(?:\\.\\d+)?)(?![\\d/]|[.,]\\d)`,
   "g",
 );
+/** What stands between the two ends of a range. */
+export const JOINS = /^\s*(?:[-–—]|to|or)\s*$/i;
 export type Found = {
   start: number;
   /** After the number, before its unit. */

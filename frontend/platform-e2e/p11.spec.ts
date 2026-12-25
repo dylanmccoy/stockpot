@@ -49,7 +49,9 @@ test("regional display and scaling preserve the saved recipe", async ({
   await page.getByLabel("Display units").selectOption("original");
   await page.getByLabel("Scale factor").fill("1");
   await pressEnter(page.getByRole("button", { name: "Update measurements" }));
-  await expect(page.getByText("1 cup", { exact: true })).toBeVisible();
+  await expect(
+    page.getByLabel("Measurement display").getByText("1 cup", { exact: true }),
+  ).toBeVisible();
   await page
     .getByLabel("Unit for milk 1 cup (ingredient 1, choice 1)")
     .selectOption("ml");

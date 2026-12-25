@@ -366,7 +366,7 @@ test.each([true, false])(
       ]);
       expect(
         screen.getByRole("region", { name: "Engineering actions" }),
-      ).toHaveTextContent("Soak 30 g oats, then add the rest.");
+      ).toHaveTextContent("Soak 30 g (not scaled) oats, then add the rest.");
     }
   },
 );

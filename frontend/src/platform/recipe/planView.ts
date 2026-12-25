@@ -13,6 +13,7 @@ import type {
   PlanUse,
 } from "../PlanBatches";
 import { planAsDish } from "../StartCooking";
+import { wellRead } from "./readLine";
 
 /** A cooking plan as the page reads it: saved, previewed or worked out for other servings. */
 export type CookPlanView = {
@@ -125,20 +126,13 @@ const fromPlan = (plan: CookPlanView): Planned => ({
 });
 
 /** Each food of the recipe as the author put it first, so that stock picks nothing instead. */
-const asWritten = (
+const writtenFoods = (
   document: Recipe["document"],
 ): Record<string, MealSelection> =>
   Object.fromEntries(
     document.ingredients.flatMap((line) => {
-      const { interpretation: read, text, unresolved } = line;
-      if (
-        !read ||
-        unresolved ||
-        read.needs_review ||
-        (read.source_text && read.source_text !== text)
-      )
-        return [];
-      return read.requirements.flatMap(({ id, choices }) =>
+      if (!wellRead(line)) return [];
+      return line.interpretation!.requirements.flatMap(({ id, choices }) =>
         id && choices[0]?.id
           ? [
               [
@@ -171,7 +165,7 @@ export function previewBody(
         {
           ...{ id: DISH, recipe_id: recipe.id, included: true, factor: scale },
           revision_id: recipe.revision_id,
-          selections: asWritten(recipe.document),
+          selections: writtenFoods(recipe.document),
           component_choices: [],
         } as never,
       ],
@@ -207,7 +201,7 @@ export function linksAsWritten(
     ({ paths, revision_id, output_id, document }) =>
       paths.map((path) => ({
         ...{ path, revision_id, output_id, separate: false },
-        ...{ selections: asWritten(document), measurement_context: "" },
+        ...{ selections: writtenFoods(document), measurement_context: "" },
       })),
   );
   return {

@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
-import type { Recipe } from "../api";
+import type { Line, Recipe } from "../api";
 import type { Selection } from "../diagram";
 import { DiagramLayout, LayoutNotice } from "../DiagramLayout";
 import {
@@ -17,6 +17,8 @@ import { QuickQuantity } from "../QuickQuantity";
 import type { DiagramLayoutState } from "../useDiagramLayout";
 import { VerticalStages } from "../VerticalStages";
 import { DISH } from "./planView";
+import { wellRead } from "./readLine";
+import { stepSentence, stepsAt } from "./stepsAt";
 import { linksRecipes, type AmountsOnPage } from "./useAmounts";
 import "../RecipeDiagram.css";
 
@@ -66,9 +68,12 @@ export function RecipeDiagram({
     return <p className="text-quiet">This recipe has no diagram yet.</p>;
   const { plan } = shown;
   const notes = plan ? planNotes(recipe, plan) : undefined;
+  const at = stepsAt(document, shown);
+  const stepText = (step: Line) => stepSentence(at(step));
   const summary = (
     <EngineeringSummary
       document={document}
+      stepText={stepText}
       planNote={(action, position) => {
         const note =
           plan && notes && inputNote(document, plan, notes, action, position);
@@ -126,6 +131,7 @@ export function RecipeDiagram({
         />
       ) : null,
     rowOrder: arrangement.rows,
+    stepText,
   };
   const ownDiagram = (
     <>
@@ -177,17 +183,6 @@ export function RecipeDiagram({
     </div>
   );
 }
-
-/** Whether the server read a line and it has not changed since. */
-export const wellRead = ({
-  unresolved,
-  interpretation,
-  text,
-}: Recipe["document"]["ingredients"][0]) =>
-  !unresolved &&
-  !!interpretation?.requirements.length &&
-  !interpretation.needs_review &&
-  (!interpretation.source_text || interpretation.source_text === text);
 
 /** The recipe with the recipes it links to, or its own diagram when those cannot be drawn. */
 function WithLinks({

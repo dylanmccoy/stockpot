@@ -18,15 +18,21 @@ export function Band({
   children?: ReactNode;
 }) {
   return (
-    <header data-ui className="border-b border-line bg-band">
-      <div className="mx-auto relative max-w-page md:flex md:items-stretch md:justify-between md:gap-6 md:px-6">
+    <header data-ui className="relative border-b border-line bg-band">
+      <div
+        className={
+          "mx-auto max-w-page md:flex md:items-stretch md:justify-between md:gap-6 md:px-6 " +
+          (drawn ? "relative" : "max-md:relative")
+        }
+      >
         {picture && (
           <div
             className={
-              "overflow-hidden md:order-2 md:h-auto md:max-h-72 md:w-96 md:max-w-2/5 md:flex-none " +
+              "overflow-hidden " +
               (drawn
-                ? "max-md:pointer-events-none max-md:absolute max-md:inset-x-0 max-md:top-0 max-md:h-37"
-                : "h-52")
+                ? "max-md:pointer-events-none max-md:absolute max-md:inset-x-0 max-md:top-0 max-md:h-37 md:order-2 md:max-h-72 md:w-96 md:max-w-2/5 md:flex-none"
+                : // A photo goes to the edge of the screen.
+                  "h-52 md:absolute md:inset-y-0 md:right-0 md:h-auto md:w-11/25")
             }
           >
             <div
@@ -42,7 +48,8 @@ export function Band({
         )}
         <div
           className={
-            "relative grid flex-1 gap-3 px-4 pb-5 md:px-0 md:pt-7 md:pb-7 " +
+            "relative grid gap-3 px-4 pb-5 md:px-0 md:pt-7 md:pb-7 " +
+            (picture && !drawn ? "md:min-h-72 md:w-13/25 " : "flex-1 ") +
             (picture && drawn ? "pt-28 " : "pt-5 ") +
             // Without a picture, what to do sits beside the name on a desktop.
             (picture

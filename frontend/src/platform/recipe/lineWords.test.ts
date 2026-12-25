@@ -129,6 +129,28 @@ test("what did not scale says so", () => {
   );
 });
 
+test("a remark with an amount in words says that it did not scale", () => {
+  const chicken = (remark: string) =>
+    read(
+      line(
+        `1 lb chicken breast, ${remark}`,
+        [[{ amount: amount("1", "lb") }]],
+        [remark],
+      ),
+      [at("2")],
+      "2",
+    );
+  for (const remark of [
+    "plus a cup of chicken broth",
+    "plus one tablespoon oil",
+    "plus half a cup of broth",
+    "and the juice of two lemons",
+  ])
+    expect(chicken(remark)).toBe(`*2 lb* chicken breast, [${remark}]`);
+  for (const remark of ["cut in half", "at a slow boil", "(1-inch thick)"])
+    expect(chicken(remark)).toBe(`*2 lb* chicken breast, ${remark}`);
+});
+
 test("a size, a package and “to taste” say nothing", () => {
   const can = { amount: amount("1", "can"), package: amount("14", "oz") };
   expect(read(line("1 (14 oz) can beans", [[can]]), [at("3")], "3")).toBe(

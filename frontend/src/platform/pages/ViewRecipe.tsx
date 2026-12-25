@@ -15,7 +15,8 @@ export function ViewRecipe() {
   const { recipe, show, reload, error, setRequest } = useRecipe();
   const { plan, update } = useVisit();
   // Its menu opens kitchen view. In dev mode the old button stays on top too (U05A-D7).
-  const { dev } = useMode();
+  // The page is steady through `useReading`, so it needs no `useModeOnPage`.
+  const { dev, waiting } = useMode();
   const reading = useReading("recipe:" + recipe.id, dev);
   const address = "/recipes/" + recipe.id;
   // A plan belongs to the revision it was made for.
@@ -30,6 +31,7 @@ export function ViewRecipe() {
       <RecipePage
         key={recipe.id}
         recipe={recipe}
+        waiting={waiting}
         kitchen={reading.kitchen}
         onKitchen={reading.enter}
         plan={plan?.key === planKey ? plan.plan : null}

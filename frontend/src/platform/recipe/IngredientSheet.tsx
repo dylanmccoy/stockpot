@@ -4,16 +4,13 @@ import { Button } from "../parts/Button";
 import { Sheet } from "../parts/Dialog";
 import { QuickQuantity } from "../QuickQuantity";
 import { SpanReviewPanel } from "../SpanReviewPanel";
-import { wellRead } from "./RecipeDiagram";
+import { readBefore, wellRead } from "./readLine";
 import { sameScale } from "./servings";
 
 /** What the server made of a line, in plain words. Nothing when it read all of it. */
 function howRead(line: Line) {
   const { interpretation: read, unresolved } = line;
-  if (
-    read?.needs_review ||
-    (read?.source_text && read.source_text !== line.text)
-  )
+  if (readBefore(line))
     return "This line changed after it was read, so its amounts may be wrong. Check it in the editor.";
   if (unresolved || !read?.requirements.length)
     return "Nobody could read an amount and a food in this line, so it is not counted anywhere.";

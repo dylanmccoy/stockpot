@@ -1,37 +1,14 @@
 import { useRef, useState } from "react";
 import type { Line, Recipe } from "../api";
-import { sumAmounts } from "../EngineeringTable";
 import { Tag } from "../parts/Tag";
 import { planChanges } from "../planNotes";
-import type { CookPlanView } from "./planView";
-import { toNumber } from "../readableAmount";
 import { Grouped } from "./Grouped";
 import { IngredientSheet } from "./IngredientSheet";
-import { lineWords, type LineTotal } from "./lineWords";
+import { totalOf, type PlannedLines as Plan } from "./lineTotal";
+import { lineWords } from "./lineWords";
 import type { Marks } from "./marks";
 import { servingsText } from "./servings";
 import { Mark, PlanNote, Words } from "./Words";
-
-type Plan = Pick<CookPlanView, "scale" | "requirements" | "engineering_inputs">;
-
-/** What the diagram and the plan make of a line that the server could not read. */
-function totalOf(
-  { engineering }: Recipe["document"],
-  plan: Plan,
-  line: Line,
-): LineTotal | undefined {
-  const total = engineering?.totals.find((t) => t.ingredient_id === line.id);
-  const parts = (plan.engineering_inputs ?? []).filter(
-    (input) => input.source === "ingredient" && input.source_id === line.id,
-  );
-  if (!total || !toNumber(total.quantity)) return undefined;
-  if (!parts.length || parts.some((input) => !input.resolved_quantity))
-    return undefined;
-  return {
-    ...{ quantity: total.quantity, unit: total.unit },
-    scaled: sumAmounts(parts.map((input) => input.resolved_quantity!)),
-  };
-}
 
 /** The same with and without the control, so that nothing moves when it comes. */
 const room = "-mx-2 min-h-11 max-w-full px-2 py-2 ";

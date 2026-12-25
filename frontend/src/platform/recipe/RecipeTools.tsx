@@ -78,7 +78,7 @@ export function RecipeTools({
   const archived = !!recipe.archived;
   const { source_import_id, source_image_id } = recipe;
   const key = recipe.id + ":" + recipe.revision_id;
-  const { shown, plan } = amounts;
+  const { shown } = amounts;
   const tool = (name: ToolName, applies: boolean, content: ReactNode) =>
     applies &&
     (dev || opened.includes(name)) && (
@@ -110,8 +110,7 @@ export function RecipeTools({
   const print = (
     <RecipePrint
       recipe={recipe}
-      plan={plan.stale ? plan.newest : shown.plan}
-      planFailed={plan.failed}
+      amounts={amounts}
       shown={view.shown}
       rowOrder={rowOrder}
     />

@@ -462,6 +462,69 @@ test("a plan of an earlier revision", async () => {
   expect(screen.getByText(/plan is for an earlier revision/)).toBeVisible();
 });
 
+/** What the browser prints now. */
+function printed() {
+  act(() => void window.dispatchEvent(new Event("beforeprint")));
+  const sheet = document.querySelector("[data-print-sheet]")!.textContent;
+  act(() => void window.dispatchEvent(new Event("afterprint")));
+  return sheet;
+}
+
+test("print follows the servings on the page, beside a plan of an earlier revision too", async () => {
+  world.recipe.document.steps[1].text = "Toast in 2 glugs oil.";
+  world.plan = planned("3", {}, "rev0");
+  const { user } = await open();
+  await user.click(button("More servings"));
+  await waitFor(() => expect(scalesAsked()).toContain("5/4"));
+  await user.click(button("Fewer servings"));
+  await waitFor(() => expect(scalesAsked()).toContain("1"));
+  expect(printed()).toContain("For 4 servings");
+  for (let n = 0; n < 4; n++) await user.click(button("More servings"));
+  await waitFor(() => expect(words("Ingredients")[0]).toBe("200 g butter"));
+  const sheet = printed();
+  expect(sheet).toContain("For 8 servings");
+  expect(sheet).toContain("plan is for an earlier revision, so it is not used");
+  expect(sheet).toContain("Plan: 200 g");
+  expect(sheet).toContain("Melt 200 g butter for 5 minutes.");
+  expect(sheet).toContain("Toast in 2 glugs (not scaled) oil.");
+});
+
+test("each step in the diagram follows the servings on the page", async () => {
+  world.recipe.document = {
+    ...recipeOf("Butter toast", { butter: "100 g butter" }, ["Melt"]),
+    ...{ servings: 4 },
+  };
+  world.recipe.document.steps[0].text = "Melt 100 g butter for 5 minutes.";
+  world.recipe.document.steps.push({ id: "loose", text: "Add 2 glugs oil." });
+  world.plan = planned("2");
+  const { user } = await open();
+  await user.click(tab("Diagram"));
+  const diagram = screen.getByRole("tabpanel", { name: "Diagram" });
+  expect(within(diagram).queryByText(/Melt 100 g butter/)).toBeNull();
+  // In “Full step”, and in the list of actions.
+  expect(within(diagram).getAllByText(/Melt 200 g butter/)).toHaveLength(2);
+  expect(diagram).toHaveTextContent("Add 2 glugs (not scaled) oil.");
+});
+
+test("a step keeps the amount of a line that keeps its own", async () => {
+  const [, bread] = planned("2").requirements;
+  world.recipe.document.ingredients[0] = {
+    ...{ id: "butter", text: "100 dl butter", interpretation: null },
+  };
+  world.plan = planned("2", { requirements: [bread] });
+  await open();
+  expect(words("Ingredients")[0]).toBe("100 dl butter (not scaled)");
+  expect(words("Steps")[0]).toContain("Melt 100 g (not scaled) butter");
+});
+
+test("the page waits for what is above it", async () => {
+  const { again } = await open();
+  again({ waiting: true });
+  expect(screen.getByRole("article")).toHaveClass("controls-later");
+  again({ waiting: false });
+  expect(screen.getByRole("article")).not.toHaveClass("controls-later");
+});
+
 test("servings between two whole numbers", async () => {
   world.plan = { ...planned("2"), scale: "1/3" };
   const { user } = await open();
@@ -519,6 +582,15 @@ test.each<[string, Partial<Summary>, string, boolean]>([
     "one missing",
     lacksButter,
     "Missing butterYou have the other oneAdd to Shopping",
+    true,
+  ],
+  [
+    "missing and unsure",
+    {
+      ...{ ...lacksButter, food_count: 3 },
+      ...{ unsure: [doubt], unsure_count: 1 },
+    },
+    "Missing butterYou have 2 othersNot sure about “200 g bread, plus 2 cups broth”Add to Shopping",
     true,
   ],
   [

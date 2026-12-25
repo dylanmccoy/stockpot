@@ -53,6 +53,9 @@ const asWritten = (recipe: Recipe, note: string | null): Shown => ({
 export const linksRecipes = ({ document }: Recipe) =>
   !!document.components?.some((use) => use.recipe_id);
 
+/** The page and its print say so. */
+export const STALE_PLAN =
+  "Your saved plan is for an earlier revision, so it is not used here.";
 const NOT_DRAWN =
   "The linked recipes are not shown, because this recipe or a choice in its cooking plan has changed. Reload the recipe and review its plan.";
 
@@ -244,14 +247,12 @@ export function useAmounts({
     },
     /** The saved plan, or the open one, whatever servings are shown. */
     plan: {
-      /** The newest one, also when it is for an earlier revision. Print says so. */
-      newest,
       /** The one for this revision. */
       cook,
       scale: planScale,
       /** The servings on the page are the plan's and not the recipe's own. */
       followed: asked.by === "plan" && !sameScale(asked.scale, "1"),
-      /** It was made for another revision, so the page shows the recipe as written. */
+      /** It was made for another revision, so nothing here uses it. */
       stale: !!newest && !cook,
       failed: !!known && !known.plan && !panel,
       waiting: !known && !panel,

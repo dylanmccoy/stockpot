@@ -3,6 +3,7 @@ import { Button } from "../parts/Button";
 import { Card } from "../parts/Card";
 import { Problem } from "../parts/Section";
 import { planChanges } from "../planNotes";
+import { plainName } from "../recipes/words";
 import {
   leftOut,
   listed,
@@ -13,33 +14,24 @@ import {
 import { usesOf, type AmountsOnPage, type Summary } from "./useAmounts";
 import type { useShopping } from "./useShopping";
 
-/** The food as the recipe names it, such as “heavy cream” for the catalog's “Heavy cream”. */
-function nameIn(recipe: Recipe, { food_id, name, lines }: Missing) {
-  const line = recipe.document.ingredients.find(({ id }) =>
-    lines.some((each) => !each.path.length && each.ingredient_id === id),
-  );
-  const own = line?.interpretation?.requirements
-    .flatMap((each) => each.choices)
-    .find((choice) => choice.food_id === food_id);
-  return own?.food ?? name;
-}
-type Missing = Summary["missing"][number];
-
 /** What the strip says: what is known in bold, and what else matters below it. */
-function words(recipe: Recipe, summary: Summary): [string, ...string[]] {
+function words(summary: Summary): [string, ...string[]] {
   const { status, missing, unsure, food_count, missing_count } = summary;
   if (status === "ready") return ["You have everything"];
   if (!missing.length && !unsure.length) return ["No ingredients to check"];
   const others = food_count - missing_count;
-  const have = others
-    ? [`You have the other ${others > 1 ? others : "one"}`]
-    : [];
+  // “The other 8” is all that is left, so it stands only when nothing is unsure.
+  const have = !others
+    ? []
+    : unsure.length
+      ? [`You have ${others} ${others > 1 ? "others" : "other"}`]
+      : [`You have the other ${others > 1 ? others : "one"}`];
   const doubts = unsure.length
     ? [`Not sure about ${listed(unsure.map((each) => `“${each.text}”`))}`]
     : [];
   return missing.length
     ? [
-        "Missing " + listed(missing.map((each) => nameIn(recipe, each))),
+        "Missing " + listed(missing.map((each) => plainName(each.name))),
         ...have,
         ...doubts,
       ]
@@ -79,7 +71,7 @@ export function Strip({
       </Card>
     );
   const { added, adding, unanswered, problem, undoing } = shopping;
-  const [first, ...more] = words(recipe, summary);
+  const [first, ...more] = words(summary);
   const maybe = [
     ...new Set(usesOf(shown).flatMap((use) => uncounted(use) ?? [])),
   ];

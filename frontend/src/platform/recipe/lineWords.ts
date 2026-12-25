@@ -17,7 +17,7 @@ import {
   written,
   type Exact,
 } from "./exact";
-import { FRACTION_SIGN, numbersIn, type Found } from "./numbers";
+import { JOINS, numbersIn, type Found } from "./numbers";
 import { sameScale } from "./servings";
 
 /** A piece of a line or a step. An `unscaled` one keeps the recipe's own amount at another size. */
@@ -33,7 +33,13 @@ export type LineTotal = { quantity: string; unit: string; scaled: string };
 
 const ONE = exact("1");
 const NUMBER_WORD =
-  /^(?:(?:about|around|approximately)\s+)?(?:(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|half|several|few)\b|an?\s+(\w+))/i;
+  /\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|several|few|(?<!\bin\s+)half)\b|\ban?\s+(\w+)/gi;
+/** Whether the words hold an amount, in figures or as in “a cup” and “two lemons”. */
+const saysAmount = (text: string) =>
+  numbersIn(text).length > 0 ||
+  [...text.matchAll(NUMBER_WORD)].some(
+    ([, thing]) => !thing || !!unitNamed(thing),
+  );
 
 /** An amount that the words should hold, and what it is now. */
 type Expected = { amount: Amount; factor: Exact; must: boolean };
@@ -54,8 +60,6 @@ function expectedOf(choice: Choice, factor: Exact): Expected[] {
     .filter(({ amount }) => measured(amount))
     .map((each) => ({ ...each, factor }));
 }
-
-const JOINS = /^\s*(?:[-–—]|to|or)\s*$/i;
 
 /** Finds each amount in the words. Null when one that must be there is not. */
 function changes(text: string, expected: Expected[]): Change[] | null {
@@ -214,11 +218,10 @@ export function lineWords(
       added: [],
     };
   if (!foods.length) {
-    const [said, thing] = NUMBER_WORD.exec(text) ?? [];
-    const counts =
-      numbersIn(text).length > 0 || (!!said && (!thing || !!unitNamed(thing)));
     return {
-      parts: [{ text, ...(!ownSize && counts && { kind: "unscaled" }) }],
+      parts: [
+        { text, ...(!ownSize && saysAmount(text) && { kind: "unscaled" }) },
+      ],
       added: [],
     };
   }
@@ -232,7 +235,9 @@ export function lineWords(
   const lost: string[] = [];
   if (!ownSize) {
     for (const words of line.interpretation?.unresolved ?? []) {
-      if (!/\d/.test(words) && !FRACTION_SIGN.test(words)) continue;
+      const all = numbersIn(words);
+      const cut = all.every((each) => LENGTH.test(words.slice(each.end)));
+      if (all.length ? cut : !saysAmount(words)) continue;
       const at = text.indexOf(words);
       if (at < 0) lost.push(words);
       else unscaled.push([at, at + words.length]);

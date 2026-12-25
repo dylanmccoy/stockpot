@@ -8,7 +8,9 @@ import {
   type EngineeringReadingProps,
 } from "./EngineeringTable";
 import { planNotes } from "./planNotes";
-import type { CookPlanView } from "./recipe/planView";
+import { servingsText } from "./recipe/servings";
+import { stepSentence, stepsAt } from "./recipe/stepsAt";
+import { STALE_PLAN, type AmountsOnPage } from "./recipe/useAmounts";
 import {
   FORMAT_LABEL,
   Method,
@@ -138,14 +140,13 @@ export function PrintTables(props: EngineeringReadingProps) {
 /** Print controls for one recipe. */
 export function RecipePrint({
   recipe,
-  plan,
-  planFailed,
+  amounts,
   shown,
   rowOrder,
 }: {
   recipe: Recipe;
-  plan: CookPlanView | null;
-  planFailed: boolean;
+  /** What the page shows, which the sheet follows. */
+  amounts: Pick<AmountsOnPage, "shown" | "plan">;
   shown: Format;
   /** The reader's row order on screen, which the engineering sheet follows. */
   rowOrder?: string[];
@@ -159,13 +160,12 @@ export function RecipePrint({
           : "Engineering print needs a complete engineering graph."
       }
       waiting={
-        plan || planFailed ? null : "Loading your cooking plan for print…"
+        amounts.plan.waiting ? "Loading your cooking plan for print…" : null
       }
       sheet={(format) => (
         <PrintSheet
           recipe={recipe}
-          plan={plan}
-          planFailed={planFailed}
+          amounts={amounts}
           format={format}
           rowOrder={rowOrder}
         />
@@ -176,53 +176,50 @@ export function RecipePrint({
 
 function PrintSheet({
   recipe,
-  plan,
-  planFailed,
+  amounts: { shown, plan: saved },
   format,
   rowOrder,
 }: {
   recipe: Recipe;
-  plan: CookPlanView | null;
-  planFailed: boolean;
+  amounts: Pick<AmountsOnPage, "shown" | "plan">;
   format: Format;
   rowOrder?: string[];
 }) {
   const doc = recipe.document;
-  const applies = plan?.revision_id === recipe.revision_id;
-  const notes =
-    plan && applies ? planNotes({ document: doc }, plan) : undefined;
+  const { plan, scale } = shown;
+  const notes = plan ? planNotes(recipe, plan) : undefined;
+  const at = stepsAt(doc, shown);
   const props: ProseProps = {
     document: doc,
     notes,
     scaled: notes ? (plan!.engineering_inputs ?? null) : null,
-    scale: (applies && plan?.scale) || "1",
+    scale,
     changedResults: plan?.changed_results,
+    stepText: (step) => stepSentence(at(step)),
   };
   return (
     <PrintPage stages={format === "engineering" ? stagesOf(doc) : 0}>
       <h1>{doc.title}</h1>
-      {!plan && (
-        <p>
-          Your cooking plan{" "}
-          {planFailed ? "could not load" : "has not loaded yet"}, so this shows
-          the recipe as written and the plan is not applied.
-        </p>
-      )}
-      {plan && !applies && (
-        <p>
-          Your saved plan is for an earlier revision, so amounts show the recipe
-          as written.
-        </p>
+      <p>For {servingsText(scale, doc.servings ?? null)}</p>
+      {saved.stale ? (
+        <p>{STALE_PLAN}</p>
+      ) : (
+        (saved.failed || saved.waiting) && (
+          <p>
+            Your cooking plan{" "}
+            {saved.failed ? "could not load" : "has not loaded yet"}, so the
+            plan is not applied.
+          </p>
+        )
       )}
       {format === "traditional" ? (
         <>
-          {props.scale !== "1" && <p>Amounts for scale {props.scale}.</p>}
           <RecipeProse {...props} />
         </>
       ) : (
         <>
           <PrintTables {...props} rowOrder={rowOrder} />
-          <Method document={doc} />
+          <Method document={doc} stepText={props.stepText} />
         </>
       )}
       <LinkedUses {...props} />
