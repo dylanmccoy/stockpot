@@ -15,7 +15,7 @@ import {
   test,
 } from "./fixtures";
 import { pressEnter } from "./keyboard";
-import { recipeLoaded } from "./loaded";
+import { fromMenu, recipeLoaded } from "./loaded";
 import { expectNoSideways, expectReadable, expectTouchable } from "./looks";
 
 const DAL = "https://kitchen.example/dal";
@@ -353,10 +353,12 @@ test("Undo after an edit", async ({ page }) => {
   await paste(page, DAL);
   await recipe(page, "Coconut dal").click();
   await recipeLoaded(page);
-  await button(page, "Edit recipe").click();
+  await fromMenu(page, "Edit recipe");
   await page.getByLabel("Title").fill("Red dal");
   await button(page, "Save recipe").click();
-  await expect(page.getByText("Revision 2")).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Red dal", level: 1 }),
+  ).toBeVisible();
   await openLibrary(page);
   await control(page, /^Undo/).click();
   await expect(card(page, /is saved$/)).toContainText(

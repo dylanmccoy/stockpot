@@ -26,6 +26,8 @@ export type ProseProps = {
   changedResults?: string[];
   /** What the plan changes in the foods a step names, by step. */
   stepNotes?: Map<string, string[]>;
+  /** A step for the servings shown. Left out, the steps are as the author wrote them. */
+  stepText?: (step: Line) => string;
   /** The heading level of “Ingredients” and “Method”. Group titles are one below. */
   level?: 2 | 3 | 4 | 5;
 };
@@ -86,9 +88,10 @@ const PlanLine = ({ text }: { text: string }) => (
 export function Method({
   document: doc,
   stepNotes,
+  stepText = (step) => step.text,
   level = 2,
   more,
-}: Pick<ProseProps, "document" | "stepNotes" | "level"> & {
+}: Pick<ProseProps, "document" | "stepNotes" | "stepText" | "level"> & {
   more?: (step: Line) => ReactNode;
 }) {
   const Title = `h${level}` as "h2";
@@ -104,7 +107,7 @@ export function Method({
         level={level}
         render={(step) => (
           <>
-            {step.text}
+            {stepText(step)}
             {step.optional && <span className="optional-tag"> (optional)</span>}
             {step.id &&
               stepNotes
@@ -249,6 +252,7 @@ export function RecipeProse({
       <Method
         document={doc}
         stepNotes={stepNotes}
+        stepText={props.stepText}
         level={level}
         more={(step) => (
           <>

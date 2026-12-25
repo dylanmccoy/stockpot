@@ -294,3 +294,9 @@ label:has(input[type="radio"]) {
   :is(a, button, input, label, select, summary, textarea, [tabindex="0"]) {
   visibility: hidden;
 }
+
+/* What a plan changes, beside a line, a step or an amount. */
+.plan-note {
+  display: block;
+  font-weight: 600;
+}

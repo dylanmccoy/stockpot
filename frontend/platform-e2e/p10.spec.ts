@@ -12,6 +12,7 @@ test("review ingredient fields, preserve wording and reopen on a phone", async (
   await page.getByLabel("Password").fill("password123");
   await page.getByLabel("Registration code").fill("p01-fixture");
   await page.getByRole("button", { name: "Register" }).click();
+  await devMode(page);
   await page.getByRole("button", { name: "New recipe" }).click();
   await page.getByLabel("Title").fill("Butter toast");
   await page.getByRole("button", { name: "Add ingredient" }).click();
@@ -24,7 +25,9 @@ test("review ingredient fields, preserve wording and reopen on a phone", async (
   await page.getByRole("button", { name: "Save recipe" }).click();
   // The editor shows the same wording, so wait for the saved recipe before the reload.
   await expect(page.getByText("Revision 1")).toBeVisible();
-  await expect(page.getByText("100 g butter, divided")).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "100 g butter, divided" }),
+  ).toBeVisible();
   await page.reload();
   await openLibrary(page);
   await page.getByRole("button", { name: "Butter toast" }).click();
@@ -80,6 +83,7 @@ test("open reviews survive attempts to remove or move another new line", async (
   await page.getByLabel("Password").fill("password123");
   await page.getByLabel("Registration code").fill("p01-fixture");
   await page.getByRole("button", { name: "Register" }).click();
+  await devMode(page);
   await page.getByRole("button", { name: "New recipe" }).click();
   await page.getByLabel("Title").fill("Soup");
   await page.getByRole("button", { name: "Add ingredient" }).click();

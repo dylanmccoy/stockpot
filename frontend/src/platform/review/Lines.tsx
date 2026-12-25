@@ -3,7 +3,8 @@ import { IngredientReview } from "../IngredientReview";
 import { groupTitle, type Document, type Line } from "../api";
 import { Button } from "../parts/Button";
 import { Input, TextArea } from "../parts/Field";
-import { amountOf } from "./amounts";
+import { lineWords } from "../recipe/lineWords";
+import { Words } from "../recipe/Words";
 import { DoubtCheck, isTogether, ReasonCheck, type Ways } from "./Check";
 import {
   closeBox,
@@ -29,17 +30,16 @@ const LABELS = {
 };
 const ONE = { ingredients: "an ingredient", steps: "a step" };
 
-/** The words of a line, with the amount of an ingredient in bold. */
-export function LineText({ field, text }: { field: Field; text: string }) {
-  if (field === "steps") return <span className="wrap-anywhere">{text}</span>;
-  const [amount, rest] = amountOf(text);
-  return (
-    <span className="wrap-anywhere">
-      {amount && <b className="mr-2 font-bold text-accent">{amount}</b>}
-      {rest}
-    </span>
-  );
-}
+/** The words of a line. An ingredient has the amounts that were read in it marked, as in a recipe. */
+const LineText = ({ field, line }: { field: Field; line: Line }) => (
+  <span className="wrap-anywhere">
+    {field === "steps" ? (
+      line.text
+    ) : (
+      <Words parts={lineWords(line, null, "1").parts} />
+    )}
+  </span>
+);
 
 const Number = ({ children }: { children: ReactNode }) => (
   <span
@@ -76,7 +76,7 @@ export function PlainLines({
               }
             >
               {field === "steps" && <Number>{at + 1}</Number>}
-              <LineText field={field} text={line.text} />
+              <LineText field={field} line={line} />
             </p>
             {note?.(line)}
           </li>
@@ -287,7 +287,7 @@ export function EditedLines({
           <div className="rounded-xl border-2 border-dashed border-edge bg-notice">
             <p className="px-2 pt-2 text-sm font-bold">Not in the recipe yet</p>
             <p className="min-h-11 px-2 py-2">
-              <LineText field={field} text={wordsOf(doubt)} />
+              <span className="wrap-anywhere">{wordsOf(doubt)}</span>
             </p>
             <DoubtCheck doubt={doubt} ways={ways} />
           </div>
@@ -348,7 +348,7 @@ export function EditedLines({
                       Edit {field === "steps" && "step " + (at + 1)}
                     </span>
                     {field === "steps" && <Number>{at + 1}</Number>}
-                    <LineText field={field} text={line.text} />
+                    <LineText field={field} line={line} />
                   </button>
                 )}
                 {doubts.map((doubt) => (

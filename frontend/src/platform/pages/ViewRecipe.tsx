@@ -1,27 +1,39 @@
+import { useMode } from "../mode";
+import { Problem } from "../parts/Section";
+import { useDeviceTheme } from "../parts/useDeviceTheme";
 import { RecipePage } from "../RecipePage";
-import { useGo, useInside } from "./address";
-import { Old } from "./Old";
+import { useGo, useInside, usePageTitle } from "./address";
 import { useRecipe } from "./Recipe";
 import { useReading } from "./useReading";
 import { useVisit } from "./visit";
 
 export function ViewRecipe() {
+  useDeviceTheme();
+  usePageTitle("Recipe");
   const go = useGo();
   const { enter } = useInside();
   const { recipe, show, reload, error, setRequest } = useRecipe();
   const { plan, update } = useVisit();
-  const { kitchen, controls } = useReading("recipe:" + recipe.id);
+  // Its menu opens kitchen view. In dev mode the old button stays on top too (U05A-D7).
+  // The page is steady through `useReading`, so it needs no `useModeOnPage`.
+  const { dev, waiting } = useMode();
+  const reading = useReading("recipe:" + recipe.id, dev);
   const address = "/recipes/" + recipe.id;
   // A plan belongs to the revision it was made for.
   const planKey = recipe.id + ":" + recipe.revision_id;
   return (
-    <Old title="Recipe">
-      {error && <p role="alert">{error}</p>}
-      {controls}
+    <main data-ui>
+      {/* No box of its own, because the bar inside sticks to the top of the whole page. */}
+      <div data-old className="contents">
+        {reading.controls}
+      </div>
+      {error && <Problem>{error}</Problem>}
       <RecipePage
         key={recipe.id}
         recipe={recipe}
-        kitchen={kitchen}
+        waiting={waiting}
+        kitchen={reading.kitchen}
+        onKitchen={reading.enter}
         plan={plan?.key === planKey ? plan.plan : null}
         onPlan={(shown) =>
           update({ plan: shown && { key: planKey, plan: shown } })
@@ -48,6 +60,6 @@ export function ViewRecipe() {
         onImage={(id) => go("/images/" + id)}
         onLibrary={() => go("/recipes")}
       />
-    </Old>
+    </main>
   );
 }

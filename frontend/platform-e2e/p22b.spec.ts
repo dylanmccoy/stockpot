@@ -1,7 +1,7 @@
 import { expect, type Locator, type Page } from "@playwright/test";
 import { test, openLibrary } from "./fixtures";
 import { pressEnter } from "./keyboard";
-import { recipeLoaded } from "./loaded";
+import { openLine, recipeLoaded } from "./loaded";
 
 const LEMON = "🍋 2 cups flour, sifted twice";
 
@@ -24,15 +24,17 @@ async function openRecipe(page: Page, line: string) {
   });
   expect(created.status()).toBe(201);
   const recipe = await created.json();
-  await reopen(page);
+  await reopen(page, line);
   return { headers, recipe };
 }
 
-async function reopen(page: Page) {
+/** Opens the recipe and then everything about its line. */
+async function reopen(page: Page, line: string) {
   await page.reload();
   await openLibrary(page);
   await page.getByRole("button", { name: "P22B bake" }).click();
   await recipeLoaded(page);
+  await openLine(page, line);
 }
 
 const panelFor = (page: Page, line: string) =>
@@ -71,7 +73,7 @@ test("review and approve parts", async ({ signedInPage: page }) => {
   await expect(panel.getByText("Review complete.")).toBeVisible({
     timeout: 15_000,
   });
-  await reopen(page);
+  await reopen(page, LEMON);
   await toggle(page, LEMON).click();
   await expect(panel.locator("mark")).toHaveText([
     "🍋",
@@ -93,12 +95,12 @@ test("review and approve parts", async ({ signedInPage: page }) => {
     .getByRole("button", { name: "Approve selected parts of " + LEMON })
     .click();
   await expect(page.getByText("Revision 2")).toBeVisible();
-  await reopen(page);
+  await reopen(page, LEMON);
   await expect(page.getByText("Revision 2")).toBeVisible();
-  await expect(page.getByText("(partial interpretation)")).toBeVisible();
   await expect(
-    page.getByRole("listitem").filter({ hasText: LEMON }).first(),
+    page.getByText(/^A part of this line is not counted: /),
   ).toBeVisible();
+  await expect(page.getByRole("dialog", { name: LEMON })).toBeVisible();
 });
 
 test("retry one part", async ({ signedInPage: page }) => {

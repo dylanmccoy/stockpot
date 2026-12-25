@@ -1,7 +1,7 @@
 """Saved meal routes, the read-only review and preview of a plan, and shopping for it."""
 from fastapi import Depends
 
-from platform_app import groceries, meal_plan, meals
+from platform_app import groceries, meal_plan, meals, plan_replies
 from platform_app.database import read_transaction
 
 
@@ -20,7 +20,7 @@ def install(app, authenticate, engine):
         with read_transaction(engine) as connection:
             return meals.review(connection, actor, payload)
 
-    @app.post("/api/meals/preview")
+    @app.post("/api/meals/preview", responses={200: {"model": plan_replies.MealPreview}})
     def preview_meal(payload: meal_plan.Preview, actor=Depends(authenticate)):
         with read_transaction(engine) as connection:
             return meal_plan.preview(connection, actor, payload)

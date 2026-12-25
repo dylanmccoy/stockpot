@@ -15,13 +15,14 @@ const sheets = read(
     eager: true,
   }),
 );
+/** By the name of the file, whatever its folder, because every sheet stands beside this test. */
 const components = read(
-  import.meta.glob(["./*.tsx", "!./*.test.tsx"], {
+  import.meta.glob(["./**/*.tsx", "!./**/*.test.tsx"], {
     query: "?raw",
     import: "default",
     eager: true,
   }),
-);
+).map(([path, text]) => [path.replace(/^.*\//, ""), text] as const);
 
 /** The classes that the rules of a stylesheet name. */
 function styled(css: string) {
@@ -84,7 +85,6 @@ const KNOWN = [
   "ChallengeAnswer challenge-row",
   "CookingPart cook-flag",
   "CookingPart cook-lines",
-  "CookingPart plan-note",
   "EngineeringTable engineering-table-section",
   "Equipment cook-flag",
   "LocalConversionPanel local-request",
@@ -92,12 +92,8 @@ const KNOWN = [
   "MealTotals meal-flag",
   "PlanBatches component-revisions",
   "PlanBatches meal-flag",
-  "RecipeFormat plan-note",
-  "RecipeFormat repair-link",
-  "RecipePage linked-recipes",
-  "RecipePage plan-note",
+  "RecipeDiagram repair-link",
   "RecipeProse as-written",
-  "RecipeProse plan-note",
   "RecognitionPanel local-request",
   "TaskActions cook-flag",
   "Timeline cook-flag",
@@ -257,9 +253,10 @@ const NEW_PANELS = [
   "SignIn",
   "foodMergeEffects",
 ];
+// U09A redraws `RecipeDiagram`, which has the classes of the old diagram until then.
 const parts = Object.entries(everything).filter(
   ([path]) =>
-    /^\.\/(parts(-page)?|dish|pages|foods|recipes|review)\/.*\.tsx?$/.test(
+    /^\.\/(parts(-page)?|dish|pages|foods|recipes?|review)\/(?!RecipeDiagram).*\.tsx?$/.test(
       path,
     ) || NEW_PANELS.some((name) => path === `./${name}.tsx`),
 );

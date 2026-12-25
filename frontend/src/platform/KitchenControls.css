@@ -7,7 +7,7 @@
   background: Canvas;
 }
 
-html[data-kitchen] :is(.linked-recipes button, .repair-link) {
+html[data-kitchen] .repair-link {
   display: none;
 }
 

@@ -29,7 +29,7 @@ test("public URL review, duplicate choices and reload without AI", async ({
   await page.reload();
   await openLibrary(page, pressEnter);
   await pressEnter(page.getByRole("button", { name: "Soup", exact: true }));
-  await expect(page.getByText("Sea salt")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Sea salt" })).toBeVisible();
   await expect(page.getByText("Simmer")).toBeVisible();
   await page.getByRole("button", { name: "Library", exact: true }).click();
   await page.getByRole("button", { name: "Import recipe" }).click();

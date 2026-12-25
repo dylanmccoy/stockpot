@@ -42,5 +42,8 @@ export function TabList({
 export function TabPanel(
   props: Omit<ComponentProps<typeof BaseTabs.Panel>, "className" | "render">,
 ) {
-  return <BaseTabs.Panel data-ui {...props} />;
+  // Without its own rule both would show for one frame, and everything below would move.
+  return (
+    <BaseTabs.Panel data-ui {...props} className="data-ending-style:hidden" />
+  );
 }

@@ -128,7 +128,6 @@ async function open(page: Page, title: string) {
   await expect(
     page.getByRole("button", { name: "Save for this recipe" }),
   ).toBeVisible();
-  await expect(page.getByRole("button", { name: "Traditional" })).toBeEnabled();
   await recipeLoaded(page);
 }
 
@@ -181,17 +180,16 @@ for (const screen of [
         screen.touch ? locator.tap() : pressEnter(locator);
       const button = (name: string) =>
         page.getByRole("button", { name, exact: true });
+      const tab = (name: string) => page.getByRole("tab", { name });
+      const ingredients = page.getByRole("region", { name: "Ingredients" });
       const table = page.getByRole("table");
       const region = page.getByRole("region", {
         name: "Scrollable engineering table",
       });
 
       await open(page, "Pancakes");
-      await expect(button("Traditional")).toHaveAttribute(
-        "aria-pressed",
-        "true",
-      );
-      await press(button("Engineering"));
+      await expect(tab("Recipe")).toHaveAttribute("aria-selected", "true");
+      await press(tab("Diagram"));
       if (screen.touch) await press(button("Table"));
       await expect(region).toBeVisible();
       // The print panel shows a status of its own while the plan loads.
@@ -230,22 +228,23 @@ for (const screen of [
       await expect(table).toContainText("Rest 5 min");
       await expect(table).toContainText("180 C");
 
-      await press(button("Traditional"));
+      await press(tab("Recipe"));
       await expect(table).toHaveCount(0);
-      for (const note of [
+      // The text shows the plan's size. A note says only what else the plan changes.
+      for (const line of [
         "Plan: 400 ml oat milk (substitute)",
-        "Plan: 250 g flour",
+        "250 g flour",
         "Plan: Omitted",
       ])
-        await expect(page.getByText(note).first()).toBeVisible();
-      // The actions below the prose say the same as the ingredients.
+        await expect(ingredients).toContainText(line);
+      await press(tab("Diagram"));
+      // The actions below the diagram say the same as the ingredients.
       const actions = page.getByRole("region", { name: "Engineering actions" });
       for (const note of [
         "Plan: 400 ml oat milk (substitute)",
         "Plan: Omitted",
       ])
         await expect(actions.getByText(note)).toBeVisible();
-      await press(button("Engineering"));
       if (screen.touch) await press(button("Table"));
       await expect(table).toContainText("Plan: 250 g flour");
       await expect(table).toContainText("Plan: 400 ml oat milk (substitute)");
@@ -286,31 +285,22 @@ for (const screen of [
 
       // A temporary switch is forgotten; a saved view is not.
       await open(page, "Pancakes");
-      await expect(button("Traditional")).toHaveAttribute(
-        "aria-pressed",
-        "true",
-      );
-      await press(button("Engineering"));
+      await expect(tab("Recipe")).toHaveAttribute("aria-selected", "true");
+      await press(tab("Diagram"));
       if (screen.touch) await press(button("Table"));
       await press(button("Save for this recipe"));
       await expect(
-        page.getByText("Saved for this recipe: Engineering."),
+        page.getByText("Saved for this recipe: Diagram."),
       ).toBeVisible();
-      await press(button("Traditional"));
+      await press(tab("Recipe"));
       await open(page, "Pancakes");
-      await expect(button("Engineering")).toHaveAttribute(
-        "aria-pressed",
-        "true",
-      );
+      await expect(tab("Diagram")).toHaveAttribute("aria-selected", "true");
       await press(button("Clear saved view for this recipe"));
-      await expect(button("Traditional")).toHaveAttribute(
-        "aria-pressed",
-        "true",
-      );
-      await press(button("Engineering"));
+      await expect(tab("Recipe")).toHaveAttribute("aria-selected", "true");
+      await press(tab("Diagram"));
       if (screen.touch) await press(button("Table"));
       await press(button("Make this my default"));
-      await expect(page.getByText("Your default: Engineering.")).toBeVisible();
+      await expect(page.getByText("Your default: Diagram.")).toBeVisible();
       await open(page, "Pancakes");
       if (screen.touch) await press(button("Table"));
       await expect(table).toBeVisible();
@@ -401,13 +391,13 @@ test("a plain recipe stays prose and a draft offers a repair", async ({
   await openLibrary(page, pressEnter);
   await pressEnter(page.getByRole("button", { name: "Plain soup" }));
   await expect(page.getByText("Chop the onion.")).toBeVisible();
-  await expect(page.getByRole("group", { name: "Recipe format" })).toHaveCount(
-    0,
-  );
+  await pressEnter(page.getByRole("tab", { name: "Diagram" }));
+  await expect(page.getByText("This recipe has no diagram yet.")).toBeVisible();
   await page.reload();
   await openLibrary(page, pressEnter);
   await pressEnter(page.getByRole("button", { name: "Draft stew" }));
   await expect(page.getByText("Stew the carrot.").first()).toBeVisible();
+  await pressEnter(page.getByRole("tab", { name: "Diagram" }));
   await pressEnter(
     page.getByRole("link", { name: "Repair the links in the editor" }),
   );

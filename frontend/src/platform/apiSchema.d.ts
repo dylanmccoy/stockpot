@@ -3738,6 +3738,82 @@ export interface components {
             /** Recipes */
             recipes: components["schemas"]["Recipe"][];
         };
+        /** AddedItem */
+        AddedItem: {
+            /** Added At */
+            added_at: string;
+            /** Added By */
+            added_by: string;
+            /** Added From */
+            added_from: string;
+            /** Amount */
+            amount: string | null;
+            /** Amount Edited */
+            amount_edited: boolean;
+            /** Basis */
+            basis: string | null;
+            /**
+             * Earlier Amount
+             * @description What the item said before, where `result` is `changed`.
+             */
+            earlier_amount: string | null;
+            /** Earlier Unit */
+            earlier_unit?: string | null;
+            food: components["schemas"]["ListedFood"] | null;
+            /** Food Edited */
+            food_edited: boolean;
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Optional */
+            optional: boolean;
+            /** Package Size */
+            package_size: string | null;
+            /** Packages */
+            packages: number | null;
+            /** Received Amount */
+            received_amount: string | null;
+            /** Received At */
+            received_at: string | null;
+            /** Received By */
+            received_by: string | null;
+            /** Received Purchase Id */
+            received_purchase_id: string | null;
+            /** Received Unit */
+            received_unit: string | null;
+            /** Recipe */
+            recipe: {
+                [key: string]: unknown;
+            } | null;
+            /**
+             * Result
+             * @enum {string}
+             */
+            result: "added" | "changed" | "kept";
+            /** State */
+            state: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "missing" | "low" | "unsure";
+            /** Ticked At */
+            ticked_at: string | null;
+            /** Ticked By */
+            ticked_by: string | null;
+            /** Uncertain */
+            uncertain: boolean;
+            /** Unit */
+            unit: string | null;
+            /** Version */
+            version: number;
+        };
+        /** AddedToList */
+        AddedToList: {
+            /** Items */
+            items: components["schemas"]["AddedItem"][];
+        };
         /** AdditionalAmount */
         AdditionalAmount: {
             /**
@@ -4249,6 +4325,114 @@ export interface components {
          * @description Nothing to send. The record is in the URL.
          */
         CookUndoPreview: Record<string, never>;
+        /** CookingPlan */
+        CookingPlan: {
+            /** Adjustments */
+            adjustments: string[];
+            /** Batches */
+            batches: components["schemas"]["CookingPlanBatch"][];
+            /** Changed Results */
+            changed_results?: string[];
+            /** Checked */
+            checked: string[];
+            /** Checklist */
+            checklist: {
+                [key: string]: unknown;
+            };
+            /** Component Choices */
+            component_choices: components["schemas"]["PlannedComponent"][];
+            /** Current Revision */
+            current_revision: string;
+            /** Engineering Inputs */
+            engineering_inputs?: components["schemas"]["PlannedInput"][];
+            /** Expansion */
+            expansion: {
+                [key: string]: unknown;
+            };
+            /** Id */
+            id?: string;
+            /** Prepared Stock */
+            prepared_stock: {
+                [key: string]: unknown;
+            }[];
+            /** Requirements */
+            requirements: components["schemas"]["PlannedLine"][];
+            /** Revision Id */
+            revision_id: string;
+            /** Scale */
+            scale: string;
+            /** Selections */
+            selections: {
+                [key: string]: components["schemas"]["PlannedSelection"];
+            };
+            /** Steps */
+            steps: {
+                [key: string]: unknown;
+            }[];
+            /** Stock */
+            stock: string;
+            /** Stock Check */
+            stock_check: {
+                [key: string]: unknown;
+            };
+            /** Unresolved */
+            unresolved: {
+                [key: string]: unknown;
+            }[];
+            /** Uses */
+            uses: components["schemas"]["PlannedUse"][];
+            /** Version */
+            version: number;
+            /** Yield Scale */
+            yield_scale: string | null;
+        };
+        /** CookingPlanBatch */
+        CookingPlanBatch: {
+            /** Batch Id */
+            batch_id: string;
+            /** Extra */
+            extra: string | null;
+            /** Inputs */
+            inputs: {
+                [key: string]: unknown;
+            }[];
+            /** Needed */
+            needed: string | null;
+            /** Output Id */
+            output_id: string;
+            /** Output Label */
+            output_label: string;
+            /** Paths */
+            paths: string[][];
+            /** Problem */
+            problem: ("incompatible" | "scale_conflict" | "scale_limit") | null;
+            /** Recipe Id */
+            recipe_id: string;
+            /** Retained */
+            retained: {
+                [key: string]: unknown;
+            }[];
+            /** Revision Id */
+            revision_id: string;
+            /** Scale */
+            scale: string | null;
+            /** Title */
+            title: string;
+            /** Total */
+            total: string | null;
+            /** Unit */
+            unit: string;
+            /** Unresolved */
+            unresolved: {
+                [key: string]: unknown;
+            }[];
+            /** Use Ids */
+            use_ids: string[];
+            /** Yield */
+            yield: {
+                [key: string]: unknown;
+            };
+        };
         /** Correction */
         Correction: {
             document: components["schemas"]["WholeDocument"];
@@ -4364,6 +4548,22 @@ export interface components {
         Deletion: {
             /** Operation Id */
             operation_id: string;
+        };
+        /** DependentMeal */
+        DependentMeal: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+        };
+        /** DependentRecipe */
+        DependentRecipe: {
+            /** Current */
+            current: boolean;
+            /** Id */
+            id: string;
+            /** Title */
+            title: string;
         };
         /** DiagramLayoutWrite */
         DiagramLayoutWrite: {
@@ -5436,6 +5636,17 @@ export interface components {
              */
             unit?: string;
         };
+        /** ListedFood */
+        ListedFood: {
+            /** Category */
+            category: {
+                [key: string]: unknown;
+            } | null;
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+        };
         /** ListedImport */
         ListedImport: {
             /** Id */
@@ -5454,6 +5665,63 @@ export interface components {
             state: "review" | "approved" | "rejected";
             /** Title */
             title: string;
+        };
+        /**
+         * ListedItem
+         * @description One item as every route shows it. It only documents, as in measurement_evidence.py.
+         */
+        ListedItem: {
+            /** Added At */
+            added_at: string;
+            /** Added By */
+            added_by: string;
+            /** Added From */
+            added_from: string;
+            /** Amount */
+            amount: string | null;
+            /** Amount Edited */
+            amount_edited: boolean;
+            /** Basis */
+            basis: string | null;
+            food: components["schemas"]["ListedFood"] | null;
+            /** Food Edited */
+            food_edited: boolean;
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Optional */
+            optional: boolean;
+            /** Package Size */
+            package_size: string | null;
+            /** Packages */
+            packages: number | null;
+            /** Received Amount */
+            received_amount: string | null;
+            /** Received At */
+            received_at: string | null;
+            /** Received By */
+            received_by: string | null;
+            /** Received Purchase Id */
+            received_purchase_id: string | null;
+            /** Received Unit */
+            received_unit: string | null;
+            /** Recipe */
+            recipe: {
+                [key: string]: unknown;
+            } | null;
+            /** State */
+            state: string | null;
+            /** Ticked At */
+            ticked_at: string | null;
+            /** Ticked By */
+            ticked_by: string | null;
+            /** Uncertain */
+            uncertain: boolean;
+            /** Unit */
+            unit: string | null;
+            /** Version */
+            version: number;
         };
         /** ListedQualification */
         ListedQualification: {
@@ -5582,6 +5850,23 @@ export interface components {
             baseline_only: number[];
             /** Model Only */
             model_only: number[];
+        };
+        /**
+         * MealPreview
+         * @description `plan` is None while a dish needs an answer, such as one of an archived recipe.
+         */
+        MealPreview: {
+            /** Dishes */
+            dishes: {
+                [key: string]: unknown;
+            }[];
+            /** Multiplier */
+            multiplier: string;
+            plan: components["schemas"]["PreviewedPlan"] | null;
+            /** Preview Digest */
+            preview_digest: string | null;
+            /** Ready */
+            ready: boolean;
         };
         /** Measure */
         Measure: {
@@ -5870,6 +6155,236 @@ export interface components {
             /** Version */
             version: number;
         };
+        /** PlannedChoice */
+        PlannedChoice: {
+            /** Food */
+            food: string;
+            /** Id */
+            id: string;
+        };
+        /** PlannedComponent */
+        PlannedComponent: {
+            /** Extra Amount */
+            extra_amount?: string;
+            /** Measurement Context */
+            measurement_context: string;
+            /** Output Id */
+            output_id: string;
+            /** Path */
+            path: string[];
+            /** Retained Food Id */
+            retained_food_id?: string;
+            /** Revision Id */
+            revision_id: string;
+            /** Selections */
+            selections: {
+                [key: string]: {
+                    [key: string]: unknown;
+                };
+            };
+            /** Separate */
+            separate: boolean;
+            /**
+             * Sourcing
+             * @enum {string}
+             */
+            sourcing?: "make" | "stock" | "buy";
+            /** Stock Amount */
+            stock_amount?: string;
+        };
+        /**
+         * PlannedInput
+         * @description What one action of the diagram takes. `resolved_quantity` is None when nobody can tell.
+         */
+        PlannedInput: {
+            /** Action Id */
+            action_id: string;
+            /** Action Label */
+            action_label: string;
+            /** Custom Factor */
+            custom_factor?: string | null;
+            /** Fraction */
+            fraction?: string;
+            /** Omitted */
+            omitted: boolean;
+            /** Quantity */
+            quantity?: string;
+            /** Remainder */
+            remainder: boolean;
+            /** Resolved Quantity */
+            resolved_quantity: string | null;
+            /** Scale Mode */
+            scale_mode: string;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "ingredient" | "output";
+            /** Source Id */
+            source_id: string;
+            /** Source Label */
+            source_label: string;
+        };
+        /** PlannedLine */
+        PlannedLine: {
+            /** Amount */
+            amount: {
+                [key: string]: unknown;
+            };
+            /** Choice */
+            choice: {
+                [key: string]: unknown;
+            };
+            /** Choices */
+            choices: components["schemas"]["PlannedChoice"][];
+            /** Details */
+            details: string[];
+            /** Display */
+            display: string;
+            /** Estimated */
+            estimated: boolean;
+            /** Explicit */
+            explicit: boolean;
+            /** Food */
+            food: string;
+            /** Id */
+            id: string;
+            /** Included */
+            included: boolean;
+            /** Ingredient Id */
+            ingredient_id: string;
+            /** Optional */
+            optional: boolean;
+            /** Original */
+            original: string;
+            /** Practical */
+            practical: string | null;
+            /** Recipe Scaling */
+            recipe_scaling: boolean;
+            /** Scale Factor */
+            scale_factor: string;
+            selection: components["schemas"]["PlannedSelection"];
+            /** Source Choice */
+            source_choice: {
+                [key: string]: unknown;
+            };
+            /** Stock */
+            stock: string;
+        };
+        /** PlannedSelection */
+        PlannedSelection: {
+            /** Choice Id */
+            choice_id: string;
+            /** Custom Factor */
+            custom_factor: string;
+            /** Explicit */
+            explicit: boolean;
+            /** Included */
+            included: boolean;
+            /** Inclusion Explicit */
+            inclusion_explicit: boolean;
+            /** Measurement Context */
+            measurement_context: string;
+            /**
+             * Scale Mode
+             * @enum {string}
+             */
+            scale_mode: "normal" | "fixed" | "custom";
+            /** Stock Food Id */
+            stock_food_id: string | null;
+            /** Substitute */
+            substitute: string | null;
+            /** Substitution Factor */
+            substitution_factor: string;
+        };
+        /** PlannedSupply */
+        PlannedSupply: {
+            /** Bought */
+            bought: string;
+            /** Coverage */
+            coverage: string;
+            food: components["schemas"]["SupplyFood"] | null;
+            /** Held */
+            held: string;
+            /** Made */
+            made: string;
+            /** Measured In */
+            measured_in: {
+                [key: string]: unknown;
+            };
+            /** Needed */
+            needed: string;
+            /** Recorded */
+            recorded: {
+                [key: string]: unknown;
+            }[];
+            /** Review */
+            review: string[];
+            /** Set Aside */
+            set_aside: {
+                [key: string]: unknown;
+            }[];
+            /** Shares */
+            shares: {
+                [key: string]: unknown;
+            }[];
+            /**
+             * Sourcing
+             * @enum {string}
+             */
+            sourcing: "make" | "stock" | "buy";
+            /** Stock Amount */
+            stock_amount: string | null;
+            /** Stored */
+            stored: string;
+            /** Unit */
+            unit: string;
+            /** Unresolved */
+            unresolved: string;
+        };
+        /**
+         * PlannedUse
+         * @description One linked recipe, by its path of links from the planned recipe down.
+         */
+        PlannedUse: {
+            /** Amount */
+            amount: string;
+            /** Batch Id */
+            batch_id: string | null;
+            /** Current */
+            current: {
+                [key: string]: unknown;
+            } | null;
+            /** Demand */
+            demand: string | null;
+            /** Demand Unit */
+            demand_unit: string | null;
+            /** Flags */
+            flags: string[];
+            /** Label */
+            label: string;
+            /** Output Id */
+            output_id: string | null;
+            /** Path */
+            path: string[];
+            /** Pinned Revision Id */
+            pinned_revision_id: string | null;
+            /** Recipe Id */
+            recipe_id: string | null;
+            /** Reviewed */
+            reviewed: {
+                [key: string]: unknown;
+            } | null;
+            /** Revision Id */
+            revision_id: string | null;
+            /** Separate */
+            separate: boolean;
+            supply: components["schemas"]["PlannedSupply"];
+            /** Title */
+            title: string | null;
+            /** Unit */
+            unit: string;
+        };
         /** PooledMetric */
         PooledMetric: {
             /** Hits */
@@ -5945,6 +6460,168 @@ export interface components {
             units?: {
                 [key: string]: string;
             };
+        };
+        /**
+         * PreviewedBatch
+         * @description A batch with its own recipe. The planned lines are left out of one that could not be worked out.
+         */
+        PreviewedBatch: {
+            /** Adjustments */
+            adjustments?: string[];
+            /** Batch Id */
+            batch_id: string;
+            /** Changed Results */
+            changed_results?: string[];
+            /** Document */
+            document: {
+                [key: string]: unknown;
+            };
+            /** Engineering Inputs */
+            engineering_inputs?: components["schemas"]["PlannedInput"][];
+            /** Extra */
+            extra: string | null;
+            /** Inputs */
+            inputs: {
+                [key: string]: unknown;
+            }[];
+            /** Needed */
+            needed: string | null;
+            /** Output Id */
+            output_id: string;
+            /** Output Label */
+            output_label: string;
+            /** Paths */
+            paths: string[][];
+            /** Problem */
+            problem: ("incompatible" | "scale_conflict" | "scale_limit") | null;
+            /** Recipe Id */
+            recipe_id: string;
+            /** Requirements */
+            requirements?: components["schemas"]["PlannedLine"][];
+            /** Retained */
+            retained: {
+                [key: string]: unknown;
+            }[];
+            /** Revision Id */
+            revision_id: string;
+            /** Scale */
+            scale: string | null;
+            /** Selections */
+            selections?: {
+                [key: string]: components["schemas"]["PlannedSelection"];
+            };
+            /** Steps */
+            steps?: {
+                [key: string]: unknown;
+            }[];
+            /** Title */
+            title: string;
+            /** Total */
+            total: string | null;
+            /** Unit */
+            unit: string;
+            /** Unresolved */
+            unresolved: {
+                [key: string]: unknown;
+            }[];
+            /** Use Ids */
+            use_ids: string[];
+            /** Yield */
+            yield: {
+                [key: string]: unknown;
+            };
+            /** Yield Scale */
+            yield_scale?: string | null;
+        };
+        /** PreviewedDish */
+        PreviewedDish: {
+            /** Adjustments */
+            adjustments: string[];
+            /** Batches */
+            batches: components["schemas"]["PreviewedBatch"][];
+            /** Changed Results */
+            changed_results?: string[];
+            /** Component Choices */
+            component_choices: components["schemas"]["PlannedComponent"][];
+            /** Dish Id */
+            dish_id: string;
+            /** Document */
+            document: {
+                [key: string]: unknown;
+            };
+            /** Engineering Inputs */
+            engineering_inputs?: components["schemas"]["PlannedInput"][];
+            /** Expansion */
+            expansion: {
+                [key: string]: unknown;
+            };
+            /** Recipe Id */
+            recipe_id: string;
+            /** Requirements */
+            requirements: components["schemas"]["PlannedLine"][];
+            /** Revision Id */
+            revision_id: string;
+            /** Scale */
+            scale: string;
+            /** Selections */
+            selections: {
+                [key: string]: components["schemas"]["PlannedSelection"];
+            };
+            /** Steps */
+            steps: {
+                [key: string]: unknown;
+            }[];
+            /** Title */
+            title: string;
+            /** Unresolved */
+            unresolved: {
+                [key: string]: unknown;
+            }[];
+            /** Uses */
+            uses: components["schemas"]["PlannedUse"][];
+            /** Yield Scale */
+            yield_scale: string | null;
+        };
+        /** PreviewedPlan */
+        PreviewedPlan: {
+            /** Dishes */
+            dishes: components["schemas"]["PreviewedDish"][];
+            /** Expansion */
+            expansion: {
+                [key: string]: unknown;
+            };
+            /** Needs */
+            needs: {
+                [key: string]: unknown;
+            }[];
+            /**
+             * Optional
+             * @enum {string}
+             */
+            optional: "ready" | "short" | "uncertain";
+            /** Prepared Stock */
+            prepared_stock: {
+                [key: string]: unknown;
+            }[];
+            /**
+             * Required
+             * @enum {string}
+             */
+            required: "ready" | "short" | "uncertain";
+            /** Rows */
+            rows: {
+                [key: string]: unknown;
+            }[];
+            /** Search Limited */
+            search_limited: boolean;
+            /** Suggestions */
+            suggestions: {
+                [key: string]: unknown;
+            }[];
+            /** Warnings */
+            warnings: {
+                [key: string]: unknown;
+            }[];
         };
         /** Probe */
         Probe: Record<string, never>;
@@ -6129,6 +6806,58 @@ export interface components {
                 [key: string]: components["schemas"]["platform_app__plan_lines__Selection"];
             };
         };
+        /**
+         * RecipeDependencies
+         * @description What still uses a recipe. It only documents, as in measurement_evidence.py. What nothing uses is left out.
+         */
+        RecipeDependencies: {
+            /** Abandoned Cook Session Count */
+            abandoned_cook_session_count?: number;
+            /** Challenge Candidate Count */
+            challenge_candidate_count?: number;
+            /** Challenge Review Count */
+            challenge_review_count?: number;
+            /** Dependent Cook Record Count */
+            dependent_cook_record_count?: number;
+            /** Dependent Cook Review Count */
+            dependent_cook_review_count?: number;
+            /** Dependent Cook Session Count */
+            dependent_cook_session_count?: number;
+            /** Dependent Cooking Plan Count */
+            dependent_cooking_plan_count?: number;
+            /** Dependent Engineering Conversion Count */
+            dependent_engineering_conversion_count?: number;
+            /** Dependent Grocery List Count */
+            dependent_grocery_list_count?: number;
+            /** Dependent Meals */
+            dependent_meals?: components["schemas"]["DependentMeal"][];
+            /** Dependent Prompt Exchanges */
+            dependent_prompt_exchanges: components["schemas"]["UnfinishedExchange"][];
+            /** Dependent Recipes */
+            dependent_recipes?: components["schemas"]["DependentRecipe"][];
+            /** Finished Prompt Exchange Count */
+            finished_prompt_exchange_count?: number;
+            /** Food Proposal Count */
+            food_proposal_count?: number;
+            /** Head */
+            head: string;
+            /** Picture */
+            picture?: {
+                [key: string]: unknown;
+            };
+            /** Planned Meal Count */
+            planned_meal_count?: number;
+            /** Preserved Image Count */
+            preserved_image_count?: string[];
+            /** Preserved Imports */
+            preserved_imports: string[];
+            /** Recipe Id */
+            recipe_id: string;
+            /** Shopping Item Count */
+            shopping_item_count?: number;
+            /** Variants */
+            variants: string[];
+        };
         /** RecipeList */
         RecipeList: {
             /** Recipes */
@@ -6191,6 +6920,25 @@ export interface components {
             /** Step Recall */
             step_recall: number | null;
             wrong_numbers: components["schemas"]["CountedMistakes"];
+        };
+        /** RecipeView */
+        RecipeView: {
+            /**
+             * Effective
+             * @enum {string}
+             */
+            effective?: "traditional" | "engineering";
+            /**
+             * Format
+             * @enum {string}
+             */
+            format: "traditional" | "engineering";
+            /** Recipe Id */
+            recipe_id?: string;
+            /** Recipe Override */
+            recipe_override?: ("traditional" | "engineering") | null;
+            /** Version */
+            version: number;
         };
         /** RecipeViewWrite */
         RecipeViewWrite: {
@@ -6747,6 +7495,46 @@ export interface components {
              */
             verdict: "insufficient_evidence" | "blocked" | "needs_rationale" | "eligible_for_review";
         };
+        /** ScaledSummary */
+        ScaledSummary: {
+            /** Clean Plates Count */
+            clean_plates_count: number;
+            /** Cooked Count */
+            cooked_count: number;
+            drawing: components["schemas"]["DrawnDish"] | null;
+            /** Food Count */
+            food_count: number;
+            /** Id */
+            id: string;
+            /** Last Cooked At */
+            last_cooked_at: string | null;
+            /** Last Rating */
+            last_rating: number | null;
+            /** Missing */
+            missing: components["schemas"]["MissingFood"][];
+            /** Missing Count */
+            missing_count: number;
+            picture: components["schemas"]["RecipePicture"];
+            /** Revision Id */
+            revision_id: string;
+            /** Scale */
+            scale: string;
+            /** Servings */
+            servings: number | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "ready" | "missing" | "unsure";
+            /** Title */
+            title: string;
+            /** Total Minutes */
+            total_minutes: number | null;
+            /** Unsure */
+            unsure: components["schemas"]["UnsureLine"][];
+            /** Unsure Count */
+            unsure_count: number;
+        };
         /**
          * Schedule
          * @description When to cook. It replaces any earlier schedule, so every field is required.
@@ -6893,6 +7681,35 @@ export interface components {
              */
             rule: "no_step_uses" | "two_foods" | "texts_differ" | "local_check";
         };
+        /** ShownRecipe */
+        ShownRecipe: {
+            /** Archived */
+            archived?: boolean;
+            /** Document */
+            document: {
+                [key: string]: unknown;
+            };
+            /** Id */
+            id: string;
+            /** Last Note */
+            last_note: string | null;
+            /** Last Rating */
+            last_rating: number | null;
+            /** Number */
+            number: number;
+            /** Revision Id */
+            revision_id: string;
+            /** Scale */
+            scale: string;
+            /** Source Image Id */
+            source_image_id?: string;
+            /** Source Import Id */
+            source_import_id?: string;
+            /** Source Revision Id */
+            source_revision_id?: string;
+            /** Step Details */
+            step_details: components["schemas"]["StepDetails"][];
+        };
         /** SourceRecipe */
         SourceRecipe: {
             /** Conflicts */
@@ -7027,6 +7844,37 @@ export interface components {
             /** Run Id */
             run_id: string;
         };
+        /** StepDetails */
+        StepDetails: {
+            /** Ingredients */
+            ingredients: components["schemas"]["StepIngredient"][];
+            /** Step Id */
+            step_id: string;
+            /** Times */
+            times: components["schemas"]["StepTime"][];
+            /** Written Amounts */
+            written_amounts: components["schemas"]["WrittenAmount"][];
+        };
+        /** StepIngredient */
+        StepIngredient: {
+            /** Amount */
+            amount: {
+                [key: string]: unknown;
+            } | null;
+            /** Ingredient Id */
+            ingredient_id: string;
+        };
+        /** StepTime */
+        StepTime: {
+            /** End */
+            end: number;
+            /** Max Seconds */
+            max_seconds: number;
+            /** Min Seconds */
+            min_seconds: number;
+            /** Start */
+            start: number;
+        };
         /**
          * StillCooking
          * @description It names no version, so two people who answer at once are both right.
@@ -7135,6 +7983,20 @@ export interface components {
             /** Recipes */
             recipes: components["schemas"]["SummarizedRecipe"][];
         };
+        /** SupplyFood */
+        SupplyFood: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+        };
+        /** TakenOffList */
+        TakenOffList: {
+            /** Items */
+            items: components["schemas"]["ListedItem"][];
+            /** Removed Item Ids */
+            removed_item_ids: string[];
+        };
         /** Temperature */
         Temperature: {
             /**
@@ -7232,6 +8094,13 @@ export interface components {
             /** Source Deleted */
             source_deleted: boolean;
         };
+        /** UnfinishedExchange */
+        UnfinishedExchange: {
+            /** Id */
+            id: string;
+            /** State */
+            state: string;
+        };
         /** UnmeasuredTopic */
         UnmeasuredTopic: {
             /** Code */
@@ -7254,6 +8123,11 @@ export interface components {
         UnsureLine: {
             /** Lines */
             lines: components["schemas"]["LinePlace"][];
+            /**
+             * Remarks
+             * @description Words of the line that nobody could read. Adding leaves them off the list.
+             */
+            remarks: string[];
             /** Text */
             text: string;
         };
@@ -7368,6 +8242,24 @@ export interface components {
         Write: {
             /** Operation Id */
             operation_id: string;
+        };
+        /**
+         * WrittenAmount
+         * @description `start` and `end` count code points of the step. With `as_written` the words keep the recipe's own amount.
+         */
+        WrittenAmount: {
+            /** Amount */
+            amount: {
+                [key: string]: unknown;
+            } | null;
+            /** As Written */
+            as_written: boolean;
+            /** End */
+            end: number;
+            /** Ingredient Id */
+            ingredient_id: string | null;
+            /** Start */
+            start: number;
         };
         /** YieldEvidence */
         YieldEvidence: {
@@ -13775,7 +14667,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["MealPreview"];
                 };
             };
             /** @description Validation Error */
@@ -14730,7 +15622,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["RecipeView"];
                 };
             };
             /** @description Validation Error */
@@ -14765,7 +15657,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["RecipeView"];
                 };
             };
             /** @description Validation Error */
@@ -15078,7 +15970,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ScaledSummary"];
                 };
             };
             /** @description Validation Error */
@@ -15181,7 +16073,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ShownRecipe"];
                 };
             };
             /** @description Validation Error */
@@ -15427,7 +16319,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["CookingPlan"];
                 };
             };
             /** @description Validation Error */
@@ -15608,7 +16500,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["RecipeDependencies"];
                 };
             };
             /** @description Validation Error */
@@ -16860,7 +17752,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["AddedToList"];
                 };
             };
             /** @description Validation Error */
@@ -16895,7 +17787,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["TakenOffList"];
                 };
             };
             /** @description Validation Error */

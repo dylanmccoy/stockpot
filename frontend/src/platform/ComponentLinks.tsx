@@ -66,7 +66,7 @@ export function AmountInput(props: ComponentProps<typeof AmountBox>) {
 }
 
 /** The server's view of each link. Only the answer to the latest question is kept. */
-function useLinkStates(uses: ComponentUse[]) {
+export function useLinkStates(uses: ComponentUse[]) {
   // Only what decides a flag is sent, so typing an amount asks nothing new.
   const question = JSON.stringify(
     uses.map((use) => ({
@@ -105,6 +105,8 @@ function useLinkStates(uses: ComponentUse[]) {
   // An answer describes the link it was asked about, not whatever the use points at now.
   return {
     error,
+    /** There is nothing to wait for: every link has its answer, or none will come. */
+    answered: !!error || JSON.stringify(answer.asked) === question,
     stateOf: (use: ComponentUse) =>
       answer.asked.some(
         (a) =>
@@ -150,7 +152,7 @@ function RevisionView({
   );
 }
 
-function LinkReview({
+export function LinkReview({
   state,
   onAccept,
 }: {
@@ -643,59 +645,5 @@ export function ComponentLinks({
         />
       )}
     </fieldset>
-  );
-}
-
-export function ComponentSummary({
-  document: doc,
-  planNote,
-  yieldNote,
-  onOpen,
-}: {
-  document: Document;
-  /** What the cook's plan makes of a link's amount. */
-  planNote?: (use: ComponentUse) => ReactNode;
-  /** What the cook's plan makes of an output's yield. */
-  yieldNote?: (output: RecipeOutput) => ReactNode;
-  onOpen: (id: string) => void;
-}) {
-  const outputs = doc.outputs ?? [];
-  const uses = doc.components ?? [];
-  const { error, stateOf } = useLinkStates(uses);
-  if (!outputs.length && !uses.length) return null;
-  return (
-    <section aria-label="Outputs and linked recipes">
-      <h3>Outputs and linked recipes</h3>
-      {error && <p role="alert">{error}</p>}
-      <ul>
-        {outputs.map((o) => (
-          <li key={o.id}>
-            {o.label} — {yieldText(o)}
-            {yieldNote?.(o)}
-          </li>
-        ))}
-      </ul>
-      {uses.map((use) => {
-        const state = stateOf(use);
-        const action = doc.engineering?.actions.find(
-          (a) => a.id === use.action_id,
-        );
-        return (
-          <div key={use.id}>
-            <p>
-              {typedAmount(use.amount, use.unit)} {use.unit} of {use.label}
-              {planNote?.(use)}
-            </p>
-            {action && <p>Used by {action.label}</p>}
-            {state && <LinkReview state={state} />}
-            {state?.current && (
-              <button type="button" onClick={() => onOpen(use.recipe_id!)}>
-                Open {state.current.title}
-              </button>
-            )}
-          </div>
-        );
-      })}
-    </section>
   );
 }
