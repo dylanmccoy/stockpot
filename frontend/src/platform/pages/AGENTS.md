@@ -17,7 +17,7 @@ A page about one record is the component for one ID, with `key={id}` around it, 
 
 A page inside another one, such as the editor of a recipe, uses `useInside()`: `enter()` opens it and `leave()` goes back, so Back never opens a page that is done.
 
-A panel that opens records of its own, such as [Imports.tsx](Imports.tsx), takes `key` and `open` from `useOwnPanel()`. It then starts anew when Back leads to another record, so a late reply finds nobody.
+A panel that opens records of its own, such as [Pictures.tsx](Pictures.tsx), takes `key` and `open` from `useOwnPanel()`. It then starts anew when Back leads to another record, so a late reply finds nobody.
 
 ## Dev mode
 

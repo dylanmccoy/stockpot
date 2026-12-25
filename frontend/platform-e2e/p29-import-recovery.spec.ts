@@ -82,6 +82,7 @@ test("a rejected import correction can be repaired after reload", async ({
   await openLibrary(page);
   await page.getByRole("button", { name: "Import recipe" }).click();
   await openNewest(page);
+  await page.getByRole("button", { name: "Change the name" }).click();
   await expect(name).toHaveValue("");
   await name.fill("Repaired soup");
   await saveImport(page);

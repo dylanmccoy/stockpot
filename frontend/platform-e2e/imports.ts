@@ -65,9 +65,9 @@ export async function imported(
 type Press = (control: Locator) => Promise<void>;
 const click: Press = (control) => control.click();
 
-/** Changes the words of one line on the check of an import, as `/^Edit Salt/`. */
+/** Changes the words of the first such line on the check of an import, as `/^Edit Salt/`. */
 export async function correctLine(page: Page, line: RegExp, text: string) {
-  await page.getByRole("button", { name: line }).click();
+  await page.getByRole("button", { name: line }).first().click();
   await page.getByLabel(/^(Ingredient|Step)$/).fill(text);
   await page.getByRole("button", { name: "Done" }).click();
 }

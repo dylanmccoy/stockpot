@@ -474,11 +474,12 @@ test("leaving keeps the draft of each page that has one", async ({
     [`/recipes/${soup.id}/edit`, "Title", "Private soup"],
     ["/meals/" + meal.id, "Meal name", "Private Sunday"],
     ["/shopping/" + forSoup.id, /^Purchase amount/, "95"],
-    ["/imports/" + source.id, "Ingredient", "Private salt"],
+    ["/imports/" + source.id, /^Ingredient$/, "Private salt"],
     ["/images/" + card.id, "Transcription", "Private card"],
   ] as const) {
     await page.goto(address);
-    if (field === "Ingredient") await button(page, "Edit Salt").click();
+    if (address.startsWith("/imports/"))
+      await button(page, "Edit Salt").click();
     await page.getByLabel(field).fill(typed);
     await away();
     await expect(page.getByLabel(field), address).toHaveValue(typed);

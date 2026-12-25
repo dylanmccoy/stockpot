@@ -99,7 +99,9 @@ for (const [screen, viewport] of Object.entries(SCREENS))
       await expect(
         page.getByRole("heading", { name: "Tomato soup" }),
       ).toBeVisible();
-      await expect(page.getByRole("heading", { name: "Soup" })).toBeVisible();
+      await expect(
+        page.getByRole("heading", { name: "Soup", exact: true }),
+      ).toBeVisible();
       await correctLine(page, /^Edit 2 onions/, "3 onions");
       // The comment follows the last card, so it is offered as a step. The cook takes it out.
       const comment = page.getByRole("button", {
