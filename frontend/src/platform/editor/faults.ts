@@ -27,7 +27,7 @@ export function faultsOf({ requirements }: Interpretation): Faults {
       return;
     }
     if (each.sum) {
-      each.sum.forEach((term, i) => amount(`${at}.sum.${i}`, term));
+      each.sum.forEach((term, i) => amount(`${at}.sum.${i}`, term, true));
       return;
     }
     if (each.min !== null || each.max !== null) {

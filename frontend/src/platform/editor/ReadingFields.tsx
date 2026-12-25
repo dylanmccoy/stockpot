@@ -160,7 +160,12 @@ export function AmountFields({
       {sum && sum.length < 20 && (
         <Button
           className="justify-self-start"
-          onClick={() => onChange({ ...amount, sum: [...sum, measured("1")] })}
+          onClick={() =>
+            onChange({
+              ...amount,
+              sum: [...sum, measured("1", sum[sum.length - 1].unit)],
+            })
+          }
         >
           Add term
         </Button>

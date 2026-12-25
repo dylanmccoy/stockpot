@@ -689,3 +689,42 @@ test("a value that went is still named after another change in the details", asy
   });
   expect(await screen.findByText(/^Recipe saved\..*120 g went/)).toBeVisible();
 });
+
+test("a late reading replaces no field that changed meanwhile", async () => {
+  const late = held();
+  const { user, press, saved, reads } = await edit(
+    soup(1, { ingredients: [readBefore("i1", "1 onion")] }),
+    { [READ]: inTurn(late.route, readLine) },
+  );
+  await press("Details of 1 onion");
+  await retype(user, boxes("Ingredient")[0], "2 onions");
+  await screen.findByText("Reading the new words…");
+  // Longer than the page waits before it asks.
+  await waitFor(() => expect(reads()).toEqual(["2 onions"]));
+  await user.click(screen.getByLabelText("Optional"));
+  await late.answer(readLine);
+  expect(screen.getByLabelText("Optional")).toBeChecked();
+  expect((await saved()).ingredients[0].interpretation).toMatchObject({
+    source_text: "2 onions",
+    requirements: [
+      {
+        optional: true,
+        choices: [{ food_id: "food:onion", amount: { value: "2" } }],
+      },
+    ],
+  });
+});
+
+test("an offer of Undo ends when the page is left", async () => {
+  const { press } = await edit(
+    soup(1, { ingredients: [readBefore("i1", "1 egg")] }),
+  );
+  await press("Details of 1 egg");
+  await press("Remove: 1 egg");
+  expect(await screen.findByRole("button", { name: "Undo" })).toBeVisible();
+  await press("Cancel");
+  await screen.findByRole("button", { name: "Edit recipe" });
+  await waitFor(() =>
+    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull(),
+  );
+});

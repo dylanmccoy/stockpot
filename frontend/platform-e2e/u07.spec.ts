@@ -247,6 +247,161 @@ test("values set by hand survive other words, or the page names them", async ({
     expect(interpretation).toMatchObject({ needs_review: false });
 });
 
+test("every field of a reading can be changed in chef mode", async ({
+  page,
+}) => {
+  await register(page, { chef: true });
+  const before = await make(page, {
+    title: "Salad",
+    ingredients: [{ text: "2 cans beans" }],
+    steps: [{ text: "Toss." }],
+  });
+  await edit(page, before);
+  await button(page, "Details of 2 cans beans").click();
+  const line = details(page, "2 cans beans");
+  const part = (name: string, scope: Locator = line) =>
+    scope.getByRole("group", { name, exact: true });
+  const set = async (scope: Locator, values: Record<string, string>) => {
+    for (const [label, value] of Object.entries(values)) {
+      const field = scope.getByLabel(label, { exact: true }).first();
+      if (await field.evaluate((node) => node.tagName === "SELECT"))
+        await field.selectOption(value);
+      else await field.fill(value);
+    }
+  };
+  const tick = (scope: Locator, name: string) =>
+    scope.getByRole("checkbox", { name, exact: true }).first().click();
+
+  await set(line, { Food: "White beans" });
+  await tick(part("Amount"), "Range");
+  await set(part("Amount"), { "At least": "2", "At most": "3", Unit: "can" });
+  await tick(part("Amount"), "Approximate");
+  await set(line, { "Preparation, comma separated": "drained, rinsed" });
+  await line.getByText("Size, form and notes").click();
+  await set(line, {
+    Size: "large",
+    "Form, such as whole or ground": "whole",
+    "State, such as cooked": "cooked",
+    Purpose: "for the salad",
+    Notes: "The good ones",
+  });
+  await line.getByText("Packages and other measures").click();
+  await tick(line, "Has package");
+  await set(part("One package holds"), { "How much": "400", Unit: "g" });
+  await tick(line, "It holds smaller packages");
+  await set(part("Package inside it holds"), { "How much": "200", Unit: "g" });
+  await set(line, {
+    "What the unit counts": "package",
+    "Measured of": "purchase",
+  });
+  await line.getByRole("button", { name: "Add extra amount" }).click();
+  await set(part("Extra amount 1"), { Kind: "measured" });
+  await set(part("Extra amount 1"), { "How much": "1", Unit: "tbsp" });
+  await set(line, { "What the extra amount is for": "the topping" });
+  await line.getByRole("button", { name: "Add another unit" }).click();
+  const evidence = {
+    "Who says so": "kitchen scale",
+    "How sure": "estimated",
+    "Kind of source": "own",
+    "When it holds": "packed",
+    "Cups and spoons": "metric",
+  };
+  const other = part("Same amount in another unit 1");
+  await set(part("It is", other), { "How much": "800", Unit: "g" });
+  await set(other, {
+    ...evidence,
+    "State of the food": "canned",
+    "Measured of": "usable",
+  });
+  await tick(line, "Usable amount, such as drained");
+  const usable = part("Usable amount");
+  await set(part("It is", usable), { "How much": "500", Unit: "g" });
+  await set(usable, { ...evidence, "State, such as drained": "rinsed" });
+  await tick(line, "Optional");
+  await tick(line, "Divided between steps");
+
+  await line.getByRole("button", { name: "Add alternative" }).click();
+  const second = part("Or alternative 2");
+  await set(second, { Food: "Peas", Kind: "measured" });
+  await set(part("Amount", second), { "How much": "1", Unit: "cup" });
+  await tick(second, "Sum of amounts");
+  await set(part("Term 2", second), { "How much": "3", Unit: "tbsp" });
+  await second.getByRole("button", { name: "Add term" }).click();
+  await second.getByRole("button", { name: "Remove term" }).first().click();
+  await line.getByRole("button", { name: "Add a food to this line" }).click();
+  const salt = part("Food 2 of this line");
+  await set(salt, { Food: "Eggs", Kind: "measured" });
+  await set(part("Amount", salt), { "How much": "2" });
+  await salt.getByText("Packages and other measures").click();
+  await tick(salt, "Amount of each item");
+  await set(part("Each item is", salt), { "How much": "50", Unit: "g" });
+  await set(line, { "Words that were not read, one per line": "or so\nmaybe" });
+  await save(page);
+
+  const [{ interpretation }] = (await read(page, before)).document.ingredients;
+  const proof = {
+    source: "kitchen scale",
+    certainty: "estimated",
+    source_family: "own",
+    context: "packed",
+    convention: "metric",
+  };
+  const g = (value: string) => ({ value, unit: "g" });
+  expect(interpretation).toMatchObject({
+    unresolved: ["or so", "maybe"],
+    requirements: [
+      {
+        optional: true,
+        divided: true,
+        choices: [
+          {
+            food: "White beans",
+            amount: { min: "2", max: "3", unit: "can", approximate: true },
+            preparation: ["drained", "rinsed"],
+            size: "large",
+            form_constraint: "whole",
+            state: "cooked",
+            purpose: "for the salad",
+            notes: "The good ones",
+            package: { ...g("400"), package: g("200") },
+            unit_kind: "package",
+            basis: "purchase",
+            additional: [{ value: "1", unit: "tbsp", purpose: "the topping" }],
+            equivalents: [
+              { ...proof, amount: g("800"), state: "canned", basis: "usable" },
+            ],
+            yield: { ...proof, amount: g("500"), state: "rinsed" },
+          },
+          {
+            food: "Peas",
+            amount: {
+              sum: [
+                { value: "3", unit: "tbsp" },
+                { value: "1", unit: "tbsp" },
+              ],
+            },
+          },
+        ],
+      },
+      { choices: [{ food: "Eggs", per_item: g("50") }] },
+    ],
+  });
+  // And taken away again.
+  await edit(page, before);
+  await button(page, "Details of 2 cans beans").click();
+  await line.getByText("Packages and other measures").first().click();
+  for (const name of ["Remove extra amount 1", "Remove other unit 1"])
+    await line.getByRole("button", { name }).click();
+  await line.getByRole("button", { name: "Remove choice 2" }).click();
+  await line.getByRole("button", { name: "Remove this food" }).last().click();
+  await save(page);
+  const [after] = (await read(page, before)).document.ingredients;
+  expect(after.interpretation!.requirements).toHaveLength(1);
+  expect(after.interpretation!.requirements[0].choices).toHaveLength(1);
+  expect(first(after).equivalents ?? []).toEqual([]);
+  expect(first(after).notes).toBe("The good ones");
+});
+
 test("a line that nobody can be sure about says so", async ({ page }) => {
   await register(page, { chef: true });
   const before = await byHand(page, [["1 egg"], ["200 g flour", BREAD]]);
