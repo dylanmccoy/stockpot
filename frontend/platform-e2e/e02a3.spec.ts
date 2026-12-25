@@ -206,7 +206,7 @@ const hiddenControls = [
   "Open cooking plan",
   "History and lifecycle",
   "Edit recipe",
-  "Convert to engineering",
+  "More actions",
 ];
 const diagram = (page: Page) => page.getByRole("tab", { name: "Diagram" });
 const noOverflow = (page: Page) =>

@@ -6,6 +6,7 @@ import {
 } from "@playwright/test";
 import { test, openLibrary } from "./fixtures";
 import { pressEnter } from "./keyboard";
+import { fromMenu } from "./loaded";
 
 const STEPS = [
   "Melt 60 g butter.",
@@ -32,9 +33,7 @@ async function reopen(page: Page, title: string) {
   await page.reload();
   await openLibrary(page, pressEnter);
   await pressEnter(page.getByRole("button", { name: title }));
-  await pressEnter(
-    page.getByRole("button", { name: "Convert to engineering" }),
-  );
+  await fromMenu(page, "Convert to engineering", pressEnter);
 }
 
 const fits = (page: Page) =>
@@ -50,9 +49,7 @@ test("a cook requests a local conversion, keeps a correction and approves", asyn
   signedInPage: page,
 }, testInfo) => {
   await saveRecipe(page, "Local butter sauce", STEPS);
-  await pressEnter(
-    page.getByRole("button", { name: "Convert to engineering" }),
-  );
+  await fromMenu(page, "Convert to engineering", pressEnter);
   await pressEnter(
     page.getByRole("button", { name: "Start conversion draft" }),
   );
@@ -163,9 +160,7 @@ for (const input of ["keyboard", "touch"] as const) {
         ...STEPS.slice(0, 2),
         "Rest the sauce 5 minutes. HOLD ONCE",
       ]);
-      await pressEnter(
-        page.getByRole("button", { name: "Convert to engineering" }),
-      );
+      await fromMenu(page, "Convert to engineering", pressEnter);
       await pressEnter(
         page.getByRole("button", { name: "Start conversion draft" }),
       );

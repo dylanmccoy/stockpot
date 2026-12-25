@@ -357,8 +357,6 @@ function Page({
             onImage={onImage}
             onHistory={onHistory}
             onEdit={edit}
-            onConvert={() => onConvert(false)}
-            onInterchange={onInterchange}
             onLibrary={onLibrary}
           />
         </div>

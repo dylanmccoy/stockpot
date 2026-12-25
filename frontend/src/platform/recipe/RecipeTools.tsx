@@ -1,7 +1,6 @@
 import type { ReactNode } from "react";
 import type { Recipe } from "../api";
 import { ImageOrigin } from "../images/ImageOrigin";
-import type { InterchangeFormat } from "../InterchangePanel";
 import { MeasurementPanel } from "../MeasurementPanel";
 import { useMode } from "../mode";
 import { Button } from "../parts/Button";
@@ -47,8 +46,6 @@ export function RecipeTools({
   onImage,
   onHistory,
   onEdit,
-  onConvert,
-  onInterchange,
   onLibrary,
 }: {
   recipe: Recipe;
@@ -70,8 +67,6 @@ export function RecipeTools({
   onImage: (imageId: string) => void;
   onHistory: () => void;
   onEdit: () => void;
-  onConvert: () => void;
-  onInterchange: (mode: "edit" | "export", format: InterchangeFormat) => void;
   onLibrary: () => void;
 }) {
   const { dev } = useMode();
@@ -180,37 +175,12 @@ export function RecipeTools({
       {dev && (
         <div data-old className="min-w-0">
           <p>Revision {recipe.number}</p>
-          <button type="button" disabled={archived} onClick={onConvert}>
-            Convert to engineering
-          </button>
           <button type="button" onClick={onHistory}>
             History and lifecycle
           </button>
           <button type="button" disabled={archived} onClick={onEdit}>
             <span aria-hidden="true">✎ </span>Edit recipe
           </button>
-          <details>
-            <summary>⋯ More recipe actions</summary>
-            <button
-              type="button"
-              disabled={archived}
-              onClick={() => onInterchange("edit", "yaml")}
-            >
-              Edit YAML / JSON
-            </button>
-            <button
-              type="button"
-              onClick={() => onInterchange("export", "yaml")}
-            >
-              Export YAML
-            </button>
-            <button
-              type="button"
-              onClick={() => onInterchange("export", "json")}
-            >
-              Export JSON
-            </button>
-          </details>
           <button type="button" onClick={onLibrary}>
             Library
           </button>

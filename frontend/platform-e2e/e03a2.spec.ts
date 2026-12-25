@@ -3,9 +3,9 @@ import { readFile } from "node:fs/promises";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { apiUrl } from "./api-url";
 import { pressEnter } from "./keyboard";
-import { onEachDevice, openLibrary, devMode, signOut } from "./fixtures";
+import { onEachDevice, openLibrary, devMode, signOut, tap } from "./fixtures";
 import { saveImport } from "./imports";
-import { recipeLoaded } from "./loaded";
+import { fromMenu, recipeLoaded } from "./loaded";
 
 // Run with PLATFORM_TEST_PROVIDER=off to prove these journeys need no provider or worker.
 
@@ -199,7 +199,7 @@ test("prompt to recipe: paste, review, export, answer and approve", async ({
   await saveImport(page);
   await openLibrary(page);
   await page.getByRole("button", { name: "Pasted butter" }).click();
-  await page.getByRole("button", { name: "Convert to engineering" }).click();
+  await fromMenu(page, "Convert to engineering");
 
   const panel = page.getByRole("region", { name: "Prompt exchange" });
   await expect(panel).toContainText("Destination: manual");
@@ -254,7 +254,7 @@ test("prompt to recipe: paste, review, export, answer and approve", async ({
     "Check this response before opening a draft from it.",
   );
   await openRecipe(page, "Pasted butter");
-  await page.getByRole("button", { name: "Convert to engineering" }).click();
+  await fromMenu(page, "Convert to engineering");
   await expect(pasted).toHaveValue(/"complete":"maybe"/);
 
   await panel.getByLabel("Or upload a response file").setInputFiles({
@@ -278,7 +278,7 @@ test("prompt to recipe: paste, review, export, answer and approve", async ({
   await expect(page.getByText("Revision 2")).toBeVisible();
 
   await openRecipe(page, "Pasted butter");
-  await page.getByRole("button", { name: "Convert to engineering" }).click();
+  await fromMenu(page, "Convert to engineering");
   await page
     .getByRole("button", {
       name: /Revision 1 · approved · from a pasted response/,
@@ -296,7 +296,7 @@ test("an exported prompt is discarded, then its recipe is removed", async ({
   await register(page);
   await seed(page, "Unanswered butter");
   await openRecipe(page, "Unanswered butter");
-  await page.getByRole("button", { name: "Convert to engineering" }).click();
+  await fromMenu(page, "Convert to engineering");
   const panel = page.getByRole("region", { name: "Prompt exchange" });
   const discard = panel.getByRole("button", {
     name: "Discard this exported prompt",
@@ -330,9 +330,11 @@ test("an exported prompt is discarded, then its recipe is removed", async ({
     await page.getByRole("button", { name: "History and lifecycle" }).click();
     await page.getByRole("button", { name: "Archive recipe" }).click();
     await page.getByRole("button", { name: "Confirm archive" }).click();
+    await page.getByRole("button", { name: "More actions" }).click();
     await expect(
-      page.getByRole("button", { name: "Convert to engineering" }),
+      page.getByRole("menuitem", { name: "Convert to engineering" }),
     ).toBeDisabled();
+    await page.keyboard.press("Escape");
     await page.getByRole("button", { name: "History and lifecycle" }).click();
     await page
       .getByRole("button", { name: "Preview permanent removal" })
@@ -343,7 +345,7 @@ test("an exported prompt is discarded, then its recipe is removed", async ({
     page.getByText("Unfinished prompt exchanges block removal (1)."),
   ).toContainText("Unarchive the recipe");
   await page.getByRole("button", { name: "Unarchive recipe" }).click();
-  await page.getByRole("button", { name: "Convert to engineering" }).click();
+  await fromMenu(page, "Convert to engineering");
   await pressEnter(discard);
   await expect(panel.getByRole("status")).toHaveText(
     "Exported prompt discarded.",
@@ -372,7 +374,7 @@ test("two devices share the saved response and keep unsaved corrections", async 
   const username = await register(page);
   const recipe = await seed(page, "Shared butter");
   await openRecipe(page, "Shared butter");
-  await page.getByRole("button", { name: "Convert to engineering" }).click();
+  await fromMenu(page, "Convert to engineering");
   await page
     .getByLabel("Instructions for the tool (optional)")
     .fill("Private device note");
@@ -391,7 +393,7 @@ test("two devices share the saved response and keep unsaved corrections", async 
   const other = await context.newPage();
   await signIn(other, username);
   await pressEnter(other.getByRole("link", { name: "Shared butter" }));
-  await other.getByRole("button", { name: "Convert to engineering" }).click();
+  await fromMenu(other, "Convert to engineering");
   await expect(other.getByLabel("Pasted response")).toHaveValue(
     /"engineering"/,
   );
@@ -404,7 +406,7 @@ test("two devices share the saved response and keep unsaved corrections", async 
     page.getByRole("region", { name: "Prompt exchange" }).getByRole("alert"),
   ).toBeVisible();
   await openRecipe(page, "Shared butter");
-  await page.getByRole("button", { name: "Convert to engineering" }).click();
+  await fromMenu(page, "Convert to engineering");
   await page
     .getByLabel("label", { exact: true })
     .first()
@@ -421,7 +423,7 @@ test("two devices share the saved response and keep unsaved corrections", async 
     page.getByRole("group", { name: "Draft changed elsewhere" }),
   ).toBeVisible();
   await openRecipe(page, "Shared butter");
-  await page.getByRole("button", { name: "Convert to engineering" }).click();
+  await fromMenu(page, "Convert to engineering");
   await expect(page.getByLabel("label", { exact: true }).first()).toHaveValue(
     "Melt on the first device",
   );
@@ -454,7 +456,7 @@ test("relink warnings name both uses before approval and after reload", async ({
     content,
   });
   await openRecipe(page, "Linked pie");
-  await page.getByRole("button", { name: "Convert to engineering" }).click();
+  await fromMenu(page, "Convert to engineering");
   await page.getByRole("button", { name: "Preview prompt" }).click();
   await page
     .getByLabel("I read the free text and it holds nothing private")
@@ -473,7 +475,7 @@ test("relink warnings name both uses before approval and after reload", async ({
   await page.getByRole("button", { name: "Open draft" }).click();
   await expect(warnings).toContainText("Sauce needs relinking.");
   await openRecipe(page, "Linked pie");
-  await page.getByRole("button", { name: "Convert to engineering" }).click();
+  await fromMenu(page, "Convert to engineering");
   await expect(warnings).toContainText("Sauce needs relinking.");
   await expect(warnings).toContainText("Dough needs relinking.");
 });
@@ -483,7 +485,7 @@ async function openDraft(page: Page) {
   await register(page);
   const recipe = await seed(page, "Stale butter");
   await openRecipe(page, "Stale butter");
-  await page.getByRole("button", { name: "Convert to engineering" }).click();
+  await fromMenu(page, "Convert to engineering");
   const panel = page.getByRole("region", { name: "Prompt exchange" });
   await panel.getByRole("button", { name: "Preview prompt" }).click();
   await panel
@@ -538,7 +540,9 @@ for (const input of ["keyboard", "touch"] as const) {
       await register(page);
       const recipe = await seed(page, "Stale butter");
       await openRecipe(page, "Stale butter");
-      await press(page.getByRole("button", { name: "Convert to engineering" }));
+      // Tab leaves a menu, so the item is not reached with it.
+      const item = input === "touch" ? tap : pressEnter;
+      await fromMenu(page, "Convert to engineering", item);
 
       const panel = page.getByRole("region", { name: "Prompt exchange" });
       await press(panel.getByRole("button", { name: "Preview prompt" }));

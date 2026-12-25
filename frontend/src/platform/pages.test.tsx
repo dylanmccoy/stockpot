@@ -227,10 +227,7 @@ test("a recipe saved after going back to it shows the saved one", async () => {
 });
 
 /** Leaves the editor of a recipe while it saves, for another page of that recipe. */
-async function leaveWhileSaving(
-  button: string,
-  routes: Record<string, unknown>,
-) {
+async function leaveWhileSaving(item: string, routes: Record<string, unknown>) {
   const save = held();
   const { user, calls } = visit("/recipes/soup", {
     "GET /recipes/soup": inTurn(soup, recipe("soup", "Soup verde", 2)),
@@ -241,7 +238,8 @@ async function leaveWhileSaving(
   await user.type(await screen.findByLabelText("Title"), " verde");
   await press("Save recipe");
   await move(() => window.history.back());
-  await user.click(await screen.findByRole("button", { name: button }));
+  await user.click(await screen.findByRole("button", { name: "More actions" }));
+  await user.click(await screen.findByRole("menuitem", { name: item }));
   const finish = async () => {
     await save.answer(recipe("soup", "Soup verde", 2));
     await waitFor(() =>

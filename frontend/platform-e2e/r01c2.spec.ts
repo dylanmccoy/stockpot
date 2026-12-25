@@ -23,7 +23,7 @@ import {
   openCooks,
 } from "./fixtures";
 import { saveImport } from "./imports";
-import { recipeLoaded } from "./loaded";
+import { fromMenu, recipeLoaded } from "./loaded";
 
 // Release journeys that cross features: a nested meal, one dinner's times, a guided cook
 // and recovery on one recipe. Each feature's own journeys are in its own file.
@@ -404,7 +404,7 @@ async function lasagna(page: Page) {
 
 const links = (page: Page) =>
   page.getByRole("region", { name: "Outputs and linked recipes" });
-const convert = (page: Page) => button(page, "Convert to engineering").tap();
+const convert = (page: Page) => fromMenu(page, "Convert to engineering", tap);
 
 /** Gives the exported recipe back with a longer rest, as an outside tool would. */
 async function answer(
@@ -491,14 +491,12 @@ const editedElsewhere = async (page: Page, other: Page) => {
 const relabelledFile = async (page: Page) => {
   await lasagna(page);
   await openRecipe(page, "Lasagna");
-  await page.getByText("⋯ More recipe actions").tap();
-  await button(page, "Export YAML").tap();
+  await fromMenu(page, "Export YAML", tap);
   const relabelled = relabel(
     await page.getByLabel("Exported YAML").inputValue(),
   );
   await button(page, "Close").tap();
-  await page.getByText("⋯ More recipe actions").tap();
-  await button(page, "Edit YAML / JSON").tap();
+  await fromMenu(page, "Edit YAML / JSON", tap);
   await page.getByLabel("Recipe YAML document").fill(relabelled);
   await button(page, "Validate preview").tap();
   await button(page, "Approve save").tap();
