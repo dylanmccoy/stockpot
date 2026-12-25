@@ -274,7 +274,7 @@ export function MealEditor({
     // The control that opened or closed kitchen view is gone, so the focus goes to the other.
     if (wasKitchen.current !== kitchen)
       (kitchen
-        ? document.querySelector<HTMLElement>(".kitchen-bar button")
+        ? document.querySelector<HTMLElement>("[data-kitchen-bar] button")
         : kitchenButton.current
       )?.focus();
     wasKitchen.current = kitchen;
