@@ -817,13 +817,6 @@ test("states are told in words", async ({ page }) => {
   await call(page, "POST", `/cook-sessions/${id}/timers/${beans}/pause`, {
     version: 1,
   });
-  await call(page, "POST", `/cook-sessions/${id}/move`, {
-    version: (await now()).version,
-    step: {
-      scope_id: (await now()).parts[0].scope_id,
-      step_id: made.document.steps[3].id,
-    },
-  });
   await open(page, made);
   await expect(bar(page)).toContainText(/Beans \d+:\d\d · paused/);
   await expect(bar(page)).toContainText("Rice is done");
