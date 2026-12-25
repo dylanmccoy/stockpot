@@ -11,7 +11,6 @@ import json
 from pathlib import Path
 import sqlite3
 from threading import Event
-import time
 
 import pytest
 from sqlalchemy import text
@@ -135,7 +134,6 @@ class Bench:
 
 @pytest.fixture
 def bench(tmp_path, queue, clock):
-    clock.value = time.time()  # Routes queue work with the real time.
     with fixtures.installation(tmp_path / "platform.sqlite", inference=Provider(queue.url)) as platform:
         yield Bench(platform, queue, clock)
 
@@ -403,7 +401,6 @@ def test_concurrent_requests(bench):
 
 
 def test_restart_and_restore(tmp_path, queue, clock):
-    clock.value = time.time()
     path = tmp_path / "platform.sqlite"
     with fixtures.installation(path, inference=Provider(queue.url)) as platform:
         bench = Bench(platform, queue, clock)
@@ -1168,7 +1165,6 @@ def test_needs_attention_explains_itself(bench):
 @pytest.mark.parametrize("provider,reason", [
     (None, "Local AI is not configured"), ("disabled", "Local AI checks are turned off")])
 def test_no_provider_sends_nothing(tmp_path, queue, clock, provider, reason):
-    clock.value = time.time()
     configured = Provider(queue.url, verification="disabled") if provider else None
     with fixtures.installation(tmp_path / "off.sqlite", inference=configured) as platform:
         bench = Bench(platform, queue, clock)
@@ -1184,7 +1180,6 @@ def test_no_provider_sends_nothing(tmp_path, queue, clock, provider, reason):
 
 
 def test_manual_approval_without_a_queue(tmp_path, queue, clock):
-    clock.value = time.time()
     with fixtures.installation(tmp_path / "down.sqlite",
                                inference=Provider("http://127.0.0.1:1", timeout=0.2)) as platform:
         bench = Bench(platform, queue, clock)

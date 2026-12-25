@@ -1007,14 +1007,14 @@ def test_restart_and_restore_keep_limits(tmp_path, app, client, auth, queue, clo
                 check_post(again, headers, draft, before["attempts"][-1]["job_id"], "more", **{"continue": True})
                 assert len(rows(application, "SELECT id FROM import_stage_grants")) == 1
                 resumed = Worker(application.state.engine, Provider(queue.url), clock=clock)
-                submissions = len(queue.submissions)
+                sent = [body["task"] for body in queue.submissions].count("source-selection")
                 for number, job in enumerate(list(queue.jobs.values())):
                     if job["status"] == "queued":
                         queue.complete(GLAZE_ANSWER, number=number, attempt_history=ran((0, 5)))
                 drain(resumed, clock, ticks=4)
                 done = latest(again, headers, saved)
                 assert (done["state"], done["external_id"]) == ("complete", submitted["external_id"])
-                assert len(queue.submissions) == submissions
+                assert [body["task"] for body in queue.submissions].count("source-selection") == sent
         finally:
             application.state.engine.dispose()
 

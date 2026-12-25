@@ -7,7 +7,6 @@ from contextlib import contextmanager
 import copy
 import json
 from pathlib import Path
-import time
 from types import SimpleNamespace
 
 import pytest
@@ -119,7 +118,6 @@ def household(tmp_path, queue, clock, name="platform.sqlite", **provider):
 
 @pytest.fixture
 def bench(tmp_path, queue, clock):
-    clock.value = time.time()  # Routes queue work with the real time.
     with household(tmp_path, queue, clock) as found:
         yield found
 
@@ -213,7 +211,6 @@ def test_each_way_to_save_an_import_makes_one(bench, way):
 @pytest.fixture
 def linked(tmp_path, queue, clock, monkeypatch):
     """An installation with a model that reads links only when the test says so."""
-    clock.value = time.time()
     pages = b04.Pages()
     pages.pages[b04.READ] = page()
     monkeypatch.setattr("platform_app.import_routes.fetch_public", pages.fetch)
@@ -328,7 +325,6 @@ def test_recipes_that_get_no_suggestion(bench):
 
 @pytest.mark.parametrize("provider", [None, {"verification": "disabled"}])
 def test_without_local_ai_nothing_is_made(tmp_path, queue, clock, provider):
-    clock.value = time.time()
     path = tmp_path / "platform.sqlite"
     off = provider and Provider(queue.url, **provider)
     with fixtures.installation(path, inference=off) as platform:
@@ -367,7 +363,6 @@ def test_a_link_saved_without_a_queue(tmp_path, clock, monkeypatch):
 
 
 def test_uncertain_verification_makes_suggestions(tmp_path, queue, clock):
-    clock.value = time.time()
     for verification in ("always", "uncertain"):
         with household(tmp_path, queue, clock, name=verification, verification=verification) as bench:
             recipe = bench.imported()
@@ -408,7 +403,6 @@ def test_what_does_not_hold_a_suggestion_back(linked):
 
 
 def test_an_import_check_goes_first(tmp_path, queue, clock):
-    clock.value = time.time()
     with household(tmp_path, queue, clock, verification="always") as bench:
         recipe, bob = bench.imported(), bench.platform.register("bob")
         b03b.opened(bob, page("Another sauce"), "bob")  # Another household's check counts too.
@@ -435,7 +429,7 @@ def test_a_request_during_the_choice(bench):
 
 def test_a_request_at_the_same_moment_as_the_choice(bench):
     recipe, own = bench.imported(), bench.open()
-    bench.clock.value = time.time() + 1  # Setup can take longer than a second, and the work is due at the real time.
+    bench.clock.advance(1)
     race_writes(bench.engine, bench.worker().tick, lambda: bench.ask(own))
     bench.clock.advance(1)
     bench.worker().tick()
@@ -447,7 +441,7 @@ def test_a_request_at_the_same_moment_as_the_choice(bench):
 def test_two_workers_send_one(bench):
     for number in range(3):
         bench.imported(f"Sauce {number}")
-    bench.clock.value = time.time() + 1  # Setup can take longer than a second, and the work is due at the real time.
+    bench.clock.advance(1)
     race_writes(bench.engine, bench.worker().tick, bench.worker().tick)
     bench.clock.advance(1)
     with ThreadPoolExecutor(2) as pool:
@@ -457,7 +451,6 @@ def test_two_workers_send_one(bench):
 
 
 def test_fifty_imports_wait_behind_each_other(tmp_path, queue, clock):
-    clock.value = time.time()
     queue.on_submit = lambda job: job["body"]["task"] == "graph-conversion" or job.update(status="failed", error="Broken")
     with household(tmp_path, queue, clock, verification="always") as bench:
         for number in range(50):
@@ -524,7 +517,7 @@ def test_an_unreachable_queue_gets_it_later(bench):
 def test_a_worker_killed_after_the_claim(bench):
     first, second = bench.imported(), bench.imported("Second sauce")
     with write_transaction(bench.engine) as connection:
-        claimed = owned_jobs.claim(connection, now=time.time() + 1, registered={("conversion", "graph-conversion")})
+        claimed = owned_jobs.claim(connection, now=bench.clock() + 1, registered={("conversion", "graph-conversion")})
     assert claimed["owner_id"] == bench.draft(first)["id"]
     bench.clock.advance(60)
     bench.worker().tick()
@@ -1115,7 +1108,6 @@ def test_an_edit_during_the_request_stays(bench):
 
 
 def test_a_suggestion_survives_a_restart_and_a_restore(tmp_path, queue, clock):
-    clock.value = time.time()
     with household(tmp_path, queue, clock) as bench:
         recipe, second = bench.imported(), bench.imported("Second sauce")
         bench.submit()

@@ -1202,14 +1202,13 @@ def _(k):
 
 def answered(k, answer, done):
     """Let a worker give this answer to every request until `done()`."""
-    clock = fixtures.Clock()
-    clock.value = time.time()
+    ahead = fixtures.Clock()
     with closing(FakeQueue()) as queue:
-        worker = Worker(k.client.app.state.engine, Provider(queue.url, images=True), clock=clock)
+        worker = Worker(k.client.app.state.engine, Provider(queue.url, images=True), clock=lambda: time.time() + ahead())
         for _ in range(40):
             if done():
                 return
-            clock.advance(120)
+            ahead.advance(120)
             worker.tick()
             for number, job in enumerate(queue.jobs.values()):
                 if job["status"] == "queued":

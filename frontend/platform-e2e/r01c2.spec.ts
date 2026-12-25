@@ -300,7 +300,7 @@ const guidedCook = async (page: Page, other: Page) => {
     await expect(amount).toBeVisible();
     await expect(checked).toBeChecked();
     await expect(button(page, "Pause Simmer")).toBeVisible();
-    expect(await running.innerText()).toBe(task);
+    await expect.poll(() => running.innerText()).toBe(task);
     expect(await progress()).toEqual(before);
     await fits(page);
   };

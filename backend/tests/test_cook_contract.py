@@ -927,6 +927,7 @@ def _seed_cook_fixture(client: TestClient) -> int:
     return rid
 
 
+@pytest.mark.alone
 def test_begin_immediate_serializes_two_cook_writers(tmp_path) -> None:
     """The update-losing interleave is unconstructable.
 

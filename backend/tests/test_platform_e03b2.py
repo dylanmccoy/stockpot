@@ -10,7 +10,6 @@ import hashlib
 import io
 import json
 from pathlib import Path
-import time
 
 from PIL import Image
 import pytest
@@ -136,7 +135,6 @@ class Bench:
 
 @pytest.fixture
 def bench(tmp_path, queue, clock):
-    clock.value = time.time()  # Routes queue work with the real time.
     with fixtures.installation(tmp_path / "platform.sqlite", Provider(queue.url, images=True)) as platform:
         yield Bench(platform, queue, clock)
 
@@ -503,6 +501,8 @@ def test_approval_races(bench):
     assert bench.view(sent)["recognition"]["cancelling"] is True
     recipe = bench.alice.get("/api/recipes/" + saved["recipe_id"]).json()
     bench.answer(page())
+    for _ in bench.queue.submissions:  # A tick handles one job, and the diagram's may come first.
+        bench.tick()
     view = bench.view(sent)
     assert (view["recognition"]["state"], view["recognition"]["reading"]) == ("cancelled", None)
     assert bench.text(sent) == (2, TYPED)
@@ -993,7 +993,6 @@ def test_failed_write_rolls_back(bench):
 
 
 def test_restart_and_restore(tmp_path, queue, clock):
-    clock.value = time.time()
     path, provider = tmp_path / "platform.sqlite", Provider(queue.url, images=True)
     with fixtures.installation(path, provider) as platform:
         bench = Bench(platform, queue, clock)
