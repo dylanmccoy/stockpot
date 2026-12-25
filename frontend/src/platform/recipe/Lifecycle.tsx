@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { Recipe } from "../api";
+import type { Recipe, Reply } from "../api";
 import { Button } from "../parts/Button";
 import { Close, Dialog } from "../parts/Dialog";
 import { Input } from "../parts/Field";
@@ -16,11 +16,7 @@ type Question = {
   onReload: () => void;
   returnTo: () => HTMLElement | null;
 };
-type Dependencies = {
-  dependent_recipes?: Array<{ title: string }>;
-  dependent_meals?: Array<{ name: string }>;
-  dependent_prompt_exchanges: unknown[];
-};
+type Dependencies = Reply<"RecipeDependencies">;
 
 const archivePath = (recipe: Recipe, action: string) =>
   `/recipes/${encodeURIComponent(recipe.id)}/${action}`;

@@ -1,4 +1,4 @@
-import type { Recipe } from "../api";
+import type { Recipe, Reply } from "../api";
 import type {
   MealSelection,
   PlannedLine,
@@ -50,6 +50,28 @@ export type CookPlanView = {
     choices: Array<{ id: string; food?: string }>;
   }>;
 };
+
+/** The server's plan. Its batches and uses keep the types of the old panels, which read more of them. */
+export const planOf = ({
+  batches,
+  uses,
+  component_choices,
+  ...plan
+}: Reply<"CookingPlan">): CookPlanView => ({
+  ...plan,
+  batches: batches as unknown as PlanBatch[],
+  uses: uses as unknown as PlanUse[],
+  component_choices: component_choices as unknown as ComponentChoice[],
+});
+/** What a preview works out, or null while a dish needs an answer. */
+export const totalsOf = (reply: Reply<"MealPreview"> | null): Totals | null =>
+  reply?.plan
+    ? {
+        ...(reply.plan as unknown as Totals),
+        required: reply.plan.required,
+        optional: reply.plan.optional,
+      }
+    : null;
 
 /** The one dish of a preview. */
 export const DISH = "temp:recipe";

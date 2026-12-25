@@ -1,9 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Recipe, Reply, StepDetails } from "../api";
-import type { MealPreview, Totals } from "../mealApi";
+import type { Totals } from "../mealApi";
 import type { CookPlanView } from "./planView";
 import { errorText, usePanelRequest } from "../usePanelRequest";
-import { inOwnWords, linksAsWritten, previewBody } from "./planView";
+import {
+  inOwnWords,
+  linksAsWritten,
+  planOf,
+  previewBody,
+  totalsOf,
+} from "./planView";
 import { sameScale } from "./servings";
 
 export type Summary = Reply<"ScaledSummary">;
@@ -93,10 +99,10 @@ export function useAmounts({
     let current = true;
     const answer = (plan: CookPlanView | null) =>
       current && setSaved({ of: revision, plan });
-    read<CookPlanView>(
+    read<Reply<"CookingPlan">>(
       "/recipes/" + encodeURIComponent(recipe.id) + "/cooking-plan",
     ).then(
-      (plan) => plan && answer(plan),
+      (plan) => plan && answer(planOf(plan)),
       () => answer(null),
     );
     return () => {
@@ -154,13 +160,13 @@ export function useAmounts({
     const complete = sameScale(scale, "1") && !!recipe.step_details;
     const preview = async () => {
       const body = previewBody(recipe, cook, scale);
-      const answer = await read<MealPreview>("/meals/preview", body);
-      if (cook || !answer?.plan) return answer;
-      const again = linksAsWritten(body, answer.plan);
-      const own = again
-        ? await read<MealPreview>("/meals/preview", again)
-        : answer;
-      return own?.plan ? { ...own, plan: inOwnWords(own.plan) } : own;
+      const ask = async (about: typeof body) =>
+        totalsOf(await read<Reply<"MealPreview">>("/meals/preview", about));
+      const answer = await ask(body);
+      if (cook || !answer) return answer;
+      const again = linksAsWritten(body, answer);
+      const own = again ? await ask(again) : answer;
+      return own && inOwnWords(own);
     };
     void Promise.allSettled([
       complete ? recipe : read<Recipe>("/recipes/" + id + at),
@@ -174,7 +180,7 @@ export function useAmounts({
         answer.status === "rejected" ? errorText(answer.reason) : "";
       const got = value(details);
       const lacks = value(summary);
-      const dish = value(previewed)?.plan?.dishes[0] ?? null;
+      const dish = value(previewed)?.dishes[0] ?? null;
       const stale = [got, lacks].some(
         (each) => !!each && each.revision_id !== recipe.revision_id,
       );
@@ -195,9 +201,9 @@ export function useAmounts({
         summary: lacks,
         summaryError: why(summary),
         plan: planned ? cook : (dish as CookPlanView | null),
-        linked: links ? (value(previewed)?.plan ?? null) : null,
+        linked: links ? value(previewed) : null,
         linkedError:
-          !links || value(previewed)?.plan
+          !links || value(previewed)
             ? ""
             : why(previewed)
               ? "The linked recipes could not be worked out. " + why(previewed)

@@ -3724,7 +3724,7 @@ export interface components {
              */
             earlier_amount: string | null;
             /** Earlier Unit */
-            earlier_unit: string | null;
+            earlier_unit?: string | null;
             food: components["schemas"]["ListedFood"] | null;
             /** Food Edited */
             food_edited: boolean;
@@ -4375,6 +4375,22 @@ export interface components {
         Deletion: {
             /** Operation Id */
             operation_id: string;
+        };
+        /** DependentMeal */
+        DependentMeal: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+        };
+        /** DependentRecipe */
+        DependentRecipe: {
+            /** Current */
+            current: boolean;
+            /** Id */
+            id: string;
+            /** Title */
+            title: string;
         };
         /** DiagramLayoutWrite */
         DiagramLayoutWrite: {
@@ -5499,11 +5515,11 @@ export interface components {
             /** Custom Factor */
             custom_factor?: string | null;
             /** Fraction */
-            fraction?: string | null;
+            fraction?: string;
             /** Omitted */
             omitted: boolean;
             /** Quantity */
-            quantity?: string | null;
+            quantity?: string;
             /** Remainder */
             remainder: boolean;
             /** Resolved Quantity */
@@ -5872,14 +5888,20 @@ export interface components {
             needs: {
                 [key: string]: unknown;
             }[];
-            /** Optional */
-            optional: string;
+            /**
+             * Optional
+             * @enum {string}
+             */
+            optional: "ready" | "short" | "uncertain";
             /** Prepared Stock */
             prepared_stock: {
                 [key: string]: unknown;
             }[];
-            /** Required */
-            required: string;
+            /**
+             * Required
+             * @enum {string}
+             */
+            required: "ready" | "short" | "uncertain";
             /** Rows */
             rows: {
                 [key: string]: unknown;
@@ -5993,6 +6015,58 @@ export interface components {
                 [key: string]: components["schemas"]["platform_app__plan_lines__Selection"];
             };
         };
+        /**
+         * RecipeDependencies
+         * @description What still uses a recipe. It only documents, as in measurement_evidence.py. What nothing uses is left out.
+         */
+        RecipeDependencies: {
+            /** Abandoned Cook Session Count */
+            abandoned_cook_session_count?: number;
+            /** Challenge Candidate Count */
+            challenge_candidate_count?: number;
+            /** Challenge Review Count */
+            challenge_review_count?: number;
+            /** Dependent Cook Record Count */
+            dependent_cook_record_count?: number;
+            /** Dependent Cook Review Count */
+            dependent_cook_review_count?: number;
+            /** Dependent Cook Session Count */
+            dependent_cook_session_count?: number;
+            /** Dependent Cooking Plan Count */
+            dependent_cooking_plan_count?: number;
+            /** Dependent Engineering Conversion Count */
+            dependent_engineering_conversion_count?: number;
+            /** Dependent Grocery List Count */
+            dependent_grocery_list_count?: number;
+            /** Dependent Meals */
+            dependent_meals?: components["schemas"]["DependentMeal"][];
+            /** Dependent Prompt Exchanges */
+            dependent_prompt_exchanges: components["schemas"]["UnfinishedExchange"][];
+            /** Dependent Recipes */
+            dependent_recipes?: components["schemas"]["DependentRecipe"][];
+            /** Finished Prompt Exchange Count */
+            finished_prompt_exchange_count?: number;
+            /** Food Proposal Count */
+            food_proposal_count?: number;
+            /** Head */
+            head: string;
+            /** Picture */
+            picture?: {
+                [key: string]: unknown;
+            };
+            /** Planned Meal Count */
+            planned_meal_count?: number;
+            /** Preserved Image Count */
+            preserved_image_count?: string[];
+            /** Preserved Imports */
+            preserved_imports: string[];
+            /** Recipe Id */
+            recipe_id: string;
+            /** Shopping Item Count */
+            shopping_item_count?: number;
+            /** Variants */
+            variants: string[];
+        };
         /** RecipeList */
         RecipeList: {
             /** Recipes */
@@ -6030,6 +6104,25 @@ export interface components {
             photo: components["schemas"]["RecipePhoto"] | null;
             /** Updated At */
             updated_at: string | null;
+            /** Version */
+            version: number;
+        };
+        /** RecipeView */
+        RecipeView: {
+            /**
+             * Effective
+             * @enum {string}
+             */
+            effective?: "traditional" | "engineering";
+            /**
+             * Format
+             * @enum {string}
+             */
+            format: "traditional" | "engineering";
+            /** Recipe Id */
+            recipe_id?: string;
+            /** Recipe Override */
+            recipe_override?: ("traditional" | "engineering") | null;
             /** Version */
             version: number;
         };
@@ -6719,6 +6812,13 @@ export interface components {
             removed_recipe_id: string;
             /** Source Deleted */
             source_deleted: boolean;
+        };
+        /** UnfinishedExchange */
+        UnfinishedExchange: {
+            /** Id */
+            id: string;
+            /** State */
+            state: string;
         };
         /** UnsureLine */
         UnsureLine: {
@@ -14138,7 +14238,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["RecipeView"];
                 };
             };
             /** @description Validation Error */
@@ -14173,7 +14273,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["RecipeView"];
                 };
             };
             /** @description Validation Error */
@@ -15016,7 +15116,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["RecipeDependencies"];
                 };
             };
             /** @description Validation Error */

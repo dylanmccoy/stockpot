@@ -1,14 +1,9 @@
 import { useEffect, useRef, useState } from "react";
+import type { Reply } from "../api";
 import type { RecipeFormatName as Format } from "../RecipeProse";
 import { usePanelRequest, whyRefused } from "../usePanelRequest";
 
-type ViewPreference = {
-  version: number;
-  format: Format;
-  recipe_id?: string;
-  recipe_override?: Format | null;
-  effective?: Format;
-};
+type ViewPreference = Reply<"RecipeView">;
 type PendingWrite = { operation_id: string; body: Record<string, unknown> };
 
 /** The two ways to read a recipe, as its tabs name them. */

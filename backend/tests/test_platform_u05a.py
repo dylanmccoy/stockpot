@@ -64,6 +64,7 @@ def test_an_invalid_scale_is_still_refused(platform, scale):
     assert summary(alice, made) == before
 
 
+VIEW = "/api/preferences/recipe-view"
 ADD, UNDO = "/api/shopping-list/recipes", "/api/shopping-list/recipes/undo"
 VARIED = ("1 1/2 cups (180 g) flour", "1 (14 oz) can beans", "2-3 eggs", "salt, to taste", "1 cup plus 2 tbsp milk", "2 glugs oil", BROTH)
 
@@ -95,7 +96,11 @@ def test_replies_of_the_page_fit_their_models(platform):
             fits("GET", "/api/recipe-summaries" + own, "/api/recipe-summaries/{recipe_id}", params={"scale": scale})
             fits("POST", "/api/meals/preview", "/api/meals/preview", json={"dishes": [dish_of(made, id="d", factor=scale)]})
         fits("GET", f"/api/recipes{own}/cooking-plan", "/api/recipes/{recipe_id}/cooking-plan")
-    assert replies[-2]["plan"] is None  # An archived recipe has no preview.
+        fits("GET", f"/api/recipes{own}/dependencies", "/api/recipes/{recipe_id}/dependencies")
+        fits("GET", VIEW, VIEW, params={"recipe_id": made["id"]})
+    fits("GET", VIEW, VIEW)
+    fits("PATCH", VIEW, VIEW, json={"operation_id": "view", "version": 0, "recipe_id": plain["id"], "recipe_format": "engineering"})
+    assert replies[-6]["plan"] is None  # An archived recipe has no preview.
     assert {reply["last_note"] for reply in replies if "last_note" in reply} == {None, "More salt"}
     for key, scale in (("one", "1"), ("two", "1"), ("three", "2")):
         fits("POST", ADD, ADD, json={"operation_id": key, "recipes": [{"recipe_id": plain["id"], "scale": scale}]})

@@ -110,7 +110,7 @@ def install(app, authenticate, engine):
             b = lifecycle.revision(connection, recipe_id, after)
             return {"changes": lifecycle.compare(a["document"], b["document"])}
 
-    @app.get("/api/recipes/{recipe_id}/dependencies")
+    @app.get("/api/recipes/{recipe_id}/dependencies", responses={200: {"model": lifecycle.RecipeDependencies}})
     def recipe_dependencies(recipe_id: str, actor=Depends(authenticate)):
         with read_transaction(engine) as connection:
             return lifecycle.dependencies(connection, actor, recipe_id)

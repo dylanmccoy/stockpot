@@ -52,8 +52,8 @@ class PlannedInput(TypedDict):
     source_id: str
     remainder: bool
     scale_mode: str
-    quantity: NotRequired[str | None]
-    fraction: NotRequired[str | None]
+    quantity: NotRequired[str]
+    fraction: NotRequired[str]
     custom_factor: NotRequired[str | None]
     resolved_quantity: str | None
     omitted: bool
@@ -197,8 +197,8 @@ class PreviewedDish(PlannedRecipe):
 
 
 class PreviewedPlan(TypedDict):
-    required: str
-    optional: str
+    required: Literal["ready", "short", "uncertain"]
+    optional: Literal["ready", "short", "uncertain"]
     search_limited: bool
     expansion: dict[str, Any]
     dishes: list[PreviewedDish]

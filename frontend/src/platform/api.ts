@@ -449,21 +449,16 @@ export function adoptIdentities(
   };
 }
 
-export type Recipe = {
-  id: string;
-  revision_id: string;
-  source_import_id?: string;
-  source_image_id?: string;
-  archived?: boolean;
-  source_revision_id?: string;
-  number: number;
+type ShownRecipe = Reply<"ShownRecipe">;
+/** A recipe as every route replies it, with the types that the schema leaves open. */
+export type Recipe = Omit<
+  ShownRecipe,
+  "document" | "last_note" | "last_rating" | "scale" | "step_details"
+> & {
   document: Document;
-  /** Only `GET /recipes/{id}` returns these four. The reply to a save lacks them. */
-  last_note?: string | null;
-  last_rating?: number | null;
-  scale?: string;
+  /** Only `GET /recipes/{id}` returns these too. The reply to a save lacks them. */
   step_details?: StepDetails[];
-};
+} & Partial<Pick<ShownRecipe, "last_note" | "last_rating" | "scale">>;
 
 /** A place in a step's text. Cut it with `sliceCodePoints`. */
 type Place = { start: number; end: number };

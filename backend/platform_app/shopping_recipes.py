@@ -6,7 +6,7 @@ edited by hand. `shortages` says what is short, and `shopping` owns the items.
 """
 from fractions import Fraction as F
 import json
-from typing import Annotated, Literal, TypedDict
+from typing import Annotated, Literal, NotRequired, TypedDict
 
 from fastapi import Depends, HTTPException
 from pydantic import Field, model_validator
@@ -341,7 +341,7 @@ class AddedItem(shopping.ListedItem):
     result: Literal["added", "changed", "kept"]
     status: Literal["missing", "low", "unsure"]
     earlier_amount: Annotated[str | None, Field(description="What the item said before, where `result` is `changed`.")]
-    earlier_unit: str | None
+    earlier_unit: NotRequired[str | None]  # A reply saved before U05A lacks it, and is sent again as it was.
 
 
 class AddedToList(TypedDict):
