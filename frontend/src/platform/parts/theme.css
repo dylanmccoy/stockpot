@@ -196,6 +196,8 @@
     --spacing: 0.25rem;
     --container-dialog: 28rem;
     --container-text: 38rem;
+    /* 780px and the room beside it. */
+    --container-list: 50.75rem;
     --container-page: 72rem;
     /* A phone below it, a desktop from it on. */
     --breakpoint-md: 44rem;

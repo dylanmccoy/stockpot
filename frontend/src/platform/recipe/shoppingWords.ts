@@ -20,7 +20,7 @@ const amountOf = (value: string | null, unit: string | null | undefined) =>
       });
 
 /** What is new on an item that was on the list before. */
-function changed(item: Added) {
+export function changed(item: Added) {
   const now = amountOf(item.amount, item.unit);
   const was = amountOf(item.earlier_amount, item.earlier_unit);
   if (!now) return `${item.name}: any amount${was ? `, was ${was}` : ""}`;

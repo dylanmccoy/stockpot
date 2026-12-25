@@ -3,14 +3,20 @@ import type { ComponentProps, ReactNode } from "react";
 /** The words are its name, and pressing them works too. */
 export function Checkbox({
   children,
+  row,
   className = "",
   ...props
-}: Omit<ComponentProps<"input">, "type"> & { children: ReactNode }) {
+}: Omit<ComponentProps<"input">, "type"> & {
+  children: ReactNode;
+  /** A whole row of a list, with room for a title and words under it. */
+  row?: boolean;
+}) {
   return (
     <label
       data-ui
       className={
-        "flex min-h-11 w-fit max-w-full cursor-pointer items-center gap-3 py-1 has-disabled:cursor-not-allowed has-disabled:text-quiet " +
+        "flex w-fit max-w-full cursor-pointer items-center gap-3 py-1 has-disabled:cursor-not-allowed has-disabled:text-quiet " +
+        (row ? "min-h-18 pl-1 " : "min-h-11 ") +
         className
       }
     >

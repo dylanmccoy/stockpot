@@ -1,13 +1,13 @@
 import type { ComponentProps, ReactNode } from "react";
 import { Tick } from "./Checkbox";
 
-/** A choice that is on or off. A tick tells which, as well as the fill. */
+/** A choice that is on or off. A tick tells which, as well as the fill. Without `chosen` it only does something. */
 export function Chip({
   chosen,
   children,
   ...props
 }: Omit<ComponentProps<"button">, "className" | "aria-pressed"> & {
-  chosen: boolean;
+  chosen?: boolean;
 }) {
   return (
     <button

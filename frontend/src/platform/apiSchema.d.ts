@@ -3468,6 +3468,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/shopping-list/tick": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Tick Items */
+        post: operations["tick_items_api_shopping_list_tick_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/shopping-list/untick": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Untick Items */
+        post: operations["untick_items_api_shopping_list_untick_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/shopping-offers": {
         parameters: {
             query?: never;
@@ -3707,6 +3741,14 @@ export interface components {
             /** Version */
             version: number;
         };
+        /**
+         * Account
+         * @description The account of the person signed in.
+         */
+        Account: {
+            /** Username */
+            username: string;
+        };
         /** AccountingList */
         AccountingList: {
             /** Preferences */
@@ -3767,14 +3809,17 @@ export interface components {
             added_at: string;
             /** Added By */
             added_by: string;
-            /** Added From */
-            added_from: string;
+            /**
+             * Added From
+             * @enum {string}
+             */
+            added_from: "typed" | "recipe" | "ran_out" | "buy_soon" | "usual" | "buy_too";
             /** Amount */
             amount: string | null;
             /** Amount Edited */
             amount_edited: boolean;
             /** Basis */
-            basis: string | null;
+            basis: string;
             /**
              * Earlier Amount
              * @description What the item said before, where `result` is `changed`.
@@ -3789,7 +3834,10 @@ export interface components {
             id: string;
             /** Name */
             name: string;
-            /** Optional */
+            /**
+             * Optional
+             * @description The recipe can do without it, or it is only running low.
+             */
             optional: boolean;
             /** Package Size */
             package_size: string | null;
@@ -3805,17 +3853,15 @@ export interface components {
             received_purchase_id: string | null;
             /** Received Unit */
             received_unit: string | null;
-            /** Recipe */
-            recipe: {
-                [key: string]: unknown;
-            } | null;
+            /** @description Null for a removed recipe too. `added_from` then still says `recipe`. */
+            recipe: components["schemas"]["ItemRecipe"] | null;
             /**
              * Result
              * @enum {string}
              */
             result: "added" | "changed" | "kept";
             /** State */
-            state: string | null;
+            state: string;
             /**
              * Status
              * @enum {string}
@@ -3825,7 +3871,10 @@ export interface components {
             ticked_at: string | null;
             /** Ticked By */
             ticked_by: string | null;
-            /** Uncertain */
+            /**
+             * Uncertain
+             * @description Nobody knows whether there is enough, or how much is needed.
+             */
             uncertain: boolean;
             /** Unit */
             unit: string | null;
@@ -4241,6 +4290,39 @@ export interface components {
             state: string;
             /** Title */
             title: string | null;
+        };
+        /** BuySoon */
+        BuySoon: {
+            food: components["schemas"]["ListedFood"];
+            /** Left */
+            left: components["schemas"]["Left"][];
+            /** Needed */
+            needed: components["schemas"]["Needed"][];
+            /** Planned Meals */
+            planned_meals: components["schemas"]["NamedPlan"][];
+            /**
+             * Presence
+             * @description For a food that is tracked by level. It then has no `left`.
+             */
+            presence: ("available" | "full" | "half" | "low" | "out" | "unknown") | null;
+            /** Reason */
+            reason: string;
+            /** Runs Out On */
+            runs_out_on: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "short" | "used_up" | "out" | "low" | "due";
+        };
+        /** BuyToo */
+        BuyToo: {
+            food: components["schemas"]["ListedFood"];
+            /**
+             * Recipes
+             * @description What the household could cook if it had this food.
+             */
+            recipes: components["schemas"]["Opened"][];
         };
         /** CancelJoinCode */
         CancelJoinCode: {
@@ -5518,6 +5600,13 @@ export interface components {
             label: string;
             step: components["schemas"]["FirstStep"];
         };
+        /** FoodCategory */
+        FoodCategory: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+        };
         /** FoodComparison */
         FoodComparison: {
             /** Applied Revision */
@@ -5584,6 +5673,59 @@ export interface components {
             /** Operation Id */
             operation_id: string;
         };
+        /** FoodDetail */
+        FoodDetail: {
+            /** Aliases */
+            aliases: components["schemas"]["FoodName"][];
+            /** Category Id */
+            category_id: string | null;
+            /** Form */
+            form: string;
+            /** Household Id */
+            household_id: string | null;
+            /** Id */
+            id: string;
+            knowledge: components["schemas"]["FoodKnowledge"];
+            merged_from: components["schemas"]["FoodName"] | null;
+            /** Name */
+            name: string;
+            /** Normalized */
+            normalized: string;
+            /** Recipes */
+            recipes: components["schemas"]["NamedRecipe"][];
+            /** Relations */
+            relations: components["schemas"]["FoodRelation"][];
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "curated" | "draft" | "approved";
+        };
+        /** FoodKnowledge */
+        FoodKnowledge: {
+            /** Accounting */
+            accounting: components["schemas"]["AccountingUnit"][];
+            /** Evidence */
+            evidence: components["schemas"]["SavedEvidence"][];
+            /** History */
+            history: components["schemas"]["HeldChange"][];
+            /** History Truncated */
+            history_truncated: boolean;
+            /**
+             * Purchase Defaults
+             * @description The package sizes the household usually buys.
+             */
+            purchase_defaults: components["schemas"]["SavedSize"][];
+            /** Stock */
+            stock: components["schemas"]["HeldBalance"][];
+        };
+        /** FoodName */
+        FoodName: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+        };
         /**
          * FoodPlace
          * @description Where in a line a food is: the requirement and its choice, from 0.
@@ -5593,6 +5735,34 @@ export interface components {
             choice: number;
             /** Requirement */
             requirement: number;
+        };
+        /** FoodRelation */
+        FoodRelation: {
+            /** Household Id */
+            household_id: string | null;
+            /** Id */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "satisfies" | "substitute";
+            /** Note */
+            note: string;
+            /** Quantity Factor */
+            quantity_factor: string | null;
+            /** Requested Unit */
+            requested_unit: string | null;
+            /** Source Id */
+            source_id: string;
+            /** Source Name */
+            source_name: string;
+            /** Substitute Unit */
+            substitute_unit: string | null;
+            /** Target Id */
+            target_id: string;
+            /** Target Name */
+            target_name: string;
         };
         /** FoodStock */
         FoodStock: {
@@ -5722,6 +5892,34 @@ export interface components {
             amount: string;
             /** Source Output Id */
             source_output_id?: string | null;
+            /** Unit */
+            unit: string;
+        };
+        /** HeldBalance */
+        HeldBalance: {
+            /** Basis */
+            basis: string;
+            /** Estimated */
+            estimated: number;
+            /** Stale */
+            stale: number;
+            /** State */
+            state: string;
+            /** Unit */
+            unit: string;
+            /** Value */
+            value: string;
+        };
+        /** HeldChange */
+        HeldChange: {
+            /** Action */
+            action: string;
+            /** After Value */
+            after_value: string;
+            /** Created At */
+            created_at: string;
+            /** Id */
+            id: string;
             /** Unit */
             unit: string;
         };
@@ -6097,6 +6295,15 @@ export interface components {
             /** Unit */
             unit?: string | null;
         };
+        /** ItemRecipe */
+        ItemRecipe: {
+            /** Id */
+            id: string;
+            /** Revision Id */
+            revision_id: string;
+            /** Title */
+            title: string;
+        };
         /**
          * JoinCode
          * @description The browser makes the code, so repeating the request brings it back although no reply stores it.
@@ -6226,6 +6433,46 @@ export interface components {
             theme: "device" | "light" | "dark";
             /** Version */
             version: number;
+        };
+        /** LackedFood */
+        LackedFood: {
+            /** Food Id */
+            food_id: string | null;
+            /** Name */
+            name: string;
+        };
+        /** Left */
+        Left: {
+            /**
+             * Amount
+             * @description Null when it has to be counted first.
+             */
+            amount: string | null;
+            /** Basis */
+            basis: string;
+            /** Estimated */
+            estimated: boolean;
+            /**
+             * Level
+             * @description How full it is, from 0 to 1. Null when nobody can tell.
+             */
+            level: number | null;
+            /** State */
+            state: string;
+            /** Unit */
+            unit: string;
+        };
+        /** LeftItem */
+        LeftItem: {
+            /** Id */
+            id: string;
+            /**
+             * Problem
+             * @enum {string}
+             */
+            problem: "needs_amount" | "needs_count";
+            /** Reason */
+            reason: string;
         };
         /** LeftOut */
         LeftOut: {
@@ -6437,10 +6684,7 @@ export interface components {
         };
         /** ListedFood */
         ListedFood: {
-            /** Category */
-            category: {
-                [key: string]: unknown;
-            } | null;
+            category: components["schemas"]["FoodCategory"] | null;
             /** Id */
             id: string;
             /** Name */
@@ -6465,23 +6709,23 @@ export interface components {
             /** Title */
             title: string;
         };
-        /**
-         * ListedItem
-         * @description One item as every route shows it. It only documents, as in measurement_evidence.py.
-         */
+        /** ListedItem */
         ListedItem: {
             /** Added At */
             added_at: string;
             /** Added By */
             added_by: string;
-            /** Added From */
-            added_from: string;
+            /**
+             * Added From
+             * @enum {string}
+             */
+            added_from: "typed" | "recipe" | "ran_out" | "buy_soon" | "usual" | "buy_too";
             /** Amount */
             amount: string | null;
             /** Amount Edited */
             amount_edited: boolean;
             /** Basis */
-            basis: string | null;
+            basis: string;
             food: components["schemas"]["ListedFood"] | null;
             /** Food Edited */
             food_edited: boolean;
@@ -6489,7 +6733,10 @@ export interface components {
             id: string;
             /** Name */
             name: string;
-            /** Optional */
+            /**
+             * Optional
+             * @description The recipe can do without it, or it is only running low.
+             */
             optional: boolean;
             /** Package Size */
             package_size: string | null;
@@ -6505,22 +6752,28 @@ export interface components {
             received_purchase_id: string | null;
             /** Received Unit */
             received_unit: string | null;
-            /** Recipe */
-            recipe: {
-                [key: string]: unknown;
-            } | null;
+            /** @description Null for a removed recipe too. `added_from` then still says `recipe`. */
+            recipe: components["schemas"]["ItemRecipe"] | null;
             /** State */
-            state: string | null;
+            state: string;
             /** Ticked At */
             ticked_at: string | null;
             /** Ticked By */
             ticked_by: string | null;
-            /** Uncertain */
+            /**
+             * Uncertain
+             * @description Nobody knows whether there is enough, or how much is needed.
+             */
             uncertain: boolean;
             /** Unit */
             unit: string | null;
             /** Version */
             version: number;
+        };
+        /** ListedItems */
+        ListedItems: {
+            /** Items */
+            items: components["schemas"]["ListedItem"][];
         };
         /** ListedProposal */
         ListedProposal: {
@@ -6803,6 +7056,31 @@ export interface components {
             /** Operation Id */
             operation_id: string;
         };
+        /** NamedPlan */
+        NamedPlan: {
+            /** Id */
+            id: string;
+            /** Planned On */
+            planned_on: string;
+            /** Title */
+            title: string;
+        };
+        /** NamedRecipe */
+        NamedRecipe: {
+            /** Id */
+            id: string;
+            /** Title */
+            title: string;
+        };
+        /** Needed */
+        Needed: {
+            /** Amount */
+            amount: string;
+            /** Estimated */
+            estimated: boolean;
+            /** Unit */
+            unit: string;
+        };
         /**
          * NewFood
          * @description A food made for these leftovers. The cook says that it is counted, or it could hold none.
@@ -6903,6 +7181,13 @@ export interface components {
             /** Problem */
             problem: string | null;
         };
+        /** Opened */
+        Opened: {
+            /** Id */
+            id: string;
+            /** Title */
+            title: string;
+        };
         /** OpenedDataset */
         OpenedDataset: {
             /** Attachment Count */
@@ -6977,6 +7262,24 @@ export interface components {
             unit?: string | null;
             /** Value */
             value?: string | null;
+        };
+        /** PackageSize */
+        PackageSize: {
+            /** Basis */
+            basis: string;
+            /** Food Id */
+            food_id: string;
+            /** Size */
+            size: string;
+            /** State */
+            state: string;
+            /**
+             * Unit
+             * @description Always g, ml or unit, as stock counts it.
+             */
+            unit: string;
+            /** Version */
+            version: number;
         };
         /**
          * Passage
@@ -7057,6 +7360,34 @@ export interface components {
             operation_id: string;
             /** Version */
             version: number;
+        };
+        /** PlanLacks */
+        PlanLacks: {
+            /** Food Count */
+            food_count: number | null;
+            /** Missing */
+            missing: components["schemas"]["LackedFood"][];
+            /** Missing Count */
+            missing_count: number | null;
+            /** Planned Meal Id */
+            planned_meal_id: string;
+            /** Planned On */
+            planned_on: string;
+            /** Problem */
+            problem: string | null;
+            /** Reason */
+            reason: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "ready" | "missing" | "unsure" | "nothing_needed" | "not_worked_out";
+            /** Title */
+            title: string;
+            /** Unsure */
+            unsure: components["schemas"]["platform_app__buy_soon__UnsureLine"][];
+            /** Unsure Count */
+            unsure_count: number | null;
         };
         /** PlanPreview */
         PlanPreview: {
@@ -7616,6 +7947,18 @@ export interface components {
             /** Base Revision */
             base_revision: string;
         };
+        /** PutInStock */
+        PutInStock: {
+            /** Bought Items */
+            bought_items: components["schemas"]["ListedItem"][];
+            /** Left Items */
+            left_items: components["schemas"]["LeftItem"][];
+            /**
+             * Received Purchase Id
+             * @description Null when every item stayed on the list.
+             */
+            received_purchase_id: string | null;
+        };
         /** QualificationList */
         QualificationList: {
             /** Qualifications */
@@ -8005,6 +8348,16 @@ export interface components {
             operation_id: string;
             /** Version */
             version: number;
+        };
+        /** RemovedItem */
+        RemovedItem: {
+            /**
+             * Deleted
+             * @constant
+             */
+            deleted: true;
+            /** Id */
+            id: string;
         };
         /** RemovedLink */
         RemovedLink: {
@@ -8583,6 +8936,26 @@ export interface components {
             /** Source Revision Id */
             source_revision_id?: string;
         };
+        /** SavedSize */
+        SavedSize: {
+            /** Basis */
+            basis: string;
+            /** Food Id */
+            food_id: string;
+            /** Household Id */
+            household_id: string;
+            /** Size */
+            size: string;
+            /** State */
+            state: string;
+            /**
+             * Unit
+             * @description Always g, ml or unit, as stock counts it.
+             */
+            unit: string;
+            /** Version */
+            version: number;
+        };
         /** SavedVerdict */
         SavedVerdict: {
             /** Rules */
@@ -8629,7 +9002,7 @@ export interface components {
             /** Total Minutes */
             total_minutes: number | null;
             /** Unsure */
-            unsure: components["schemas"]["UnsureLine"][];
+            unsure: components["schemas"]["platform_app__recipe_summaries__UnsureLine"][];
             /** Unsure Count */
             unsure_count: number;
         };
@@ -8751,6 +9124,31 @@ export interface components {
             scope: "food" | "category";
             /** Target */
             target: string;
+        };
+        /** ShoppingList */
+        ShoppingList: {
+            /** Bought Items */
+            bought_items: components["schemas"]["ListedItem"][];
+            /** Bought Items Truncated */
+            bought_items_truncated: boolean;
+            /** Items */
+            items: components["schemas"]["ListedItem"][];
+        };
+        /**
+         * ShoppingOffers
+         * @description An item on the list, ticked or not, is in none but `week`.
+         */
+        ShoppingOffers: {
+            /** Buy Soon */
+            buy_soon: components["schemas"]["BuySoon"][];
+            /** Buy Too */
+            buy_too: components["schemas"]["BuyToo"][];
+            /** Buy Too Truncated */
+            buy_too_truncated: boolean;
+            /** Usual */
+            usual: components["schemas"]["Usual"][];
+            /** Week */
+            week: components["schemas"]["PlanLacks"][];
         };
         /** ShownAmount */
         ShownAmount: {
@@ -9172,7 +9570,7 @@ export interface components {
             /** Total Minutes */
             total_minutes: number | null;
             /** Unsure */
-            unsure: components["schemas"]["UnsureLine"][];
+            unsure: components["schemas"]["platform_app__recipe_summaries__UnsureLine"][];
             /** Unsure Count */
             unsure_count: number;
         };
@@ -9228,6 +9626,13 @@ export interface components {
             kind: "case" | "import";
             /** Path */
             path: string;
+        };
+        /** Tick */
+        Tick: {
+            /** Items */
+            items: components["schemas"]["Which"][];
+            /** Operation Id */
+            operation_id: string;
         };
         /** TimeSpread */
         TimeSpread: {
@@ -9468,17 +9873,11 @@ export interface components {
              */
             reason: "form" | "broader" | "different";
         };
-        /** UnsureLine */
-        UnsureLine: {
-            /** Lines */
-            lines: components["schemas"]["LinePlace"][];
-            /**
-             * Remarks
-             * @description Words of the line that nobody could read. Adding leaves them off the list.
-             */
-            remarks: string[];
-            /** Text */
-            text: string;
+        /** Usual */
+        Usual: {
+            food: components["schemas"]["ListedFood"];
+            /** Purchase Day Count */
+            purchase_day_count: number;
         };
         /** ValidationError */
         ValidationError: {
@@ -9519,6 +9918,13 @@ export interface components {
         Versioned: {
             /** Operation Id */
             operation_id: string;
+            /** Version */
+            version: number;
+        };
+        /** Which */
+        Which: {
+            /** Id */
+            id: string;
             /** Version */
             version: number;
         };
@@ -9697,6 +10103,11 @@ export interface components {
             source_family?: string | null;
             /** State */
             state: string;
+        };
+        /** UnsureLine */
+        platform_app__buy_soon__UnsureLine: {
+            /** Text */
+            text: string;
         };
         /** ExportRequest */
         platform_app__challenges__ExportRequest: {
@@ -10385,6 +10796,18 @@ export interface components {
             instruction_group_ids: string[];
             output: components["schemas"]["platform_app__promotion__Output"];
         };
+        /** UnsureLine */
+        platform_app__recipe_summaries__UnsureLine: {
+            /** Lines */
+            lines: components["schemas"]["LinePlace"][];
+            /**
+             * Remarks
+             * @description Words of the line that nobody could read. Adding leaves them off the list.
+             */
+            remarks: string[];
+            /** Text */
+            text: string;
+        };
         /** Replace */
         platform_app__recipes__Replace: {
             /** Base Revision */
@@ -10580,7 +11003,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["Account"];
                 };
             };
             /** @description Validation Error */
@@ -10780,7 +11203,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["FoodDetail"];
                 };
             };
             /** @description Validation Error */
@@ -13840,7 +14263,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["PackageSize"];
                 };
             };
             /** @description Validation Error */
@@ -18939,7 +19362,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ShoppingList"];
                 };
             };
             /** @description Validation Error */
@@ -18974,7 +19397,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ListedItems"];
                 };
             };
             /** @description Validation Error */
@@ -19011,7 +19434,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["RemovedItem"];
                 };
             };
             /** @description Validation Error */
@@ -19048,7 +19471,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ListedItem"];
                 };
             };
             /** @description Validation Error */
@@ -19157,7 +19580,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["PutInStock"];
                 };
             };
             /** @description Validation Error */
@@ -19194,7 +19617,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ListedItems"];
                 };
             };
             /** @description Validation Error */
@@ -19278,6 +19701,76 @@ export interface operations {
             };
         };
     };
+    tick_items_api_shopping_list_tick_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Tick"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListedItems"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    untick_items_api_shopping_list_untick_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Tick"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListedItems"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     shopping_offers_api_shopping_offers_get: {
         parameters: {
             query: {
@@ -19298,7 +19791,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ShoppingOffers"];
                 };
             };
             /** @description Validation Error */
