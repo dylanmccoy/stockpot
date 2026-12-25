@@ -323,7 +323,10 @@ export function usePictureChange(props: Props) {
     if (choice.kind === "drawing") {
       const { dish_type, color, ingredients } = choice.words;
       const body = {
-        ...{ version, dish_type, color, ingredients },
+        version,
+        dish_type,
+        color,
+        ingredients,
       } satisfies Record<keyof Body<"Drawing">, unknown>;
       return send("drawing", () => write(path + "/drawing", "PUT", body));
     }

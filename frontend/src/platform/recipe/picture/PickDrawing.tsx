@@ -20,7 +20,7 @@ export function PickDrawing({
   onPick,
 }: {
   words: DishWords;
-  /** It is being saved, so it stays as it is. */
+  /** It stays as it is: while it is being saved, or once the recipe takes no change. */
   still: boolean;
   onPick: (words: DishWords) => void;
 }) {

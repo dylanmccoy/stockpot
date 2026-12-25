@@ -113,7 +113,7 @@ function Body({
       ref={box}
       tabIndex={-1}
       // Whatever gets the focus comes out from behind the presses at the end.
-      className="grid gap-4 [&_:is(button,select,[role=application])]:scroll-mb-40"
+      className="grid gap-4 [&_:is(button,select,[role=application])]:scroll-mb-56"
     >
       {gone && (
         <Problem>
@@ -246,9 +246,7 @@ function ThePhoto({
           retry();
           onRetry();
         }}
-      >
-        <p>The recipe still has one.</p>
-      </Failed>
+      ></Failed>
     );
   return (
     <figure className="grid gap-2">
