@@ -1,6 +1,6 @@
 # Remaining order
 
-Two feature tickets, eight household tickets and 44 [release design](../release-design.md) tickets come before the five release checks. The [roadmap](README.md) defines prerequisites and says what is ready. The [implementer guide](../implementation-audit.md) says how hard each ticket is.
+Two feature tickets, eight household tickets and 45 [release design](../release-design.md) tickets come before the five release checks. The [roadmap](README.md) defines prerequisites and says what is ready. The [implementer guide](../implementation-audit.md) says how hard each ticket is.
 
 | Stage | Order | Done when |
 | --- | --- | --- |

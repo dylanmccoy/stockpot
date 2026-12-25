@@ -13,7 +13,7 @@ Dylan approved this design and its tickets on 2026-12-23. [Roadmap rows](tickets
 | 3 | [B03B](tickets/B03B.md), [B07](tickets/B07.md), [B09](tickets/B09.md), [U03A](tickets/U03A.md), [U04A](tickets/U04A.md) | B09 also waits for H08. B07 also waits for H06 |
 | 4 | [B14](tickets/B14.md), [B04](tickets/B04.md), [B10A](tickets/B10A.md), [B11B](tickets/B11B.md), [U03B](tickets/U03B.md), [U16](tickets/U16.md) | B11B also waits for H09 |
 | 5 | [B05](tickets/B05.md), [B10B](tickets/B10B.md), [B11A](tickets/B11A.md), [U04B](tickets/U04B.md), [U05A](tickets/U05A.md), [U14](tickets/U14.md), [U15](tickets/U15.md), [U17A](tickets/U17A.md) | U14 and U15 can start before U05A |
-| 6 | [U05B](tickets/U05B.md), [U06A](tickets/U06A.md), [U06B](tickets/U06B.md), [U07](tickets/U07.md), [U08A](tickets/U08A.md), [U09A](tickets/U09A.md), [U10](tickets/U10.md), [U17B](tickets/U17B.md) | U05A gave each its own file on the recipe page |
+| 6 | [B15](tickets/B15.md), [U05B](tickets/U05B.md), [U06A](tickets/U06A.md), [U06B](tickets/U06B.md), [U07](tickets/U07.md), [U08A](tickets/U08A.md), [U09A](tickets/U09A.md), [U10](tickets/U10.md), [U17B](tickets/U17B.md) | U05A gave each its own file on the recipe page |
 | 7 | [U08B](tickets/U08B.md), [U09B](tickets/U09B.md), [U11B](tickets/U11B.md), [U12](tickets/U12.md), [U13](tickets/U13.md) |  |
 | 8 | [U11A](tickets/U11A.md), [U17C](tickets/U17C.md) | U12 takes `CookReviewPanel` out of the plan panel first |
 | 9 | [U18](tickets/U18.md) | Then R01B1 |
@@ -93,7 +93,7 @@ When files disagree, the one named for that screen wins.
 | A clean import saves itself. Doubts under their line. One Save | [B03B](tickets/B03B.md), [B14](tickets/B14.md), [U08A](tickets/U08A.md) |
 | See the original beside the recipe | [U08A](tickets/U08A.md), [U08B](tickets/U08B.md) |
 | Optional reasons beside Reject | [U08A](tickets/U08A.md), [U09B](tickets/U09B.md) |
-| New recipes know their foods | [B03A](tickets/B03A.md), [B12](tickets/B12.md), [B13](tickets/B13.md) |
+| New recipes know their foods | [B03A](tickets/B03A.md), [B12](tickets/B12.md), [B13](tickets/B13.md), [B15](tickets/B15.md) |
 | "Can make now", "30 min or less" | [B02](tickets/B02.md), [B09](tickets/B09.md), [U04B](tickets/U04B.md) |
 | What is missing, on one line at any length | [B09](tickets/B09.md), [U04B](tickets/U04B.md) |
 | Drawings in lists, a photo only on the recipe page | [H05](tickets/H05.md), [B09](tickets/B09.md), [U04A](tickets/U04A.md), [U04B](tickets/U04B.md), [U05A](tickets/U05A.md) |
