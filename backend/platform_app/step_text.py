@@ -8,7 +8,7 @@ import re
 from typing import NamedTuple
 import unicodedata
 
-from platform_app.ingredient_parser import COUNTED, INFORMAL, UNITS
+from platform_app.ingredient_parser import COUNTED, INFORMAL, LINE_COUNTED, UNITS
 
 ONES = {word: value for value, word in enumerate(
     "one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen "
@@ -221,6 +221,8 @@ def times(text):
 _MEASURES = {**{word: unit for word, unit in UNITS.items() if unit != "unit"},
              "fl oz": "fl oz", "fl. oz": "fl oz", "fluid ounce": "fluid ounce", "fluid ounces": "fluid ounces"}
 _COUNTED = {word: unit for unit, plural in COUNTED.items() for word in (unit, plural)}
+# A step takes one of these as an amount only beside a line that has it, as in "Add 4 drops vanilla extract".
+OF_ITS_LINE = {word: unit for unit, plural in LINE_COUNTED.items() for word in (unit, plural) if word in INFORMAL}
 _UNIT = "|".join(re.escape(word) for word in sorted({*_MEASURES, *_COUNTED, *INFORMAL}, key=len, reverse=True))
 _SIZE = r"\d+(?:\.\d+)?[\s-]*(?:oz|ounces?|g|grams?|kg|ml|lbs?|pounds?|cups?|quarts?|inch(?:es)?|cm)\b\.?"
 _AMOUNT = re.compile(
@@ -251,7 +253,7 @@ def _written(match):
     if not word:
         return Written(start, end, ((*bounds, None, None),) if bounds else (), True, article)
     folded = " ".join(word.casefold().split())
-    unit = _MEASURES.get(folded) or _COUNTED.get(folded)
+    unit = _MEASURES.get(folded) or _COUNTED.get(folded) or OF_ITS_LINE.get(folded)
     # "1-1/2 cups" is mostly 1½, and sometimes 1 to 1½.
     # "2/3 tbsp" may be 2 to 3.
     span = re.fullmatch(r"(\d+)[/⁄∕](\d+)", match["low"])

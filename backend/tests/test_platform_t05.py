@@ -249,14 +249,14 @@ def test_a_number_that_is_none_stays_text():
     ("2 cups moonberries", "2-3/Q cup/U moonberries/B", ["number"]),
     ("2 cups moonberries", "cup/C moonberries/B", ["number", "unit"]),
     ("2 cups moonberries", "2/Q pint/U moonberries/B", ["unit"]),
-    ("2 cups moonberries for the topping", "2/Q cup/U moonberries/B for/F the/F topping/F", ["extra-words"]),
+    ("2 cups moonberries under the topping", "2/Q cup/U moonberries/B under/F the/F topping/F", ["extra-words"]),
     ("2 cups chopped moonberries", "2/Q cup/U chopped/B moonberries/I", ["food"]),
     ("2 cups red moonberries", "2/Q cup/U moonberries/B red/I", ["food"]),
     ("2 cups moonberries or 1 cup starfruit", "2/Q cup/U moonberries/B or/C 1/C cup/C starfruit/C", ["choice"]),
     ("1 cup moonberries and 2 cups stardust", "1/Q cup/U moonberries/B and/C 2/C cup/C stardust/C", ["choice"]),
     ("2 (15-ounce) cans moonbeans", "2/Q can/U moonbeans/B 15/C ounce/C", ["choice"]),
-    ("2 c moonberries", "2/Q c/U moonberries/B", ["unit", "extra-words"]),
-    ("1 1/2-inch piece moonroot", "1/Q #1$2/S inch/S piece/U moonroot/B", ["number", "unit", "extra-words"])])
+    ("2 bowls moonberries", "2/Q bowl/U moonberries/B", ["unit", "extra-words"]),
+    ("2 moonroots, grated", "1/Q moonroots/B grated/C", ["number"])])
 def test_differs_says_what_differs(text, short, details):
     assert scored(text, short) == ("differs", details)
 

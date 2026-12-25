@@ -15,7 +15,7 @@ import re
 import subprocess
 import sys
 
-from hypothesis import assume, example, given, settings, strategies as st
+from hypothesis import example, given, settings, strategies as st
 import pytest
 
 from platform_app.catalog_seed import FOODS, NAMES
@@ -221,10 +221,9 @@ COUNTED = {"bag": "bags", "bulb": "bulbs", "bunch": "bunches", "handful": "handf
 # These keep the wording, because a cup is not the same everywhere.
 REGIONAL = ("fl oz", "fluid ounce", "fluid ounces", "us cup", "metric tbsp", "uk pints", "imperial pint")
 WRITTEN += [(unit, unit) for unit in REGIONAL]
-# "Minced beef" and "freshly grated nutmeg" are left out, because the reader moves such words to the preparation.
+# "Minced beef", "freshly grated nutmeg" and "packed brown sugar" are left out, because the reader moves such words to the preparation.
 NAMED = [name for name in sorted({food[1] for food in FOODS} | {name for names in NAMES.values() for name in names})
-         if not re.match("(?:freshly )?(?:minced|grated) ", name, re.I)]
-SAYS_NUMBER = re.compile(r"\d|\b(?:two|five|half)\b", re.I)
+         if not re.match("(?:freshly )?(?:grated|melted|minced|packed|softened) ", name, re.I)]
 
 
 @st.composite
@@ -248,7 +247,6 @@ def plain_lines(draw):
         amount, high = str(low), low
     word, unit = draw(st.sampled_from(WRITTEN) | st.sampled_from(list(COUNTED.items())).map(lambda pair: (pair[high > 1], pair[0])))
     food = draw(st.sampled_from(NAMED))
-    assume(unit not in COUNTED or not SAYS_NUMBER.search(food))  # T02-G1, see the test below
     return f"{text} {word} {food}", amount, unit, food
 
 
@@ -288,7 +286,6 @@ def test_a_dotless_i_in_a_second_unit_is_read_without_an_error():
     assert interpret("1 cup 1 pınt milk").unresolved == ["1 cup 1 pınt milk"]
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="T02-G1. With the fix, take this mark and the `assume` above away")
 @pytest.mark.parametrize("line, meant", [
     ("1 bag 10x sugar", ("1", "bag", "10x sugar")), ("1 bag half and half", ("1", "bag", "half and half")),
     ("1 jar peas and carrots", ("1", "jar", "peas and carrots")),

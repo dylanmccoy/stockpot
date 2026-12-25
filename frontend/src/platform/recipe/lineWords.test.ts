@@ -1,11 +1,12 @@
 import { expect, test } from "vitest";
 import type { Line } from "../api";
 import { amountWords } from "./amountWords";
+import type { Amount } from "../IngredientReview";
 import { lineWords, type PlannedAmount } from "./lineWords";
 
 type Reading = NonNullable<Line["interpretation"]>;
 const amount = (value: string, unit: string | null = null, more = {}) => ({
-  ...{ kind: "measured", value, unit, min: null, max: null },
+  ...{ kind: "measured" as const, value, unit, min: null, max: null },
   ...{ approximate: false, sum: null, ...more },
 });
 const range = (min: string, max: string, unit: string | null = null) => ({
@@ -201,6 +202,162 @@ test("the size of a crust is no amount", () => {
   expect(sized("2 9-inch pie crusts", "2")).toBe("*4* 9-inch pie crusts");
 });
 
+test("a length never scales", () => {
+  const cut = (text: string, length: string, unit: string | null = null) =>
+    read(
+      line(text, [[{ amount: amount("1", unit) }]], [length]),
+      [at("2")],
+      "2",
+    );
+  expect(cut("1-inch piece ginger", "1-inch", "piece")).toBe(
+    "1-inch piece ginger + 2 pieces",
+  );
+  expect(cut("1 inch piece of ginger", "1 inch", "piece")).toBe(
+    "1 inch piece of ginger + 2 pieces",
+  );
+  expect(cut("1-in. piece ginger", "1-in.", "piece")).toBe(
+    "1-in. piece ginger + 2 pieces",
+  );
+  expect(cut("9-inch pie crust", "9-inch")).toBe("9-inch pie crust + 2");
+  const clams = line("12 in-shell clams", [[{ amount: amount("12") }]]);
+  expect(read(clams, [at("2")], "2")).toBe("*24* in-shell clams");
+  // Nothing is added at the recipe's own size.
+  const own = line(
+    "1-inch piece ginger",
+    [[{ amount: amount("1", "piece") }]],
+    ["1-inch"],
+  );
+  expect(read(own, [at("1")], "1")).toBe("1-inch piece ginger");
+});
+
+test("every amount of a line scales once", () => {
+  const sum = line("100 g butter, plus 200 g butter", [
+    [
+      {
+        amount: {
+          ...amount("0"),
+          value: null,
+          sum: [amount("100", "g"), amount("200", "g")],
+        },
+      },
+    ],
+  ]);
+  expect(read(sum, [at("2")], "2")).toBe("*200 g* butter, plus *400 g* butter");
+  const two = line("1 lb chicken breast, plus 2 cups chicken broth", [
+    [{ amount: amount("1", "lb") }],
+    [{ amount: amount("2", "cup", { source_unit: "cups" }) }],
+  ]);
+  expect(read(two, [at("2"), at("2", "r1")], "2")).toBe(
+    "*2 lb* chicken breast, plus *4 cups* chicken broth",
+  );
+});
+
+test("two foods with the same number both scale, or the words stay", () => {
+  const both = (text: string, one: Amount, other: Amount, left?: string[]) =>
+    read(
+      line(text, [[{ amount: one }], [{ amount: other }]], left),
+      [at("2"), at("2", "r1")],
+      "2",
+    );
+  const piece = amount("1", "piece");
+  expect(
+    both(
+      "1-inch piece ginger and 1 clove garlic",
+      piece,
+      amount("1", "clove"),
+      ["1-inch"],
+    ),
+  ).toMatch(/^1-inch piece ginger and 1 clove garlic \+ 2 pieces.* 2 cloves/);
+  expect(
+    both("1-inch piece ginger and 1 piece turmeric", piece, piece, ["1-inch"]),
+  ).toMatch(/^1-inch piece ginger and 1 piece turmeric \+ 2 pieces/);
+  expect(
+    both(
+      "1 lb chicken breast, plus a handful of parsley",
+      amount("1", "lb"),
+      amount("1", "handful"),
+    ),
+  ).toMatch(/^1 lb chicken breast, plus a handful of parsley \+ 2 lb.* 2 hand/);
+  expect(
+    both(
+      "1 cup flour, plus a cup of sugar",
+      amount("1", "cup"),
+      amount("1", "cup"),
+    ),
+  ).toMatch(/^1 cup flour, plus a cup of sugar \+ 2 cups.* 2 cups/);
+  // One number for both is still one number.
+  expect(
+    both(
+      "1/2 tsp each salt and pepper",
+      amount("1/2", "tsp"),
+      amount("1/2", "tsp"),
+    ),
+  ).toBe("*1 tsp* each salt and pepper");
+  const twice = line("1 cup sugar, plus a cup of sugar", [
+    [
+      {
+        amount: {
+          ...amount("0"),
+          value: null,
+          sum: [amount("1", "cup"), amount("1", "cup")],
+        },
+      },
+    ],
+  ]);
+  expect(read(twice, [at("2")], "2")).toBe(
+    "1 cup sugar, plus a cup of sugar + 2 cups + 2 cups",
+  );
+});
+
+test.each([
+  ["9x13-inch pie crust", "9"],
+  ["9 × 13 inch pie crust", "9"],
+  ["9-by-13-inch pie crust", "9"],
+  ["9- to 10-inch pie crust", "9"],
+  ["5-centimeter piece ginger", "5"],
+])("a saved reading that counts the size of %s", (text, value) => {
+  expect(read(line(text, [[{ amount: amount(value) }]]), [at("2")], "2")).toBe(
+    `[${text}]`,
+  );
+});
+
+test.each([
+  ["3 x 12-inch flour tortillas", "3 x 12-inch"],
+  ["4 1/2-inch thick moonroot chops", "4 1/2-inch thick"],
+])("a number in %s that may be how many is not scaled", (text, length) => {
+  const none = { amount: { ...amount("0"), kind: "unspecified", value: null } };
+  expect(read(line(text, [[none]], [length]), [at("2")], "2")).toBe(
+    text.replace(length, `[${length}]`),
+  );
+});
+
+test("a number in the name of a food is no amount", () => {
+  const milk = line("1 cup half and half or moon milk", [
+    [
+      { food: "half and half", amount: amount("1", "cup") },
+      { food: "moon milk", amount: amount("1", "cup") },
+    ],
+  ]);
+  expect(read(milk, [at("2")], "2")).toBe(
+    "*2 cups* half and half or moon milk",
+  );
+});
+
+test.each([
+  ["2 c flour", amount("2", "cup", { source_unit: "c" }), "*4 c* flour"],
+  ["2 doz eggs", amount("2", "dozen", { source_unit: "doz" }), "*4 doz* eggs"],
+  ["1 leaf basil", amount("1", "leaf"), "*2 leaves* basil"],
+  ["1 loaf bread", amount("1", "loaf"), "*2 loaves* bread"],
+  [
+    "2 rosemary sprigs",
+    amount("2", "sprig", { source_unit: "sprigs" }),
+    "*4* rosemary sprigs",
+  ],
+  ["Dash of hot sauce", amount("1", "dash"), "Dash of hot sauce + 2 dashes"],
+])("%s at twice the size", (text, each, shown) => {
+  expect(read(line(text, [[{ amount: each }]]), [at("2")], "2")).toBe(shown);
+});
+
 test.each([
   ["1 cup (8 fl oz) water", "*2 cups* [(8 fl oz)] water"],
   ["1 cup (8 fluid ounces) water", "*2 cups* [(8 fluid ounces)] water"],
@@ -279,6 +436,8 @@ test.each([
   [amount("3/8", "lb"), "⅜ lb"],
   [amount("2", "clove"), "2 cloves"],
   [amount("4", "pinch"), "4 pinches"],
+  [amount("2", "leaf"), "2 leaves"],
+  [amount("2", "rasher"), "2 rashers"],
   [amount("3", "unit"), "3"],
   [amount("37/96", "cup"), "0.385 cup"],
   [amount("2", "cup", { approximate: true }), "about 2 cups"],
