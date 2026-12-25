@@ -486,6 +486,7 @@ onEachDevice(() => {
     await expect(page.getByRole("menuitem").first()).toBeVisible();
     await looksRight();
     await page.keyboard.press("Escape");
+    await expect(page.getByRole("menu")).toHaveCount(0);
     // Text twice as large still fits.
     await page.addStyleTag({ content: "html { font-size: 200%; }" });
     await expectNoSideways(page);

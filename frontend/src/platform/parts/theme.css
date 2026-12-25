@@ -198,6 +198,8 @@
     --tracking-title: -0.025em;
 
     --spacing: 0.25rem;
+    /* A list narrower than this is on a phone with large text. */
+    --container-list-row: 20rem;
     --container-dialog: 28rem;
     --container-text: 38rem;
     /* 780px and the room beside it. */

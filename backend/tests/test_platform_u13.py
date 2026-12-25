@@ -106,6 +106,7 @@ def big_kitchen(client):
             for number in range(300)]
 
 
+@pytest.mark.alone
 def test_adding_a_week_keeps_no_save_waiting(platform):
     """A write holds the only turn to write, so another cook's save waits for all of it."""
     alice, sam = platform.register(), platform.login()

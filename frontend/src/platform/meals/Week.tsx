@@ -117,7 +117,7 @@ export function Week({
       ) : !plans ? (
         <Loading words="Loading these days…" />
       ) : (
-        <ul aria-labelledby="week">
+        <ul aria-labelledby="week" className="@container">
           {daysOn(from).map((day) => (
             <Day
               key={day}
@@ -278,7 +278,8 @@ function Day({
   }
 
   return (
-    <li className="grid grid-cols-[4.25rem_1fr] gap-x-2 border-b border-line py-3 md:grid-cols-[6rem_1fr] md:gap-x-4">
+    // With large text on a phone, the day stands above its plans.
+    <li className="grid gap-x-2 border-b border-line py-3 @list-row:grid-cols-[4.25rem_1fr] md:grid-cols-[6rem_1fr] md:gap-x-4">
       <div className="flex flex-col items-start self-start">
         <h3
           ref={heading}

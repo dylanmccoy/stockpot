@@ -150,12 +150,14 @@ export function Ideas({
                       show(recipe.id);
                       tell(recipe.id);
                     }}
-                    className="grid min-h-11 w-full min-w-11 justify-items-center gap-1 rounded-lg p-1"
+                    className="grid min-h-11 w-full justify-items-center gap-1 rounded-lg p-1 md:min-w-11"
                   >
                     <span className="flex h-14 items-center">
                       <DishDrawing
                         words={recipe.drawing}
-                        className={i === index ? "w-14" : "w-11"}
+                        className={
+                          "max-w-full " + (i === index ? "w-14" : "w-11")
+                        }
                       />
                     </span>
                     <span

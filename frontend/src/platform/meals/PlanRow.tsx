@@ -102,9 +102,9 @@ export function PlanRow({
     <li
       ref={box}
       id={"plan-" + id}
-      className="grid grid-cols-[3.25rem_1fr_auto] items-center gap-x-3 md:grid-cols-[4rem_1fr_auto_auto]"
+      className="grid grid-cols-[1fr_auto] @list-row:grid-cols-[3.25rem_1fr_auto] items-center gap-x-3 md:grid-cols-[4rem_1fr_auto_auto]"
     >
-      <div>
+      <div className="@max-list-row:hidden">
         <DishDrawing words={drawing} className="w-full" />
       </div>
       <div>
@@ -123,7 +123,7 @@ export function PlanRow({
         <p className="text-quiet">{words}</p>
       </div>
       {((isToCook && planned_on === today) || goesOn) && (
-        <div className="max-md:order-last max-md:col-span-2 max-md:col-start-2 max-md:py-1">
+        <div className="max-md:order-last max-md:col-span-2 @list-row:max-md:col-start-2 max-md:py-1">
           {goesOn ? (
             <Link
               to={pageOf({ id: plan.cook_session_id! })}
