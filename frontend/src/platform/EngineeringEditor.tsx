@@ -89,7 +89,7 @@ type EngineeringOutput = EngineeringAction["outputs"][number];
 type Use = [EngineeringAction, EngineeringInput];
 /** A part of the graph that the cook removes. */
 type Part =
-  | { kind: "total"; index: number }
+  | { kind: "total"; index: number; ingredient: string }
   | { kind: "result"; action: string; id: string }
   | { kind: "action"; id: string }
   | { kind: "graph" };
@@ -163,7 +163,13 @@ function removal(
     });
 
   if (part.kind === "total") {
-    const total = graph.totals[part.index];
+    // Another answer can bring the totals in another order while it is asked.
+    const mine = (total?: Engineering["totals"][number]) =>
+      total?.ingredient_id === part.ingredient;
+    const index = mine(graph.totals[part.index])
+      ? part.index
+      : graph.totals.findIndex(mine);
+    const total = graph.totals[index];
     if (!total) return null;
     const broken = uses(
       (i) =>
@@ -186,7 +192,7 @@ function removal(
           }
         : null,
       after: without(
-        { totals: graph.totals.filter((_, n) => n !== part.index) },
+        { totals: graph.totals.filter((_, n) => n !== index) },
         broken.length > 0,
       ),
       goTo: "add total",
@@ -338,6 +344,8 @@ export function EngineeringEditor({
   };
   // Read anew each time, so a yes never brings back what changed while it was asked.
   const asked = asking && removing(asking);
+  // With nothing left to ask it is over, so that it does not come back by itself later.
+  if (asking && !asked?.question) setAsking(null);
   return (
     <>
       {graph ? (
@@ -556,7 +564,13 @@ function Graph({
             />
             <Button
               size="field"
-              onClick={() => onRemove({ kind: "total", index: i })}
+              onClick={() =>
+                onRemove({
+                  kind: "total",
+                  index: i,
+                  ingredient: total.ingredient_id,
+                })
+              }
             >
               Remove total
             </Button>

@@ -157,13 +157,25 @@ def states_no_amount(line):
         or choice.get("equivalents") for need in needs for choice in need["choices"])
 
 
-@cache
-def _measures():
-    """Any word that measures or counts a food, and the "of" that may follow one, as in "pat of butter"."""
+# Measures that the parser does not read.
+_OTHER_MEASURES = frozenset("""bowlful centiliter centilitre cl cupful deciliter decilitre dessertspoonful dl fistful glassful kilo
+                               lt ltr mugful pack pat pkt pouch spoon spoonful t tablespoonful tbl tbls tblsp teasp teaspoonful tin
+                               tube""".split())
+
+
+def measure_words():
+    """Every word that measures or counts a food, and the "of" that may follow one, as in "pat of butter"."""
     from platform_app.ingredient_parser import INFORMAL, LINE_COUNTED, LINE_UNITS, SHORT_COUNTED
     # "Bay leaves" is the food itself.
-    words = {*LINE_UNITS, *LINE_COUNTED, *LINE_COUNTED.values(), *SHORT_COUNTED, *INFORMAL, "of"} - {"leaf", "leaves"}
-    return re.compile(rf"(?<!\w)(?:{'|'.join(sorted(map(re.escape, words), key=len, reverse=True))})(?:e?s)?(?!\w)", re.I)
+    return {*LINE_UNITS, *LINE_COUNTED, *LINE_COUNTED.values(), *SHORT_COUNTED, *INFORMAL, *_OTHER_MEASURES,
+            "of"} - {"leaf", "leaves"}
+
+
+@cache
+def _measures():
+    words = "|".join(sorted(map(re.escape, measure_words()), key=len, reverse=True))
+    # A "T-bone steak" has no tablespoon in it.
+    return re.compile(rf"(?<![\w'’])(?!t-)(?:{words})(?:e?s)?(?!\w)", re.I)
 
 
 def validate_graph(graph, ingredients, steps, document=None):

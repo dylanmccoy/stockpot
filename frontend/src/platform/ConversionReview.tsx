@@ -362,24 +362,37 @@ function savable(
   return !pending.size;
 }
 
-const putAt = <T,>(at: number, one: T, all: T[]) => [
-  ...all.slice(0, at),
-  one,
-  ...all.slice(at),
-];
-
-/** Where an action that the draft lacks belongs: before the first one of its step that needs it, or last. */
-function placeFor(action: EngineeringAction, others: EngineeringAction[]) {
-  const made = new Set(action.outputs.map((output) => output.id));
-  const at = others.findIndex(
-    (other) =>
-      other.step_id === action.step_id &&
-      (other.prerequisites.includes(action.id) ||
-        other.inputs.some(
-          (input) => input.source === "output" && made.has(input.source_id),
-        )),
+/** Whether an action waits for another one, by its order or by a result. */
+const needs = (action: EngineeringAction, other: EngineeringAction) =>
+  action.prerequisites.includes(other.id) ||
+  action.inputs.some(
+    (input) =>
+      input.source === "output" &&
+      other.outputs.some((output) => output.id === input.source_id),
   );
-  return at < 0 ? others.length : at;
+
+/**
+ * The actions with one that the draft lacks: before the first one of its step that needs it, or last.
+ * What it needs itself moves before it if that came back too late, as nothing told its place then.
+ */
+function withAction(action: EngineeringAction, others: EngineeringAction[]) {
+  const at = others.findIndex(
+    (other) => other.step_id === action.step_id && needs(other, action),
+  );
+  if (at < 0) return [...others, action];
+  const before = new Set([action]);
+  // A set also visits what is added to it on the way.
+  for (const one of before)
+    for (const other of others)
+      if (other.step_id === action.step_id && needs(one, other))
+        before.add(other);
+  const late = others.filter((other, n) => n >= at && before.has(other));
+  return [
+    ...others.slice(0, at),
+    ...late,
+    action,
+    ...others.slice(at).filter((other) => !late.includes(other)),
+  ];
 }
 
 /**
@@ -439,7 +452,7 @@ export function putBack(
       ...graph,
       actions:
         at < 0
-          ? putAt(placeFor(previous, others), previous, others)
+          ? withAction(previous, others)
           : graph.actions.map((item) => (item.id === id ? previous : item)),
     });
   }

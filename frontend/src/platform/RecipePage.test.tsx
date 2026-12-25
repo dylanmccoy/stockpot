@@ -213,7 +213,7 @@ test("the menu in chef and dev mode", async () => {
       "Make a variant",
     ],
     ...["Check the web page again", "Where it came from", "Archive"],
-    ...["Convert to engineering", "Edit YAML / JSON"],
+    ...["Convert to engineering", "Prompt exchange", "Edit YAML / JSON"],
     ...["Export YAML", "Export JSON"],
   ]);
 });

@@ -422,6 +422,8 @@ test("a discard that fails keeps everything, and the retry repeats its key", asy
   for (const message of ["Failed to fetch", "Refused"]) {
     await discardAnswer(user);
     expect(await screen.findByText(message)).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(screen.getByText(message)).toHaveFocus();
     expect(screen.getByLabelText("Pasted response")).toHaveValue(
       validated.draft_response,
     );

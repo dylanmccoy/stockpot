@@ -100,7 +100,7 @@ export function QueueConnection({
   return (
     <>
       <p className="wrap-anywhere">
-        Destination: {local.destination || "none configured"}
+        Destination: <span>{local.destination || "none configured"}</span>
       </p>
       {children}
       <Button

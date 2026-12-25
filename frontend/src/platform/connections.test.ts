@@ -200,7 +200,16 @@ test("two actions share a food that the recipe gives no amount of", () => {
     expect(salted(text)).toBeNull();
   expect(salted("salt", reading(null))).toBeNull();
   expect(salted("salt", reading("1", { automatic: true }))).toBeNull();
-  for (const text of ["dozen eggs", "a pinch of salt", "flour 100g", "an egg"])
+  for (const text of [
+    ...[
+      "dozen eggs",
+      "a pinch of salt",
+      "flour 100g",
+      "an egg",
+      "tin tomatoes",
+    ],
+    ...["cardamom pods", "short ribs", "cupful flour", "twenty prunes"],
+  ])
     expect(salted(text)).toBe(
       `${text} is already used by Mix. Give this connection an amount or make it the remainder.`,
     );

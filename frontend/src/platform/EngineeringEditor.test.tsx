@@ -643,3 +643,58 @@ test("Add action says what it waits for", () => {
     screen.getByText("Write a step first. Each action belongs to one."),
   ).toBeVisible();
 });
+
+test("a question stays about its total when the totals change place", async () => {
+  const onChange = vi.fn();
+  const of = (order: string[]): Document => ({
+    version: 1,
+    title: "Dough",
+    ingredients: [
+      { id: "butter", text: "100 g butter" },
+      { id: "flour", text: "200 g flour" },
+    ],
+    steps: [{ id: "s", text: "Mix the rest." }],
+    engineering: {
+      complete: true,
+      totals: order.map((id) => ({
+        ingredient_id: id,
+        quantity: "100",
+        unit: "g",
+      })),
+      actions: [
+        {
+          ...{ id: "a", label: "Mix", step_id: "s" },
+          ...{ prerequisites: [], outputs: [] },
+          inputs: ["butter", "flour"].map((source_id) => ({
+            source: "ingredient",
+            source_id,
+            remainder: true,
+          })),
+        },
+      ],
+    },
+  });
+  const user = userEvent.setup();
+  const editor = (doc: Document) => (
+    <EngineeringEditor document={doc} onChange={onChange} />
+  );
+  const view = render(editor(of(["butter", "flour"])));
+  await user.click(screen.getAllByRole("button", { name: "Remove total" })[0]);
+  view.rerender(editor(of(["flour", "butter"])));
+  const asked = screen.getByRole("dialog", {
+    name: "Remove the total of 100 g butter?",
+  });
+  await user.click(within(asked).getByRole("button", { name: "Remove total" }));
+  expect(
+    (onChange.mock.calls[0][0] as Document).engineering!.totals.map(
+      (total) => total.ingredient_id,
+    ),
+  ).toEqual(["flour"]);
+
+  // One that has nothing left to ask closes for good.
+  await user.click(screen.getAllByRole("button", { name: "Remove total" })[0]);
+  view.rerender(editor(of(["butter"])));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  view.rerender(editor(of(["flour", "butter"])));
+  expect(screen.queryByRole("dialog")).toBeNull();
+});

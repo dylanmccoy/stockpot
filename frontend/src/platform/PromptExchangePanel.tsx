@@ -620,6 +620,8 @@ export function PromptExchangePanel({
             : null
         }
         onClose={() => setAsking(null)}
+        // Its answer can be here before the question has faded.
+        goTo={() => statusLine.current ?? errorLine.current}
       />
     </Section>
   );

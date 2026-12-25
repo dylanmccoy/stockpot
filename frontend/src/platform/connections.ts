@@ -105,9 +105,16 @@ export function amountText(doc: Document, input: EngineeringInput): string {
   return unit ? quantity + " " + unit : quantity;
 }
 
-/** A number or a measure, also a vague one, as in "dozen eggs", "a pinch of salt" and "flour 100g". */
-const STATES_AMOUNT =
-  /[\d¼½¾⅓⅔⅛⅜⅝⅞]|^an?\b|\b(?:of|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|half|quarter|dozen|couple|few|several|tsps?|teaspoons?|tbsps?|tablespoons?|cups?|grams?|kg|kilograms?|ml|millilit(?:er|re)s?|lit(?:er|re)s?|oz|ounces?|lbs?|pounds?|pints?|quarts?|gallons?|cloves?|cans?|box(?:es)?|slices?|pinch(?:es)?|handfuls?|blocks?|bags?|bulbs?|bunch(?:es)?|heads?|jars?|knobs?|packages?|packets?|sprigs?|stalks?|sticks?|bottles?|cartons?|dash(?:es)?|drops?|loaf|loaves|pieces?|sheets?|splash(?:es)?|strips?|drizzles?|dollops?|squeezes?)\b|\[unreadable\]/i;
+/**
+ * Words that count or measure, also vaguely, as in "dozen eggs" and "a pinch of salt". They are those
+ * of `measure_words` in `engineering.py`, and a test there compares them.
+ */
+const MEASURES =
+  "bag block bottle bowlful box branch bulb bunch c can carton centiliter centilitre cl clove container couple cup cupful dab dash deciliter decilitre dessertspoon dessertspoonful dl dollop doz dozen drizzle drop ear eight eighteen eighty eleven envelope few fifteen fifty fistful five forty four fourteen g gal gallon glassful glug gm gr gram half handful head hundred jar kg kilo kilogram knob l lb liter litre loaf loaves lt ltr mg milligram milliliter millilitre ml mugful nine nineteen ninety of one ounce oz pack package packet pat piece pinch pint pkg pkt pod pouch pound pt punnet qt quart quarter rasher rib sachet scoop seven seventeen seventy several sheet six sixteen sixty slice smidgen splash spoon spoonful sprig sprinkle squeeze stalk stem stick strip t tablespoon tablespoonful tb tbl tblsp tbsp teasp teaspoon teaspoonful ten thirteen thirty three tin tsp tub tube twelve twenty two unit wineglass";
+const STATES_AMOUNT = new RegExp(
+  String.raw`[\d¼½¾⅓⅔⅛⅜⅝⅞]|^an?\b|(?<![\w'’])(?!t-)(?:${MEASURES.split(" ").join("|")})(?:e?s)?(?!\w)|\[unreadable\]`,
+  "i",
+);
 
 /**
  * Whether steps can share this without saying how much each takes: a food that the recipe gives no

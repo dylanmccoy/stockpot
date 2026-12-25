@@ -1,12 +1,15 @@
 """U17C: steps of a finished diagram can share a food that the recipe gives no amount of, such as "salt"."""
 import copy
 import json
+import re
 from pathlib import Path
 
 import pytest
 
+from platform_app.amount_evidence import TEENS, TENS
 from platform_app.conversion_generate import PROMPT
-from platform_app.engineering import states_no_amount, validate_graph
+from platform_app.engineering import measure_words, states_no_amount, validate_graph
+from platform_app.ingredient_parser import WORDS
 from platform_app.plan_lines import resolve_plan
 from tests.platform_fixtures import clock, cook_session, dish_of, platform, queue, recipe, recipe_of
 from tests.test_platform_b05 import TICK, Bench, bench
@@ -75,7 +78,9 @@ def test_two_steps_take_a_food_without_an_amount(platform):
         "Knob butter", "Drizzle olive oil", "dozen eggs", "quarter cup butter", "several sprigs thyme", "cups flour",
         "can of chickpeas", "tin of tomatoes", "pat of butter", "flour 100g", "salt, 2 tsp", "butter (about 100 g)",
         "zest of 1 lemon", "five-spice powder", "salt or 1 tsp soy sauce", "salt [unreadable]",
-        "pinches salt", "splashes vinegar", "½ onion", "")),
+        "pinches salt", "splashes vinegar", "½ onion", "", "cupful flour", "teaspoonfuls salt", "kilo flour", "cl cream",
+        "deciliter cream", "tblsp oil", "T butter", "Ltr milk", "tin tomatoes", "twenty prunes")),
+    *((line, True) for line in ("tinned tomatoes", "T-bone steak", "flavorful herbs")),
 ])
 def test_lines_that_two_steps_may_share(line, allowed):
     assert states_no_amount({"text": line}) is allowed
@@ -90,6 +95,14 @@ def test_lines_that_two_steps_may_share(line, allowed):
     else:
         with pytest.raises(ValueError, match=SHARE):
             check()
+
+
+def test_the_page_doubts_what_the_server_refuses():
+    """“Edit connections” must ask for an amount wherever a save would be refused."""
+    source = (Path(__file__).parents[2] / "frontend/src/platform/connections.ts").read_text(encoding="utf-8")
+    page = set(re.search(r"const MEASURES =\s*\"([^\"]+)\"", source)[1].split())
+    for word in measure_words() | {*WORDS, *TEENS, *TENS, "hundred", "half", "quarter", "couple", "few", "several"}:
+        assert {word, word.removesuffix("s"), word.removesuffix("es")} & page, word
 
 
 def reading(amount, text="salt", **more):

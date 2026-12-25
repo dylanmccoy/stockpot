@@ -1080,6 +1080,13 @@ test("two actions of one step come back in their order", () => {
     "other",
     "whisk",
   ]);
+  // Two that came back without what stands between them did not know their order yet.
+  expect(back(melt, stir, other, chop)).toEqual([
+    "chop",
+    "warm",
+    "whisk",
+    "other",
+  ]);
   // What a later step needs says nothing about the order in this one.
   const later = { ...melt, step_id: saved.steps[1].id! };
   expect(back(chop, later, other)).toEqual(["warm", "other", "chop"]);
