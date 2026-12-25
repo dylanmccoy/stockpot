@@ -7,6 +7,7 @@ import {
   canTakeBack,
   closeBox,
   divided,
+  fromOriginal,
   EFFECTS,
   moved,
   movedOnto,
@@ -18,6 +19,7 @@ import {
   type Draft,
   type Field,
 } from "./review/draft";
+import { placeInOriginal } from "./review/Original";
 import { lineParts } from "./review/lineParts";
 import {
   dal,
@@ -245,15 +247,95 @@ test("what a reason offers changes only its lines", () => {
     "For the dough",
     "Icing",
   ]);
-  expect(texts(EFFECTS.unnumbered(doc, ["s1", "s2", "s3"]), "steps")).toEqual([
-    "Mix it",
-    "Bake it",
-    "Serve it",
-    "2 eggs go in",
-  ]);
+  expect(
+    texts(EFFECTS.unnumbered(doc, ["s1", "s2", "s3"], doc), "steps"),
+  ).toEqual(["Mix it", "Bake it", "Serve it", "2 eggs go in"]);
   expect(divided("Add the salt.Bake the bun. Wait 1.5 hours.")).toBe(
     "Add the salt.\nBake the bun. Wait 1.5 hours.",
   );
+});
+
+test("what a reason offers looks at the lines as they are now", () => {
+  const saved = {
+    ...dal,
+    steps: lines("s", "Mix it.", "Bake it.", "Mix it.", "Bake it.", "Eat it."),
+  };
+  const again = ["s3", "s4"];
+  const left = (doc: Document) =>
+    texts(EFFECTS.unrepeated(doc, again), "steps");
+  expect(left(saved)).toEqual(["Mix it.", "Bake it.", "Eat it."]);
+  // The cook took the first one out, so the other is the only one.
+  expect(left(without(saved, ["s1"]))).toEqual([
+    "Bake it.",
+    "Mix it.",
+    "Eat it.",
+  ]);
+  const start = untouched(imported({ document: saved }));
+  const corrected = box(start, "s3", "Mix the icing.").document;
+  expect(left(corrected)).toEqual([
+    "Mix it.",
+    "Bake it.",
+    "Mix the icing.",
+    "Eat it.",
+  ]);
+
+  const counted = {
+    ...dal,
+    steps: lines("s", "1 Mix it", "2 Bake it", "3 Serve it"),
+  };
+  const from = untouched(imported({ document: counted }));
+  const typed = box(from, "s1", "1 cup milk goes in").document;
+  expect(
+    texts(EFFECTS.unnumbered(typed, ["s1", "s2", "s3"], counted), "steps"),
+  ).toEqual(["1 cup milk goes in", "Bake it", "Serve it"]);
+});
+
+test("“Keep it” keeps what was typed in the open line", () => {
+  const typing = (text: string) =>
+    answered(
+      { ...start, box: { at: "i1", text, section: "" } },
+      FLOUR,
+      "keep",
+      view,
+    );
+  const kept = typing("3 cups flour");
+  expect(texts(kept.document)[0]).toBe("3 cups flour");
+  expect(kept.box).toBeNull();
+  expect(texts(typing(" ").document)[0]).toBe("2 cups flour");
+});
+
+test("where a line stands in the original", () => {
+  const item = imported({
+    document: {
+      ...dal,
+      ingredients: lines("i", "1/2 cup milk", "1 1/2 cups rye", "Butter"),
+    },
+  });
+  const texts = [
+    "Milk bread",
+    "½ cup milk",
+    "1½ cups rye",
+    "1½ cups rye flour",
+  ];
+  item.evidence.spans = texts.map((text, locator) => ({
+    ...item.evidence.spans[0],
+    locator,
+    text,
+  }));
+  expect(placeInOriginal(item, "i1")).toBe(1);
+  expect(placeInOriginal(item, "i2")).toBe(2);
+  expect(placeInOriginal(item, "i3")).toBeNull();
+  // One that was put in from there keeps its place, also after an edit or a move.
+  const added = fromOriginal(3);
+  const doc = {
+    ...dal,
+    steps: [...dal.steps, { id: added, text: "Rye", group: null }],
+  };
+  const moved = toOtherList({ ...start, document: doc }, added).document;
+  expect(placeInOriginal(item, added)).toBe(3);
+  expect(
+    placeInOriginal(item, moved.ingredients[moved.ingredients.length - 1].id!),
+  ).toBe(3);
 });
 
 test("Undo keeps later edits", () => {

@@ -66,11 +66,24 @@ export const lineOf = (doc: Document, id: string | null) =>
 /** The line of the page that an ID comes from. A line made of another one names it. */
 export const sourceOf = (id: string) =>
   id.replace(/^temp:from:(.*):[\da-f-]{36}$/, "$1");
+/** The ID of a line that is a text of the original, with the place of that text. */
+export const fromOriginal = (locator: number) =>
+  `temp:span:${locator}:${crypto.randomUUID()}`;
 const madeFrom = (id: string) =>
   `temp:from:${sourceOf(id)}:${crypto.randomUUID()}`;
 export const addedFor = (doubt: Doubt) => "temp:" + doubt.id;
 export const wordsOf = (doubt: Doubt) =>
   doubt.page_text ?? doubt.data_text ?? "";
+
+/** A text by its words, so that “1/2 cup” and “½ Cup.” say the same. */
+export const plain = (text: string) =>
+  text
+    // “1½” is not “11/2”.
+    .replace(/(?<=\d)(?=\p{No})/gu, " ")
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim();
 
 const rowsOf = (text: string) =>
   text
@@ -258,13 +271,24 @@ export function placeOf(
   return { at, group: (after && lineOf(doc, after)?.group) || null };
 }
 
-/** What an answer changes. The server applies none, so the recipe has only what this puts in it. */
+/** Whether other words were typed in the open box of this line. */
+export const typedOver = ({ box, document }: Draft, id: string | null) =>
+  !!box &&
+  box.at === id &&
+  box.text.trim() !== lineOf(document, id)?.text.trim();
+
+/**
+ * What an answer changes. The server applies none, so the recipe has only what this puts in it.
+ * “Keep it” keeps the line with what was typed in it.
+ */
 export function answered(
-  draft: Draft,
+  open: Draft,
   doubt: Doubt,
   answer: Answer,
   view: Import,
 ): Draft {
+  const draft =
+    answer === "keep" && open.box?.text.trim() ? closeBox(open) : open;
   const { document: doc } = draft;
   const { field } = doubt;
   const ids = [doubt.line_id, ...doubt.more_line_ids].filter((id) => id) as [
@@ -320,30 +344,60 @@ const NUMBER = /^[^\p{L}\p{N}]*\d{1,2}(?:\s*[.):]\s*|\s+)(?=\p{L})/u;
 export const divided = (text: string) =>
   text.replace(/(?<=\p{L}{2}[.!?])(?=\p{Lu}\p{Ll})/gu, "\n");
 
-/** What a reason offers beside “It is fine”, for the lines it is about. */
+/** The lines below this one, up to the next section. */
+export function below(doc: Document, id: string): string[] {
+  const field = fieldOf(doc, id);
+  if (!field) return [];
+  const at = doc[field].findIndex((line) => line.id === id);
+  const { group = null } = doc[field][at];
+  const rest = doc[field].slice(at + 1);
+  const end = rest.findIndex((next) => (next.group ?? null) !== group);
+  return (end < 0 ? rest : rest.slice(0, end)).map((line) => line.id!);
+}
+
+/** The lines that say what a line before them in their section says. */
+function repeats(doc: Document) {
+  const seen = new Set<string>();
+  return FIELDS.flatMap((field) =>
+    doc[field].flatMap(({ id, group, text }) => {
+      const said = JSON.stringify([field, group ?? null, plain(text)]);
+      if (seen.has(said)) return [id!];
+      seen.add(said);
+      return [];
+    }),
+  );
+}
+
+/**
+ * What a reason offers beside “It is fine”, for the lines that the server named. It named them in
+ * an earlier reading, so each looks at the lines as they are now. `saved` is the import's document.
+ */
 export const EFFECTS = {
-  /** The first line names the section of those below it, up to the next section. */
+  /** The first line names the section of those below it. */
   section(doc: Document, [id]: string[]) {
     const field = fieldOf(doc, id);
     if (!field) return doc;
-    const at = doc[field].findIndex((line) => line.id === id);
-    const line = doc[field][at];
-    const title = line.text.replace(/^[\s*#–—-]+|[\s*#–—:.-]+$/g, "");
-    const below = doc[field].slice(at + 1);
-    const end = below.findIndex(
-      (next) => (next.group ?? null) !== (line.group ?? null),
-    );
-    const mine = (end < 0 ? below : below.slice(0, end)).map(({ id }) => id!);
+    const { text } = lineOf(doc, id)!;
+    const title = text.replace(/^[\s*#–—-]+|[\s*#–—:.-]+$/g, "");
+    const mine = below(doc, id);
     const cut = without(doc, [id]);
     return mine.length && title
       ? intoSection(cut, field, mine, title.slice(0, 300))
       : cut;
   },
-  unrepeated: (doc: Document, ids: string[]) => without(doc, ids),
-  unnumbered: (doc: Document, ids: string[]) => ({
+  unrepeated(doc: Document, ids: string[]) {
+    const again = repeats(doc);
+    return without(
+      doc,
+      ids.filter((id) => again.includes(id)),
+    );
+  },
+  /** A number that someone typed themselves stays. */
+  unnumbered: (doc: Document, ids: string[], saved: Document) => ({
     ...doc,
     steps: doc.steps.map((line) =>
-      ids.includes(line.id!)
+      ids.includes(line.id!) &&
+      line.text === (lineOf(saved, line.id) ?? line).text
         ? reworded(line, line.text.replace(NUMBER, ""))
         : line,
     ),

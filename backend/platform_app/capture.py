@@ -71,12 +71,11 @@ class SecretCheck(HTMLParser):
             if value:
                 try:
                     parsed = urlsplit(value)
-                    if parsed.username is not None or parsed.password is not None:
-                        raise HoldsCredential("Source contains a credential URL. Remove it before capture.")
+                    login = parsed.username is not None or parsed.password is not None
                     query = parse_qsl(parsed.query)
                 except ValueError as exc:
-                    raise HoldsCredential("Source contains an invalid or credential URL. Remove it before capture.") from exc
-                if any(SECRET_NAME.search(key) for key, _ in query):
+                    raise ValueError("Source contains an invalid or credential URL. Remove it before capture.") from exc
+                if login or any(SECRET_NAME.search(key) for key, _ in query):
                     raise HoldsCredential("Source contains a credential URL. Remove it before capture.")
 
 

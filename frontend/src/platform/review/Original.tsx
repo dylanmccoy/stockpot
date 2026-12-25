@@ -2,25 +2,32 @@ import { useEffect, useRef, useState } from "react";
 import { Button, buttonLook } from "../parts/Button";
 import { Sheet } from "../parts/Dialog";
 import { useMedia } from "../useMedia";
-import { lineOf, sourceOf, type Field, type Import } from "./draft";
+import {
+  addedFor,
+  lineOf,
+  plain,
+  sourceOf,
+  type Field,
+  type Import,
+} from "./draft";
 import { addressOf } from "./words";
 
-const plain = (text: string) =>
-  text
-    .toLowerCase()
-    .replace(/[^\p{L}\p{N}]+/gu, " ")
-    .trim();
-
-/** The text of the original that a line was read from, or null when the page does not show it. */
-export function placeInOriginal(item: Import, id: string) {
-  const { spans } = item.evidence;
-  const source = sourceOf(id);
-  const doubt = item.doubts.find(
+/** The doubt that a line has or had, also one that was added for it. */
+const doubtOf = (item: Import, source: string) =>
+  item.doubts.find(
     (doubt) =>
       doubt.line_id === source ||
       doubt.more_line_ids.includes(source) ||
-      "temp:" + doubt.id === source,
+      addedFor(doubt) === source,
   );
+
+/** The text of the original that a line was read from, or null when none is found. */
+export function placeInOriginal(item: Import, id: string) {
+  const { spans } = item.evidence;
+  const source = sourceOf(id);
+  const [, taken] = /^temp:span:(\d+):/.exec(source) ?? [];
+  if (taken) return Number(taken);
+  const doubt = doubtOf(item, source);
   const first = item.original_document;
   const line = lineOf(first, source) ?? lineOf(item.document, source);
   const words = [doubt?.page_text, line?.text]
@@ -46,12 +53,20 @@ export function placeInOriginal(item: Import, id: string) {
   return null;
 }
 
+/** Only the server knows that the page lacks a line. This page may just not find it. */
+function notFound(item: Import, id: string) {
+  const { rule, page_text, data_text } = doubtOf(item, sourceOf(id)) ?? {};
+  return rule === "texts_differ" && page_text === null && data_text
+    ? "The page does not show this line."
+    : "This line was not found by its words. Look for it below.";
+}
+
 type Props = {
   item: Import;
   /** The line tapped last. */
   tapped: string | null;
   /** Puts a text of the page at the end of a list. Left out for a closed import. */
-  onAdd?: (field: Field, text: string) => void;
+  onAdd?: (field: Field, text: string, locator: number) => void;
 };
 
 function Texts({ item, tapped, onAdd }: Props) {
@@ -84,7 +99,7 @@ function Texts({ item, tapped, onAdd }: Props) {
       )}
       {tapped !== null && marked === null && (
         <p role="status" className="rounded-lg bg-notice p-3">
-          The page does not show this line.
+          {notFound(item, tapped)}
         </p>
       )}
       <ul className="grid">
@@ -118,11 +133,14 @@ function Texts({ item, tapped, onAdd }: Props) {
                 <div className="flex flex-wrap">
                   <Button
                     look="link"
-                    onClick={() => onAdd("ingredients", text)}
+                    onClick={() => onAdd("ingredients", text, locator)}
                   >
                     Add to ingredients
                   </Button>
-                  <Button look="link" onClick={() => onAdd("steps", text)}>
+                  <Button
+                    look="link"
+                    onClick={() => onAdd("steps", text, locator)}
+                  >
                     Add to steps
                   </Button>
                 </div>

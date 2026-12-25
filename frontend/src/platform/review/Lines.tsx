@@ -20,8 +20,10 @@ import {
 import { lineParts } from "./lineParts";
 import { reasonOf, shortened } from "./words";
 
-export const lineId = (id: string) => "line " + id;
-export const addId = (field: Field) => "add " + field;
+export const lineId = (id: string) => "line-" + id;
+/** The form in which a line, or the title, is changed. */
+export const boxId = (at: string) => "box-" + at;
+export const addId = (field: Field) => "add-" + field;
 const HEADINGS = { ingredients: "Ingredients", steps: "Steps" };
 /** The label of the box for one line, and for new ones. */
 const LABELS = {
@@ -135,7 +137,7 @@ function LineBox({
   const alone = (step: 1 | -1) => !doc[field][at + step];
   return (
     <form
-      id={"box " + box.at}
+      id={boxId(box.at)}
       className="grid gap-3 rounded-xl border border-edge bg-card p-3"
       onSubmit={(e) => {
         e.preventDefault();

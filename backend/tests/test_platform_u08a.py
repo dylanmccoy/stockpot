@@ -207,3 +207,6 @@ def test_a_page_with_a_password_is_refused_by_its_own_code(platform):
         refused = paste(alice, page, name, **headers)
         assert refused.status_code == 422 and refused.json()["detail"] == {"code": "holds_credential", "message": said}
     assert paste(alice, b"", "empty").json()["detail"]["code"] != "holds_credential"
+    # Nobody can tell what such an address holds, so it is refused as before, but not called a password.
+    broken = paste(alice, CLEAR + b'<a href="http://[bad">x</a>', "address")
+    assert broken.status_code == 422 and broken.json()["detail"]["code"] == "invalid_request"

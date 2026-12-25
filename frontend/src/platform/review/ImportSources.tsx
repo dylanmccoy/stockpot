@@ -130,10 +130,18 @@ function FromAddress() {
             <p>Only the first {asked.matches.length} are shown.</p>
           )}
           <div className="flex flex-wrap gap-2">
-            <Button disabled={busy} onClick={() => void fetchPage("recheck")}>
+            <Button
+              disabled={busy}
+              focusableWhenDisabled
+              onClick={() => void fetchPage("recheck")}
+            >
               Recheck source
             </Button>
-            <Button disabled={busy} onClick={() => void fetchPage("copy")}>
+            <Button
+              disabled={busy}
+              focusableWhenDisabled
+              onClick={() => void fetchPage("copy")}
+            >
               Import intentional copy
             </Button>
           </div>

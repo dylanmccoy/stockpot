@@ -21,6 +21,7 @@ import { usePoll } from "../usePoll";
 import { ReasonCheck, type Ways } from "./Check";
 import {
   closeBox,
+  fromOriginal,
   lineOf,
   openLine,
   type Box,
@@ -29,7 +30,7 @@ import {
 } from "./draft";
 import { Earlier } from "./Earlier";
 import { ImportTools } from "./ImportTools";
-import { EditedLines, PlainLines } from "./Lines";
+import { boxId, EditedLines, PlainLines } from "./Lines";
 import { Original } from "./Original";
 import { Reject } from "./Reject";
 import { SamePage } from "./SamePage";
@@ -59,11 +60,12 @@ function useServerCheck(
 ) {
   const { read } = usePanelRequest();
   const paused = [!useOnline(), !useVisible()].includes(true);
-  const running = useRef(false);
+  /** Null until the server first says. A check can end between that and reading the import. */
+  const running = useRef<boolean | null>(null);
   const hear = (check: Heard) => {
-    const over = running.current && check?.done !== false;
+    const before = running.current ?? !!check;
     running.current = check?.done === false;
-    if (over && !closed)
+    if (before && !running.current && !closed)
       read<Import>("/imports/" + newest.id).then(
         (item) => {
           // Anything else that changed is told when the cook saves, not under their fingers.
@@ -95,7 +97,7 @@ function TitleBox({
 }) {
   return (
     <form
-      id="box title"
+      id={boxId("title")}
       className="grid max-w-dialog gap-2"
       onSubmit={(e) => {
         e.preventDefault();
@@ -152,7 +154,8 @@ export function ImportReview({ item }: { item: Import }) {
   const page = useRef<HTMLElement>(null);
   const title = useRef<HTMLHeadingElement>(null);
   const room = useRef<HTMLDivElement>(null);
-  const shower = useRef<HTMLButtonElement>(null);
+  /** The button that the original was opened with. The focus goes back there. */
+  const shower = useRef<HTMLElement | null>(null);
   const { next, focusOn } = useThings(page, title);
   const { hear, paused } = useServerCheck(review, room, dev);
   const [original, setOriginal] = useState(false);
@@ -160,7 +163,7 @@ export function ImportReview({ item }: { item: Import }) {
   const [tapped, setTapped] = useState<string | null>(null);
   const [nameless, setNameless] = useState(false);
 
-  const { draft, newest, newer, closed, found, busy, error } = review;
+  const { draft, newest, newer, closed, found, busy, saving, error } = review;
   const { change, changeWithUndo } = review;
   const { evidence } = newest;
   const recipe = evidence.refresh_of;
@@ -182,12 +185,15 @@ export function ImportReview({ item }: { item: Import }) {
             : null;
       return { ...settled, box: box && { ...box, text: written(box.text) } };
     });
-    focusOn("box " + at);
+    focusOn(boxId(at));
   }
   const ways: Ways = {
     review,
     openBox,
-    showOriginal: () => setOriginal(true),
+    showOriginal: () => {
+      shower.current = document.activeElement as HTMLElement;
+      setOriginal(true);
+    },
     showEarlier: () => setEarlier(true),
     openRecipe: () => go("/recipes/" + recipe),
   };
@@ -206,14 +212,14 @@ export function ImportReview({ item }: { item: Import }) {
     if (empty) openBox("title");
     else void review.save(saved);
   }
-  const add = (field: Field, text: string) =>
+  const add = (field: Field, text: string, locator: number) =>
     changeWithUndo("Added: " + shortened(text), (now) => ({
       ...now,
       document: {
         ...now.document,
         [field]: [
           ...now.document[field],
-          { id: "temp:" + crypto.randomUUID(), text, group: null },
+          { id: fromOriginal(locator), text, group: null },
         ],
       },
     }));
@@ -236,8 +242,10 @@ export function ImportReview({ item }: { item: Import }) {
   const showOriginal = (
     <Button
       aria-expanded={original}
-      onClick={() => setOriginal(!original)}
-      ref={shower}
+      onClick={(event) => {
+        shower.current = event.currentTarget;
+        setOriginal(!original);
+      }}
     >
       {original ? "Hide original" : "Show original"}
     </Button>
@@ -290,7 +298,13 @@ export function ImportReview({ item }: { item: Import }) {
           ))}
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
           {!closed && !newer && (
-            <Button look="main" busy={busy && "Saving…"} onClick={save}>
+            <Button
+              look="main"
+              busy={saving && "Saving…"}
+              disabled={busy}
+              focusableWhenDisabled
+              onClick={save}
+            >
               Save recipe
             </Button>
           )}
@@ -400,13 +414,7 @@ export function ImportReview({ item }: { item: Import }) {
               </div>
             )}
             {closed && <LeftOver review={review} />}
-            {!closed && !newer && (
-              <div>
-                <Button onClick={() => setOriginal(!original)}>
-                  {original ? "Hide original" : "Show original"}
-                </Button>
-              </div>
-            )}
+            {!closed && !newer && <div>{showOriginal}</div>}
           </div>
           <Original
             item={closed || newer ? newest : review.view}

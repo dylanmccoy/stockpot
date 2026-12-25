@@ -1,4 +1,4 @@
-import type { Reply } from "../api";
+import type { Body } from "../api";
 import {
   wordsOf,
   type Answer,
@@ -234,12 +234,23 @@ export function reasonOf(code: string, item: Import): Reason {
 /** What Save does with the doubts that are still open. */
 export function openOnes({ doubts }: Pick<StillOpen, "doubts">) {
   const count = (of: (doubt: Doubt) => boolean) => doubts.filter(of).length;
+  /** Two doubts can be about one line, and one about several. */
+  const linesOf = (all: Doubt[]) =>
+    new Set(
+      all.flatMap(({ line_id, more_line_ids }) => [line_id, ...more_line_ids]),
+    ).size;
   const food = ({ field }: Doubt) => field === "ingredients";
-  const marked = count((doubt) => food(doubt) && !!doubt.line_id);
-  const added = count((doubt) => food(doubt) && !doubt.line_id);
-  const paged = count(
-    (doubt) => !food(doubt) && !!doubt.line_id && doubt.page_text !== null,
+  const marked = linesOf(
+    doubts.filter((doubt) => food(doubt) && !!doubt.line_id),
   );
+  const added = count((doubt) => food(doubt) && !doubt.line_id);
+  const paged = new Set(
+    doubts
+      .filter(
+        (doubt) => !food(doubt) && doubt.line_id && doubt.page_text !== null,
+      )
+      .map((doubt) => doubt.line_id),
+  ).size;
   const step = count(
     (doubt) => !food(doubt) && !doubt.line_id && doubt.page_text !== null,
   );
@@ -273,13 +284,7 @@ export function openOnes({ doubts }: Pick<StillOpen, "doubts">) {
   ].filter(Boolean);
 }
 
-type Why = Reply<"CapturedImport">["state"] extends string
-  ? | "wrong_recipe"
-    | "missing_content"
-    | "wrong_content"
-    | "not_wanted"
-    | "other"
-  : never;
+type Why = NonNullable<Body<"platform_app__imports__Rejection">["reason"]>;
 export const WHY: Array<[Why, string]> = [
   ["wrong_recipe", "It is the wrong recipe"],
   ["missing_content", "Something is missing"],

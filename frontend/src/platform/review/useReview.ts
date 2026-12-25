@@ -12,6 +12,7 @@ import {
   reconcileDraftWithLatest,
   withFacts,
   type Body,
+  type Document,
 } from "../api";
 import { sameValue } from "../draftMerge";
 import { say } from "../parts/Toast";
@@ -89,6 +90,7 @@ export function useReview(first: Import) {
   const [fresh, setFresh] = useState<Import | null>(null);
   /** The last save went through before the edits that are on screen. */
   const [late, setLate] = useState(false);
+  const [saving, setSaving] = useState(false);
 
   const opened = useRef(false);
   useLayoutEffect(() => {
@@ -100,10 +102,10 @@ export function useReview(first: Import) {
   useLayoutEffect(() => close, [close]);
   // The reply to a save was lost before the page loaded again. Asking once more says how it went.
   const unanswered = edit.unconfirmed && !edit.latest;
-  const settledEarlier = useRef(first.state === "review");
+  const askedAgain = useRef(first.state === "review");
   useEffect(() => {
-    if (settledEarlier.current || !unanswered) return;
-    settledEarlier.current = true;
+    if (askedAgain.current || !unanswered) return;
+    askedAgain.current = true;
     saveDraft().then(
       (outcome) => outcome?.edited && setLate(true),
       () => undefined,
@@ -122,7 +124,7 @@ export function useReview(first: Import) {
   const messages = useRef<
     Array<{ before: Draft; after: Draft; away: () => void }>
   >([]);
-  const settle = useCallback((now?: Draft) => {
+  const closeUndos = useCallback((now?: Draft) => {
     const all = messages.current;
     messages.current = all.filter(
       ({ before, after }) => now && canTakeBack(now, before, after),
@@ -130,7 +132,7 @@ export function useReview(first: Import) {
     for (const each of all) if (!messages.current.includes(each)) each.away();
   }, []);
   // An Undo has nothing to change once the page is gone.
-  useEffect(() => () => settle(), [settle]);
+  useEffect(() => () => closeUndos(), [closeUndos]);
 
   const { change: put } = edit;
   const change = useCallback(
@@ -140,10 +142,10 @@ export function useReview(first: Import) {
       const after = { ...next(before), sent: null };
       latest.current = after;
       put(after);
-      settle(after);
+      closeUndos(after);
       return { before, after };
     },
-    [put, settle],
+    [put, closeUndos],
   );
   /** Whether a technical tool in the open line holds fields that closing the line would drop. */
   const unread = useCallback(() => {
@@ -151,13 +153,21 @@ export function useReview(first: Import) {
     setError((now) => (open ? UNREAD : now === UNREAD ? "" : now));
     return open;
   }, [setError]);
-  /** A change with a message that takes it back. */
+  /** A change with a message that takes it back. The words can depend on what it did. */
   const changeWithUndo = useCallback(
-    (words: string, next: Change) => {
+    (
+      words: string | ((after: Document, before: Document) => string),
+      next: Change,
+    ) => {
       if (unread()) return;
       const made = change(next);
       if (!made) return;
-      const away = say(words, () =>
+      const { before, after } = made;
+      const told =
+        typeof words === "string"
+          ? words
+          : words(after.document, before.document);
+      const away = say(told, () =>
         change((now) => takenBack(now, made.before, made.after)),
       );
       messages.current.push({ ...made, away });
@@ -222,7 +232,7 @@ export function useReview(first: Import) {
   }, [read, path, edit.revision, review]);
 
   /** Shows what the server has now, if that is why it refused. */
-  async function settled(e: unknown) {
+  async function showedWhy(e: unknown) {
     const code = whyRefused(e)?.code;
     if (code !== "import_changed" && code !== "already_closed") return false;
     await look();
@@ -233,7 +243,7 @@ export function useReview(first: Import) {
    * The reply to the last save never came, and the edits went on. If the import is still as it was,
    * that save never arrived, so this one takes all edits. Should it arrive later, it is refused.
    */
-  async function settleLast() {
+  async function dropUnsent() {
     if (!edit.unconfirmed) return;
     const item = await read<Import>(path);
     if (item?.state === "review" && item.draft_id === edit.revision)
@@ -293,12 +303,13 @@ export function useReview(first: Import) {
     run(async () => {
       if (unread()) throw new Error(UNREAD);
       // The same save is repeated as it is. Any edit takes the answers sent away.
-      if (!latest.current?.sent) await settleLast();
+      setSaving(true);
+      if (!latest.current?.sent) await dropUnsent();
       const ready = await complete();
       if (!ready) return;
       latest.current = ready;
       put(ready);
-      settle();
+      closeUndos();
       try {
         ended(await saveDraft(), ready, onSaved);
       } catch (e) {
@@ -307,9 +318,9 @@ export function useReview(first: Import) {
           await look();
           throw new Error(NEW_DOUBTS);
         }
-        if (!(await settled(e))) throw e;
+        if (!(await showedWhy(e))) throw e;
       }
-    });
+    }).finally(() => setSaving(false));
 
   /**
    * Keeps the corrections on the server and makes no recipe. Only a technical tool needs it.
@@ -318,14 +329,14 @@ export function useReview(first: Import) {
   const saveCorrections = (onSaved: (saved: Import) => void) =>
     run(async () => {
       if (unread()) throw new Error(UNREAD);
-      await settleLast();
+      await dropUnsent();
       const made = change((mine) => mine);
       if (!made) return;
-      settle();
+      closeUndos();
       try {
         ended(await saveDraft(), made.after, onSaved);
       } catch (e) {
-        if (!(await settled(e))) throw e;
+        if (!(await showedWhy(e))) throw e;
       }
     });
 
@@ -340,11 +351,11 @@ export function useReview(first: Import) {
           reason,
         });
         if (!done) return;
-        settle();
+        closeUndos();
         edit.discard();
         onDone();
       } catch (e) {
-        if (!(await settled(e))) throw e;
+        if (!(await showedWhy(e))) throw e;
       }
     });
 
@@ -358,7 +369,7 @@ export function useReview(first: Import) {
         });
         if (chosen) onChosen(chosen.id);
       } catch (e) {
-        if (!(await settled(e))) throw e;
+        if (!(await showedWhy(e))) throw e;
       }
     });
 
@@ -393,6 +404,8 @@ export function useReview(first: Import) {
       setError("");
     },
     busy,
+    /** The recipe is on its way. `busy` is any request that ends or changes the import. */
+    saving,
     error,
     setError,
   };

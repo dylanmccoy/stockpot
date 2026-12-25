@@ -633,6 +633,24 @@ test("what saving does with open doubts", async () => {
   expect(said()[0]).toBe("1 ingredient you leave open is saved as not sure.");
 }, 20_000);
 
+test("lines left open are counted once each", async () => {
+  visit(
+    imported({
+      doubts: [
+        { ...SALT, id: "one" },
+        { ...FLOUR, id: "two", line_id: "i2" },
+      ],
+    }),
+  );
+  await ready();
+  const [said] = within(
+    screen.getByRole("list", { name: "If you save now" }),
+  ).getAllByRole("listitem");
+  expect(said).toHaveTextContent(
+    "1 ingredient you leave open is saved as not sure.",
+  );
+});
+
 test("no Undo after a refresh", async () => {
   const evidence = { refresh_of: "old" } as Import["evidence"];
   const item = imported({ evidence });
@@ -838,6 +856,16 @@ test("a check that finishes later", async () => {
   expect(screen.getByLabelText("Step")).toHaveValue("Rinse");
   await later(9000);
   expect(sent(calls, CHECK)).toHaveLength(3);
+});
+
+test("a check that ended before anyone looked", async () => {
+  const item = imported();
+  visit(item, {
+    [ONE]: inTurn(item, { ...item, doubts: [FLOUR] }),
+    [CHECK]: DONE,
+  });
+  await ready();
+  await waitFor(() => expect(count("1 thing")).toBeVisible());
 });
 
 test("without local AI", async () => {
@@ -1135,4 +1163,76 @@ test("Undo goes once its line was changed again", async () => {
     "Sea salt",
     "Pepper, to taste",
   ]);
+});
+
+test("what was typed in an open line is not lost to a button under it", async () => {
+  visit(
+    imported({
+      doubts: [FLOUR, SALT],
+      split_lines: { salt: ["Salt, to taste", "Pepper, to taste"] },
+    }),
+  );
+  await ready();
+  const type = (value: string) =>
+    fireEvent.change(screen.getByLabelText("Ingredient"), {
+      target: { value },
+    });
+  await press(/^Edit 2 cups flour/);
+  type("3 cups flour");
+  await press(/^Keep it/);
+  expect(await screen.findByText("Kept: 3 cups flour")).toBeVisible();
+  expect(shown("Ingredients")[0]).toBe("3 cups flour");
+  // The parts would be those of the old words, so the cook puts them on two rows.
+  await press(/^Edit Salt and pepper/);
+  type("Salt and cumin, to taste");
+  await press(/^Split them/);
+  expect(screen.getByLabelText("Ingredient")).toHaveValue(
+    "Salt and cumin, to taste",
+  );
+  await press("Done");
+  expect(shown("Ingredients")).toEqual([
+    "3 cups flour",
+    "Salt and cumin, to taste",
+  ]);
+});
+
+test("the original says no more than it knows", async () => {
+  const oil = "1 tbsp oil";
+  const item = imported({
+    document: { ...dal, ingredients: lines("i", "2 cups flour", oil) },
+    doubts: [
+      {
+        ...MILK,
+        id: "oil",
+        line_id: "i2",
+        page_text: null,
+        data_text: oil,
+        answers: ["keep", "remove"],
+      },
+    ],
+  });
+  item.evidence.spans = item.evidence.spans.slice(2);
+  visit(item);
+  await ready();
+  await press(/^Edit 2 cups flour/);
+  await showOriginal();
+  expect(screen.getByText(/^This line was not found/)).toBeVisible();
+  await press(/^Edit 1 tbsp oil/);
+  expect(screen.getByText("The page does not show this line.")).toBeVisible();
+});
+
+test("the next person reads nothing of a refused Undo", async () => {
+  visit(imported(), {
+    "POST /imports/i/undo": refuse(401, "Sign in required"),
+    "POST /login": { token: "bob" },
+  });
+  await ready();
+  await press("Save recipe");
+  await userEvent.click(await screen.findByRole("button", { name: "Undo" }));
+  await userEvent.type(await screen.findByLabelText("Username"), "bob");
+  await userEvent.type(screen.getByLabelText("Password"), "password123");
+  await press("Sign in");
+  expect(await screen.findByRole("link", { name: "Settings" })).toBeVisible();
+  await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+  expect(screen.queryByText(/still be there|is saved/)).toBeNull();
 });

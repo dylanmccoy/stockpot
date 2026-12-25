@@ -2,9 +2,11 @@ import type { ReactNode } from "react";
 import { Button } from "../parts/Button";
 import {
   answered,
+  below,
   closeBox,
   fineAt,
   lineOf,
+  typedOver,
   without,
   wordsOf,
   EFFECTS,
@@ -12,6 +14,7 @@ import {
   type Answer,
   type Change,
   type Doubt,
+  type Import,
   type OpenReason,
 } from "./draft";
 import type { Review } from "./useReview";
@@ -88,9 +91,18 @@ export function DoubtCheck({ doubt, ways }: { doubt: Doubt; ways: Ways }) {
   const split = view.split_lines[doubt.id];
   const both = doubt.answers.includes("page");
   const press = (answer: Answer) => {
-    if (answer === "split" && !split) return ways.openBox(doubt.line_id!);
-    changeWithUndo(answeredText(doubt, answer, text), (now) =>
-      answered(now, doubt, answer, view),
+    const mine = doubt.line_id;
+    // The parts are those of the words that were read, not of any typed since.
+    if (answer === "split" && (!split || typedOver(draft!, mine)))
+      return ways.openBox(mine!);
+    changeWithUndo(
+      (after) =>
+        answeredText(
+          doubt,
+          answer,
+          (answer === "keep" && lineOf(after, mine)?.text) || text,
+        ),
+      (now) => answered(now, doubt, answer, view),
     );
   };
   return (
@@ -133,6 +145,9 @@ export function DoubtCheck({ doubt, ways }: { doubt: Doubt; ways: Ways }) {
 const TOGETHER = ["repeated_lines", "numbers_before_steps"];
 export const isTogether = (code: string) => TOGETHER.includes(code);
 
+const count = ({ ingredients, steps }: Import["document"]) =>
+  ingredients.length + steps.length;
+
 /** A reason to look, with what helps against it. `line` is the one that it stands under. */
 export function ReasonCheck({
   reason: { code, lines },
@@ -153,7 +168,10 @@ export function ReasonCheck({
     (of: (typeof EFFECTS)[keyof typeof EFFECTS]): Change =>
     (now) => {
       const settled = closeBox(now);
-      return { ...settled, document: of(settled.document, mine) };
+      return {
+        ...settled,
+        document: of(settled.document, mine, view.document),
+      };
     };
   const offer: Record<Offer, [words: string, press: () => void]> = {
     original: ["Show original", ways.showOriginal],
@@ -180,13 +198,23 @@ export function ReasonCheck({
       "Make it a section name",
       () =>
         changeWithUndo(
-          "Now the name of a section: " + name,
+          (_after, before) =>
+            below(before, line!).length
+              ? "Now the name of a section: " + name
+              : "Removed: " + name,
           effect(EFFECTS.section),
         ),
     ],
     unrepeated: [
       "Remove the repeats",
-      () => changeWithUndo("Removed the repeats", effect(EFFECTS.unrepeated)),
+      () =>
+        changeWithUndo(
+          (after, before) =>
+            count(after) < count(before)
+              ? "Removed the repeats"
+              : "These lines are not the same any more",
+          effect(EFFECTS.unrepeated),
+        ),
     ],
     unnumbered: [
       "Remove the numbers",

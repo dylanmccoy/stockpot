@@ -8,6 +8,7 @@ import {
 import { useLeaveRemoved } from "../pages/address";
 import { useVisit } from "../pages/visit";
 import { say } from "../parts/Toast";
+import { rememberSignIn } from "../signIn";
 import { errorText, isFinal, usePanelRequest } from "../usePanelRequest";
 import type { Captured } from "./PasteRecipe";
 import { sentence } from "./words";
@@ -29,12 +30,13 @@ export function useSavedToast() {
 export function SavedToasts({ children }: { children: ReactNode }) {
   const { write } = usePanelRequest();
   const { library } = useVisit();
-  const latestLeave = useRef(useLeaveRemoved());
-  const leave = latestLeave.current;
+  // The message outlives this render, and any of these does the same.
+  const leave = useRef(useLeaveRemoved()).current;
   const sayHow = useCallback(
     ({ id, recipe_id, document }: Made) => {
       const { title } = document as { title: string };
       const undo = () => {
+        const mine = rememberSignIn();
         write(`/imports/${id}/undo`, "POST", {})
           .then((undone) => {
             if (!undone) return;
@@ -43,6 +45,8 @@ export function SavedToasts({ children }: { children: ReactNode }) {
             say(title + " was removed");
           })
           .catch((e: unknown) => {
+            // The next person must not read about it.
+            if (!mine()) return;
             const why = sentence(errorText(e));
             if (isFinal(e)) say(`${title} is still there. ${why}`);
             // The same request again tells whether the recipe is gone.
