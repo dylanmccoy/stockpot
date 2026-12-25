@@ -849,7 +849,7 @@ def purchase(client, *names, key="receive"):
     """Buy these items of the list, by name, without an amount."""
     items = [item for item in shopping(client)["items"] if item["name"] in names]
     assert len(items) == len(names)
-    return buy(client, *((tick(client, item).json(), {}) for item in items), key=key)
+    return buy(client, *((tick(client, item, "tick " + item["id"]).json(), {}) for item in items), key=key)
 
 
 def offered(client, copy):
