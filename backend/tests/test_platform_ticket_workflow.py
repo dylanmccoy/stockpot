@@ -233,6 +233,10 @@ def test_start_counts_a_merged_pr_the_roadmap_has_not_recorded(repo):
             text
             + f"\n## Acceptance\n\n- [x] {name}-A1 Saves.\n  - Evidence: `test_save`.\n"
         )
+    # Each row links to its code, which is outside docs/platform.
+    for row in ("F04", "F05"):
+        files[f"docs/platform/tickets/{row}.md"] += "\n[Saving](../../../backend/save.py)\n"
+    files["backend/save.py"] = "SAVED = True\n"
     sha = repo.on_main("Record", files)
     repo.prs(
         *(
