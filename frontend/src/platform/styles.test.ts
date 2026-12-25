@@ -260,7 +260,7 @@ const NEW_PANELS = [
 // U09A redraws `RecipeDiagram`, which has the classes of the old diagram until then.
 const parts = Object.entries(everything).filter(
   ([path]) =>
-    /^\.\/(parts(-page)?|dish|pages|editor|foods|recipes?|review|stock)\/(?!RecipeDiagram).*\.tsx?$/.test(
+    /^\.\/(parts(-page)?|dish|pages|editor|foods|recipes?|review|cooking|stock)\/(?!RecipeDiagram).*\.tsx?$/.test(
       path,
     ) || NEW_PANELS.some((name) => path === `./${name}.tsx`),
 );

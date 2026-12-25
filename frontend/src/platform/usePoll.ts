@@ -2,7 +2,7 @@ import { useEffect, useRef } from "react";
 import { RequestError } from "./api";
 
 // The browser suite asks more often, so its journeys do not sit out the wait.
-const POLL_MS = Number(import.meta.env.VITE_PLATFORM_POLL_MS) || 3000;
+export const POLL_MS = Number(import.meta.env.VITE_PLATFORM_POLL_MS) || 3000;
 
 /**
  * Asks the server again every few seconds while `watch` names something. Each wait
@@ -19,6 +19,7 @@ export function usePoll<T>({
   show,
   fail,
   now = false,
+  every = POLL_MS,
 }: {
   watch: string | null;
   ask: () => Promise<T | null>;
@@ -26,9 +27,11 @@ export function usePoll<T>({
   fail?: (error: unknown) => void;
   /** Ask at once, for a panel whose first load is also its first poll. */
   now?: boolean;
+  /** How long to wait after a reply. */
+  every?: number;
 }) {
-  const latest = useRef({ ask, show, fail });
-  latest.current = { ask, show, fail };
+  const latest = useRef({ ask, show, fail, every });
+  latest.current = { ask, show, fail, every };
   useEffect(() => {
     if (watch === null) return;
     let active = true;
@@ -46,10 +49,10 @@ export function usePoll<T>({
       if (!active) return;
       if (value !== null) more = latest.current.show(value) !== false;
       // Showing it can end the watch at once.
-      if (more && active) timer = setTimeout(poll, POLL_MS);
+      if (more && active) timer = setTimeout(poll, latest.current.every);
     };
     if (now) void poll();
-    else timer = setTimeout(poll, POLL_MS);
+    else timer = setTimeout(poll, latest.current.every);
     return () => {
       active = false;
       clearTimeout(timer);

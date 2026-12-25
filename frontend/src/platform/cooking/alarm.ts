@@ -1,0 +1,163 @@
+import { useEffect, useRef, useState } from "react";
+
+/** The tones sound at the end of a timer and every 10 seconds after it, six times in all. */
+export const EVERY_MS = 10_000;
+const TIMES = 6;
+/** How long a hidden tab waits for the server before it rings by itself. */
+const ANSWER_MS = 5000;
+
+/** `blocked` waits for a press, as browsers want it. `none` cannot make a sound at all. */
+export type Sound = "on" | "blocked" | "none";
+/** A timer that runs, with its end by the server's clock in milliseconds. */
+export type Due = { id: string; at: number };
+
+/** The turn that a timer is in, counted from 0, or null before it and after the last. */
+export function turnOf(at: number, now: number) {
+  const turn = Math.floor((now - at) / EVERY_MS);
+  return turn >= 0 && turn < TIMES ? turn : null;
+}
+/** How long until the next turn of any of them, or null once all are over. */
+function untilNext(due: Due[], now: number) {
+  const waits = due.flatMap(({ at }) => {
+    if (now < at) return [at - now];
+    const turn = turnOf(at, now);
+    return turn === null || turn === TIMES - 1
+      ? []
+      : [at + (turn + 1) * EVERY_MS - now];
+  });
+  return waits.length ? Math.min(...waits) : null;
+}
+
+function threeTones(audio: AudioContext) {
+  for (let tone = 0; tone < 3; tone++) {
+    const start = audio.currentTime + tone * 0.3;
+    const wave = audio.createOscillator();
+    const volume = audio.createGain();
+    wave.frequency.value = 880;
+    // A sudden start or end clicks.
+    volume.gain.setValueAtTime(0.0001, start);
+    volume.gain.exponentialRampToValueAtTime(0.4, start + 0.02);
+    volume.gain.exponentialRampToValueAtTime(0.0001, start + 0.2);
+    wave.connect(volume).connect(audio.destination);
+    wave.start(start);
+    wave.stop(start + 0.2);
+  }
+}
+
+type WithAudio = Window & { webkitAudioContext?: typeof AudioContext };
+function openAudio() {
+  const Audio = window.AudioContext ?? (window as WithAudio).webkitAudioContext;
+  try {
+    return Audio ? new Audio() : null;
+  } catch {
+    return null;
+  }
+}
+const PRESSES = ["pointerup", "click", "keydown"];
+
+/**
+ * Rings for each of these timers that has ended. It goes by the server's clock, so every device
+ * rings together, and one that notices late joins for the rest of the minute. A hidden tab may be
+ * behind, so it asks the server first.
+ */
+export function useAlarm({
+  due,
+  now,
+  wakes,
+  ask,
+}: {
+  due: Due[];
+  /** The server's clock. */
+  now: () => number;
+  /** Goes up when the device slept, because its own waits stood still meanwhile. */
+  wakes: number;
+  /** Asks the server for the timers as they are. Null when it gave no answer. */
+  ask: () => Promise<Due[] | null>;
+}): Sound {
+  const audio = useRef<AudioContext | null | undefined>(undefined);
+  const [sound, setSound] = useState<Sound>("on");
+  const latest = useRef({ due, now, ask });
+  latest.current = { due, now, ask };
+  /** The last turn that each timer had here. */
+  const had = useRef(new Map<string, number>());
+  const waiting = !!due.length;
+  const key = JSON.stringify(due);
+
+  // Opened with the first timer, because a browser warns about one that nobody needs.
+  useEffect(() => {
+    if (!waiting) {
+      void audio.current?.suspend().catch(() => undefined);
+      return;
+    }
+    if (audio.current === undefined) audio.current = openAudio();
+    const own = audio.current;
+    if (!own) {
+      setSound("none");
+      return;
+    }
+    const tell = () => setSound(own.state === "running" ? "on" : "blocked");
+    const resume = () => {
+      if (own.state !== "running") void own.resume().then(tell, tell);
+    };
+    own.addEventListener("statechange", tell);
+    for (const press of PRESSES) window.addEventListener(press, resume, true);
+    tell();
+    // Without a press before it, this does nothing.
+    resume();
+    return () => {
+      own.removeEventListener("statechange", tell);
+      for (const press of PRESSES)
+        window.removeEventListener(press, resume, true);
+    };
+  }, [waiting]);
+  useEffect(
+    () => () => {
+      void audio.current?.close().catch(() => undefined);
+      audio.current = undefined;
+    },
+    [],
+  );
+
+  useEffect(() => {
+    if (sound !== "on") return;
+    let active = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    /** Those that have a turn now which was not had yet. */
+    const turns = (due = latest.current.due) => {
+      const { now } = latest.current;
+      return due.flatMap(({ id, at }) => {
+        const turn = turnOf(at, now());
+        return turn === null || (had.current.get(id + at) ?? -1) >= turn
+          ? []
+          : [{ key: id + at, turn }];
+      });
+    };
+    const ring = async () => {
+      // Tones for one that waits would all come at its first press.
+      if (audio.current?.state !== "running") return;
+      let known: Due[] | null = null;
+      if (turns().length && document.visibilityState === "hidden") {
+        let late: ReturnType<typeof setTimeout> | undefined;
+        known = await Promise.race([
+          latest.current.ask().catch(() => null),
+          new Promise<null>((resolve) => {
+            late = setTimeout(() => resolve(null), ANSWER_MS);
+          }),
+        ]);
+        clearTimeout(late);
+        if (!active) return;
+      }
+      const now = turns(known ?? undefined);
+      for (const { key, turn } of now) had.current.set(key, turn);
+      if (now.length) threeTones(audio.current);
+      const wait = untilNext(latest.current.due, latest.current.now());
+      if (wait !== null) timer = setTimeout(() => void ring(), wait);
+    };
+    void ring();
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [key, sound, wakes]);
+  return sound;
+}

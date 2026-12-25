@@ -94,6 +94,68 @@ test("an amount in a unit that the server does not know says that it did not sca
     expect(read(size)).toEqual([]);
 });
 
+/** What a step without any place from the server marks at another size. */
+const marked = (text: string) =>
+  kinds(stepWords({ id: "s", text }, undefined, "2")).map((part) =>
+    part.replace("unscaled ", ""),
+  );
+
+test("a number with an unknown unit says that it did not scale", () => {
+  expect(marked("Add 2 sachets yeast.")).toEqual(["2 sachets"]);
+  expect(marked("Stir in another 1-2 tubs of yoghurt.")).toEqual(["1-2 tubs"]);
+  expect(marked("Dissolve two cubes stock.")).toEqual(["two cubes"]);
+  expect(marked("Add the remaining 3 nests noodles.")).toEqual(["3 nests"]);
+  for (const [text, amount] of [
+    ["Mix 2 sachets yeast with the flour.", "2 sachets"],
+    ["Whisk 1 sachet yeast into the milk.", "1 sachet"],
+    ["Use two tubs yoghurt.", "two tubs"],
+    ["Combine the flour, salt and 2 sachets of yeast.", "2 sachets"],
+    ["Stir the flour with one sachet yeast.", "one sachet"],
+    ["Top with 3 large nests.", "3 large"],
+    ["Add 2 more sachets.", "2 more"],
+    ["Break up 2 cubes. Heat the pan.", "2 cubes"],
+    ["Sprinkle over 2 sachets yeast.", "2 sachets"],
+    ["Pour over 2 tubs yoghurt.", "2 tubs"],
+    ["Make stock from 2 cubes.", "2 cubes"],
+    ["Stir through 2 dsp sugar.", "2 dsp"],
+    ["Sprinkle over one sachet yeast.", "one sachet"],
+    ["Add one sachet.", "one sachet"],
+    ["Fry in 2 blobs ghee.", "2 blobs"],
+    ["Heat 2 pouches rice.", "2 pouches"],
+    ["Make 2 sachets custard.", "2 sachets"],
+    ["Add 2 lightly packed punnets berries.", "2 lightly"],
+    ["Soak 2 sheets gelatine.", "2 sheets"],
+  ])
+    expect([text, marked(text)]).toEqual([text, [amount]]);
+});
+
+test("heat, tins, times and steps are no amounts", () => {
+  for (const text of [
+    "Heat the oven to 200 °C.",
+    "Add it to a 23 cm tin, for 10 minutes.",
+    "Add 10 minutes if it is still wet.",
+    "Repeat step 3, then add 2 more.",
+    "Cut it into 4 pieces.",
+    "Add 2 layers and turn it 3 times.",
+    "Add 2 at a time.",
+    "Serve in 4 bowls for 6 people.",
+    "Fry them in 2 batches, 3 minutes on each side.",
+    "Use 2 large bowls and 1 baking tray.",
+    "Repeat steps 3 and 4 twice.",
+    "One goes in the oven, the other 2 in the fridge.",
+    "Set gas mark 4 before you start.",
+    "Fold the 4 corners in and turn it 2 more times.",
+    "Take 1 out and make 3 slits.",
+    "Cut into 4 wedges and fry in 2 goes.",
+    "Simmer until half cooked.",
+    "Serves 4 friends.",
+    "Turn 2 slowly. Repeat steps 3 and 4 slowly until brown.",
+    "Roll it between 2 sheets of baking paper, then use 2 spoons to turn it.",
+    "Turn it when one side is brown, then rest one minute.",
+  ])
+    expect([text, marked(text)]).toEqual([text, []]);
+});
+
 test("a step with a food that the plan changes keeps that amount", () => {
   const parts = stepWords(step, details, "2", (id) => id === "butter");
   expect(kinds(parts)).toEqual([
