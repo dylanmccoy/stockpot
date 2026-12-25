@@ -39,6 +39,11 @@ export type DraftKind<Saved, Value> = {
    * the request needs belongs in the value.
    */
   send: (save: PendingSave<Value>, saved: Saved) => Promise<Saved | null>;
+  /**
+   * Whether the record says what `sent` asked for. A repeated save without an answer then counts as
+   * made, so nobody has to choose between it and the record.
+   */
+  shows?: (saved: Saved, sent: Value) => boolean;
   /** What a save keeps of the value. The rest is about the screen. Without it all is kept. */
   kept?: (value: Value) => unknown;
   /**
@@ -217,10 +222,21 @@ export function useRecoverableDraft<Saved, Value>(
     const says = (record: Saved) =>
       !!now.current && keepsSame(now.current, of().value(record));
 
+    /** The reply to a repeated save. Without one, a record that shows the save answers for it. */
+    async function answered(draft: Open, pending: PendingSave<Value>) {
+      try {
+        return await deliver(draft, pending);
+      } catch (e) {
+        if (isFinal(e) || !of().shows?.(draft.record, pending.value)) throw e;
+        return now.current?.opened === draft.opened
+          ? { saved: draft.record }
+          : null;
+      }
+    }
     /** Settles a save whose reply was lost, when the record has moved since. */
     async function confirm(draft: Open, pending: PendingSave<Value>) {
       try {
-        const reply = await deliver(draft, pending);
+        const reply = await answered(draft, pending);
         if (!reply) return false;
         const same = of().revision(reply.saved) === of().revision(draft.record);
         if (

@@ -1,12 +1,5 @@
-import {
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { Recipe, Reply } from "../../api";
-import { sameValue } from "../../draftMerge";
 import { useKept } from "../../recipes/useKept";
 import { isFinal, usePanelRequest, whyRefused } from "../../usePanelRequest";
 import { sameScale } from "../servings";
@@ -20,6 +13,7 @@ import {
   rebase,
   requestOf,
   revisionOf,
+  sameChoices,
   sameFoods,
   type Plan,
   type Work,
@@ -54,6 +48,7 @@ export function useChoices(recipe: Recipe, onReload: () => void) {
     revision: revisionOf,
     value: chosen,
     prepare: (work) => work,
+    shows: (saved, sent) => sameChoices(sent, chosen(saved)),
     // A save adds nothing to name. Choices left alone since take the server's form.
     adopt: (work, sent, saved) => rebase(work, saved, sent).work,
     merge: (work, latest, base) =>
@@ -108,7 +103,11 @@ export function useChoices(recipe: Recipe, onReload: () => void) {
         if (now.revision !== revisionOf(plan)) now.review(plan);
       } else if (!now.record || now.revision !== revisionOf(plan))
         // What this tab kept is moved, or dropped if the plan says the same by now.
-        void now.open(plan)?.catch(() => undefined);
+        void now
+          .open(plan)
+          // Only this tab's own save came between, so there is nothing to choose.
+          ?.then((own) => own && latestDraft.current.keep())
+          .catch(() => undefined);
     }
     setState({ of, plan });
     // Choices for a newer recipe than this page shows would otherwise be on no page.
@@ -127,16 +126,6 @@ export function useChoices(recipe: Recipe, onReload: () => void) {
   const known = state?.of === revision ? state : null;
   const saved = known?.plan ?? null;
   const { value: work, latest, record } = draft;
-  /** No answer came again, but what is saved now says that the save had arrived. */
-  const arrived =
-    !!latest &&
-    !!work &&
-    draft.unconfirmed &&
-    sameFoods(work, chosen(latest)) &&
-    sameValue(work.checked, latest.checked);
-  useLayoutEffect(() => {
-    if (arrived) latestDraft.current.start(latest!);
-  }, [arrived, latest]);
   /** Reads again after a refusal that says the page is out of date. */
   async function settle(e: unknown) {
     const why = whyRefused(e);
@@ -217,10 +206,7 @@ export function useChoices(recipe: Recipe, onReload: () => void) {
     /** Foods or amounts were changed since the last save, so Cook does not use them yet. */
     unsaved: !!work && !!base && !sameFoods(work, chosen(base)),
     /** The same, or a tick. */
-    changed:
-      !!work &&
-      !!base &&
-      !(sameFoods(work, chosen(base)) && sameValue(work.checked, base.checked)),
+    changed: !!work && !!base && !sameChoices(work, chosen(base)),
     /** A save got no answer, so nobody knows whether it arrived. */
     unanswered: draft.unconfirmed,
     /** This tab could not keep the newest changes for a reload. */

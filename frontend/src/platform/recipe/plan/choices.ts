@@ -13,6 +13,8 @@ import {
 } from "../../PlanBatches";
 import { typedChoices } from "../../PreparedStock";
 import { readableFraction } from "../../readableAmount";
+import { AMOUNT } from "../../shopping/lines";
+import { exact, written } from "../exact";
 import { planOf } from "../planView";
 
 /** What stock has for one line, and the foods in it that would do. */
@@ -133,16 +135,45 @@ const foodOf = (s: PlanSelection) => ({
   substitute: s.substitute,
   substitution_factor: s.substitution_factor,
 });
-/** Whether two sets of choices use the same foods and amounts. Ticks and servings do not count. */
+/** “50.0” and “50” are one amount. What is not a number yet stays as it was typed. */
+const amountOf = (text: string | undefined) =>
+  text && AMOUNT.test(text) ? written(exact(text)) : text || undefined;
+const plainLines = (selections: Work["selections"]) =>
+  Object.fromEntries(
+    Object.entries(selections).map(([id, s]) => [
+      id,
+      {
+        ...{ ...s, ...foodOf(s) },
+        substitution_factor: amountOf(s.substitution_factor),
+        custom_factor: amountOf(s.custom_factor),
+      },
+    ]),
+  );
+/**
+ * Whether two sets of choices use the same foods and amounts, however the server writes an amount
+ * and in whatever order it lists linked recipes. Ticks and servings do not count.
+ */
 export function sameFoods(a: Work, b: Work) {
   const plain = ({ selections, choices }: Work) => [
+    plainLines(selections),
     Object.fromEntries(
-      Object.entries(selections).map(([id, s]) => [id, { ...s, ...foodOf(s) }]),
+      choices.map((choice) => [
+        at(choice.path),
+        {
+          ...choice,
+          selections: plainLines(choice.selections),
+          sourcing: choice.sourcing ?? "make",
+          stock_amount: amountOf(choice.stock_amount),
+          extra_amount: amountOf(choice.extra_amount),
+        },
+      ]),
     ),
-    choices,
   ];
   return sameValue(plain(a), plain(b));
 }
+/** The same foods, amounts and ticks. */
+export const sameChoices = (a: Work, b: Work) =>
+  sameFoods(a, b) && sameValue([...a.checked].sort(), [...b.checked].sort());
 
 /** What one line takes, in words that tell two choices apart. */
 function saysOf(s: PlanSelection, need: PlannedNeed, plan: Plan) {
