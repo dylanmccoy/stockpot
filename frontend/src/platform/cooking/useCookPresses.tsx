@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import type { Line, Recipe } from "../api";
 import type { CookState } from "../recipe/PageBand";
 import { sameScale, servingsText } from "../recipe/servings";
@@ -21,25 +21,29 @@ export function useCookPresses({
   recipe,
   here: { cook, part, document, same },
   amounts: { asked, change },
-  onReload,
 }: {
   recipe: Recipe;
   here: CookHere;
   amounts: Pick<AmountsOnPage, "asked" | "change">;
-  /** The recipe on the page is not the newest one any more. */
-  onReload: () => void;
 }) {
   const { start, startTimer, move, say, sending, presses } = useCooking();
   const servings = recipe.document.servings ?? null;
+
+  // After a reload the page has the servings of a Cook without an answer, so that the same press
+  // asks for the same.
+  const open = presses.find(
+    ({ kind, recipe: of }) => kind === "start" && of === recipe.id,
+  );
+  const [lost] = useState(open?.body.scale as string | undefined);
+  useEffect(() => {
+    if (lost) change(lost);
+  }, [lost, change]);
 
   async function begin(timer?: NewTimer) {
     const made = await start(recipe.id, asked, timer);
     const cooked = made && partOf(made.cook, recipe.id);
     if (!cooked) return;
-    if (!made.reused) {
-      if (cooked.revision_id !== recipe.revision_id) onReload();
-      return;
-    }
+    if (!made.reused) return;
     const { scale } = cooked;
     if (!scale || sameScale(scale, asked)) return;
     change(scale);

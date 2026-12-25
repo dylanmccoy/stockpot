@@ -1,7 +1,7 @@
 import { fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Document } from "../api";
-import { held, refuse } from "../fakeServer";
+import { held, lost, refuse } from "../fakeServer";
 import { fakeAudio } from "./audio.fixture";
 import {
   curryDocument,
@@ -242,6 +242,30 @@ test("a move beside another device", async () => {
   expect(page()).not.toHaveTextContent("another device");
 });
 
+test("a repeated move beside a timer that changed", async () => {
+  let answer: (body: { version: number }) => unknown = lost;
+  const { world, sent } = await kitchen({
+    cooks: [at(4)],
+    pinned: (cook) => ({ ...readCook(cook), checks_version: 1 }),
+    routes: {
+      "POST /cook-sessions/c1/move": (body: { version: number }) =>
+        answer(body),
+    },
+  });
+  await press("Go to step 6");
+  world.cooks = [at(4, { version: 2, timers: [timerOf()] })];
+  await pass(3.1);
+  answer = ({ version }) => {
+    if (version === 1) return changed(2, 1);
+    world.cooks = [at(6, { version: 3 })];
+    return readCook(world.cooks[0]);
+  };
+  await press("Go to step 6");
+  expect(sent().map(({ body }) => body.version)).toEqual([1, 1, 2]);
+  expect(panel()).toHaveTextContent("Step 6 of 8");
+  expect(page()).not.toHaveTextContent("another device");
+});
+
 test("a move that lost to another device", async () => {
   const { world, sent } = await kitchen({
     cooks: [at(4)],
@@ -337,6 +361,17 @@ test("a recipe that changed since", async () => {
   );
   expect(button("Go to step 3")).toBeVisible();
   expect(sent()).toEqual([]);
+});
+
+test("a page left open is read again for a newer cook", async () => {
+  const onReload = vi.fn();
+  const { world } = await kitchen({}, { onReload });
+  world.recipe = { ...curryRecipe(), revision_id: "rev2" };
+  const part = partAt(curryDocument(), 1, { revision_id: "rev2" });
+  world.cooks = [listedCook({ parts: [part] })];
+  await pass(3.1);
+  expect(onReload).toHaveBeenCalledTimes(1);
+  expect(page()).not.toHaveTextContent("earlier one");
 });
 
 test("the same soup twice", async () => {

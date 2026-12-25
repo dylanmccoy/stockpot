@@ -33,11 +33,21 @@ export const urlOf = (cookId: string) =>
 
 /**
  * Whether what the household cooks now answers the question that a press left. Someone else may
- * have done the same meanwhile. That settles it too, or the next press would do it twice.
+ * have done the same meanwhile. That settles it too, or the next press would do it twice. A cook
+ * without the timer that the press should have started with is of someone else: “no timer”.
  */
-export function settled(press: Press, cooks: Cook[]): boolean {
+export function settled(press: Press, cooks: Cook[]): boolean | "no timer" {
   const { kind, path, body, before, recipe } = press;
-  if (kind === "start") return !!cookOf(cooks, recipe);
+  if (kind === "start") {
+    const cook = cookOf(cooks, recipe);
+    const timer = body.timer as { label: string } | undefined;
+    if (!cook || !timer) return !!cook;
+    return (
+      cook.timers.some(
+        ({ id, label }) => label === timer.label && !before.includes(id),
+      ) || "no timer"
+    );
+  }
   const cook = cooks.find(({ id }) => path.startsWith(urlOf(id) + "/"));
   if (!cook) return true;
   if (kind === "timer")

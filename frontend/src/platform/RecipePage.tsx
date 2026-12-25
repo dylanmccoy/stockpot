@@ -66,7 +66,7 @@ type Props = {
 /** The recipe reads at once. Its controls follow when nothing above them can still move them. */
 export function RecipePage({ waiting = false, ...props }: Props) {
   const { opening, begin } = useOpening();
-  const here = useCookHere(props.recipe);
+  const here = useCookHere(props.recipe, props.onReload);
   const { waiting: asking } = here;
   // Counted like any other read, so that the amounts for a cook found on arrival are in time too.
   useEffect(() => (asking ? begin() : undefined), [asking, begin]);
@@ -158,7 +158,7 @@ function Page({
   const toMenu = () => menuButton.current;
   const question = { recipe, onReload, returnTo: toMenu };
   const edit = () => onEdit();
-  const cook = useCookPresses({ recipe, here, amounts, onReload });
+  const cook = useCookPresses({ recipe, here, amounts });
 
   return (
     <article className={opening ? "controls-later" : undefined}>

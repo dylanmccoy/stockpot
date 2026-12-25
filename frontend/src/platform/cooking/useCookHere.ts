@@ -104,18 +104,54 @@ function useEndedElsewhere(recipeId: string, cook: Cook | null) {
   }, [cook, cooks, dropped, read, recipeId, say, tell]);
 }
 
+/**
+ * Whether the recipe on the page is the newest one, for a cook of another revision. A page that was
+ * left open can be the old one itself, and then it is read again. Null until that is known.
+ */
+function useNewest(
+  recipe: Recipe,
+  cooked: string | undefined,
+  reload: () => void,
+) {
+  const { read } = usePanelRequest();
+  const { id, revision_id } = recipe;
+  const about =
+    cooked && cooked !== revision_id ? `${cooked} ${revision_id}` : null;
+  const [answer, setAnswer] = useState<string | null>(null);
+  const latest = useRef(reload);
+  latest.current = reload;
+  useEffect(() => {
+    if (!about) return;
+    let current = true;
+    read<Recipe>("/recipes/" + encodeURIComponent(id)).then(
+      (now) => {
+        if (!now || !current) return;
+        if (now.revision_id !== revision_id) latest.current();
+        else setAnswer(about);
+      },
+      // The next cook or visit asks again. Until then nothing is said about it.
+      () => undefined,
+    );
+    return () => {
+      current = false;
+    };
+  }, [read, id, revision_id, about]);
+  return !about || answer === about || null;
+}
+
 /** The cook that the page of a recipe follows, and what was pinned for it. */
-export function useCookHere(recipe: Recipe) {
+export function useCookHere(recipe: Recipe, onReload: () => void) {
   const { cooks, say } = useCooking();
   const { id } = recipe;
   const cook = useMemo(() => cookOf(cooks ?? [], id), [cooks, id]);
   const part = cook && partOf(cook, id);
   const pinned = usePinned(cook);
   useEndedElsewhere(id, cook);
+  const newest = useNewest(recipe, part?.revision_id, onReload);
   useEffect(() => () => say(id, ""), [say, id]);
 
   // The page opens with the servings of its cook, so it waits for both answers, but not for long.
-  const waits = cooks === null || pinned.waiting;
+  const waits = cooks === null || pinned.waiting || newest === null;
   const late = usePastLimit(waits);
   const [opened, setOpened] = useState(false);
   if (!opened && (!waits || late)) setOpened(true);
@@ -142,6 +178,8 @@ export function useCookHere(recipe: Recipe) {
     view,
     /** Whether the cook follows the recipe on the page and not an earlier one. */
     same,
+    /** The recipe was changed after this cook started. */
+    earlier: !!cook && !same && newest === true,
     /** The recipe that is cooked. Null until an earlier one is known. */
     document,
     waiting: !opened,

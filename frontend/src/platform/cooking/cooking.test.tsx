@@ -127,6 +127,81 @@ test("a timer that ran before does not answer for a lost one", async () => {
   expect(page()).toHaveTextContent(QUESTION);
 });
 
+test("a press that no read can show yet stays a question", async () => {
+  let offline = false;
+  const { world, sent } = household({
+    cooks: [at(4)],
+    routes: {
+      "GET /cook-sessions": () =>
+        offline
+          ? lost()
+          : {
+              cook_sessions: world.cooks,
+              read_at: new Date().toISOString(),
+            },
+      [TIMERS]: () => {
+        offline = true;
+        return { ...readCook(at(4, { timers: [own] })), timer_id: "own" };
+      },
+    },
+  });
+  await openPage();
+  await tapTime();
+  expect(page()).toHaveTextContent(QUESTION);
+  await pass(2);
+  await tapTime();
+  expect(sent()[1].body).toEqual(sent()[0].body);
+  offline = false;
+  world.cooks = [at(4, { version: 2, timers: [own] })];
+  await pass(3.1);
+  expect(page()).not.toHaveTextContent(QUESTION);
+});
+
+test("the servings of a lost Cook come back with the page", async () => {
+  const { sent } = household({ routes: { [START]: lost } });
+  await openPage();
+  await press("More servings");
+  await press("More servings");
+  await press("Cook");
+  expect(sent()[0].body.scale).toBe("3/2");
+  cleanup();
+  await openPage();
+  expect(page()).toHaveTextContent("6 servings");
+  await press("Cook");
+  expect(sent()[1].body).toEqual(sent()[0].body);
+});
+
+test("a cook of someone else does not answer for a timer", async () => {
+  const { world, sent } = household({ routes: { [START]: lost } });
+  await openPage();
+  await tapTime();
+  expect(page()).toHaveTextContent(QUESTION);
+  world.cooks = [at(1)];
+  await pass(3.1);
+  expect(page()).not.toHaveTextContent(QUESTION);
+  expect(page()).toHaveTextContent(
+    "“Cook onion” was not started. Someone else started this cook.",
+  );
+  expect(sent()).toHaveLength(1);
+});
+
+test("a time in the panel is the same press as in the step", async () => {
+  const { sent } = household({
+    cooks: [at(4)],
+    routes: { [TIMERS]: lost },
+  });
+  await openPage();
+  await tapTime();
+  await pass(2);
+  fireEvent.click(
+    within(panel()!).getByRole("button", {
+      name: "Start a timer of 8 minutes",
+    }),
+  );
+  await pass(0.1);
+  expect(sent()[1].body).toEqual(sent()[0].body);
+});
+
 test("an old answer names a cook that ended", async () => {
   let answer: unknown = lost;
   const { sent } = household({

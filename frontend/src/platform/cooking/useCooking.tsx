@@ -137,6 +137,8 @@ export function CookingProvider({ children }: { children: ReactNode }) {
   const { shown: presses, latest, change } = useKept<Press[]>("cooking", []);
 
   const latestCooks = useRef<Cook[]>([]);
+  /** The presses that are on their way. Their own answer settles them, and not a read. */
+  const inFlight = useRef(new Set<string>());
   const clock = useRef({ offset: 0, known: false, readAt: -Infinity });
   const now = useCallback(() => Date.now() + clock.current.offset, []);
   const sinceRead = useCallback(() => Date.now() - clock.current.readAt, []);
@@ -169,8 +171,21 @@ export function CookingProvider({ children }: { children: ReactNode }) {
       setCooks((before) =>
         before && sameValue(before, found) ? before : found,
       );
-      if (latest().some((press) => settled(press, found)))
-        change((all) => all.filter((press) => !settled(press, found)));
+      const answers = latest()
+        .filter(({ name }) => !inFlight.current.has(name))
+        .map((press) => [press, settled(press, found)] as const)
+        .filter(([, answer]) => answer);
+      if (answers.length) {
+        const names = answers.map(([{ name }]) => name);
+        change((all) => all.filter(({ name }) => !names.includes(name)));
+        const without = answers.find(([, answer]) => answer === "no timer");
+        if (without)
+          setSaid((all) => ({
+            ...all,
+            [without[0].recipe]:
+              `“${without[0].timer}” was not started. Someone else started this cook.`,
+          }));
+      }
       return found;
     },
     [latest, change],
@@ -234,7 +249,6 @@ export function CookingProvider({ children }: { children: ReactNode }) {
       );
     /** When each press was made last. */
     const pressed = new Map<string, number>();
-    const inFlight = new Set<string>();
     /** One move after the other, so that this device never overtakes itself. */
     let moving = Promise.resolve();
 
@@ -249,15 +263,16 @@ export function CookingProvider({ children }: { children: ReactNode }) {
         tap?: string;
       },
       refused: (code: string | undefined, message: string) => string,
-      again?: (e: unknown) => object | null,
+      /** What to send instead after a refusal of `body`, if anything. */
+      again?: (e: unknown, body: Press["body"]) => object | null,
     ): Promise<{ reply: T; cooks: Cook[] | null; repeated: boolean } | null> {
       const { name, recipe, kind, fields, tap = name } = press;
       const since = Date.now() - (pressed.get(tap) ?? -Infinity);
       const twice = kind !== "move" && since >= 0 && since < DOUBLE_MS;
-      if (inFlight.has(name) || twice) return null;
+      if (inFlight.current.has(name) || twice) return null;
       pressed.set(tap, Date.now());
-      inFlight.add(name);
-      setSending([...inFlight]);
+      inFlight.current.add(name);
+      setSending([...inFlight.current]);
       say(recipe, "");
       const waiting = latest().find((each) => each.name === name);
       let made: Press = waiting ?? {
@@ -282,18 +297,22 @@ export function CookingProvider({ children }: { children: ReactNode }) {
             ]);
             const reply = await write<T>(made.path, "POST", made.body);
             if (!reply) return null;
-            change((all) => all.filter((each) => each.name !== name));
             learn(reply.id, reply);
-            return { reply, cooks: await look(), repeated: !!waiting };
+            const cooks = await look();
+            // Without a read nothing on screen shows what the press did, so it stays a question.
+            if (cooks)
+              change((all) => all.filter((each) => each.name !== name));
+            return { reply, cooks, repeated: !!waiting };
           } catch (e) {
             pressed.delete(tap);
             if (!isFinal(e)) {
               // It asks its question now. A read may settle it at once.
+              inFlight.current.delete(name);
               void look();
               return null;
             }
             change((all) => all.filter((each) => each.name !== name));
-            const next = again?.(e);
+            const next = again?.(e, made.body);
             if (!next) throw e;
             made = {
               ...made,
@@ -307,10 +326,17 @@ export function CookingProvider({ children }: { children: ReactNode }) {
         await look();
         return null;
       } finally {
-        inFlight.delete(name);
-        setSending([...inFlight]);
+        inFlight.current.delete(name);
+        setSending([...inFlight.current]);
       }
     }
+    /** In one order, because the name of a press is made of it. */
+    const toldOf = ({
+      label,
+      duration_seconds,
+    }: Omit<NewTimer, "step_id">) => ({
+      ...{ label, duration_seconds },
+    });
     const goneSince = (label: string) =>
       `“${label}” had started, and has ended since.`;
     const nameOf = (...parts: unknown[]) => JSON.stringify(parts);
@@ -318,10 +344,11 @@ export function CookingProvider({ children }: { children: ReactNode }) {
       nameOf("time", recipeId, timer.label, timer.duration_seconds);
 
     const start: Cooking["start"] = async (recipeId, scale, timer) => {
-      const { step_id, ...told } = timer ?? {};
       const fields = {
         ...{ recipe_id: recipeId, scale },
-        ...(timer && { timer: { ...told, step: { step_id } } }),
+        ...(timer && {
+          timer: { ...toldOf(timer), step: { step_id: timer.step_id } },
+        }),
       };
       const made = await send<Reply<"StartedCook">>(
         {
@@ -352,7 +379,10 @@ export function CookingProvider({ children }: { children: ReactNode }) {
       timer,
       step,
     ) => {
-      const fields = { ...timer, step };
+      const fields = {
+        ...toldOf(timer),
+        step: step && { scope_id: step.scope_id, step_id: step.step_id },
+      };
       const made = await send<Reply<"StartedTimer">>(
         {
           ...{ name: nameOf("timer", cookId, fields), recipe: recipeId },
@@ -391,13 +421,13 @@ export function CookingProvider({ children }: { children: ReactNode }) {
             : code === "already_closed"
               ? "This cook has ended."
               : message,
-        (e) => {
+        (e, body) => {
           const why = whyRefused(e);
           if (why?.code !== "cook_session_changed") return null;
           const { version, checks_version } = why as Known;
           // Only a timer or something else that is not the place has changed.
           const same = checks_version === known.checks_version;
-          if (!same || version <= known.version) return null;
+          if (!same || version <= Number(body.version)) return null;
           known = { version, checks_version };
           return { step, version };
         },

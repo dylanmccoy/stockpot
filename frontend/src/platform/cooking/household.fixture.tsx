@@ -58,6 +58,7 @@ export function household({
     ...Object.fromEntries(
       ["c1", "c2", "c3"].map((id) => ["GET /cook-sessions/" + id, one(id)]),
     ),
+    "GET /recipes/r1": () => world.recipe,
     "GET /recipes/r1/cooking-plan": () => world.plan,
     "GET /preferences/recipe-view/r1": {
       ...{ version: 0, format: "traditional", recipe_override: null },

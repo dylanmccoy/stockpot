@@ -10,7 +10,7 @@ import { useCooking } from "./useCooking";
 /** What the last press came to, what got no answer, and an earlier recipe that still cooks. */
 export function CookNotice({
   recipe,
-  here: { cook, part, same },
+  here: { cook, part, earlier },
 }: {
   recipe: Recipe;
   here: CookHere;
@@ -20,7 +20,6 @@ export function CookNotice({
   const open = presses.filter(
     (press) => press.recipe === recipe.id && !sending.includes(press.name),
   );
-  const earlier = cook && part && !same;
   // The box stays, so that a screen reader hears what comes into it.
   return (
     <div data-ui role="status" className="empty:hidden print:hidden">
@@ -30,7 +29,7 @@ export function CookNotice({
           {open.map((press) => (
             <p key={press.name}>{question(press)}</p>
           ))}
-          {earlier && (
+          {earlier && cook && part && (
             <div className="flex flex-wrap items-center gap-3">
               <p className="grow basis-60">
                 This recipe changed after cooking started. The cook follows the
