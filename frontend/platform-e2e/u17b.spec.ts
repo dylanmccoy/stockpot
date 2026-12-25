@@ -567,6 +567,7 @@ test("closing returns to the button and Back does not open it again", async ({
     await button(page, closer).click();
     await expect(button(page, opener)).toBeFocused();
     expect(at(page)).toBe(RUNS);
+    await expect(button(page, "Start run")).toBeVisible();
   }
 });
 

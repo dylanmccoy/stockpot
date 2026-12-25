@@ -40,7 +40,8 @@ async function cancelled(page: Page, model: string) {
     {
       manifest_id: "p09",
       workflow: "structured-generation",
-      repetitions: 1,
+      // One pass can end before it is cancelled.
+      repetitions: 10,
       uncached: true,
       model_policy: "exact",
       model,
