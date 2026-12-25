@@ -524,7 +524,7 @@ def test_an_unreachable_queue_gets_it_later(bench):
 def test_a_worker_killed_after_the_claim(bench):
     first, second = bench.imported(), bench.imported("Second sauce")
     with write_transaction(bench.engine) as connection:
-        claimed = owned_jobs.claim(connection, now=bench.clock() + 1, registered={("conversion", "graph-conversion")})
+        claimed = owned_jobs.claim(connection, now=time.time() + 1, registered={("conversion", "graph-conversion")})
     assert claimed["owner_id"] == bench.draft(first)["id"]
     bench.clock.advance(60)
     bench.worker().tick()

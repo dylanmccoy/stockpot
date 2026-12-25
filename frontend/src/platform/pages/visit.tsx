@@ -10,7 +10,7 @@ import {
 } from "react";
 import type { Recipe } from "../api";
 import type { Unsettled } from "../BundleImport";
-import type { CookPlanView } from "../RecipeFormat";
+import type { CookPlanView } from "../recipe/planView";
 import type { ShownRecipe } from "../recipes/words";
 
 type Shown = {

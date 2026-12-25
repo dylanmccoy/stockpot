@@ -129,6 +129,7 @@ async function waysIn(page: Page, soup: string, draft: string, dev: boolean) {
   await expect(page.getByText("⋯ More recipe actions")).toHaveCount(count);
   await page.goto("/recipes/" + draft);
   await recipeLoaded(page);
+  await page.getByRole("tab", { name: "Diagram" }).click();
   await expect(page.getByRole("link", { name: /^Repair the/ })).toHaveCount(
     count,
   );
@@ -261,7 +262,9 @@ test("a chef mode edit keeps the diagram", async ({ page }) => {
   await expect(heading(page, "Edit connections")).toHaveCount(0);
   await page.getByLabel("Title").fill("Soup 2");
   await button(page, "Save recipe").click();
-  await expect(page.getByText("Revision 2")).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Soup 2", level: 1 }),
+  ).toBeVisible();
   const after = await saved();
   const engineering = structuredClone(soup.document.engineering) as {
     actions: Array<{ label: string }>;
@@ -299,7 +302,10 @@ test("a chef mode edit that no longer fits the diagram can be saved", async ({
   await page.getByLabel("Title").fill("Soup");
   await button(page, "Save recipe").click();
   await anyway.click();
-  await expect(page.getByText("Revision 2")).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Soup", level: 1 }),
+  ).toBeVisible();
+  await page.getByRole("tab", { name: "Diagram" }).click();
   await expect(page.getByText(/It can be repaired in dev mode/)).toBeVisible();
   const saved = await call<Saved>(page, "GET", "/recipes/" + soup.id);
   expect(saved.document.engineering).toEqual({
@@ -492,7 +498,7 @@ const LATE = [
     "a recipe",
     "/recipes/ID",
     "The buttons appear when",
-    "Edit recipe",
+    "Cook",
     "Convert to engineering",
   ],
   [
@@ -544,7 +550,10 @@ for (const [name, path, waits, control, tool] of LATE)
         await frames(page, 2);
         expect(await place()).toBe(before);
         await page.mouse.up();
-        await expect(used).toHaveCount(0);
+        // Cook opens a tool on the same page, and the others leave the page.
+        if (control === "Cook")
+          await expect(group(page, "Cooking plan")).toBeFocused();
+        else await expect(used).toHaveCount(0);
       } else {
         await used.focus();
         const before = await place();

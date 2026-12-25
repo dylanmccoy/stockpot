@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { pressEnter } from "./keyboard";
-import { openLibrary, openMore } from "./fixtures";
+import { devMode, openLibrary, openMore } from "./fixtures";
 
 test("resolve a food explicitly and keep unresolved ingredients savable", async ({
   page,
@@ -11,6 +11,7 @@ test("resolve a food explicitly and keep unresolved ingredients savable", async 
   await page.getByLabel("Password").fill("password123");
   await page.getByLabel("Registration code").fill("p01-fixture");
   await page.getByRole("button", { name: "Register" }).click();
+  await devMode(page);
   await page.getByRole("button", { name: "New recipe" }).click();
   await page.getByLabel("Title").fill("Onion soup");
   await page.getByRole("button", { name: "Add ingredient" }).click();

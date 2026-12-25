@@ -4,6 +4,7 @@ import type {
   Engineering,
   EngineeringAction,
   EngineeringInput,
+  Line,
 } from "./api";
 import { AmountBox } from "./AmountBox";
 import { canMark } from "./connections";
@@ -834,13 +835,20 @@ export function EngineeringEditor({
 export function EngineeringSummary({
   document: doc,
   planNote,
+  stepText = (step) => step.text,
 }: {
   document: Document;
+  /** A step for the servings on the page. */
+  stepText?: (step: Line) => string;
   /** What the cook's plan makes of one input's amount. */
   planNote?: (action: EngineeringAction, position: number) => ReactNode;
 }) {
   const graph = doc.engineering;
   if (!graph) return null;
+  const written = (id: string) => {
+    const step = doc.steps.find((each) => each.id === id);
+    return step ? stepText(step) : "Missing step";
+  };
   const label = (source: string, id: string) =>
     source === "ingredient"
       ? (doc.ingredients.find((l) => l.id === id)?.text ?? "Missing ingredient")
@@ -853,8 +861,7 @@ export function EngineeringSummary({
       <ol>
         {graph.actions.map((a) => (
           <li key={a.id} id={"engineering-action-" + a.id}>
-            <strong>{a.label}</strong> —{" "}
-            {doc.steps.find((s) => s.id === a.step_id)?.text ?? "Missing step"}
+            <strong>{a.label}</strong> — {written(a.step_id)}
             <ul>
               {a.inputs.map((input, i) => (
                 <li key={i}>

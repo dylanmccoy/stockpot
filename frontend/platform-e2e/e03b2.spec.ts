@@ -130,7 +130,9 @@ test.describe("with the local queue", () => {
     await expect(page.getByText(/Nothing is saved/)).toHaveCount(0);
     await page.screenshot({ path: shot("approved"), fullPage: true });
     await button(page, "Open recipe").click();
-    await expect(page.getByText("[unreadable] cup milk")).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "[unreadable] cup milk" }),
+    ).toBeVisible();
     await recipeLoaded(page);
     await expect(
       page.getByRole("region", { name: "Image source" }),

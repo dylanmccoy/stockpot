@@ -5,6 +5,7 @@ import { App } from "./App";
 import { carbonara } from "./connections.fixture";
 import { pancakes } from "./placements.fixture";
 import type { Document } from "./api";
+import { summaryOf } from "./recipePage.fixture";
 import { summarized } from "./recipes.fixture";
 import {
   ALWAYS,
@@ -45,7 +46,9 @@ function stubFetch(answer: (url: string, init: RequestInit) => unknown) {
   const apart = (url: string, method = "GET") =>
     url.includes("/preferences/diagram-layout")
       ? layout
-      : ALWAYS[method + " " + url.replace(/^\/api/, "")];
+      : url.includes("/recipe-summaries/")
+        ? summaryOf()
+        : ALWAYS[method + " " + url.replace(/^\/api/, "")];
   vi.stubGlobal("fetch", (url: string, init: RequestInit) => {
     const body = apart(url, init?.method);
     return body
@@ -202,6 +205,7 @@ test("grouped ordinary-editor conflict merge clears dangling removed group refs"
     id: "r1",
     revision_id: "rev1",
     number: 1,
+    step_details: [],
     document: {
       version: 1,
       title: "Soup",
@@ -215,6 +219,7 @@ test("grouped ordinary-editor conflict merge clears dangling removed group refs"
     id: "r1",
     revision_id: "rev2",
     number: 2,
+    step_details: [],
     document: {
       version: 1,
       title: "Soup",
@@ -743,6 +748,7 @@ test("kitchen view opens and closes while another request is unanswered", async 
         return json({ recipes: [summarized(recipe)] });
       if (url === "/api/recipes/r1") return json(recipe);
       if (url === "/api/cook-sessions") return new Promise(() => {});
+      if (url.includes("/recipe-summaries/")) return json(summaryOf());
       if (url.includes("kitchen-view"))
         return json({
           version: 0,
@@ -751,7 +757,7 @@ test("kitchen view opens and closes while another request is unanswered", async 
           theme: "device",
           monochrome: false,
         });
-      return json({ version: 0, format: "traditional" });
+      return json({ version: 0, format: "traditional", mode: "dev" });
     }),
   );
   const user = userEvent.setup();
@@ -876,6 +882,8 @@ test("leaving the recipe with Back ends kitchen view", async () => {
       if (url === "/api/recipe-summaries")
         return Promise.resolve(json({ recipes: [summarized(recipe)] }));
       if (url === "/api/recipes/r1") return Promise.resolve(json(recipe));
+      if (url.includes("/recipe-summaries/"))
+        return Promise.resolve(json(summaryOf()));
       if (url.includes("kitchen-view"))
         return Promise.resolve(
           json({
@@ -886,7 +894,9 @@ test("leaving the recipe with Back ends kitchen view", async () => {
             monochrome: false,
           }),
         );
-      return Promise.resolve(json({ version: 0, format: "traditional" }));
+      return Promise.resolve(
+        json({ version: 0, format: "traditional", mode: "dev" }),
+      );
     }),
   );
   const user = userEvent.setup();

@@ -138,11 +138,6 @@
   font-size: 0.85rem;
 }
 
-.plan-note {
-  display: block;
-  font-weight: 600;
-}
-
 /* Whose line or action this is, when several recipes share one diagram. */
 .reading-owner {
   display: block;

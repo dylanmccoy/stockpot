@@ -224,6 +224,8 @@ export type EngineeringReadingProps = {
   collapsed?: ReadonlySet<string>;
   onToggleGroup?: (groupId: string) => void;
   quantityControl?: (line: Line, index: number) => ReactNode;
+  /** A step for the servings shown. Left out, the steps are as the author wrote them. */
+  stepText?: (step: Line) => string;
   /** Paper has no controls, and the sheet prints full steps once, below. */
   print?: boolean;
   /** Whose table this is. Its header row repeats on every page, and so does this. */
@@ -326,8 +328,12 @@ export function useEngineeringRenderer(props: EngineeringReadingProps) {
   const producerOf = new Map<string, string>();
   for (const a of graph?.actions ?? [])
     for (const o of a.outputs) producerOf.set(o.id, a.id);
-  const stepText = (id: string) =>
+  const writtenStep = (id: string) =>
     doc.steps.find((s) => s.id === id)?.text ?? "Missing step";
+  const shownStep = (id: string) => {
+    const step = doc.steps.find((s) => s.id === id);
+    return step && props.stepText ? props.stepText(step) : writtenStep(id);
+  };
   const lineIndex = (id: string) =>
     doc.ingredients.findIndex((l) => l.id === id);
   const links = graph ? referenceLinks(graph) : [];
@@ -458,7 +464,7 @@ export function useEngineeringRenderer(props: EngineeringReadingProps) {
     const own = (a: EngineeringAction) =>
       restInstruction(a.label) ?? restInstruction(a.cue ?? "");
     const sharing = graph!.actions.filter((a) => a.step_id === action.step_id);
-    const written = restInstruction(stepText(action.step_id));
+    const written = restInstruction(writtenStep(action.step_id));
     const marked = own(action);
     if (marked)
       return { sentence: written ?? action.cue ?? marked, isRest: true };
@@ -745,7 +751,7 @@ export function useEngineeringRenderer(props: EngineeringReadingProps) {
                 <span className="visually-hidden"> of {labelOf(id)}</span>
               )}
             </summary>
-            <p>{stepText(action.step_id)}</p>
+            <p>{shownStep(action.step_id)}</p>
             {scope?.stepNotes?.has(action.step_id) && <p>{AS_WRITTEN}</p>}
             {scope?.stepNotes?.get(action.step_id)?.map((text, i) => (
               <p key={i} className="plan-note">
@@ -927,7 +933,7 @@ export function useEngineeringRenderer(props: EngineeringReadingProps) {
         <ul>
           {loose.map((step) => (
             <li key={step.id}>
-              {step.text}
+              {(props.stepText ?? ((each) => each.text))(step)}
               {ownerOf(step.id!) && (
                 <span className="reading-owner">{ownerOf(step.id!)}</span>
               )}

@@ -1,19 +1,31 @@
-import { useLayoutEffect, useState } from "react";
-import type { Document, Line, Recipe } from "./api";
-import { ComponentSummary } from "./ComponentLinks";
-import { CookPlanPanel } from "./CookPlanPanel";
-import { EngineeringSummary } from "./EngineeringEditor";
-import { FoodResolutionPanel } from "./FoodResolutionPanel";
-import { ImageOrigin } from "./ImageReview";
+import { useEffect, useMemo, useRef, useState } from "react";
+import type { Document, Recipe } from "./api";
 import type { InterchangeFormat } from "./InterchangePanel";
-import { MeasurementPanel } from "./MeasurementPanel";
-import { useMode } from "./mode";
-import { inputNote, linkNote, planNotes, yieldNote } from "./planNotes";
-import { QuickQuantity } from "./QuickQuantity";
-import { RecipeFormat, type CookPlanView } from "./RecipeFormat";
-import { RefreshPanel } from "./RefreshPanel";
-import { SpanReviewPanel } from "./SpanReviewPanel";
+import { Button } from "./parts/Button";
+import { Card } from "./parts/Card";
+import { Problem } from "./parts/Section";
+import { TabList, TabPanel, Tabs } from "./parts/Tabs";
+import { Ingredients } from "./recipe/Ingredients";
+import {
+  ArchiveDialog,
+  sayArchived,
+  useUnarchive,
+  VariantDialog,
+} from "./recipe/Lifecycle";
+import { LinkedRecipes } from "./recipe/LinkedRecipes";
+import { marksOf } from "./recipe/marks";
+import { PageBand } from "./recipe/PageBand";
+import type { CookPlanView } from "./recipe/planView";
+import { RecipeDiagram, useDiagram } from "./recipe/RecipeDiagram";
+import { RecipeMenu } from "./recipe/RecipeMenu";
+import { RecipeTools, toolPlace, type ToolName } from "./recipe/RecipeTools";
+import { Steps } from "./recipe/Steps";
+import { Strip } from "./recipe/Strip";
+import { useAmounts } from "./recipe/useAmounts";
+import { useShopping } from "./recipe/useShopping";
+import { useRecipeView, VIEW_NAME } from "./recipe/useRecipeView";
 import { OpeningContext, useOpening } from "./steadyPage";
+import { useDiagramLayout } from "./useDiagramLayout";
 
 export type EditRequest = {
   draft?: Document;
@@ -23,9 +35,12 @@ export type EditRequest = {
 
 type Props = {
   recipe: Recipe;
-  /** Kitchen view hides everything but reading. The panels stay mounted. */
+  /** Something above the page is still on its way, so its controls wait too. */
+  waiting?: boolean;
+  /** Kitchen view hides everything but reading. The tools stay mounted. */
   kitchen: boolean;
-  /** The plan the cook panel last showed for this revision. */
+  onKitchen: () => void;
+  /** The plan the cooking panel last showed for this revision. */
   plan: CookPlanView | null;
   onPlan: (plan: CookPlanView | null) => void;
   /** Opens the cook session that was just started. */
@@ -37,30 +52,30 @@ type Props = {
   onConvert: () => void;
   onHistory: () => void;
   onInterchange: (mode: "edit" | "export", format: InterchangeFormat) => void;
-  onImport: (importId: string | null) => void;
-  onImage: (imageId: string | null) => void;
+  onImport: (importId: string) => void;
+  onImage: (imageId: string) => void;
   onLibrary: () => void;
 };
 
 /** The recipe reads at once. Its controls follow when nothing above them can still move them. */
-export function RecipePage(props: Props) {
+export function RecipePage({ waiting = false, ...props }: Props) {
   const { opening, begin } = useOpening();
-  const { waiting } = useMode();
-  // Its tools stand among the other controls, so those wait for the mode too.
-  useLayoutEffect(() => {
-    if (waiting) return begin();
-  }, [waiting, begin]);
   return (
     <OpeningContext.Provider value={begin}>
-      <Page {...props} opening={opening} />
+      <Page {...props} opening={opening || waiting} />
     </OpeningContext.Provider>
   );
 }
 
+/**
+ * The page is only the order of its parts, in the folder `recipe`. They share the amounts for the
+ * servings on it (`useAmounts`) and whether it shows the recipe or its diagram (`useRecipeView`).
+ */
 function Page({
   opening,
   recipe,
   kitchen,
+  onKitchen,
   plan,
   onPlan,
   onCook,
@@ -74,285 +89,229 @@ function Page({
   onImport,
   onImage,
   onLibrary,
-}: Props & { opening: boolean }) {
-  const { dev } = useMode();
-  const [planShown, setPlanShown] = useState<CookPlanView | null>(null);
-  const applied =
-    planShown?.revision_id === recipe.revision_id ? planShown : null;
-  const notes = applied && planNotes(recipe, applied);
-  const beside = (note: string | null) =>
-    note && <span className="plan-note">{"Plan: " + note}</span>;
+}: Omit<Props, "waiting"> & { opening: boolean }) {
+  const { document: doc } = recipe;
+  const archived = !!recipe.archived;
+  const amounts = useAmounts({ recipe, panel: plan, opening, onReload });
+  const { shown } = amounts;
+  // Kept here, so that kitchen view does not forget what the last press did.
+  const shopping = useShopping(recipe, amounts.asked);
+  const view = useRecipeView(recipe.id);
+  // Until the page has opened it reads as text, because the diagram still changes.
+  const drawn =
+    !opening && view.shown === "engineering" && !!doc.engineering?.complete;
+  const [tab, setTab] = useState<"diagram" | null>(null);
+  const diagramShown = drawn || (!doc.engineering?.complete && tab !== null);
+  const diagram = useDiagram(recipe, diagramShown);
+  const arrangement = useDiagramLayout(recipe);
+  const marks = useMemo(() => marksOf(shown.summary), [shown.summary]);
+
+  const menuButton = useRef<HTMLButtonElement>(null);
+  const [opened, setOpened] = useState<ToolName[]>([]);
+  const [tool, setTool] = useState<{ name: ToolName } | null>(null);
+  const [cook, setCook] = useState<{ scale: string } | null>(null);
+  const [asking, setAsking] = useState<"variant" | "archive" | null>(null);
+  const openTool = (name: ToolName) => {
+    setOpened((all) => (all.includes(name) ? all : [...all, name]));
+    setTool({ name });
+  };
+  useEffect(() => {
+    if (!tool) return;
+    const place = toolPlace(tool.name);
+    place?.focus({ preventScroll: true });
+    place?.scrollIntoView?.({ block: "start" });
+  }, [tool]);
+  const wasKitchen = useRef(kitchen);
+  useEffect(() => {
+    // The control that opened or closed kitchen view may be gone, so the focus goes to the other.
+    if (
+      wasKitchen.current !== kitchen &&
+      !document.activeElement?.closest("button")
+    )
+      (kitchen
+        ? document.querySelector<HTMLElement>(".kitchen-bar button")
+        : menuButton.current
+      )?.focus();
+    wasKitchen.current = kitchen;
+  }, [kitchen]);
+
+  const unarchive = useUnarchive(onChange);
+  const toMenu = () => menuButton.current;
+  const question = { recipe, onReload, returnTo: toMenu };
+  const edit = () => onEdit();
+
   return (
     <article className={opening ? "controls-later" : undefined}>
-      <h2>{recipe.document.title}</h2>
-      <p>Revision {recipe.number}</p>
-      {opening && (
-        <p role="status">
-          Loading your saved view, cooking plan and linked recipes. The buttons
-          appear when they are in.
-        </p>
-      )}
-      <RecipeFormat
-        opening={opening}
-        recipe={recipe}
-        onRecipeRefresh={onReload}
-        kitchen={kitchen}
-        plan={plan}
-        onPlanShown={setPlanShown}
-        onRepair={recipe.archived ? undefined : () => onEdit()}
+      <Tabs
+        value={diagramShown ? "diagram" : "recipe"}
+        onValueChange={(next) => {
+          setTab(next === "diagram" ? next : null);
+          view.show(next === "diagram" ? "engineering" : "traditional");
+        }}
       >
-        {(planNote) => (
-          <>
-            <h3>Ingredients</h3>
-            {(() => {
-              const groups = recipe.document.ingredient_groups ?? [];
-              const groupMap = new Map(groups.map((g) => [g.id, g.title]));
-              const renderItem = (l: Line) => (
-                <li key={l.id}>
-                  {l.text}
-                  {l.id && planNote(l.id)}
-                  {l.id &&
-                    !l.unresolved &&
-                    !l.interpretation?.needs_review &&
-                    (!l.interpretation?.source_text ||
-                      l.interpretation.source_text === l.text) &&
-                    !!l.interpretation?.requirements.length && (
-                      <QuickQuantity
-                        key={recipe.revision_id + ":" + l.id}
-                        line={l}
-                        index={recipe.document.ingredients.findIndex(
-                          (item) => item.id === l.id,
-                        )}
-                        recipe={recipe}
-                        onRefresh={onReload}
-                      />
-                    )}
-                  {(l.interpretation?.needs_review ||
-                    (l.interpretation?.source_text &&
-                      l.interpretation.source_text !== l.text)) && (
-                    <span className="unresolved-tag">
-                      {" "}
-                      (interpretation needs review)
-                    </span>
-                  )}
-                  {!!l.interpretation?.unresolved.length && (
-                    <span className="unresolved-tag">
-                      {" "}
-                      (partial interpretation)
-                    </span>
-                  )}
-                  {(l.unresolved ||
-                    l.interpretation?.needs_review ||
-                    !!l.interpretation?.unresolved.length ||
-                    (l.interpretation?.source_text &&
-                      l.interpretation.source_text !== l.text)) && (
-                    <button
-                      type="button"
-                      hidden={kitchen}
-                      disabled={!!recipe.archived}
-                      onClick={() => {
-                        onEdit({
-                          focus: recipe.document.ingredients.findIndex(
-                            (item) => item.id === l.id,
-                          ),
-                        });
-                      }}
-                    >
-                      Review ingredient
-                    </button>
-                  )}
-                  {l.unresolved && (
-                    <span className="unresolved-tag">
-                      {" "}
-                      (unresolved — excluded from calculations)
-                    </span>
-                  )}
-                  {l.id && (
-                    <FoodResolutionPanel
-                      key={
-                        "food:" +
-                        recipe.id +
-                        ":" +
-                        recipe.revision_id +
-                        ":" +
-                        l.id
-                      }
-                      recipe={recipe}
-                      line={l}
-                      hideActions={kitchen}
-                      onChange={onChange}
-                      onEdit={() =>
-                        onEdit({
-                          focus: recipe.document.ingredients.findIndex(
-                            (item) => item.id === l.id,
-                          ),
-                        })
-                      }
-                    />
-                  )}
-                  {l.id && (
-                    <SpanReviewPanel
-                      key={
-                        "spans:" +
-                        recipe.id +
-                        ":" +
-                        recipe.revision_id +
-                        ":" +
-                        l.id
-                      }
-                      recipe={recipe}
-                      line={l}
-                      hideActions={kitchen}
-                      onChange={onChange}
-                      onEdit={() =>
-                        onEdit({
-                          focus: recipe.document.ingredients.findIndex(
-                            (item) => item.id === l.id,
-                          ),
-                        })
-                      }
-                    />
-                  )}
-                </li>
-              );
-              if (groups.length === 0) {
-                return <ul>{recipe.document.ingredients.map(renderItem)}</ul>;
-              }
-              const ungrouped = recipe.document.ingredients.filter(
-                (l) => !l.group || !groupMap.has(l.group),
-              );
-              return (
-                <>
-                  {groups.map((g) => (
-                    <div key={g.id}>
-                      <h4>{g.title}</h4>
-                      <ul>
-                        {recipe.document.ingredients
-                          .filter((l) => l.group === g.id)
-                          .map(renderItem)}
-                      </ul>
-                    </div>
-                  ))}
-                  {ungrouped.length > 0 && <ul>{ungrouped.map(renderItem)}</ul>}
-                </>
-              );
-            })()}
-            <h3>Steps</h3>
-            {!recipe.document.steps.length && (
-              <p role="status">Incomplete recipe · Steps are missing.</p>
-            )}
-            {(() => {
-              const groups = recipe.document.instruction_groups ?? [];
-              const groupMap = new Map(groups.map((g) => [g.id, g.title]));
-              const renderStep = (l: Line) => (
-                <li key={l.id}>
-                  {l.text}
-                  {l.optional && (
-                    <span className="optional-tag"> (optional)</span>
-                  )}
-                </li>
-              );
-              if (groups.length === 0) {
-                return <ol>{recipe.document.steps.map(renderStep)}</ol>;
-              }
-              const ungrouped = recipe.document.steps.filter(
-                (l) => !l.group || !groupMap.has(l.group),
-              );
-              return (
-                <>
-                  {groups.map((g) => (
-                    <div key={g.id}>
-                      <h4>{g.title}</h4>
-                      <ol>
-                        {recipe.document.steps
-                          .filter((l) => l.group === g.id)
-                          .map(renderStep)}
-                      </ol>
-                    </div>
-                  ))}
-                  {ungrouped.length > 0 && <ol>{ungrouped.map(renderStep)}</ol>}
-                </>
-              );
-            })()}
-          </>
-        )}
-      </RecipeFormat>
-      <EngineeringSummary
-        document={recipe.document}
-        planNote={(action, position) =>
-          notes &&
-          beside(inputNote(recipe.document, applied, notes, action, position))
-        }
-      />
-      <div className="linked-recipes">
-        <ComponentSummary
-          key={"links:" + recipe.id + ":" + recipe.revision_id}
-          document={recipe.document}
-          planNote={(use) => applied && beside(linkNote(use, applied))}
-          yieldNote={(output) => applied && beside(yieldNote(output, applied))}
-          onOpen={onOpen}
-        />
-      </div>
-      <div hidden={kitchen}>
-        <CookPlanPanel
-          key={"plan:" + recipe.id + ":" + recipe.revision_id}
+        <PageBand
           recipe={recipe}
-          onPlan={onPlan}
-          onCook={onCook}
-          onPropose={(draft, reason) => onEdit({ draft, reason })}
+          amounts={amounts}
+          opening={opening}
+          kitchen={kitchen}
+          menu={
+            <RecipeMenu
+              recipe={recipe}
+              buttonRef={menuButton}
+              onEdit={edit}
+              onKitchen={onKitchen}
+              onTool={openTool}
+              onHistory={onHistory}
+              onVariant={() => setAsking("variant")}
+              onArchive={() => setAsking("archive")}
+              onUnarchive={() => void unarchive.unarchive(recipe)}
+              onConvert={onConvert}
+              onInterchange={onInterchange}
+            />
+          }
+          views={
+            <TabList
+              label="Show"
+              tabs={[
+                { value: "recipe", name: VIEW_NAME.traditional },
+                { value: "diagram", name: VIEW_NAME.engineering },
+              ]}
+            />
+          }
+          onCook={() => {
+            setCook({ scale: amounts.asked });
+            openTool("cook");
+          }}
         />
-        <MeasurementPanel
-          key={"measure:" + recipe.id + ":" + recipe.revision_id}
-          recipe={recipe}
-          onRefresh={onReload}
-        />
-        {recipe.source_import_id && !recipe.archived && (
-          <RefreshPanel
-            key={"refresh:" + recipe.id}
-            recipe={recipe}
-            onChange={onChange}
-          />
-        )}
-        {recipe.source_import_id && (
-          <button onClick={() => onImport(recipe.source_import_id ?? null)}>
-            View import evidence
-          </button>
-        )}
-        {recipe.source_image_id && (
-          <ImageOrigin
-            key={recipe.source_image_id}
-            id={recipe.source_image_id}
-            onOpen={() => onImage(recipe.source_image_id ?? null)}
-          />
-        )}
-        {dev && (
-          <button disabled={!!recipe.archived} onClick={onConvert}>
-            Convert to engineering
-          </button>
-        )}
-        <button onClick={onHistory}>History and lifecycle</button>
-        <button disabled={!!recipe.archived} onClick={() => onEdit()}>
-          <span aria-hidden="true">✎ </span>Edit recipe
-        </button>
-        {dev && (
-          <details className="secondary-actions">
-            <summary>⋯ More recipe actions</summary>
-            <button
-              disabled={!!recipe.archived}
-              onClick={() => onInterchange("edit", "yaml")}
+        <div className="mx-auto grid max-w-page gap-6 px-4 py-5 md:px-6">
+          {opening && (
+            <p role="status" className="text-quiet">
+              Loading your saved view, cooking plan and linked recipes. The
+              buttons appear when they are in.
+            </p>
+          )}
+          {archived && !kitchen && (
+            <Card
+              tone="notice"
+              className="flex flex-wrap items-center gap-3 px-4 py-3"
             >
-              Edit YAML / JSON
-            </button>
-            <button onClick={() => onInterchange("export", "yaml")}>
-              Export YAML
-            </button>
-            <button onClick={() => onInterchange("export", "json")}>
-              Export JSON
-            </button>
-          </details>
-        )}
-        <button onClick={onLibrary}>Library</button>
-      </div>
+              <div className="flex-1">
+                <p className="font-bold">This recipe is archived</p>
+                <p className="text-sm text-quiet">
+                  Unarchive the recipe first to cook it, change it or add to
+                  Shopping.
+                </p>
+                {unarchive.error && <Problem>{unarchive.error}</Problem>}
+              </div>
+              <Button
+                busy={unarchive.busy && "Unarchiving…"}
+                onClick={() => void unarchive.unarchive(recipe)}
+              >
+                Unarchive
+              </Button>
+            </Card>
+          )}
+          {shown.note && (
+            <p>
+              <b className="font-bold">Last time</b> “{shown.note}”
+            </p>
+          )}
+          {!kitchen && (
+            <Strip recipe={recipe} amounts={amounts} shopping={shopping} />
+          )}
+          {/* Both hold controls, so Tab does not stop at the panel itself. */}
+          <TabPanel value="recipe" tabIndex={-1}>
+            <div className="grid gap-8">
+              <div className="grid gap-6 md:grid-cols-5 md:gap-12">
+                <div className="md:col-span-2">
+                  <Ingredients
+                    recipe={recipe}
+                    plan={shown.plan}
+                    scale={shown.scale}
+                    marks={marks}
+                    opening={opening}
+                    kitchen={kitchen}
+                    sheet={{
+                      onChange,
+                      onRefresh: onReload,
+                      onEdit: (focus) => onEdit({ focus }),
+                    }}
+                  />
+                </div>
+                <div className="md:col-span-3">
+                  <Steps recipe={recipe} amounts={shown} />
+                </div>
+              </div>
+              <LinkedRecipes
+                key={recipe.revision_id}
+                recipe={recipe}
+                amounts={amounts}
+                marks={marks}
+                kitchen={kitchen}
+                onOpen={onOpen}
+              />
+            </div>
+          </TabPanel>
+          <TabPanel value="diagram" tabIndex={-1}>
+            <RecipeDiagram
+              recipe={recipe}
+              state={diagram}
+              arrangement={arrangement}
+              amounts={amounts}
+              kitchen={kitchen}
+              onRepair={archived ? undefined : edit}
+              onRefresh={onReload}
+            />
+          </TabPanel>
+          <RecipeTools
+            recipe={recipe}
+            opened={opened}
+            open={tool?.name ?? null}
+            onClose={() => {
+              setTool(null);
+              menuButton.current?.focus();
+            }}
+            amounts={amounts}
+            view={view}
+            rowOrder={arrangement.rows}
+            hidden={kitchen}
+            cooking={{
+              cook,
+              onPlan,
+              onCook,
+              onPropose: (draft, reason) => onEdit({ draft, reason }),
+            }}
+            onChange={onChange}
+            onRefresh={onReload}
+            onImport={onImport}
+            onImage={onImage}
+            onHistory={onHistory}
+            onEdit={edit}
+            onConvert={onConvert}
+            onInterchange={onInterchange}
+            onLibrary={onLibrary}
+          />
+        </div>
+      </Tabs>
+      <ArchiveDialog
+        {...question}
+        open={asking === "archive"}
+        onClose={() => setAsking(null)}
+        onArchived={(next) => {
+          setAsking(null);
+          onChange(next);
+          sayArchived(() => void unarchive.unarchive(next));
+        }}
+      />
+      <VariantDialog
+        {...question}
+        open={asking === "variant"}
+        onClose={() => setAsking(null)}
+        onMade={(made) => {
+          setAsking(null);
+          onOpen(made.id);
+        }}
+      />
     </article>
   );
 }

@@ -6,7 +6,7 @@ a step, so anything uncertain gives none. `read` and `uses` are the whole interf
 from bisect import bisect_left, bisect_right
 from fractions import Fraction
 import re
-from typing import NamedTuple
+from typing import Any, NamedTuple, TypedDict
 
 from platform_app.amount_evidence import REPEATED, SEVERAL
 from platform_app.engineering import allocated, resolved_inputs
@@ -106,6 +106,35 @@ _HEAT = re.compile(r"\d+\s*(?:°|º|degrees?\b)\s*[CF]?\b|\bstep\s+\d+|\d+\s*[x�
 _PLACED = frozenset("in into onto on over under until around through inside".split())
 _NOT_ALL = re.compile(r"\bnot\s+(?:need|use|want|require)\b", re.I)
 _SIZES = frozenset("inch inches cm mm centimeter centimeters centimetre centimetres".split())
+
+
+# What the recipe page reads. These only document, as in measurement_evidence.py.
+class StepTime(TypedDict):
+    start: int
+    end: int
+    min_seconds: int
+    max_seconds: int
+
+
+class WrittenAmount(TypedDict):
+    """`start` and `end` count code points of the step. With `as_written` the words keep the recipe's own amount."""
+    start: int
+    end: int
+    as_written: bool
+    ingredient_id: str | None
+    amount: dict[str, Any] | None
+
+
+class StepIngredient(TypedDict):
+    ingredient_id: str
+    amount: dict[str, Any] | None
+
+
+class StepDetails(TypedDict):
+    step_id: str
+    times: list[StepTime]
+    written_amounts: list[WrittenAmount]
+    ingredients: list[StepIngredient]
 
 
 class _Place(NamedTuple):
