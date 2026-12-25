@@ -1,46 +1,41 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
-import { Facts, Lines, type Attachment, type Entry } from "./BundlePanel";
+import type { Reply } from "./api";
+import {
+  Action,
+  Facts,
+  Item,
+  Lines,
+  noLicense,
+  Subhead,
+  Titled,
+} from "./BundlePanel";
 import {
   counted,
   namespaceName,
+  useNamespaces,
   type Namespace,
-  type useNamespaces,
 } from "./namespaces";
+import { Button } from "./parts/Button";
+import { Input } from "./parts/Field";
+import { Problem, Section } from "./parts/Section";
+import { Loading } from "./parts/States";
+import { Exact } from "./QueuedRun";
 import {
   errorText,
   isFinal,
   usePanelRequest,
   whyRefused,
 } from "./usePanelRequest";
-import "./BundleImport.css";
 
 const IMPORT = "/evaluation-bundles/import";
 const BYTE_LIMIT = 10 * 1024 * 1024;
 
-type Checked = {
-  dataset_version: string;
-  byte_size: number;
-  case_count: number;
-  attachment_count: number;
-  split_counts: Record<string, number>;
-  cases: Array<{
-    case_id: string;
-    title: string;
-    split: string;
-    source_family: string;
-    license: string | null;
-    verified_by: string;
-    verified_at: string;
-  }>;
-};
-type Problem = { field: string; message: string };
+type Checked = Reply<"CheckedBundle">;
+type Opened = Reply<"OpenedDataset">;
+type Fault = { field: string; message: string };
 type Chosen = { name: string; bytes: ArrayBuffer };
-type Opened = Namespace & { entries: Entry[]; attachments: Attachment[] };
 /** An import whose answer never came, with the key that finds it again. */
-type Unsettled = { bytes: ArrayBuffer; key: string };
-type Imported = ReturnType<typeof useNamespaces>;
-
-const noLicense = "No license recorded";
+export type Unsettled = { bytes: ArrayBuffer; key: string };
 
 function sameBytes(a: ArrayBuffer, b: ArrayBuffer) {
   if (a.byteLength !== b.byteLength) return false;
@@ -48,29 +43,27 @@ function sameBytes(a: ArrayBuffer, b: ArrayBuffer) {
   return left.every((byte, index) => byte === right[index]);
 }
 
-function Problems({
+const Faults = ({
   items,
   truncated,
 }: {
-  items: Problem[];
+  items: Fault[];
   truncated: boolean;
-}) {
-  return (
-    <section aria-label="Problems in the file">
-      <h4>Problems in the file</h4>
-      <ul>
-        {items.map((item, index) => (
-          <li key={index}>
-            <code>{item.field || "Whole file"}</code>: {item.message}
-          </li>
-        ))}
-      </ul>
-      {truncated && <p>Only the first {items.length} problems are listed.</p>}
-    </section>
-  );
-}
+}) => (
+  <Section title="Problems in the file">
+    <ul className="grid gap-2">
+      {items.map((item, index) => (
+        <li key={index}>
+          <strong className="font-bold">{item.field || "Whole file"}</strong>:{" "}
+          {item.message}
+        </li>
+      ))}
+    </ul>
+    {truncated && <p>Only the first {items.length} problems are listed.</p>}
+  </Section>
+);
 
-function CheckedFile({
+const CheckedFile = ({
   name,
   checked,
   heading,
@@ -78,52 +71,45 @@ function CheckedFile({
   name: string;
   checked: Checked;
   heading: RefObject<HTMLHeadingElement | null>;
-}) {
-  return (
-    <section aria-label="Cases in the file">
-      <h4 ref={heading} tabIndex={-1}>
-        Cases in {name}
-      </h4>
-      <p>
-        {counted(checked.case_count, "case")} and{" "}
-        {counted(checked.attachment_count, "source")} from{" "}
-        {checked.dataset_version}, {counted(checked.byte_size, "byte")}. By
-        split:{" "}
-        {Object.entries(checked.split_counts)
-          .map(([split, count]) => `${count} ${split}`)
-          .join(", ")}
-        .
-      </p>
-      <ul>
-        {checked.cases.map((item) => (
-          <li key={item.case_id} aria-label={"Case " + item.case_id}>
-            <strong>{item.case_id}</strong> · {item.title}
-            <p>
-              {item.split} · {item.source_family} · {item.license ?? noLicense}
-            </p>
-            <p>
-              The file says {item.verified_by} verified it at {item.verified_at}
-              .
-            </p>
-          </li>
-        ))}
-      </ul>
-      <p>
-        The digests in the file match its contents. They do not show who made
-        it. Its license and verification are claims in the file that Stockpot
-        has not checked.
-      </p>
-    </section>
-  );
-}
-
-function PlainText({ label, text }: { label: string; text: string }) {
-  return (
-    <pre className="exact-text" tabIndex={0} role="region" aria-label={label}>
-      {text}
-    </pre>
-  );
-}
+}) => (
+  <Section
+    label="Cases in the file"
+    title={"Cases in " + name}
+    headingRef={heading}
+  >
+    <p>
+      {counted(checked.case_count, "case")} and{" "}
+      {counted(checked.attachment_count, "source")} from{" "}
+      {checked.dataset_version}, {counted(checked.byte_size, "byte")}. By split:{" "}
+      {Object.entries(checked.split_counts)
+        .map(([split, count]) => `${count} ${split}`)
+        .join(", ")}
+      .
+    </p>
+    <ul className="grid w-full gap-3">
+      {checked.cases.map((item) => (
+        <li
+          key={item.case_id}
+          aria-label={"Case " + item.case_id}
+          className="border-t border-line pt-3"
+        >
+          <strong className="font-bold">{item.case_id}</strong> · {item.title}
+          <p>
+            {item.split} · {item.source_family} · {item.license ?? noLicense}
+          </p>
+          <p>
+            The file says {item.verified_by} verified it at {item.verified_at}.
+          </p>
+        </li>
+      ))}
+    </ul>
+    <p className="max-w-text">
+      The digests in the file match its contents. They do not show who made it.
+      Its license and verification are claims in the file that Stockpot has not
+      checked.
+    </p>
+  </Section>
+);
 
 function OpenedNamespace({
   opened,
@@ -136,20 +122,14 @@ function OpenedNamespace({
 }) {
   const name = namespaceName(opened);
   return (
-    <section aria-label="Opened imported cases">
-      <h4 ref={heading} tabIndex={-1}>
-        {name}
-      </h4>
-      <button type="button" onClick={onClose}>
-        Close {name}
-      </button>
-      <p>
+    <Section label="Opened imported cases" title={name} headingRef={heading}>
+      <Button onClick={onClose}>Close {name}</Button>
+      <p className="max-w-text">
         Everything below is what the file says. Stockpot has not checked its
         license or verification.
       </p>
       {opened.entries.map(({ case_id, input, expected, ...entry }) => (
-        <article key={case_id} aria-label={"Imported case " + case_id}>
-          <h5>{case_id}</h5>
+        <Item key={case_id} label={"Imported case " + case_id} title={case_id}>
           <Facts
             rows={[
               ["Split", entry.split],
@@ -170,37 +150,44 @@ function OpenedNamespace({
               ["Entry digest", entry.digest],
             ]}
           />
-          <h6>Input</h6>
-          <PlainText label={"Imported input of " + case_id} text={input.text} />
-          <h6>Expected title</h6>
-          <p>{expected.title}</p>
+          <Subhead>Input</Subhead>
+          <Exact label={"Imported input of " + case_id}>{input.text}</Exact>
+          <Titled name="Expected title" title={expected.title} />
           <Lines title="Expected ingredients" lines={expected.ingredients} />
           <Lines title="Expected steps" lines={expected.steps} />
-        </article>
+        </Item>
       ))}
       {opened.attachments.map((source, index) => (
-        <article key={index} aria-label={"Imported source " + (index + 1)}>
-          <h5>Source {index + 1}</h5>
+        <Item
+          key={index}
+          label={"Imported source " + (index + 1)}
+          title={"Source " + (index + 1)}
+        >
           <Facts
             rows={[
               ["Type", source.media_type],
               ["Text hash", source.sha256],
             ]}
           />
-          <PlainText
-            label={"Text of imported source " + (index + 1)}
-            text={source.text}
-          />
-        </article>
+          <Exact label={"Text of imported source " + (index + 1)}>
+            {source.text}
+          </Exact>
+        </Item>
       ))}
-    </section>
+    </Section>
   );
 }
 
 /** The household's imports. One opens at a time, and only the last one asked for is shown. */
-function ImportedList({ imported }: { imported: Imported }) {
+function ImportedList({
+  imported,
+}: {
+  imported: ReturnType<typeof useNamespaces>;
+}) {
   const { read, error, setError } = usePanelRequest();
   const [opened, setOpened] = useState<Opened | null>(null);
+  // The import that was asked for last, until it shows. A failure stands beside it.
+  const [asked, setAsked] = useState("");
   const latest = useRef(0);
   const heading = useRef<HTMLHeadingElement>(null);
   const list = useRef<HTMLHeadingElement>(null);
@@ -211,11 +198,14 @@ function ImportedList({ imported }: { imported: Imported }) {
   async function open(item: Namespace) {
     const ticket = ++latest.current;
     setError("");
+    setAsked(item.namespace_id);
     try {
       const next = await read<Opened>(
         "/evaluation-namespaces/" + encodeURIComponent(item.namespace_id),
       );
-      if (next && ticket === latest.current) setOpened(next);
+      if (!next || ticket !== latest.current) return;
+      setOpened(next);
+      setAsked("");
     } catch (e) {
       if (ticket === latest.current)
         setError(`${namespaceName(item)} could not be opened. ${errorText(e)}`);
@@ -224,43 +214,57 @@ function ImportedList({ imported }: { imported: Imported }) {
 
   return (
     <>
-      <h4 ref={list} tabIndex={-1}>
-        Imported cases
-      </h4>
-      <p>
-        They can be replayed offline here and are used for nothing else. They
-        cannot be changed or deleted.
-      </p>
-      {error && <p role="alert">{error}</p>}
-      <button type="button" onClick={() => void imported.reload()}>
-        Refresh imported cases
-      </button>
-      {imported.loading && <p>Loading imported cases…</p>}
-      {!imported.loading && !imported.error && imported.items.length === 0 && (
-        <p>Nothing imported yet.</p>
-      )}
-      <ul>
-        {imported.items.map((item) => (
-          <li key={item.namespace_id}>
-            <button type="button" onClick={() => void open(item)}>
-              Open {namespaceName(item)}
-            </button>{" "}
-            {new Date(item.created_at).toLocaleString()}
-          </li>
-        ))}
-      </ul>
-      {imported.truncated && (
-        <p>
-          Only the latest {imported.items.length} imports are listed and can be
-          replayed here.
+      <Section title="Imported cases" headingRef={list}>
+        <p className="max-w-text">
+          They can be replayed offline in “Evaluation runs” and are used for
+          nothing else. They cannot be changed or deleted.
         </p>
-      )}
+        {imported.error && <Problem>{imported.error}</Problem>}
+        <Button onClick={() => void imported.reload()}>
+          Refresh imported cases
+        </Button>
+        {imported.loading && <Loading words="Loading imported cases…" />}
+        {!imported.loading &&
+          !imported.error &&
+          imported.items.length === 0 && <p>Nothing imported yet.</p>}
+        {imported.items.length > 0 && (
+          <ul className="grid w-full gap-3">
+            {imported.items.map((item) => (
+              <li
+                key={item.namespace_id}
+                className="grid justify-items-start gap-1 border-t border-line pt-3"
+              >
+                <Button onClick={() => void open(item)}>
+                  Open {namespaceName(item)}
+                </Button>
+                <p>
+                  {new Date(item.created_at).toLocaleString()}
+                  {asked === item.namespace_id && !error && (
+                    <span role="status"> · Opening…</span>
+                  )}
+                </p>
+                {asked === item.namespace_id && error && (
+                  <Problem>{error}</Problem>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+        {imported.truncated && (
+          <p>
+            Only the latest {imported.items.length} imports are listed and can
+            be replayed in “Evaluation runs”.
+          </p>
+        )}
+      </Section>
       {opened && (
         <OpenedNamespace
           opened={opened}
           heading={heading}
           onClose={() => {
             latest.current++;
+            // One that could not be opened still says so.
+            if (!error) setAsked("");
             setOpened(null);
             list.current?.focus();
           }}
@@ -270,34 +274,29 @@ function ImportedList({ imported }: { imported: Imported }) {
   );
 }
 
-function ImportForm({
-  imported,
+/** Choose a file, see what is in it, import it. Below are the imports there are. */
+export function BundleImport({
   unsettled,
-  onClose,
 }: {
-  imported: Imported;
+  /** It outlives this page, so an import without an answer is never saved twice. */
   unsettled: RefObject<Unsettled[]>;
-  onClose: () => void;
 }) {
+  const imported = useNamespaces();
   const { upload, error, setError } = usePanelRequest();
   const [chosen, setChosen] = useState<Chosen | null>(null);
   const [checked, setChecked] = useState<Checked | null>(null);
   const [problems, setProblems] = useState<{
-    items: Problem[];
+    items: Fault[];
     truncated: boolean;
   } | null>(null);
   const [working, setWorking] = useState<"check" | "import" | null>(null);
   const [status, setStatus] = useState("");
   // Counts what the person did. A reply to anything but the latest is ignored.
   const latest = useRef(0);
-  const heading = useRef<HTMLHeadingElement>(null);
   const checkedHeading = useRef<HTMLHeadingElement>(null);
   const statusLine = useRef<HTMLParagraphElement>(null);
   const picker = useRef<HTMLInputElement>(null);
 
-  useEffect(() => {
-    heading.current?.focus();
-  }, []);
   useEffect(() => {
     if (checked) checkedHeading.current?.focus();
   }, [checked]);
@@ -323,7 +322,7 @@ function ImportForm({
     if (why?.code !== "invalid_request" || !why.fields?.length) return false;
     setChecked(null);
     setProblems({
-      items: why.fields as Problem[],
+      items: why.fields as Fault[],
       truncated: why.fields_truncated ?? false,
     });
     return true;
@@ -380,7 +379,7 @@ function ImportForm({
     setStatus("");
     setError("");
     try {
-      const saved = await upload<Omit<Namespace, "created_at" | "byte_size">>(
+      const saved = await upload<Reply<"PublishedDataset">>(
         IMPORT,
         file.bytes,
         { "X-Operation-Key": key },
@@ -421,43 +420,34 @@ function ImportForm({
             ? "Choose a bundle file to import."
             : "";
 
+  const problem = error && <Problem>{error}</Problem>;
+
   return (
-    <section
-      aria-label="Import evaluation bundle"
-      className="export-review bundle-import"
-    >
-      <h3 ref={heading} tabIndex={-1}>
-        Import cases
-      </h3>
-      <button type="button" onClick={onClose}>
-        Close import
-      </button>
-      <p>
-        Choose a bundle file. It is checked first, and nothing is saved until
-        you import it. Either every case is imported or none.
-      </p>
-      <label>
-        Bundle file (JSON, up to 10 MiB)
-        <input
+    <div className="grid gap-4 wrap-anywhere">
+      <Section title="A bundle file">
+        <p className="max-w-text">
+          Choose a bundle file. It is checked first, and nothing is saved until
+          you import it. Either every case is imported or none.
+        </p>
+        <Input
+          label="Bundle file (JSON, up to 10 MiB)"
+          className="w-full max-w-text"
           ref={picker}
           type="file"
           accept=".json,application/json"
           onChange={(e) => void choose(e.target.files?.[0])}
         />
-      </label>
-      {error && <p role="alert">{error}</p>}
-      <p ref={statusLine} role="status" tabIndex={-1}>
-        {status}
-      </p>
-      {chosen && !checked && !problems && working === null && (
-        <button
-          type="button"
-          onClick={() => void check(chosen, ++latest.current)}
-        >
-          Check {chosen.name} again
-        </button>
-      )}
-      {problems && <Problems {...problems} />}
+        {!checked && problem}
+        <p ref={statusLine} role="status" tabIndex={-1}>
+          {status}
+        </p>
+        {chosen && !checked && !problems && working === null && (
+          <Button onClick={() => void check(chosen, ++latest.current)}>
+            Check {chosen.name} again
+          </Button>
+        )}
+      </Section>
+      {problems && <Faults {...problems} />}
       {chosen && checked && (
         <CheckedFile
           name={chosen.name}
@@ -465,74 +455,35 @@ function ImportForm({
           heading={checkedHeading}
         />
       )}
-      {/* Not `disabled`, which would drop the focus when the import starts. */}
-      <button
-        type="button"
-        aria-disabled={blocked !== ""}
-        aria-describedby="bundle-import-blocked"
-        onClick={() => {
-          if (!blocked && chosen) void send(chosen);
-        }}
-      >
-        {checked
-          ? `Import ${counted(checked.case_count, "case")}`
-          : "Import bundle"}
-      </button>
-      <p id="bundle-import-blocked" role="status">
-        {blocked}
-      </p>
-      {chosen && (
-        <button
-          type="button"
+      <div className="grid justify-items-start gap-3">
+        {checked && problem}
+        <Action
+          look="main"
+          about="bundle-import-blocked"
+          blocked={blocked}
           onClick={() => {
-            forget();
-            if (picker.current) {
-              picker.current.value = "";
-              picker.current.focus();
-            }
+            if (chosen) void send(chosen);
           }}
         >
-          Cancel import
-        </button>
-      )}
+          {checked
+            ? `Import ${counted(checked.case_count, "case")}`
+            : "Import bundle"}
+        </Action>
+        {chosen && (
+          <Button
+            onClick={() => {
+              forget();
+              if (picker.current) {
+                picker.current.value = "";
+                picker.current.focus();
+              }
+            }}
+          >
+            Cancel import
+          </Button>
+        )}
+      </div>
       <ImportedList imported={imported} />
-    </section>
-  );
-}
-
-/** Closed, this is one button. Closing drops the chosen file, but not the keys of imports without an answer. */
-export function BundleImport({ imported }: { imported: Imported }) {
-  const [open, setOpen] = useState(false);
-  const opener = useRef<HTMLButtonElement>(null);
-  const wasOpen = useRef(false);
-  const unsettled = useRef<Unsettled[]>([]);
-  useEffect(() => {
-    if (!open && wasOpen.current) opener.current?.focus();
-    wasOpen.current = open;
-  }, [open]);
-  return (
-    <>
-      {/* Also while this is closed, because the offline form offers the same list. */}
-      {imported.error && <p role="alert">{imported.error}</p>}
-      {open ? (
-        <ImportForm
-          imported={imported}
-          unsettled={unsettled}
-          onClose={() => setOpen(false)}
-        />
-      ) : (
-        <button
-          type="button"
-          ref={opener}
-          onClick={() => {
-            setOpen(true);
-            // An import that was still on its way when this closed is listed now.
-            void imported.reload();
-          }}
-        >
-          Import cases
-        </button>
-      )}
-    </>
+    </div>
   );
 }

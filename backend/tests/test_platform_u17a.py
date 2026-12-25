@@ -156,22 +156,30 @@ def records(hint, value):
             yield from records(get_args(hint)[0], inner)
     else:  # A choice, such as a record or nothing. Values without a model yield nothing.
         for choice in get_args(hint):
-            if is_typeddict(choice) or get_origin(choice) in (dict, list):
+            # Two records can be a choice, such as the answer for a page or for a line.
+            if get_origin(choice) in (dict, list) or is_typeddict(choice) and isinstance(value, dict) and (
+                    choice.__required_keys__ <= value.keys() <= choice.__required_keys__ | choice.__optional_keys__):
                 yield from records(choice, value)
 
 
-def test_a_field_may_be_absent_only_where_a_reply_lacks_it(bench, replies):
+def absent_and_optional(replies):
+    """For each model in these replies: the fields that some record lacks, and those that may be absent."""
     seen = {}
-    for (method, path), reply in replies:
-        for model, record in records(model_of(bench.platform.app, method, path), reply):
+    for described, reply in replies:
+        for model, record in records(described, reply):
             seen.setdefault(model, []).append(record.keys())
+    return {model: (set().union(*found) - set.intersection(*map(set, found)),
+                    {name for name, hint in get_type_hints(model, include_extras=True).items()
+                     if get_origin(hint) is NotRequired}) for model, found in seen.items()}
+
+
+def test_a_field_may_be_absent_only_where_a_reply_lacks_it(bench, replies):
+    seen = absent_and_optional((model_of(bench.platform.app, *route), reply) for route, reply in replies)
     schema = bench.platform.app.openapi()
     replied = [schema["paths"][path][method.lower()]["responses"][str(status)] for (method, path), status in ROUTES.items()]
     assert {model.__name__ for model in seen} == reachable(schema, replied)
-    for model, found in seen.items():
-        optional = {name for name, hint in get_type_hints(model, include_extras=True).items()
-                    if get_origin(hint) is NotRequired}
-        assert optional == set().union(*found) - set.intersection(*map(set, found)), model.__name__
+    for model, (absent, optional) in seen.items():
+        assert optional == absent, model.__name__
 
 
 def test_the_replies_are_described_and_not_changed(bench):

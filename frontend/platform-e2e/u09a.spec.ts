@@ -646,8 +646,9 @@ test("no ID in chef mode", async ({ page }) => {
       await page.getByRole("button", { name: "Sign out" }).click();
     }
     await inState(page, state);
-    expect(await diagram(page).innerText()).not.toMatch(
+    await expect(diagram(page)).not.toContainText(
       /[0-9a-f]{8}-?[0-9a-f]{4}|temp:|_|\brevision\b|\bversion\b|engineering|\ba\d\b/i,
+      { useInnerText: true },
     );
   }
 });

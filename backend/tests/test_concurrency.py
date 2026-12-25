@@ -114,6 +114,7 @@ def _seed_tomato_row(client: TestClient) -> int:
     return resp.json()["id"]
 
 
+@pytest.mark.alone
 def test_begin_immediate_serializes_two_writers_and_the_second_sees_fresh_data(
     tmp_path: Path,
 ) -> None:

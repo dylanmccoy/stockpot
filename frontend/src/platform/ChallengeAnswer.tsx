@@ -1,6 +1,10 @@
 import { useRef } from "react";
-import { Lines, type Line } from "./BundlePanel";
+import type { Reply } from "./api";
+import { Lines, toggled, type Line } from "./BundlePanel";
 import { sliceCodePoints } from "./codePoints";
+import { Button } from "./parts/Button";
+import { Checkbox } from "./parts/Checkbox";
+import { Input, Select, TextArea } from "./parts/Field";
 
 export const LINE_TASK = "measurement_spans";
 
@@ -21,16 +25,10 @@ const READABLE: Field[] = ["quantity", "unit", "size", "food", "preparation"];
 /** These say what the words mean. Any other field is its own wording. */
 const VALUED: Field[] = ["quantity", "unit"];
 
-export type Part = {
-  field: string;
-  start: number;
-  end: number;
-  value: string | null;
-};
-export type RecordedPart = Part & { kind: string; reason: string | null };
-export type LineAnswer = { terms: Part[]; abstain: string[] };
-export type PageAnswer = { title: string; ingredients: Line[]; steps: Line[] };
-export type Answer = LineAnswer | PageAnswer;
+type Part = Reply<"LinePart">;
+type RecordedPart = Reply<"RecordedPart">;
+type LineAnswer = Reply<"ReviewedParts">;
+export type Answer = LineAnswer | Reply<"ReviewedRecipe">;
 
 const fieldName = (field: string) => FIELDS[field as Field] ?? field;
 const isLine = (answer: Answer): answer is LineAnswer => "terms" in answer;
@@ -47,9 +45,9 @@ export function Parts({
 }) {
   if (parts.length === 0) return <p>No part was read.</p>;
   return (
-    <ul>
+    <ul className="list-disc pl-6">
       {parts.map((part, index) => (
-        <li key={index}>
+        <li key={index} className="whitespace-pre-wrap">
           {fieldName(part.field)}
           {text !== null &&
             ` “${sliceCodePoints(text, part.start, part.end)}”`}{" "}
@@ -85,7 +83,7 @@ export function AnswerView({
     return <p>The right answer is that this page holds no recipe.</p>;
   return (
     <>
-      <p>Title: {title || "None"}</p>
+      <p className="whitespace-pre-wrap">Title: {title || "None"}</p>
       <Lines title="Ingredients" lines={ingredients} />
       <Lines title="Steps" lines={steps} />
     </>
@@ -212,6 +210,8 @@ const changed = <T extends { key: number }>(
   change: Partial<T>,
 ) => rows.map((row) => (row.key === key ? { ...row, ...change } : row));
 
+const GROUP = "grid gap-3 rounded-lg border border-line p-3";
+
 function LineEditor({
   draft,
   text,
@@ -230,59 +230,51 @@ function LineEditor({
         const name = `Part ${index + 1}`;
         const found = places(text, part.words.trim());
         return (
-          <fieldset key={part.key}>
-            <legend>
+          <fieldset key={part.key} className={GROUP}>
+            <legend className="px-2 font-semibold">
               {name}: {fieldName(part.field)}
             </legend>
-            <label>
-              {name} is the
-              <select
-                value={part.field}
-                onChange={(e) => set(part.key, { field: e.target.value })}
+            <Select
+              label={name + " is the"}
+              value={part.field}
+              onChange={(e) => set(part.key, { field: e.target.value })}
+            >
+              {READABLE.map((field) => (
+                <option key={field} value={field}>
+                  {FIELDS[field]}
+                </option>
+              ))}
+            </Select>
+            <Input
+              label={name + " words, as in the line"}
+              value={part.words}
+              onChange={(e) => set(part.key, { words: e.target.value })}
+            />
+            {found.length > 1 && (
+              <Select
+                label={`${name} appears ${found.length} times. Use the one`}
+                value={placed(part, text)}
+                onChange={(e) =>
+                  set(part.key, { start: Number(e.target.value) })
+                }
               >
-                {READABLE.map((field) => (
-                  <option key={field} value={field}>
-                    {FIELDS[field]}
+                {found.map((start) => (
+                  <option key={start} value={start}>
+                    after {start} characters
                   </option>
                 ))}
-              </select>
-            </label>
-            <label>
-              {name} words, as in the line
-              <input
-                value={part.words}
-                onChange={(e) => set(part.key, { words: e.target.value })}
-              />
-            </label>
-            {found.length > 1 && (
-              <label>
-                {name} appears {found.length} times. Use the one
-                <select
-                  value={placed(part, text)}
-                  onChange={(e) =>
-                    set(part.key, { start: Number(e.target.value) })
-                  }
-                >
-                  {found.map((start) => (
-                    <option key={start} value={start}>
-                      after {start} characters
-                    </option>
-                  ))}
-                </select>
-              </label>
+              </Select>
             )}
             {VALUED.includes(part.field as Field) && (
-              <label>
-                {name} means
-                <input
-                  value={part.value}
-                  maxLength={200}
-                  onChange={(e) => set(part.key, { value: e.target.value })}
-                />
-              </label>
+              <Input
+                label={name + " means"}
+                value={part.value}
+                maxLength={200}
+                onChange={(e) => set(part.key, { value: e.target.value })}
+              />
             )}
-            <button
-              type="button"
+            <Button
+              className="justify-self-start"
               onClick={() => {
                 onChange({
                   ...draft,
@@ -292,13 +284,13 @@ function LineEditor({
               }}
             >
               Remove {name.toLowerCase()}, {fieldName(part.field)}
-            </button>
+            </Button>
           </fieldset>
         );
       })}
-      <button
-        type="button"
+      <Button
         ref={add}
+        className="justify-self-start"
         onClick={() =>
           onChange({
             ...draft,
@@ -310,27 +302,23 @@ function LineEditor({
         }
       >
         Add a part to the answer
-      </button>
-      <fieldset>
-        <legend>Must stay unknown</legend>
+      </Button>
+      <fieldset className="grid gap-2">
+        <legend className="mb-2 font-semibold">Must stay unknown</legend>
         <p>The right answer admits that it cannot read these.</p>
-        {(Object.keys(FIELDS) as Field[]).map((field) => (
-          <label key={field}>
-            <input
-              type="checkbox"
+        <div className="grid md:grid-cols-2">
+          {(Object.keys(FIELDS) as Field[]).map((field) => (
+            <Checkbox
+              key={field}
               checked={draft.abstain.includes(field)}
               onChange={() =>
-                onChange({
-                  ...draft,
-                  abstain: draft.abstain.includes(field)
-                    ? draft.abstain.filter((other) => other !== field)
-                    : [...draft.abstain, field],
-                })
+                onChange({ ...draft, abstain: toggled(draft.abstain, field) })
               }
-            />
-            {FIELDS[field]} must stay unknown
-          </label>
-        ))}
+            >
+              {FIELDS[field]} must stay unknown
+            </Checkbox>
+          ))}
+        </div>
       </fieldset>
     </>
   );
@@ -348,52 +336,51 @@ function RowsEditor({
   const add = useRef<HTMLButtonElement>(null);
   const title = kind === "ingredient" ? "Ingredient" : "Step";
   return (
-    <fieldset>
-      <legend>{title}s of the answer</legend>
+    <fieldset className={GROUP}>
+      <legend className="px-2 font-semibold">{title}s of the answer</legend>
       {rows.map((row, index) => {
         const name = `${title} ${index + 1}`;
         return (
-          <div key={row.key} className="challenge-row">
-            <label>
-              {name}
-              <textarea
-                rows={kind === "step" ? 2 : 1}
-                value={row.text}
-                onChange={(e) =>
-                  onChange(changed(rows, row.key, { text: e.target.value }))
-                }
-              />
-            </label>
-            <label>
-              Group of {name.toLowerCase()} (optional)
-              <input
-                value={row.group}
-                onChange={(e) =>
-                  onChange(changed(rows, row.key, { group: e.target.value }))
-                }
-              />
-            </label>
-            <button
-              type="button"
+          <div
+            key={row.key}
+            className="grid gap-3 border-b border-line pb-3 md:grid-cols-2"
+          >
+            <TextArea
+              label={name}
+              rows={kind === "step" ? 2 : 1}
+              value={row.text}
+              onChange={(e) =>
+                onChange(changed(rows, row.key, { text: e.target.value }))
+              }
+            />
+            <Input
+              label={`Group of ${name.toLowerCase()} (optional)`}
+              value={row.group}
+              onChange={(e) =>
+                onChange(changed(rows, row.key, { group: e.target.value }))
+              }
+            />
+            <Button
+              className="justify-self-start"
               onClick={() => {
                 onChange(rows.filter((other) => other !== row));
                 add.current?.focus();
               }}
             >
               Remove {name.toLowerCase()}
-            </button>
+            </Button>
           </div>
         );
       })}
-      <button
-        type="button"
+      <Button
         ref={add}
+        className="justify-self-start"
         onClick={() =>
           onChange([...rows, { key: nextKey(), text: "", group: "" }])
         }
       >
         Add {kind === "ingredient" ? "an ingredient" : "a step"} to the answer
-      </button>
+      </Button>
     </fieldset>
   );
 }
@@ -413,13 +400,11 @@ export function AnswerEditor({
   return (
     <>
       <p>Leave everything empty if this page holds no recipe.</p>
-      <label>
-        Title of the answer
-        <input
-          value={draft.title}
-          onChange={(e) => onChange({ ...draft, title: e.target.value })}
-        />
-      </label>
+      <Input
+        label="Title of the answer"
+        value={draft.title}
+        onChange={(e) => onChange({ ...draft, title: e.target.value })}
+      />
       <RowsEditor
         kind="ingredient"
         rows={draft.ingredients}

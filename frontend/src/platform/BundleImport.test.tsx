@@ -1,9 +1,12 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test, vi } from "vitest";
-import { BundleImport } from "./BundleImport";
-import { inTurn, lost, refuse, renderPanel, sent, serve } from "./fakeServer";
-import { useNamespaces } from "./namespaces";
+import { held, inTurn, lost, refuse, sent, serve } from "./fakeServer";
+import {
+  bundleFile as file,
+  NO_RUNS,
+  renderEvaluations,
+} from "./renderEvaluations";
 
 const PREVIEW = "POST /evaluation-bundles/import/preview";
 const IMPORT = "POST /evaluation-bundles/import";
@@ -42,33 +45,23 @@ const listing = (...namespaces: object[]) => ({
   namespaces_truncated: false,
 });
 
-/** jsdom has no Blob.arrayBuffer. */
-function file(content: string, name = "bundle.json") {
-  const value = new File([content], name, { type: "application/json" });
-  value.arrayBuffer = async () => new TextEncoder().encode(content).buffer;
-  return value;
-}
-
 function deferred<T>() {
   let resolve!: (value: T) => void;
   const promise = new Promise<T>((done) => (resolve = done));
   return { promise, resolve };
 }
 
-function Panel() {
-  return <BundleImport imported={useNamespaces()} />;
-}
-
 async function open(routes: Record<string, unknown> = {}) {
   const calls = serve({
+    ...NO_RUNS,
     [LIST]: listing(),
     [PREVIEW]: checked,
     [IMPORT]: reply,
     ...routes,
   });
   const user = userEvent.setup();
-  const view = renderPanel(<Panel />);
-  await user.click(screen.getByRole("button", { name: "Import cases" }));
+  const view = renderEvaluations();
+  await user.click(await screen.findByRole("button", { name: "Import cases" }));
   return { calls, user, ...view };
 }
 
@@ -372,7 +365,7 @@ test("shows page text as text", async () => {
   const opened = await screen.findByRole("region", {
     name: "Opened imported cases",
   });
-  expect(within(opened).getByRole("heading", { level: 4 })).toHaveFocus();
+  expect(within(opened).getByRole("heading", { level: 2 })).toHaveFocus();
   for (const shown of [
     "<i>Syrup</i>",
     "1 cup <u>sugar</u>",
@@ -409,4 +402,71 @@ test("says when the imported cases cannot be listed", async () => {
   await user.click(button("Refresh imported cases"));
   expect(await screen.findByText("Nothing imported yet.")).toBeVisible();
   expect(screen.queryByRole("alert")).toBeNull();
+});
+
+test("says where imported cases are replayed", async () => {
+  await open({
+    [LIST]: { namespaces: [summary], namespaces_truncated: true },
+  });
+  expect(
+    await screen.findByText(
+      "Only the latest 1 imports are listed and can be replayed in “Evaluation runs”.",
+    ),
+  ).toBeVisible();
+  expect(
+    screen.getByText(
+      "They can be replayed offline in “Evaluation runs” and are used for nothing else. They cannot be changed or deleted.",
+    ),
+  ).toBeVisible();
+});
+
+test("says that imported cases are opening", async () => {
+  const other = { ...summary, namespace_id: "ffffffff" + ID.slice(8) };
+  const slow = held();
+  const { user } = await open({
+    [LIST]: listing(summary, other),
+    ["GET /evaluation-namespaces/" + ID]: slow.route,
+    ["GET /evaluation-namespaces/" + other.namespace_id]: refuse(503),
+  });
+  const items = async () =>
+    within(
+      (await screen.findByRole("button", { name: /^Open .*0a1b2c3d/ })).closest(
+        "ul",
+      )!,
+    ).getAllByRole("listitem");
+  const [first, second] = await items();
+  await user.click(within(first).getByRole("button"));
+  expect(first).toHaveTextContent("Opening…");
+  expect(second).not.toHaveTextContent("Opening…");
+  // Only the last one asked for counts, and a failure stands beside it.
+  await user.click(within(second).getByRole("button"));
+  expect(await within(second).findByRole("alert")).toHaveTextContent(
+    "p09-1, 2 cases, ffffffff could not be opened.",
+  );
+  expect(screen.queryByText(/Opening…/)).toBeNull();
+  await slow.answer({ ...summary, entries: [entry], attachments: [] });
+  expect(
+    screen.queryByRole("region", { name: "Opened imported cases" }),
+  ).toBeNull();
+});
+
+test("closing one import keeps the failure of another", async () => {
+  const other = { ...summary, namespace_id: "ffffffff" + ID.slice(8) };
+  const { user } = await open({
+    [LIST]: listing(summary, other),
+    ["GET /evaluation-namespaces/" + ID]: {
+      ...summary,
+      entries: [entry],
+      attachments: [],
+    },
+    ["GET /evaluation-namespaces/" + other.namespace_id]: refuse(503),
+  });
+  await user.click(
+    await screen.findByRole("button", { name: /^Open .*0a1b2c3d/ }),
+  );
+  await screen.findByRole("region", { name: "Opened imported cases" });
+  await user.click(button(/^Open .*ffffffff/));
+  await screen.findByText(/ffffffff could not be opened/);
+  await user.click(button(/^Close .*0a1b2c3d/));
+  expect(screen.getByText(/ffffffff could not be opened/)).toBeVisible();
 });

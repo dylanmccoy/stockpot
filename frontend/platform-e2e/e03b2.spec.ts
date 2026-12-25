@@ -116,7 +116,7 @@ test.describe("with the local queue", () => {
       "35 minutes",
     );
     const next = page.getByLabel("Text that would replace it", { exact: true });
-    expect(await next.textContent()).toBe(accepted);
+    await expect.poll(() => next.textContent()).toBe(accepted);
     await page.screenshot({ path: shot("decided-desktop"), fullPage: true });
     await button(page, "Accept this reading").click();
     await expect(page.getByText("Accepted as text version 2.")).toBeVisible();

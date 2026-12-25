@@ -40,7 +40,8 @@ async function cancelled(page: Page, model: string) {
     {
       manifest_id: "p09",
       workflow: "structured-generation",
-      repetitions: 1,
+      // One pass can end before it is cancelled.
+      repetitions: 10,
       uncached: true,
       model_policy: "exact",
       model,
@@ -172,9 +173,6 @@ async function show(page: Page, view: (typeof VIEWS)[number], line?: string) {
     .first()
     .click();
 }
-/** Hides the panels that U17B restyles. */
-const hideOld = (page: Page) =>
-  page.addStyleTag({ content: "[data-old] { display: none !important; }" });
 const background = (page: Page) =>
   page.evaluate(() => getComputedStyle(document.body).backgroundColor);
 const controls = (page: Page) =>
@@ -191,7 +189,7 @@ for (const view of VIEWS) {
         [...document.querySelectorAll("main [data-ui] *")]
           .filter(
             (box) =>
-              !box.closest("[data-old], select, input, textarea, .sr-only") &&
+              !box.closest("select, input, textarea, .sr-only") &&
               box.clientWidth > 0 &&
               box.scrollWidth > box.clientWidth + 1,
           )
@@ -232,7 +230,6 @@ for (const view of VIEWS) {
       await page.emulateMedia({ reducedMotion: "reduce" });
       // axe cannot measure a text that is taller than the screen.
       await show(page, view, "Two cups of lentils.");
-      await hideOld(page);
       await expectReadable(page);
       await expectTouchable(page);
       for (const control of await controls(page).all()) {
@@ -255,7 +252,6 @@ for (const view of VIEWS) {
   test(`nothing moves with reduced motion · ${view}`, async ({ page }) => {
     await page.emulateMedia({ reducedMotion: "reduce" });
     await show(page, view);
-    await hideOld(page);
     for (const control of await controls(page).all()) {
       await control.hover({ force: true });
       expect(await page.evaluate(() => document.getAnimations().length)).toBe(
@@ -273,7 +269,6 @@ test("comparing at its own address", async ({ signedInPage: page }) => {
   await expect(page).toHaveTitle("Compare two models · Stockpot");
   await expect(page.getByText("No qualifications saved.")).toBeVisible();
   await expect(button(page, /^Start/)).toHaveCount(0);
-  await expect(page.locator("[data-old]")).toHaveCount(0);
   await choice(page).nth(0).selectOption("Candidate");
   await choice(page).nth(1).selectOption("Baseline");
   await button(page, "Compare the two sets").click();
@@ -383,28 +378,6 @@ test("a reload keeps only what was saved", async ({ signedInPage: page }) => {
   await button(page, /^Open qualification: Not enough evidence/).click();
   await expect(verdict(page)).toContainText("Not enough evidence");
   await expect(page.getByText(/It undid a corrected line/)).toBeVisible();
-});
-
-test("the old panels keep their look", async ({ signedInPage: page }) => {
-  await page.goto("/evaluations");
-  await page.emulateMedia({ colorScheme: "dark" });
-  const old = page.locator("[data-old]");
-  await page.setViewportSize(SCREENS.phone);
-  await page.addStyleTag({ content: "html { font-size: 200%; }" });
-  expect(
-    await old.evaluate((box) => getComputedStyle(box).backgroundColor),
-  ).toBe("rgb(255, 255, 255)");
-  for (const [name, close] of [
-    ["Export cases", "Close export"],
-    ["Import cases", "Close import"],
-    ["Export training examples", "Close training examples"],
-    ["Review challenge cases", "Close challenge cases"],
-  ]) {
-    await old.getByRole("button", { name }).click();
-    await expect(old.getByRole("button", { name: close })).toBeVisible();
-    await expectNoSideways(page);
-    await old.getByRole("button", { name: close }).click();
-  }
 });
 
 /** Compares two sets, reads the run behind them and saves, with one way of pressing. */

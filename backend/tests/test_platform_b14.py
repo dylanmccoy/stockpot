@@ -526,6 +526,7 @@ def test_codes_and_doubled_brackets():
         assert Import(f"<html>{data([wrong])}</html>").foods == [right]
 
 
+@pytest.mark.alone
 def test_a_hostile_page_is_read_in_time():
     started = time.monotonic()
     Import(page("", [f"1{'x' * 3900}_1"]))
