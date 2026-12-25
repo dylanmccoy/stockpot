@@ -217,7 +217,7 @@ test("an import goes on while its page is left", async ({ page }) => {
   expect(at(page)).toMatch(/^\/imports\/.+/);
 });
 
-test("a blocked page is pasted instead", async ({ page }) => {
+test("a text in place of its page", async ({ page }) => {
   await register(page, { chef: true });
   await paste(page, BLOCKED);
   const failed = card(page, "kitchen.example could not be imported");
