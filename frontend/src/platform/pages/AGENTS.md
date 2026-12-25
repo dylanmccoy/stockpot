@@ -40,7 +40,7 @@ Chef mode hides the technical tools. That is about looks. The server answers the
 An old screen sits in [Old](Old.tsx). It keeps its look and stays light, and so does the menu above it.
 
 1. Replace `Old` with `<main data-ui>` and a `Band`. An `h1` in the old panel goes, because the `Band` has the title.
-2. Put each panel that is not new yet in `<div data-old>`. It stays light on a dark page. [ShoppingList.tsx](ShoppingList.tsx) does this.
+2. Put each panel that is not new yet in `<div data-old>`. It stays light on a dark page.
 3. Call `useDeviceTheme()` once nothing outside `data-old` uses an old sheet. Then the page and the menu follow the device.
 4. A component that old screens share, such as the food picker, can be made of parts too. Put `data-ui` on its outermost element. It then looks the same everywhere.
 5. Remove the old sheet, as in [the parts guide](../parts/AGENTS.md#a-new-or-finished-screen).
@@ -58,6 +58,6 @@ An old screen sits in [Old](Old.tsx). It keeps its look and stays light, and so 
 | The recipe editor and its draft | [RecipeDraft.tsx](RecipeDraft.tsx) |
 
 - **Drafts** · A page closes its draft when it goes, and the copy in this tab stays. The next visit sends an unanswered save again with the same key.
-- **Bottom of a phone** · Anything else that sticks there goes in the `data-stays` box of [Frame.tsx](Frame.tsx). The page then leaves room for it.
+- **Bottom of the screen** · Put what a page keeps in view there in `Below` from [Frame.tsx](Frame.tsx), as [PutInStock.tsx](../shopping/PutInStock.tsx) does. The page and the messages then leave room for it.
 - **A save that ends after its page was left** · A page inside a recipe needs nothing: [Recipe.tsx](Recipe.tsx) reads the recipe again. A panel that keeps content sends the revision that came with that content, as [RecipeText.tsx](RecipeText.tsx) does, and never the one of the recipe on screen. Provide `LateSaveContext` for any other record that several pages share.
 - **The server** · It answers every address outside `/api` and `/assets` with the app, so a wrong address shows [NotFound](NotFound.tsx).
