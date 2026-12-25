@@ -653,3 +653,39 @@ test.each([
   const section = screen.getByText("Outputs and linked recipes");
   expect(section.closest("details")!.open).toBe(open);
 });
+
+test("nobody can call a reading right before the new words are read", async () => {
+  const { user, press, saved } = await edit(
+    soup(1, { ingredients: [readBefore("i1", "200 g flour")] }),
+    { [READ]: refuse(503, "The reader is away") },
+  );
+  await press("Details of 200 g flour");
+  expect(screen.getByRole("button", { name: "This is right" })).toBeVisible();
+  await retype(user, boxes("Ingredient")[0], "250 g flour");
+  expect(screen.queryByRole("button", { name: "This is right" })).toBeNull();
+  await screen.findByText(/could not be read/);
+  expect(screen.queryByRole("button", { name: "This is right" })).toBeNull();
+  // The server reads it.
+  expect((await saved()).ingredients[0].interpretation).toMatchObject({
+    automatic: true,
+    source_text: "200 g flour",
+  });
+});
+
+test("a value that went is still named after another change in the details", async () => {
+  const [{ amount }] = readLine({ text: "120 g flour" }).requirements[0]
+    .choices;
+  const line = setByHand("i1", "1 cup flour", {
+    equivalents: [{ amount }] as never,
+  });
+  const { user, press, saved } = await edit(soup(1, { ingredients: [line] }));
+  await retype(user, boxes("Ingredient")[0], "2 cups flour");
+  await press("Details of 2 cups flour");
+  await screen.findByText(/120 g went/);
+  await user.click(screen.getByLabelText("Optional"));
+  expect(screen.getByText(/120 g went/)).toBeVisible();
+  expect((await saved()).ingredients[0].interpretation).toMatchObject({
+    requirements: [{ optional: true }],
+  });
+  expect(await screen.findByText(/^Recipe saved\..*120 g went/)).toBeVisible();
+});

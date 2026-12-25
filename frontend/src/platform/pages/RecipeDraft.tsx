@@ -8,9 +8,13 @@ import {
   type Reply,
 } from "../api";
 import {
+  addTold,
   complete,
+  layOut,
   moveOnto,
   ProblemError,
+  sameTold,
+  typedSince,
   UnreadError,
   type EditorDraft,
   type Problem,
@@ -76,7 +80,12 @@ const recipeDraft: Omit<Kind, "send"> = {
       ...draft,
       document: adoptIdentities(asSent(marked), sent.document, saved.document),
       unfinished: undefined,
-      told: undefined,
+      told: addTold(
+        [],
+        draft.told?.filter(
+          (each) => !sent.told?.some((other) => sameTold(each, other)),
+        ) ?? [],
+      ),
       made: undefined,
     };
   },
@@ -225,27 +234,32 @@ export function RecipeDraft({
   }, [document, waiting, focus]);
 
   /**
-   * Makes the draft complete before it is sent: rows become lines, and readings follow their
-   * words. What is typed meanwhile is taken in as well. False once the page was left.
+   * Sends the draft as it reads at this press, once its lines were read. What is typed after the
+   * press stays in the draft as a later change. Null once the page was left.
    */
-  async function finish() {
+  async function sendAll() {
+    const saved = edited?.document ?? null;
+    const set = (value: EditorDraft) => {
+      newest.current = value;
+      draft.change(value);
+    };
+    if (!newest.current) return null;
+    const laid = layOut(newest.current, saved);
+    set(laid);
     const asked = new Map<string, ReturnType<ReadWords>>();
-    const words: ReadWords = (text, match) => {
+    const done = await complete(laid, saved, (text, match) => {
       const key = JSON.stringify([text, match]);
       const answer = asked.get(key) ?? readWords(read, text, match);
       asked.set(key, answer);
       return answer;
-    };
-    for (;;) {
-      const before = newest.current;
-      if (!open.current || !before) return false;
-      const done = await complete(before, edited?.document ?? null, words);
-      if (newest.current !== before) continue;
-      if (!open.current) return false;
-      newest.current = done;
-      draft.change(done);
-      return true;
-    }
+    });
+    if (!open.current) return null;
+    const now = newest.current;
+    set(done);
+    // It takes the draft at once, so what is set next is a later change.
+    const saving = draft.save();
+    if (now !== laid) set(typedSince(now, laid, done));
+    return saving;
   }
 
   /** Resolves to what was saved, unless later changes are still waiting or the page was left. */
@@ -278,8 +292,7 @@ export function RecipeDraft({
     const compare = again && draft.unconfirmed;
     let outcome: Awaited<ReturnType<typeof draft.save>>;
     try {
-      if (!again && !(await finish())) return null;
-      outcome = await draft.save();
+      outcome = await (again ? draft.save() : sendAll());
     } catch (failed) {
       if (failed instanceof ProblemError) setProblem(failed.problem);
       if (edited && whyRefused(failed)?.stale) {
@@ -299,6 +312,7 @@ export function RecipeDraft({
     const { saved } = outcome;
     removals.end();
     const told = sent.current?.told?.map(({ words }) => words) ?? [];
+    if (outcome.edited) told.push("What you typed since is not saved yet.");
     if (told.length) say(["Recipe saved.", ...told].join(" "));
     if (outcome.edited && !compare) draft.keep();
     onSaved(saved!, outcome.edited);

@@ -31,7 +31,8 @@ export function IngredientDetails({
   words: ReadWords;
   /** A save was refused, so what is wrong shows. */
   tried: boolean;
-  onChange: (reading: Interpretation) => void;
+  /** `lost` names what was set by hand and went with the words of before. */
+  onChange: (reading: Interpretation, lost?: string) => void;
   /** Puts the reading back as it was saved. */
   onBack: () => void;
 }) {
@@ -63,8 +64,10 @@ export function IngredientDetails({
     needs_review: false,
     source_text: next.source_text ?? saved?.text ?? text,
   });
+  const change = (next: Interpretation) =>
+    onChange(next, lost.length ? lostWords(text, lost) : undefined);
   const right = () =>
-    onChange({ ...byHand(withoutBlanks(reading)), source_text: text });
+    change({ ...byHand(withoutBlanks(reading)), source_text: text });
   const unchecked = unmatched || (old && !waiting && !error && !!own);
   return (
     <div className="grid gap-4">
@@ -87,12 +90,18 @@ export function IngredientDetails({
       <ReadingFields
         reading={reading}
         faults={tried && own ? faultsOf(withoutBlanks(own)) : undefined}
-        onChange={(next) => onChange(byHand(next))}
+        onChange={(next) => change(byHand(next))}
       />
       <div className="flex flex-wrap gap-2">
-        {(unchecked || reading.automatic || !own || !!reading.needs_review) && (
-          <Button onClick={right}>This is right</Button>
-        )}
+        {/* What shows was read from other words until the new ones are read. */}
+        {!waiting &&
+          !error &&
+          (unchecked ||
+            reading.automatic ||
+            !own ||
+            !!reading.needs_review) && (
+            <Button onClick={right}>This is right</Button>
+          )}
         {touched && (
           <Button onClick={onBack}>
             {before ? "Put back as saved" : "Take my changes away"}

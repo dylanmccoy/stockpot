@@ -253,7 +253,8 @@ function unmade(draft: EditorDraft) {
   };
 }
 
-const sameTold = (a: Told, b: Told) => a.line === b.line && a.words === b.words;
+export const sameTold = (a: Told, b: Told) =>
+  a.line === b.line && a.words === b.words;
 export const addTold = (
   told: Told[] = [],
   more: Told[],
@@ -266,19 +267,34 @@ export const addTold = (
 };
 
 /**
- * The draft as it can be sent: each row is a line, and each reading that a cook set follows the
- * words of its line. It throws a `ProblemError` for what cannot be saved, or why a line could not
- * be read. Then nothing changed.
+ * The first part of a save, at the press: each row is a line. It throws a `ProblemError` for what
+ * cannot be saved, and then nothing changed.
  */
-export async function complete(
-  last: EditorDraft,
-  saved: Document | null,
-  read: ReadWords,
-): Promise<EditorDraft> {
+export function layOut(last: EditorDraft, saved: Document | null): EditorDraft {
   const { draft, back } = unmade(last);
   const problem = problemOf(draft, saved);
   if (problem) throw new ProblemError(problem);
-  const document = prepareDraft(rowsToLines(draft, saved));
+  return {
+    ...draft,
+    document: prepareDraft(rowsToLines(draft, saved)),
+    pasted: undefined,
+    told: draft.told?.filter(
+      ({ kind, line }) => kind === "lost" && !back.has(line),
+    ),
+    made: undefined,
+  };
+}
+
+/**
+ * The second part: the draft from `layOut` as it can be sent, where each reading that a cook set
+ * follows the words of its line. It throws why a line could not be read.
+ */
+export async function complete(
+  draft: EditorDraft,
+  saved: Document | null,
+  read: ReadWords,
+): Promise<EditorDraft> {
+  const { document } = draft;
   const decided = decidedWords(saved);
   const told: Told[] = [];
   const made: NonNullable<EditorDraft["made"]> = {};
@@ -327,15 +343,65 @@ export async function complete(
   return {
     ...draft,
     document: { ...document, ingredients },
-    pasted: undefined,
-    told: addTold(
-      draft.told?.filter(
-        ({ kind, line }) => kind === "lost" && !back.has(line),
-      ),
-      told,
-    ),
+    told: addTold(draft.told, told),
     made: Object.keys(made).length ? made : undefined,
   };
+}
+
+/** What was typed since `laid`, on top of `done`, which is what `complete` made of that. */
+export function typedSince(
+  now: EditorDraft,
+  laid: EditorDraft,
+  done: EditorDraft,
+): EditorDraft {
+  return {
+    ...now,
+    document: {
+      ...now.document,
+      ingredients: now.document.ingredients.map((line) => {
+        const at = laid.document.ingredients.findIndex((l) => l.id === line.id);
+        const before = laid.document.ingredients[at];
+        // A line with other words by now goes on from the reading that was sent for the last ones.
+        return before &&
+          sameValue(before.interpretation ?? null, line.interpretation ?? null)
+          ? {
+              ...line,
+              interpretation: done.document.ingredients[at].interpretation,
+            }
+          : line;
+      }),
+    },
+    told: addTold(now.told, done.told ?? []),
+    made: done.made,
+  };
+}
+
+const EMPTY_READING: Interpretation = {
+  parser_version: "",
+  requirements: [],
+  unresolved: [],
+};
+const byHand = (reading?: Reading) => !!reading && !reading.automatic;
+/** Words without their numbers, so that 200 g flour and 250 g flour are about the same. */
+const unnumbered = (text: string) =>
+  text
+    .replace(/[\d\s.,/¼-¾⅐-⅞–-]+/g, " ")
+    .trim()
+    .toLowerCase();
+/**
+ * Whose reading goes on for a line whose reading this draft never changed. It is the latest one if
+ * it is about the words of this draft. Otherwise this draft keeps its own, or lets the server read
+ * the line where no cook set anything.
+ */
+function whose(line: Line, latest: Line, base: Line) {
+  const own = line.interpretation;
+  const theirs = latest.interpretation;
+  if (latest.text === base.text) return "latest";
+  const amountsOnly =
+    line.text !== base.text &&
+    unnumbered(latest.text) === unnumbered(base.text);
+  if (amountsOnly && byHand(theirs)) return "latest";
+  return byHand(own) ? "own" : byHand(theirs) ? "none" : "latest";
 }
 
 /**
@@ -351,17 +417,40 @@ export function moveOnto(
   const { draft } = unmade(last);
   const has = (field: LineField, id: string | null) =>
     !!lineOf(latest, field, id);
+  /** The lines whose reading does not follow the latest revision. */
+  const kept = new Set<string>();
   const document: Document = {
     ...draft.document,
     ingredients: draft.document.ingredients.map((line) => {
       const before = lineOf(base, "ingredients", line.id);
-      const own = line.interpretation;
-      return !own || own.source_text || !before || has("ingredients", line.id)
+      const now = lineOf(latest, "ingredients", line.id);
+      if (!before) return line;
+      const own = line.interpretation ?? null;
+      if (now && sameValue(own, before.interpretation ?? null)) {
+        const goesOn = whose(line, now, before);
+        if (goesOn === "latest") return line;
+        kept.add(line.id!);
+        if (goesOn === "none") return { ...line, interpretation: null };
+      }
+      return !own || own.source_text
         ? line
         : { ...line, interpretation: { ...own, source_text: before.text } };
     }),
   };
-  const moved = reconcileDraftWithLatest(document, latest, base);
+  const moved = reconcileDraftWithLatest(document, latest, {
+    ...base,
+    // A base without the reading, or with another one, says that this draft changed it.
+    ingredients: base.ingredients.map((line) =>
+      kept.has(line.id ?? "")
+        ? {
+            ...line,
+            interpretation: byHand(line.interpretation)
+              ? null
+              : { ...EMPTY_READING },
+          }
+        : line,
+    ),
+  });
   const whole: string[] = [];
   const named = (field: LineField) =>
     moved[field].map((line, i) => {

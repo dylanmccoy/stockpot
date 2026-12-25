@@ -241,7 +241,8 @@ test("values set by hand survive other words, or the page names them", async ({
   expect(cups.equivalents ?? []).toEqual([]);
   expect(rice).toMatchObject({ food_id: "food:rice", notes: "The good one" });
   expect(rice.equivalents ?? []).toEqual([]);
-  expect(none).toMatchObject({ food_id: null, amount: { value: "350" } });
+  expect(none.food_id ?? null).toBeNull();
+  expect(none).toMatchObject({ amount: { value: "350" } });
   for (const { interpretation } of ingredients)
     expect(interpretation).toMatchObject({ needs_review: false });
 });

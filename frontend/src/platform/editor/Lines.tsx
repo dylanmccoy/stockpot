@@ -4,6 +4,7 @@ import { decidedWords, type ReadWords } from "../lineReading";
 import { Button } from "../parts/Button";
 import { Input, TextArea } from "../parts/Field";
 import {
+  addTold,
   NAME,
   newLine,
   rowsOf,
@@ -50,8 +51,6 @@ export function useLineKeys(...lists: Line[][]) {
   return (id: string | null) => keys.get(id ?? "") ?? id ?? "";
 }
 
-const orNone = <T,>(list: T[] | undefined) => (list?.length ? list : undefined);
-
 /** About as many rows as the text takes, where a browser cannot fit the box to it. */
 const rowsFor = (text: string) =>
   text.split("\n").reduce((n, row) => n + Math.ceil((row.length + 1) / 38), 0);
@@ -93,15 +92,22 @@ export function Lines({
   const decided = decidedWords(saved);
   const setLines = (next: Line[], more: Partial<EditorDraft> = {}) =>
     onChange({ ...more, document: { ...document, [field]: next } });
-  const setLine = (id: string, change: Partial<Line>, settled = false) =>
+  const setLine = (
+    id: string,
+    change: Partial<Line>,
+    /** The line is as it was saved again, so nothing that went matters. */
+    settled = false,
+    lost?: string,
+  ) =>
     setLines(
       lines.map((line) => (line.id === id ? { ...line, ...change } : line)),
       // The next save finds out again what it has to say about this line.
       {
-        told: orNone(
+        told: addTold(
           draft.told?.filter(
             (each) => each.line !== id || (each.kind === "lost" && !settled),
           ),
+          lost ? [{ line: id, kind: "lost", words: lost }] : [],
         ),
       },
     );
@@ -230,8 +236,8 @@ export function Lines({
                     match={!decided.has(rows[0] ?? "")}
                     words={words}
                     tried={tried}
-                    onChange={(interpretation) =>
-                      setLine(id, { interpretation })
+                    onChange={(interpretation, lost) =>
+                      setLine(id, { interpretation }, false, lost)
                     }
                     onBack={() =>
                       setLine(
