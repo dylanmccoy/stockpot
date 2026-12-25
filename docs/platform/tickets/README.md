@@ -2,7 +2,7 @@
 
 [Planning index](../README.md) · [Dependency graph](dependency-graph.html) · [Parallel plan](parallel-plan.md) · [Implementation](../implementation.md) · [Testing](../testing.md) · [Acceptance criteria](../acceptance.md) · [Decisions and gaps](../followups.md)
 
-At `origin/main` `3b8752d`, **130 of 151 tickets merged**. None is in progress, 14 tickets are planned and seven are deferred. **[U05B](U05B.md), [U06B](U06B.md), [U09B](U09B.md), [U11B](U11B.md), [U13](U13.md), [U11A](U11A.md) and [T03](T03.md) are ready.**
+At `origin/main` `3b8752d`, **130 of 152 tickets merged**. None is in progress, 15 tickets are planned and seven are deferred. **[U05B](U05B.md), [U06B](U06B.md), [U09B](U09B.md), [U11B](U11B.md), [U13](U13.md), [U11A](U11A.md), [U19](U19.md) and [T03](T03.md) are ready.**
 
 Merged records a landed PR or merge commit. Check the linked handoffs for unfinished acceptance, including [P07 limitations](P07.md#limitations). `E02A` merge `056b8b7` added legacy/v1 coverage only (`frontend/src/pages/` and `frontend/e2e/`); platform slices [E02A1](E02A1.md) to [E02A4](E02A4.md) have since merged. Ready means all direct prerequisites merged. Deferred rows require their individual triggers. On merge the [ticket sync](../testing.md#after-a-merge) updates the ticket header, its row, the snapshot SHA, the counts, the ready list and the [graph data](dependency-graph.html).
 
@@ -186,7 +186,7 @@ Dylan will use only the platform, as soon as it is ready. These tickets cover wh
 
 ## Release design
 
-Dylan approved these on 2026-12-23. They rebuild every screen, and add the work behind the screens and dev mode. Read the [release design](../release-design.md) first: it holds the waves, the coverage and what is left out. B tickets have no screen of their own. U tickets are the screens. Only B01 changes tables, and only B01 and B12 change the schema identity, so both land before [H02](H02.md). [R01B1](R01B1.md) waits for U18, B13 and B14. Dylan added [B14](B14.md) on 2026-12-24. [B15](B15.md) was split from [U06A](U06A.md) on 2026-12-25, and U18 waits for it.
+Dylan approved these on 2026-12-23. They rebuild every screen, and add the work behind the screens and dev mode. Read the [release design](../release-design.md) first: it holds the waves, the coverage and what is left out. B tickets have no screen of their own. U tickets are the screens. Only B01 changes tables, and only B01 and B12 change the schema identity, so both land before [H02](H02.md). [R01B1](R01B1.md) waits for U18, B13 and B14. Dylan added [B14](B14.md) on 2026-12-24. [B15](B15.md) was split from [U06A](U06A.md) on 2026-12-25. [U19](U19.md) was added the same day for the small faults that [U18](U18.md) had collected. U18 waits for both.
 
 | Ticket | Direct prerequisites | Status |
 | --- | --- | --- |
@@ -234,7 +234,8 @@ Dylan approved these on 2026-12-23. They rebuild every screen, and add the work 
 | [U13 — Meals](U13.md) | U04B, U10, U14, B11A, B11B, H06 | Planned |
 | [U11A — Change what is used](U11A.md) | U10, U12, U14 | Planned |
 | [U17C — Dev mode: the recipe tools](U17C.md) | U07, U08A, U09B | Planned |
-| [U18 — Motion and the final check](U18.md) | U05B, U06A, U06B, U08B, U11A, U11B, U12, U13, U15, U16, U17B, U17C, B15 | Planned |
+| [U18 — Motion and the final check](U18.md) | U05B, U06A, U06B, U08B, U11A, U11B, U12, U13, U15, U16, U17B, U17C, B15, U19 | Planned |
+| [U19 — Small faults before the final check](U19.md) | U06A, U08B, U10, U12, U14, U15 | Planned |
 
 ## Developer tools
 
