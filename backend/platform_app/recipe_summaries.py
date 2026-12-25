@@ -67,7 +67,12 @@ def read_all(connection, actor):
     """A summary of every recipe that is not archived, in the order of the recipe list."""
     household = component_batches.Household(connection, actor)
     household.read_all()
-    return _summaries(household, _recipes(connection, actor, archived=False), "1")
+    return [summary for summary, _ in with_taken(household)]
+
+
+def with_taken(household):
+    """Each summary of `read_all`, with the foods that the recipe would take from stock. The household has run `read_all`."""
+    return _summaries(household, _recipes(household.connection, household.actor, archived=False), "1")
 
 
 def read_one(connection, actor, recipe_id, scale):
@@ -76,7 +81,8 @@ def read_one(connection, actor, recipe_id, scale):
     rows = _recipes(connection, actor, archived=True, recipe_id=recipe_id)
     if not rows:
         raise HTTPException(404, "Recipe not found")
-    return _summaries(component_batches.Household(connection, actor), rows, scale)[0]
+    [(summary, _)] = _summaries(component_batches.Household(connection, actor), rows, scale)
+    return summary
 
 
 def _recipes(connection, actor, *, archived, recipe_id=None):
@@ -96,12 +102,13 @@ def _summaries(household, rows, scale):
     for row in rows:
         document = food_redirects.live_document(household.redirects, json.loads(row["document"]))
         picture = pictures[row["id"]]
-        summaries.append({
+        checked = check(household, inclusion, remarks, row, document, scale)
+        summaries.append(({
             "id": row["id"], "revision_id": row["revision_id"], "title": document["title"],
             **{name: document.get(name) for name in recipe_facts.FIELDS}, "picture": picture,
             "drawing": picture["drawing"] or recipe_drawings.draw(document, names),
             **{name: value for name, value in cooks.get(row["id"], NEVER).items() if name != "last_note"},
-            **check(household, inclusion, remarks, row, document, scale).shown(names)})
+            **checked.shown(names)}, checked.taken()))
     return summaries
 
 
@@ -178,6 +185,8 @@ class Checked:
     # The foods that lines with a missing one asked for. Another line can have some of the same food.
     asked: set = field(default_factory=set)
     unsure: dict = field(default_factory=dict)  # The text and places of each line or link.
+    # Of each line that is had: the line, the food it asks for and the one on hand it relies on, as Heavy cream for cream.
+    takes: list = field(default_factory=list)
 
     def lack(self, food_id, asked, places):
         self.missing.setdefault(food_id, []).extend(place for place in places if place not in self.missing.get(food_id, ()))
@@ -196,8 +205,14 @@ class Checked:
         for food_id, places in other.missing.items():
             self.lack(food_id, food_id, places)
         self.asked |= other.asked
+        self.takes += other.takes
         for thing, entry in other.unsure.items():
             self.doubt(thing, entry["text"], entry["lines"])
+
+    def taken(self):
+        """The foods on hand behind what `shown` counts as had, without those of an unsure line and those of which some is missing."""
+        return {food_id for line, asked, food_id in self.takes
+                if food_id and line not in self.unsure and asked not in self.asked} - self.missing.keys()
 
     def shown(self, names):
         had = self.had - self.asked
@@ -218,7 +233,8 @@ def check(household, inclusion, remarks, row, document, scale):
     dish = meals.Dish(id=row["id"], recipe_id=row["id"], revision_id=row["revision_id"])
     try:
         initial, explanations = cook_plan.plan_lines_for(inclusion, document, scale, recipe_id=row["id"])
-        plan = meal_plan.work_out(household, [meal_plan.OpenDish(dish, document, scale, initial, explanations)])
+        opened = meal_plan.OpenDish(dish, document, scale, initial, explanations)
+        plan = meal_plan.work_out(household, [opened])
     except HTTPException:
         # Its amounts cannot be worked out at this scale. That is one recipe's problem and never the list's.
         found = Checked()
@@ -226,7 +242,7 @@ def check(household, inclusion, remarks, row, document, scale):
             found.doubt((row["id"], line["id"]), line["text"], [_place((), line["id"])])
         _doubt_links(found, document)
         return found
-    return judge(plan, remarks)
+    return judge(plan, remarks, opened.relied)
 
 
 def _doubt_links(found, document):
@@ -234,8 +250,11 @@ def _doubt_links(found, document):
         found.doubt(link["id"], link["label"], [_place((link["id"],))])
 
 
-def judge(plan, remarks):
-    """Sort a plan of one dish into what is had, missing and unsure. An optional line counts only without a food."""
+def judge(plan, remarks, relied=None):
+    """Sort a plan of one dish into what is had, missing and unsure. An optional line counts only without a food.
+
+    `relied` is that of its `OpenDish`, for who asks what is `taken`.
+    """
     [dish] = plan["dishes"]
     found = Checked()
     sources = {None: dish, **{batch["batch_id"]: batch for batch in dish["batches"]}}
@@ -263,6 +282,7 @@ def judge(plan, remarks):
                 found.lack(need.food_id, asked, [_place(cover["path"], need.ingredient_id) for cover in need.covers])
             else:
                 found.had.add(asked)
+                found.takes.append(((sources[batch_id]["recipe_id"], need.ingredient_id), asked, (relied or {}).get(need.checked_as)))
         else:
             doubt_line(batch_at.get(path), need.ingredient_id)
     for line in plan["rows"]:

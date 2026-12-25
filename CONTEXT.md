@@ -178,6 +178,10 @@ A recipe, a saved meal or leftovers that the household put on a day, at breakfas
 dinner or as a snack. It starts no cook.
 _Avoid_: cooking plan (that is how one recipe or meal will be cooked), scheduled meal
 
+**Dinner idea**:
+A recipe the app offers for a dinner, with its reasons. The app finds it by fixed rules and plans nothing itself.
+_Avoid_: suggestion, recommendation
+
 **Cooking plan**:
 The scaled amounts, substitutions and sourcing decisions for cooking one recipe
 or meal.
