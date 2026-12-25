@@ -19,6 +19,7 @@ from tests.test_platform_b03a import alice, create, diagram, envelopes, foods, n
 from tests.test_platform_b03b import card, done, opened, recipe_of, save
 from tests.test_platform_b06 import shown, written as written_in
 from tests.test_platform_b09 import BUTTER, count, judged, of, quantity_mode, written
+from tests.test_platform_e04c import presence
 from tests.test_platform_ingredient_lines import CASES
 from tests.test_platform_u07 import read, without_ids
 
@@ -57,7 +58,7 @@ UNITS = {
     "400 g tin chickpeas": one("chickpeas", "400", "g")}
 MORE_UNITS = {
     "2 C flour": one("flour", "2", "cup"), "1 c. sugar": one("sugar", "1", "cup"), "2 sheets nori": one("nori", "2", "sheet"),
-    "2 dessertspoons honey": one("honey", "2", "dessertspoon"), "1 dash hot sauce": one("hot sauce", "1", "dash"),
+    "2 dessertspoons honey": one("honey", "2", "dessertspoon"), "1 dash moon sauce": one("moon sauce", "1", "dash"),
     "1 bag 10x sugar": one("10x sugar", "1", "bag"), "2 jars five-spice powder": one("five-spice powder", "2", "jar")}
 ALONE = {"Dash of hot sauce": one("hot sauce", "1", "dash"), "Bunch of parsley": one("parsley", "1", "bunch")}
 MORE_ALONE = {"Sprig thyme": one("thyme", "1", "sprig"), "Small bunch parsley": one("parsley", "1", "bunch"),
@@ -102,7 +103,7 @@ def test_a_length_is_no_number_of_pieces():
     for line in ("9-inch pie crust", "1 1/2-inch piece ginger", "5cm/2in piece fresh ginger", "4 1/2\" thick pork chops", "1 in. piece ginger"):
         [[(_, value, _)]], left = said(line)
         assert value in (None, "1") and left, line
-    for line in ("5-centimeter piece ginger", "5 centimetre piece ginger", "9x13-inch pie crust", "9 x 13-inch pie crust", "9-by-13-inch pie crust",
+    for line in ("5-centimeter piece ginger", "5 centimetre piece ginger", "9-by-13-inch pie crust",
                  "9- to 10-inch pie crust", "9\N{NON-BREAKING HYPHEN}inch pie crust", "9\N{EN DASH}inch pie crust"):
         [[(_, value, _)]], left = said(line)
         assert value == "1" and len(left) == 1, line
@@ -110,6 +111,20 @@ def test_a_length_is_no_number_of_pieces():
     assert said("2 1/2-inch pieces ginger") == ([[("ginger", None, None)]], ["2 1/2-inch pieces"])
     # A word that only begins like a length is none.
     assert said("12 in-shell clams") == one("in-shell clams", "12")
+
+
+@pytest.mark.parametrize("line", ["3 x 12-inch flour tortillas", "2 x 5cm piece moonroot", "2x9-inch pie crust", "9 x 13-inch pie crust",
+                                  "4 1/2-inch thick moonroot", "3 - 9-inch flour tortillas"])
+def test_a_number_before_a_length_may_be_how_many(line):
+    [[(_, value, _)]], left = said(line)
+    assert value is None and left
+
+
+def test_what_may_be_how_many_is_a_doubt(alice):
+    presence(alice, "food:fresh-ginger", "available")
+    sure, doubt = written(alice, "Sure", "2-by-3-inch piece ginger"), written(alice, "Doubt", "2 x 5cm piece ginger")
+    assert [judged(of(alice, made))[0] for made in (sure, doubt)] == ["ready", "unsure"]
+
 
 
 def test_no_plan_or_list_counts_nine_crusts(alice):
@@ -168,9 +183,9 @@ def test_a_complete_diagram_still_saves(alice, line):
 
 
 def test_two_sizes_are_one_food(alice):
-    made = reading(create(alice, "6 extra-large or jumbo eggs"))
+    made = reading(create(alice, "7 extra-large or jumbo eggs"))
     [[eggs]] = [need["choices"] for need in made["requirements"]]
-    assert (eggs["food_id"], eggs["amount"]["value"], eggs["size"], made["unresolved"]) == ("food:egg", "6", "extra-large or jumbo", [])
+    assert (eggs["food_id"], eggs["amount"]["value"], eggs["size"], made["unresolved"]) == ("food:egg", "7", "extra-large or jumbo", [])
 
 
 def test_a_word_that_points_to_another_food(alice):
@@ -181,10 +196,19 @@ def test_a_word_that_points_to_another_food(alice):
 
 def test_a_whole_spice_is_no_powder(alice):
     """With ground cinnamon in the cupboard, nobody has a piece of it."""
-    whole = ("2-inch piece of cinnamon", "1 piece cinnamon", "1-inch piece turmeric", "2 pods vanilla", "1 pod of vanilla")
+    whole = ("2-inch piece of cinnamon", "1 piece cinnamon", "1-inch piece turmeric", "2 pods vanilla", "1 pod of vanilla",
+             "1-inch cinnamon", "1 inch turmeric", "1-inch chunk turmeric", "1 cinnamon, 2 inches long", "1-inch vanilla",
+             "4 leaves lime", "6 sheets rice", "3 drops mint")
     assert [matched(alice, line) for line in whole if matched(alice, line) not in (None, [[None]])] == []
     assert matched(alice, "1-inch piece ginger") == [["food:fresh-ginger"]]
-    assert matched(alice, "2 ears corn") == [["food:corn"]]
+    assert matched(alice, "17 ears corn") == [["food:corn"]]
+
+
+@pytest.mark.parametrize("line,name", [
+    ("2 leaves basil", "fresh-basil"), ("3 stems parsley", "parsley"), ("3 leaves coriander", "cilantro"), ("4 pieces star anise", "star-anise"),
+    ("2 pieces bread", "bread"), ("3 pods cardamom", "cardamom-pods"), ("1 dash cinnamon", "cinnamon"), ("1 packet cinnamon", "cinnamon")])
+def test_a_food_that_comes_in_pieces_is_found(alice, line, name):
+    assert matched(alice, line) == [["food:" + name]]
 
 
 def test_drained_beans_are_beans(alice):
@@ -228,9 +252,20 @@ def test_what_a_remark_becomes():
     ("1 cup oat milk, and a little for brushing", ("oat milk", "1", "cup"), "and a little for brushing"),
     ("1 cup oat milk, plus 2 tbsp lukewarm", ("oat milk", "1", "cup"), "plus 2 tbsp lukewarm"),
     ("1 cup moonroot, and a small piece for garnishing", ("moonroot", "1", "cup"), "and a small piece for garnishing"),
+    ("100 g butter, plus 2 knobs of it", ("butter", "100", "g"), "plus 2 knobs of it"),
     ("1 lemon, plus 1 tbsp zest", ("lemon", "1", None), "plus 1 tbsp zest")])
 def test_what_is_no_food_of_its_own_stays_unread(line, food, left):
     assert said(line) == ([[food]], [left])
+
+
+@pytest.mark.parametrize("line,unit", [
+    ("1 cup moonroot and 2 sprigs for garnish", "cup"), ("100 g butter and 1 knob for the pan", "g"),
+    ("100 g butter and 1 small knob for the pan", "g"), ("500 g moonroot and 1-inch piece", "g")])
+def test_a_bare_measure_after_and_is_no_second_food(alice, line, unit):
+    [[(food, total, was)]], _ = said(line)
+    assert was == unit and " and " in food  # All of it stays in the name, so the line is in doubt.
+    assert saved(diagram(alice, line, total, unit), 201)
+    assert matched(alice, line) in (None, [[None]])
 
 
 @pytest.mark.parametrize("line,first,second", [
@@ -468,7 +503,7 @@ def test_the_route_reads_both_foods(alice):
 
 @pytest.mark.parametrize("line", [*UNITS, *MORE_UNITS, *ALONE, *MORE_ALONE, *LENGTHS, *AROUND, SUM, TWO, "2 1/2-inch pieces ginger",
                                   "1 cup drained tomatoes", "1 cup breadcrumbs, very fresh", "1 bag half and half", "1 jar peas and carrots",
-                                  "6 extra-large or jumbo eggs", "1 cup tomatoes, drained"])
+                                  "7 extra-large or jumbo eggs", "1 cup tomatoes, drained"])
 def test_the_backup_decides_nothing_here(line):
     """These read the same on a server without the library."""
     assert said(line, read_line) == said(line)

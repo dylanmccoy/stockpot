@@ -16,7 +16,8 @@ class Name(NamedTuple):
     text: str
     own: bool = False  # Counts only for a food that the household named so itself.
     kept: bool = False  # Counts only for a food that is sold in jars, not for a fresh one.
-    fresh: bool = False  # Said to be fresh or whole, so it does not count for a food from the cupboard, as Breadcrumbs are.
+    piece: str = ""  # What it is counted in or cut to, so it does not count for a ground spice, nor "lime leaves" for a lime.
+    fresh: bool = False  # Said to be fresh, so it does not count for a food from the cupboard, as Breadcrumbs are.
 
 
 class Asked(NamedTuple):
@@ -66,8 +67,11 @@ PARTS = {"seed", "seeds", "split", "juice", "juices", "zest", "cubes"}
 WHAT_BECOMES_OF_THEM = {"removed", "discarded", "reserved", "squeezed", "strained", "with", "in", "half", "lengthwise", "cut", "into"}
 SIZE = re.compile(r"(?!0)\d[\d./]*(?:%|-inch)?")
 SPOONS = {"tsp", "tbsp", "pinch", "pinches", *INFORMAL}  # "A dash of pepper" is the spice too.
-# What a cook counts whole. "A piece of cinnamon" and "2 pods vanilla" are no ground spice and no extract.
-WHOLE = {"branch", "ear", "knob", "leaf", "piece", "pod", "stem", "strip"}
+# With one of these it is often another food: "lime leaves" are no limes, and "rice sheets" no rice.
+PARTS_OF_A_FOOD = frozenset({"leaf", "pod", "sheet"})
+# Only these, a weight or a volume may measure a powder. "A piece of cinnamon" and "1-inch turmeric" are no ground spice.
+LOOSE = SPOONS | {"", "unit", "dozen", "bag", "bottle", "box", "can", "carton", "container", "dessertspoon", "envelope", "handful", "jar",
+                  "package", "packet", "sachet", "scoop", "tin", "tub", "wineglass"}
 BUNCHES = {"bunch", "handful", "sprig", "stalk"}
 ITS_PEPPER = re.compile(r"(?:(?:and|freshly|ground|cracked|black)\s+)*pepper(?:\s+to\s+taste)?")  # "Salt, pepper to taste"
 CUT_UP = {"dice", "diced", "chop", "chopped", "slice", "sliced", "seeded", "cored"}
@@ -181,6 +185,10 @@ def _names(name, kind, unit, preparation, words, unread):
         return (), ("coriander", "cilantro")  # Nor does anybody measure it by the cup.
     if name == "cloves" and not MINCED.isdisjoint(words):
         return (), ("ground cloves", "garlic")
+    if unit in PARTS_OF_A_FOOD:  # "3 leaves coriander" is cilantro, and "5 pods cardamom" are Cardamom pods.
+        return (Name(f"{name} {unit}"), Name(name)), ()
+    if unit in ("bottle", "drop"):  # "3 drops mint" is no fresh mint, and "1 bottle orange" no fruit.
+        return (Name(name, own=True), Name(name, kept=True)), ()
     if unit == "jar":
         return (*(Name("jarred " + each) for each in (*_prepared(name, preparation), name)),
                 Name(name, own=True), Name(name, kept=True)), ()
@@ -254,8 +262,12 @@ def asks_for(reading, requirement, position):
     state = choice.get("state") or ""
     names = [Name(each, own=True) for each in _prepared(name, preparation[:1]) if "before measuring" in state]
     may_mean = ()
+    held = unit or (first_unit if place else "")  # "1 piece ginger or turmeric"
+    if not held and any(map(A_LENGTH.fullmatch, notes)):
+        held = "piece"
+    piece = "" if held in LOOSE or (unit_info(held, "us_customary") or ("", ""))[1] in ("mass", "volume") else held
     for base in bases:
         found, doubt = _names(base, kind, unit, preparation, words, unread)
-        names, may_mean = [*names, *(each._replace(fresh=base in plain or unit in WHOLE) for each in found)], may_mean or doubt
+        names, may_mean = [*names, *(each._replace(fresh=base in plain, piece="" if each.text.endswith(f" {piece}") else piece) for each in found)], may_mean or doubt
     canned = not CANS.isdisjoint(re.findall(r"\w+", unit))
     return ask._replace(name=bases[-1], names=tuple(names), may_mean=may_mean, canned=canned)

@@ -46,6 +46,9 @@ const saysAmount = (text: string) =>
 /** What follows a number that is a length, as in “9-inch pie crust” and “9x13-inch”. */
 const LENGTH =
   /^(?:\s*[-‐‑–]?\s*(?:[-‐‑–x×]|(?:to|by)\b)\s*[-‐‑–]?\s*\d[\d./]*[¼½¾⅓⅔⅛]?){0,2}[\s‐‑–-]*(?:["″”]|(?:inch(?:es)?|[cm]m|(?:centi|milli)met(?:er|re)s?)\b|in(?![\w-]))/i;
+/** “3 x 12-inch” and “4 1/2-inch thick” may begin with how many there are. */
+const MAY_COUNT =
+  /^(?:about\s+)?(?!1(?![\d./]))\d+(?:\s*[x×]|\s+\d+\/\d|\s*[¼½¾⅓⅔⅛]|\s+[-‐‑–]\s*\d)/i;
 /** An amount that the words should hold, and what it is now. */
 type Expected = {
   amount: Amount;
@@ -88,7 +91,13 @@ function changes(text: string, expected: Expected[]): Change[] | null {
     Change & Pick<Expected, "food" | "choice"> & { was: string }
   > = [];
   // An amount without a number of its own, as in “plus a handful of parsley” or “1-inch piece”.
-  const inWords = wordsSayAmount(text);
+  // A number in the name of a food is none, as in “half and half” and “two percent milk”.
+  const inWords = wordsSayAmount(
+    expected.reduce(
+      (words, { choice }) => (choice ? words.replace(choice.food, " ") : words),
+      text,
+    ),
+  );
   const another =
     inWords || numbers.some((each) => LENGTH.test(text.slice(each.end)));
   for (const { amount, factor, must, food, choice } of expected) {
@@ -264,9 +273,14 @@ export function lineWords(
   const unscaled: Array<[number, number]> = [];
   const lost: string[] = [];
   if (!ownSize) {
+    const counted = foods.some(({ choices }) =>
+      choices.some(({ amount }) => terms(amount).some(measured)),
+    );
     for (const words of line.interpretation?.unresolved ?? []) {
       const all = numbersIn(words);
-      const cut = all.every((each) => LENGTH.test(words.slice(each.end)));
+      const cut =
+        all.every((each) => LENGTH.test(words.slice(each.end))) &&
+        (counted || !MAY_COUNT.test(words));
       if (all.length ? cut : !saysAmount(words)) continue;
       const at = text.indexOf(words);
       if (at < 0) lost.push(words);

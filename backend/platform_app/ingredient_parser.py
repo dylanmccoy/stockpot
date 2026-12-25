@@ -73,15 +73,17 @@ NUMBERED_NAMES = re.compile(r"(?<!\w)(?:\d+x|\d+(?:\.\d+)?%|two percent|(?:five|
 _DESCRIBES = re.compile(r"(?:(?<!e)ed|-(?:in|on|off|free))$")
 _DESCRIBING = {*DESCRIPTIONS, *PREPS, "pureed", "cut", "dry", "cold", "warm", "hot", "crisp", "thin", "thick", "lean",
                "leaves", "stems", "stalks", "tops", "tender", "torn", "simmering", "finely", "thinly", "thickly", "roughly", "coarsely", "lightly", "freshly"}
+# Words that only measure. "And 2 sprigs for garnish" is more of the food before it.
+ONLY_MEASURES = frozenset([*UNITS, *LINE_COUNTED, *LINE_COUNTED.values(), *INFORMAL])
 # The part of a food, or a unit. By itself, as in "plus 2 tbsp juice", it does not say of which food.
 NOT_BY_ITSELF = frozenset([*"""brine drippings fat flakes flesh fronds halves juice liquid peel pulp rind seeds slices wedges
                            yolk yolks white whites zest garnish""".split(),
-                           *UNITS, *LINE_COUNTED, *LINE_COUNTED.values(), *INFORMAL])
+                           *ONLY_MEASURES])
 # What is left from cooking another food, and how warm the first one is. Neither is a second food to buy.
 OF_THE_DISH = re.compile(r"\b(?:blanching|braising|cooking|marinating|pasta|poaching|potato|rice|simmering|soaking|steaming)\s+(?:water|liquid|juices?)\b"
                          r"|\b(?:lukewarm|tepid|(?:room\s+)?temperature)$", re.I)
 # No food starts with these, as in "1 cup milk or enough to cover" or "2 apples and 2 to serve".
-NOT_A_FOOD = re.compile(r"(?:to|as|at|on|for|more|less|additional|thereabouts|enough|until|if|use|set|none|omit|skip|leave|not|slightly|possibly"
+NOT_A_FOOD = re.compile(r"(?:it|them|to|as|at|on|for|more|less|additional|thereabouts|enough|until|if|use|set|none|omit|skip|leave|not|slightly|possibly"
                         r"|whatever|any|cut(?=\s+(?:in|into|up|to|on|crosswise|lengthwise|\d+)\b|\s*$)|extra(?=\s+(?:for|to|if|as)\b|\s*$))\b", re.I)
 # "1/4 cup liquid reserved" is part of a food the line already named. "Reserved juice" is a food of its own.
 KEPT_BACK = re.compile(r"\b(?:reserved(?!\s+\w)|removed|discarded)\b", re.I)
@@ -159,6 +161,9 @@ _LONG = rf"{_LENGTH}(?:\s*/\s*{_LENGTH})?(?:[\s-]*(?:thick|long|wide|square|roun
 _CUTS = r"(?:chunks|cubes|fingers|knobs|lengths|pieces|rounds|slabs|slices|sprigs|squares|stalks|sticks|strips|wedges|branch|chunk|cube|length|section|square)"
 _LENGTH_AND_CUT = rf"(?:about\s+)?{_LONG}(?:[\s-]+(?:thick\s+)?{_CUTS}(?!\w))?"
 A_LENGTH = re.compile(_LENGTH_AND_CUT, re.I)
+# The first number may be how many there are, as in "2 x 5cm piece" and "4 1/2-inch thick chops". Nobody can tell, so a length
+# that begins so says no amount, and it is no harmless remark either.
+MAY_COUNT = re.compile(rf"(?:about\s+)?(?!1(?![\d./]))\d+(?:(?P<times>\s*[x×])|\s+\d+/\d|\s+{DASH}\s*\d)", re.I)
 LENGTH_FIRST = re.compile(rf"(?P<length>{_LENGTH_AND_CUT})[\s-]*(?:of\s+)?(?P<food>(?!of\b)\S.*)", re.I | re.S)
 _ONE_CUT = re.compile(r"(?:knob|piece|slice|sprig|stalk|stick|strip)\s+(?:of\s+)?[^\W\d]", re.I)
 # Named by itself, one of these is one. "2-inch ginger" is not one ginger.
@@ -379,6 +384,9 @@ def _each_measured(text):
         # "And a little for the pan" is more of the first food.
         if choice and choice.purpose and not choice.amount.unit and not re.match(r"\W*\d", named):
             return None
+        # Nor are "2 sprigs for garnish" and "1-inch piece" foods of their own.
+        if choice and (choice.purpose or length) and choice.food.casefold() in ONLY_MEASURES:
+            return None
         if not _measured_food(choice, length) or length and re.fullmatch(_CUTS, choice.food, re.I) or any(ANOTHER.search(segment) for segment in rest):
             return None
     return parts
@@ -447,7 +455,9 @@ def _without_length(part):
         return None, part
     food = said["food"]
     whole = not re.search(rf"{_CUTS}$", said["length"], re.I)
-    one = _ONE_CUT.match(food) or whole and _ONE_THING.fullmatch(food.split(",")[0].strip())
+    # One piece is one, whatever its size. After "2 x" a cook writes "piece" of two as well.
+    several = MAY_COUNT.match(said["length"])
+    one = not (several and several["times"]) and (_ONE_CUT.match(food) or whole and _ONE_THING.fullmatch(food.split(",")[0].strip()))
     return " ".join(said["length"].split()), f"1 {food}" if one else food
 
 

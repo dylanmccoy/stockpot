@@ -20,7 +20,7 @@ from functools import cached_property, lru_cache
 import re
 
 from platform_app.catalog_values import key, plurals
-from platform_app.ingredient_parser import A_LENGTH, ALSO_DONE, HOW, PREPS, UNITS, WORDS
+from platform_app.ingredient_parser import A_LENGTH, ALSO_DONE, HOW, MAY_COUNT, PREPS, UNITS, WORDS
 from platform_app.purposes import PURPOSE, one_of
 from platform_app.units import unit_info
 
@@ -176,8 +176,11 @@ class Remarks:
 
         `own` is the food on hand, and `amount` the number and unit that the line asks of it, if it is one number.
         """
-        # "9x13-inch" and "1-inch pieces" say how large the food is, in the words the reader knows.
-        remark = " , ".join(fragment for fragment in fragments if not A_LENGTH.fullmatch(fragment.strip()))
+        # "9-by-13-inch" and "1-inch pieces" say how large the food is, in the words the reader knows.
+        lengths = [fragment for fragment in fragments if A_LENGTH.fullmatch(fragment.strip())]
+        if not amount and any(MAY_COUNT.match(length.strip()) for length in lengths):
+            return UNKNOWN
+        remark = " , ".join(fragment for fragment in fragments if fragment not in lengths)
         if len(remark) > LIMIT:
             return UNKNOWN
 

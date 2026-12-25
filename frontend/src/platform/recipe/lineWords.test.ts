@@ -322,6 +322,26 @@ test.each([
 });
 
 test.each([
+  ["3 x 12-inch flour tortillas", "3 x 12-inch"],
+  ["4 1/2-inch thick moonroot chops", "4 1/2-inch thick"],
+])("a number in %s that may be how many is not scaled", (text, length) => {
+  const none = { amount: { ...amount("0"), kind: "unspecified", value: null } };
+  expect(read(line(text, [[none]], [length]), [at("2")], "2")).toBe(
+    text.replace(length, `[${length}]`),
+  );
+});
+
+test("a number in the name of a food is no amount", () => {
+  const milk = line("1 cup half and half or moon milk", [
+    [
+      { food: "half and half", amount: amount("1", "cup") },
+      { food: "moon milk", amount: amount("1", "cup") },
+    ],
+  ]);
+  expect(read(milk, [at("2")], "2")).toBe("*2 cups* half and half or moon milk");
+});
+
+test.each([
   ["2 c flour", amount("2", "cup", { source_unit: "c" }), "*4 c* flour"],
   ["2 doz eggs", amount("2", "dozen", { source_unit: "doz" }), "*4 doz* eggs"],
   ["1 leaf basil", amount("1", "leaf"), "*2 leaves* basil"],
