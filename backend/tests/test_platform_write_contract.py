@@ -656,7 +656,7 @@ def _(k):
     saved = fixtures.meal(k.client, [linked_dish(k)], "setup-meal")
     body = fixtures.previewed(k.client, saved["dishes"], saved["multiplier"], meal_id=saved["id"], version=1)
     return {}, body, {"multiplier": "3", "dishes": [{**saved["dishes"][0], "component_choices": []}], "meal_id": "other",
-                      "timer": {"label": "Boil", "duration_seconds": 600, "step": {"step_id": "step"}}}
+                      "timer": {"label": "Boil", "duration_seconds": 600, "step": {"step_id": "step"}}, "plan": {"version": None}}
 
 
 @sample("POST /api/cook-sessions", "recipe")
@@ -664,8 +664,9 @@ def _(k):
     plan = k.planned()
     recipe = k.client.get(f"/api/recipes/{plan['recipe_id']}").json()
     timer = {"label": "Simmer", "duration_seconds": 600, "step": {"step_id": recipe["document"]["steps"][0]["id"]}}
-    return {}, {"recipe_id": recipe["id"], "scale": "2", "planned_meal_id": plan["id"], "timer": timer}, {
-        "scale": "3", "timer": {**timer, "duration_seconds": 601}, "dishes": []}
+    chosen = {"version": 0, "base_revision": recipe["revision_id"]}
+    return {}, {"recipe_id": recipe["id"], "scale": "2", "planned_meal_id": plan["id"], "timer": timer, "plan": chosen}, {
+        "scale": "3", "timer": {**timer, "duration_seconds": 601}, "dishes": [], "plan": {**chosen, "version": 1}}
 
 
 @sample("POST /api/cook-sessions", "meal")
@@ -675,7 +676,7 @@ def _(k):
     timer = {"label": "Simmer", "duration_seconds": 600, "step": {
         "scope_id": saved["dishes"][0]["id"], "step_id": recipe["document"]["steps"][0]["id"]}}
     return {}, {"meal_id": saved["id"], "multiplier": "2", "timer": timer}, {
-        "multiplier": "3", "timer": {**timer, "label": "Boil"}, "dishes": []}
+        "multiplier": "3", "timer": {**timer, "label": "Boil"}, "dishes": [], "plan": {"version": None}}
 
 
 @sample("POST /api/cook-sessions/{cook_session_id}/move")

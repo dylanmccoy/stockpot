@@ -310,7 +310,8 @@ def assign(connection, owner, recipe_id, foods):
             data=encode({**data, **({"component_choices": choices} if choices else {})}), version=new_version(), **where)
 
 
-def save_plan(engine, actor, recipe_id, payload):
+def save_plan(engine, actor, recipe_id, payload, *, finish):
+    """`finish` adds to the reply, in the same transaction, so that the same save sent again gets the same reply."""
     def change(connection):
         plan = _open_to_change(connection, actor, recipe_id, payload)
         before = food_redirects.live_picks(plan.redirects, plan.saved)
@@ -357,7 +358,7 @@ def save_plan(engine, actor, recipe_id, payload):
                     "substitute": selection["substitute"], "substitution_factor": selection["substitution_factor"],
                     "stock": req["stock"], "stock_food_id": selection["stock_food_id"],
                     "available_foods": stock_check.available(stock_row, "food_id")}), choice="deliberate"))
-        return {**result, "id": recipe_id, "version": version}
+        return finish(connection, actor, recipe_id, {**result, "id": recipe_id, "version": version})
 
     return operations.run(engine, actor, payload.operation_id, "cook_plan.save",
                           operations.sent(payload, recipe_id=recipe_id), change, about=lambda reply: recipes_in(recipe_id, reply))

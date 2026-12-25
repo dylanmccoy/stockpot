@@ -98,7 +98,7 @@ def test_one_recipe_at_a_scale(platform):
     pie = cook(alice, "Pie", butter("100"), servings=4, total_minutes=45)
     plain = cook(alice, "Toast", butter("10"))
     shown = summary(alice, pie)
-    assert shown.pop("scale") == "1" and shown == of(alice, pie)
+    assert (shown.pop("scale"), shown.pop("plan_version")) == ("1", None) and shown == of(alice, pie)
     assert (shown["servings"], shown["total_minutes"], judged(shown)) == (4, 45, READY)
     assert (of(alice, plain)["servings"], of(alice, plain)["total_minutes"]) == (None, None)
     for scale, status in (("3/2", "ready"), ("1.50", "ready"), ("2", "missing"), ("1/3", "ready")):

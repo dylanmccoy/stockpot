@@ -117,9 +117,14 @@ def install(app, authenticate, engine):
             return {"recipes": recipe_summaries.read_all(connection, actor)}
 
     @app.get("/api/recipe-summaries/{recipe_id}", responses={200: {"model": recipe_summaries.ScaledSummary}})
-    def get_summary(recipe_id: str, scale: Annotated[str, Query(max_length=20)] = "1", actor=Depends(authenticate)):
+    def get_summary(recipe_id: str, scale: Annotated[str, Query(max_length=20)] = "1",
+                    plan: Annotated[bool, Query(description="Judge it with the saved choices of this cook.")] = False,
+                    cook_session_id: Annotated[str | None, Query(
+                        min_length=1, max_length=128, description="Judge it with the foods of a cook that is on.")] = None,
+                    actor=Depends(authenticate)):
         with read_transaction(engine) as connection:
-            return {**recipe_summaries.read_one(connection, actor, recipe_id, scale), "scale": scale}
+            return {**recipe_summaries.read_one(connection, actor, recipe_id, scale, plan=plan, cook_session_id=cook_session_id),
+                    "scale": scale}
 
     @app.get("/api/recipes/{recipe_id}", responses={200: {"model": ShownRecipe}})
     def get_recipe(recipe_id: str, scale: Annotated[str, Query(max_length=20)] = "1", actor=Depends(authenticate)):

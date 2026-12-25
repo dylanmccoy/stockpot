@@ -1,7 +1,7 @@
 """Cook plan, grocery creation, cook review and completed cook routes."""
 from fastapi import Depends
 
-from platform_app import cook_plan, cook_record_replies as replies, cook_records, groceries, plan_replies
+from platform_app import cook_plan, cook_record_replies as replies, cook_records, groceries, plan_replies, recipe_summaries
 from platform_app.database import read_transaction
 
 
@@ -9,16 +9,22 @@ def install(app, authenticate, engine):
     @app.get("/api/recipes/{recipe_id}/cooking-plan", responses={200: {"model": plan_replies.CookingPlan}})
     def get_cook_plan(recipe_id: str, actor=Depends(authenticate)):
         with read_transaction(engine) as connection:
-            return cook_plan.read_plan(connection, actor, recipe_id)
+            return recipe_summaries.with_summary(connection, actor, recipe_id, cook_plan.read_plan(connection, actor, recipe_id))
 
-    @app.post("/api/recipes/{recipe_id}/cooking-plan/preview")
+    @app.post("/api/recipes/{recipe_id}/cooking-plan/preview", responses={200: {"model": plan_replies.CookingPlan}})
     def preview_cook_plan(recipe_id: str, payload: cook_plan.PlanPreview, actor=Depends(authenticate)):
         with read_transaction(engine) as connection:
-            return cook_plan.preview_plan(connection, actor, recipe_id, payload)
+            return recipe_summaries.with_summary(connection, actor, recipe_id,
+                                                 cook_plan.preview_plan(connection, actor, recipe_id, payload))
 
-    @app.put("/api/recipes/{recipe_id}/cooking-plan")
+    @app.put("/api/recipes/{recipe_id}/cooking-plan", responses={200: {"model": plan_replies.CookingPlan}})
     def put_cook_plan(recipe_id: str, payload: cook_plan.PlanSave, actor=Depends(authenticate)):
-        return cook_plan.save_plan(engine, actor, recipe_id, payload)
+        saved = cook_plan.save_plan(engine, actor, recipe_id, payload, finish=recipe_summaries.with_summary)
+        if "summary" in saved:
+            return saved
+        # A reply that was saved before plans had one.
+        with read_transaction(engine) as connection:
+            return recipe_summaries.with_summary(connection, actor, recipe_id, saved)
 
     @app.delete("/api/recipes/{recipe_id}/cooking-plan")
     def remove_cook_plan(recipe_id: str, payload: cook_plan.PlanDelete, actor=Depends(authenticate)):

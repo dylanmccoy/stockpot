@@ -5490,6 +5490,7 @@ export interface components {
             stock_check: {
                 [key: string]: unknown;
             };
+            summary: components["schemas"]["JudgedPlan"];
             /** Unresolved */
             unresolved: {
                 [key: string]: unknown;
@@ -7161,6 +7162,48 @@ export interface components {
             /** Manifest Sha256 */
             manifest_sha256: string;
         };
+        /** JudgedLine */
+        JudgedLine: {
+            /** Batch Id */
+            batch_id: string | null;
+            /**
+             * Display
+             * @description Null for a line that waits for its amount.
+             */
+            display: string | null;
+            /** Food */
+            food: string;
+            /** Requirement Id */
+            requirement_id: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "had" | "low" | "missing" | "unsure" | "left_out";
+        };
+        /**
+         * JudgedPlan
+         * @description What a cooking plan has, lacks and cannot tell, with the foods that a cook started from it would take.
+         */
+        JudgedPlan: {
+            /** Food Count */
+            food_count: number;
+            /** Lines */
+            lines: components["schemas"]["JudgedLine"][];
+            /** Missing */
+            missing: components["schemas"]["MissingFood"][];
+            /** Missing Count */
+            missing_count: number;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "ready" | "missing" | "unsure";
+            /** Unsure */
+            unsure: components["schemas"]["platform_app__recipe_summaries__UnsureLine"][];
+            /** Unsure Count */
+            unsure_count: number;
+        };
         /** JudgedRun */
         JudgedRun: {
             /**
@@ -8606,6 +8649,16 @@ export interface components {
             };
             /** Version */
             version: number;
+        };
+        /**
+         * PlanShown
+         * @description The cooking plan that the page shows, 0 for none, and the revision it shows. Null means that it could not read the plan.
+         */
+        PlanShown: {
+            /** Base Revision */
+            base_revision?: string | null;
+            /** Version */
+            version: number | null;
         };
         /** PlannedChoice */
         PlannedChoice: {
@@ -10656,6 +10709,11 @@ export interface components {
             /** Missing Count */
             missing_count: number;
             picture: components["schemas"]["RecipePicture"];
+            /**
+             * Plan Version
+             * @description The saved plan of this cook that it was judged with, if one was.
+             */
+            plan_version: number | null;
             /** Revision Id */
             revision_id: string;
             /** Scale */
@@ -11163,6 +11221,7 @@ export interface components {
             multiplier?: string | null;
             /** Operation Id */
             operation_id: string;
+            plan?: components["schemas"]["PlanShown"] | null;
             /** Planned Meal Id */
             planned_meal_id?: string | null;
             /** Preview Digest */
@@ -20070,6 +20129,10 @@ export interface operations {
         parameters: {
             query?: {
                 scale?: string;
+                /** @description Judge it with the saved choices of this cook. */
+                plan?: boolean;
+                /** @description Judge it with the foods of a cook that is on. */
+                cook_session_id?: string | null;
             };
             header?: {
                 authorization?: string | null;
@@ -20473,7 +20536,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["CookingPlan"];
                 };
             };
             /** @description Validation Error */
@@ -20584,7 +20647,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["CookingPlan"];
                 };
             };
             /** @description Validation Error */
