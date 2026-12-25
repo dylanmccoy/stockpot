@@ -1,13 +1,15 @@
-/* Kitchen view (E02A3). Settings are attributes on the root, removed on exit. */
-.kitchen-bar {
-  position: sticky;
-  top: 0;
-  z-index: 3;
-  background: Canvas;
+/* Kitchen view (E02A3). Settings are attributes on the root, removed on exit. What parts take from
+   them is in parts/theme.css. The rest here is for the pages that still have the old look. */
+html[data-kitchen] {
+  scroll-padding-top: 7rem; /* keeps scrolled and focused content below the bar */
 }
 
 html[data-kitchen] .repair-link {
   display: none;
+}
+
+html[data-kitchen-monochrome="true"] body {
+  filter: grayscale(1);
 }
 
 html[data-kitchen-density="compact"] body {
@@ -22,31 +24,14 @@ html[data-kitchen-density="comfortable"] li {
   margin-block: 0.5rem;
 }
 
-html[data-kitchen-theme="dark"] {
-  color-scheme: dark;
+html[data-kitchen-theme] :focus-visible {
+  outline-color: var(--color-focus);
 }
 
-html[data-kitchen-theme="dark"] body {
-  color: #e8ece8;
-  background: #121612;
+html[data-kitchen-theme] :is(.unresolved-tag, .optional-tag) {
+  color: var(--color-quiet);
 }
 
-html[data-kitchen-theme="dark"] :focus-visible {
-  outline-color: #9cc4ff;
-}
-
-html[data-kitchen-theme="dark"] :is(.unresolved-tag, .optional-tag) {
-  color: #c3ccd6;
-}
-
-html[data-kitchen-theme="dark"] [role="alert"] {
-  color: #ffb4b4;
-}
-
-html[data-kitchen-monochrome="true"] body {
-  filter: grayscale(1);
-}
-
-html[data-kitchen] {
-  scroll-padding-top: 7rem; /* keeps scrolled and focused content below the bar */
+html[data-kitchen-theme] [role="alert"] {
+  color: var(--color-bad);
 }

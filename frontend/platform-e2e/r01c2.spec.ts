@@ -361,10 +361,8 @@ const guidedCook = async (page: Page, other: Page) => {
   await openRecipe(page, "Mash");
   await expect(page.getByText("Revision 2")).toBeVisible();
   await button(page, "History and lifecycle").tap();
-  await page
-    .getByLabel("Revision to use")
-    .selectOption({ label: "Revision 1" });
-  await button(page, "Restore selected revision").tap();
+  await button(page, "Bring back version 1").tap();
+  await button(page, "Bring back").tap();
   await expect(page.getByText("Revision 3")).toBeVisible();
   const restored = await call(page, "GET", "/recipes/" + source.id);
   expect(restored.document).toEqual(source.document);

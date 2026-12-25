@@ -29,10 +29,7 @@ export function ViewRecipe() {
   const planKey = recipe.id + ":" + recipe.revision_id;
   return (
     <main data-ui>
-      {/* No box of its own, because the bar inside sticks to the top of the whole page. */}
-      <div data-old className="contents">
-        {reading.controls}
-      </div>
+      {reading.controls}
       {error && <Problem>{error}</Problem>}
       <RecipePage
         key={recipe.id}

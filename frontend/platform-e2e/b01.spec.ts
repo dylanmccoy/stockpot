@@ -6,8 +6,8 @@ import { SCREENS, tabToken, test, openLibrary } from "./fixtures";
 import { recipeLoaded, settingsLoaded } from "./loaded";
 
 const shots = "shots/b01";
-const DARK = "rgb(18, 22, 18)";
-const LIGHT = "rgb(249, 250, 246)";
+const DARK = "rgb(27, 18, 12)";
+const LIGHT = "rgb(255, 255, 255)";
 
 const theme = (page: Page, name: string) =>
   page

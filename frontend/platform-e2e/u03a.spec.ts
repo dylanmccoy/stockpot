@@ -167,7 +167,7 @@ async function addresses(page: Page) {
     "one recipe": [
       [recipe, (on) => button(on, "Edit recipe")],
       [recipe + "/edit", (on) => heading(on, "Edit recipe")],
-      [recipe + "/history", (on) => on.getByLabel("Variant title")],
+      [recipe + "/history", (on) => heading(on, "Versions")],
       [recipe + "/cooks", (on) => heading(on, "Past cooks")],
       [recipe + "/convert", (on) => heading(on, "Convert Soup")],
       [recipe + "/diagram/" + draft, (on) => button(on, "Accept")],

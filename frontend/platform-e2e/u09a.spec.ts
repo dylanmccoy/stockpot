@@ -256,7 +256,7 @@ test.describe("at 390 px", () => {
       dishes: dishes.map((each) => dish(each)),
     });
     await openMeal(page, "Eight plates");
-    await button(page, "Engineering").click();
+    await button(page, "Diagram").click();
     const cook = (i: number) => `Cook ${i} (dish ${i}: Plate ${i})`;
     await expect(step(page, cook(8))).toBeVisible();
     for (const i of [1, 3, 5, 7]) await beside(page, cook(i), cook(i + 1));
