@@ -372,6 +372,8 @@ export function useRecoverableDraft<Saved, Value>(
     value: shown?.value ?? null,
     latest: shown?.latest?.record ?? null,
     changed: !!shown && !sameValue(shown.value, shown.base),
+    /** The draft while `open` repeats an unconfirmed save. A change now would replace it. */
+    settling: state?.confirming ? state.value : null,
     /** A save was sent and its outcome is not known yet. */
     unconfirmed: !!shown?.pending,
     /** False when this tab could not keep the newest changes. */

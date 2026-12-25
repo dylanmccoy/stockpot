@@ -3021,7 +3021,10 @@ test("a refused drop says so where it was pressed", async () => {
 test("a timer that Sam starts while the question is open stops the drop", async () => {
   setClock("12:03");
   const { calls, user } = await open({
-    [READ]: inTurn(session(), session({ version: 2, timers: [timer()] })),
+    [READ]: inTurn(
+      session(),
+      session({ version: 2, checks_version: 1, timers: [timer()] }),
+    ),
   });
   await user.click(button("Drop this cook"));
   show("visible");
@@ -3154,4 +3157,129 @@ test("a page that never loaded can be asked for again", async () => {
   expect(await screen.findByText("The server did not answer.")).toBeVisible();
   await userEvent.click(button("Try again"));
   expect(await screen.findByText(/^Started/)).toBeVisible();
+});
+
+// Several things at once
+
+/** Checks both steps, of which the first has no answer yet, and reloads. */
+async function keptSave() {
+  const first = await open({ [CHECK]: lost });
+  await first.user.click(box(melt));
+  await screen.findByRole("button", { name: "Save checks again" });
+  first.unmount();
+  return sent(first.calls, CHECK)[0].body;
+}
+const dropButton = () => button("Drop this cook");
+
+test("while a reload repeats a check nothing can replace it", async () => {
+  await keptSave();
+  const slow = held();
+  const { calls, user } = await open({
+    [READ]: session({ version: 2, checks: [step("s2")] }),
+    [CHECK]: slow.route,
+  });
+  expect(box(melt)).toBeChecked();
+  expect(box(melt).closest("label")).toHaveTextContent("Not saved yet");
+  await user.click(box(rest));
+  expect(box(rest)).toBeChecked();
+  expect(dropButton()).toHaveAttribute("aria-disabled", "true");
+  expect(sent(calls, CHECK)).toHaveLength(1);
+  await slow.answer(changed(2, step("s2")));
+  expect(conflict()).toHaveTextContent("Check “Melt it” in Mash, 1 of 2");
+  expect(dropButton()).not.toHaveAttribute("aria-disabled", "true");
+});
+
+test("a repeat after a reload that gets no answer either is no conflict", async () => {
+  const body = await keptSave();
+  const { calls, user } = await open({
+    // It has not arrived, and Sam checked the other step.
+    [READ]: session({ version: 2, checks: [step("s2")] }),
+    [CHECK]: inTurn(lost, changed(2, step("s2")), {
+      ...progress(3, step("s1"), step("s2")),
+    }),
+  });
+  const again = await screen.findByRole("button", {
+    name: "Save checks again",
+  });
+  expect(unsaved()).toHaveTextContent("The server did not answer.");
+  expect(conflict()).toBeNull();
+  expect(screen.queryByText(/Failed to fetch/)).toBeNull();
+  await user.click(again);
+  await waitFor(() => expect(conflict()).toBeVisible());
+  expect(sent(calls, CHECK).map((call) => call.body)).toEqual([body, body]);
+  await user.click(button("Apply my changes again"));
+  await waitFor(() => expect(conflict()).toBeNull());
+  expect(box(melt)).toBeChecked();
+  expect(box(rest)).toBeChecked();
+});
+
+test("a check that had arrived is saved after a reload, also without an answer", async () => {
+  await keptSave();
+  await open({
+    [READ]: session({ version: 2, checks: [step("s1")] }),
+    [CHECK]: lost,
+  });
+  await waitFor(() => expect(screen.queryByText(/Not saved yet/)).toBeNull());
+  expect(box(melt)).toBeChecked();
+  expect(screen.queryByText(/another device/i)).toBeNull();
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+test("one slow check does not make the next one loud", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const slow = held();
+  await open({ [CHECK]: slow.route });
+  const said = () =>
+    screen.queryByRole("region", { name: "Checks that are not saved" });
+  fireEvent.click(box(melt));
+  expect(said()).toBeNull();
+  await act(() => vi.advanceTimersByTimeAsync(2100));
+  expect(said()).toHaveTextContent("Not saved yet: Check “Melt it”");
+  await slow.answer(progress(2, step("s1")));
+  expect(said()).toBeNull();
+  fireEvent.click(box(rest));
+  expect(said()).toBeNull();
+  await slow.answer(progress(3, step("s1"), step("s2")));
+});
+
+test("a refused drop says so after its question was closed", async () => {
+  const slow = held();
+  const { user } = await open({ [ABANDON]: slow.route });
+  await drop(user);
+  await keepIt(user);
+  await slow.answer(refuse(422, "Bad"));
+  expect(screen.getByRole("alert")).toHaveTextContent(
+    "It was not dropped. Bad",
+  );
+  await user.click(dropButton());
+  expect(screen.queryByText("It was not dropped. Bad")).toBeNull();
+});
+
+test("a check made while the drop is on its way is named", async () => {
+  const slow = held();
+  const { user } = await open({ [ABANDON]: slow.route, [CHECK]: held().route });
+  await drop(user);
+  await keepIt(user);
+  await user.click(box(rest));
+  await slow.answer(timed(2, [], { state: "abandoned" }));
+  expect(await screen.findByText("Dropped.")).toBeVisible();
+  expect(
+    screen.getByText(
+      /may not have been saved: Check “Rest it” in Mash, 1 of 2/,
+    ),
+  ).toBeVisible();
+});
+
+test("an ended cook is not out of date", async () => {
+  const { user } = await open({
+    [READ]: inTurn(session(), lost),
+    [CHECK]: refuse(409, {
+      code: "already_closed",
+      message: "Closed",
+      state: "abandoned",
+    }),
+  });
+  await user.click(box(melt));
+  expect(await screen.findByText("Dropped.")).toBeVisible();
+  expect(screen.queryByText(/may be out of date/)).toBeNull();
 });

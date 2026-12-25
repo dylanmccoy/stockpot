@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Button } from "../parts/Button";
 import { Close, Dialog } from "../parts/Dialog";
 import { Problem } from "../parts/Section";
@@ -23,6 +23,8 @@ export function DropCook({
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const asking = useRef(open);
+  asking.current = open;
   const drop = async () => {
     setBusy(true);
     setError("");
@@ -30,7 +32,8 @@ export function DropCook({
       await onDrop();
       onClose();
     } catch (e) {
-      setError(errorText(e));
+      // Whoever closed the question meanwhile would find it in the next one.
+      if (asking.current) setError(errorText(e));
     } finally {
       setBusy(false);
     }

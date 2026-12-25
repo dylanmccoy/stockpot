@@ -321,14 +321,18 @@ export function useCookSession(id: string, onMissing: () => void) {
       return progress && { ...saved, ...progress };
     },
   });
-  const { latest } = draft;
-  const changes = draft.value?.lines ?? UNCHANGED;
+  const { latest, settling } = draft;
+  const changes = (draft.value ?? settling)?.lines ?? UNCHANGED;
   const saved = keysOf(session?.checks ?? []);
   const differing = Object.keys(changes).filter(
     (key) => saved.has(key) !== changes[key],
   );
   // An unconfirmed save may have arrived, so even a line set back is not settled.
-  const pending = draft.unconfirmed ? Object.keys(changes) : differing;
+  const unconfirmed = draft.unconfirmed || !!settling;
+  const pending = unconfirmed ? Object.keys(changes) : differing;
+  // A reload repeated it beside newer progress, and got no answer either. Nobody has to choose yet.
+  const undecided = draft.unconfirmed && !!latest;
+  const conflict = !!latest && !undecided && !!pending.length;
 
   /** Names the checks that this tab would give up on if the cook ended now. */
   let unsaved = "";
@@ -337,9 +341,11 @@ export function useCookSession(id: string, onMissing: () => void) {
     const lines = differing.map((key) =>
       checkInWords(parts, key, changes[key]),
     );
-    const how = draft.unconfirmed ? "may not have been" : "was not";
+    const how = unconfirmed ? "may not have been" : "was not";
     unsaved = `This ${how} saved: ${lines.join("; ")}.`;
   }
+  const unsavedNow = useRef(unsaved);
+  unsavedNow.current = unsaved;
 
   // Keeps the unsaved checks on the newest progress, whatever told it. A save on its way
   // settles itself.
@@ -429,8 +435,13 @@ export function useCookSession(id: string, onMissing: () => void) {
       }
       if (!found) return;
       // Also for a cook that has ended, because this tab can hold a check that was never saved.
-      // If only this tab's own check came between, there is nothing to compare.
-      if (await draft.open(found)) draft.keep();
+      try {
+        // If only this tab's own check came between, there is nothing to compare.
+        if (await draft.open(found)) draft.keep();
+      } catch (e) {
+        // The page is there, so this belongs beside the check.
+        saver.setError(because(e));
+      }
     });
   useEffect(() => {
     void load();
@@ -474,11 +485,18 @@ export function useCookSession(id: string, onMissing: () => void) {
     saver.run(async () => {
       setMessage("");
       const repeated = draft.unconfirmed;
-      await plainly(flush);
+      await plainly(async () => {
+        if (undecided) {
+          if (!(await draft.open(known.current!))) return;
+          draft.keep();
+        }
+        await flush();
+      });
       // A repeated save gets its first reply, however much has changed since.
       if (repeated) await look();
     });
   function check(key: string, checked: boolean) {
+    if (settling) return;
     const lines = { ...changes, [key]: checked };
     // Undone before anything was sent.
     if (!draft.unconfirmed && saved.has(key) === checked) delete lines[key];
@@ -704,7 +722,6 @@ export function useCookSession(id: string, onMissing: () => void) {
     setMessage("");
     const before = seen.current ?? known.current!;
     let asked = false;
-    let lost = unsaved;
     let checksVersion = before.checks_version;
     /** What differs from the screen the cook confirmed, apart from checks saved here. */
     const moved = () => differences(before, known.current!, checksVersion);
@@ -713,10 +730,7 @@ export function useCookSession(id: string, onMissing: () => void) {
       let settled = true;
       if (draft.unconfirmed && !latest) {
         settled = await flush();
-        if (settled) {
-          checksVersion = known.current!.checks_version;
-          lost = "";
-        }
+        if (settled) checksVersion = known.current!.checks_version;
       }
       if (settled && !moved().length) {
         const { version } = known.current!;
@@ -728,6 +742,8 @@ export function useCookSession(id: string, onMissing: () => void) {
           body,
         );
         if (!progress) return;
+        // Also a line that was checked while this was on its way.
+        const lost = unsavedNow.current;
         draft.start({ ...before, ...progress });
         learn(progress);
         // The page itself says that it was dropped.
@@ -785,7 +801,7 @@ export function useCookSession(id: string, onMissing: () => void) {
     busy: main.busy,
     error: main.error,
     /** Why the progress on screen may be old. */
-    behind,
+    behind: session?.state === "active" ? behind : "",
     load,
     refresh,
     look,
@@ -797,8 +813,10 @@ export function useCookSession(id: string, onMissing: () => void) {
       changes,
       pending,
       /** Another device changed the checks too, so the cook decides. */
-      conflict: !!latest && !!pending.length,
-      saving: saver.busy,
+      conflict,
+      /** A tap would replace what is still being settled, or what the cook has to choose about. */
+      held: conflict || !!settling,
+      saving: saver.busy || !!settling,
       error: saver.error,
       /** False when this tab could not keep the newest changes. */
       stored: draft.stored,

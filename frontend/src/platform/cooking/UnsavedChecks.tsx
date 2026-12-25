@@ -1,8 +1,8 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Below } from "../pages/Frame";
 import { useOnline } from "../pages/useOnline";
 import { Button } from "../parts/Button";
-import { usePastLimit } from "../steadyPage";
+import { OPENING_LIMIT_MS } from "../steadyPage";
 import type { useCookSession } from "../useCookSession";
 import { useFocusLost } from "../useFocusLost";
 
@@ -23,7 +23,15 @@ export function UnsavedChecks({
 }) {
   const { pending, conflict, saving, stored, error } = checks;
   const online = useOnline();
-  const slow = usePastLimit(saving);
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    if (!saving) return;
+    const limit = setTimeout(() => setSlow(true), OPENING_LIMIT_MS);
+    return () => {
+      clearTimeout(limit);
+      setSlow(false);
+    };
+  }, [saving]);
   // It stays while the same checks are sent again, so that it does not come and go.
   const [failed, setFailed] = useState(false);
   const fails = !!pending.length && !conflict && (failed || !saving);

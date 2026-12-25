@@ -29,8 +29,10 @@ import { Button, buttonLook } from "./parts/Button";
 import { Card } from "./parts/Card";
 import { Chip, Chips } from "./parts/Chip";
 import { Failed, Loading } from "./parts/States";
+import { Problem } from "./parts/Section";
 import { useSteadyPage } from "./steadyPage";
 import { recordedIn, useCookSession } from "./useCookSession";
+import { errorText } from "./usePanelRequest";
 
 type Cooked = ReturnType<typeof useCookSession>;
 
@@ -228,7 +230,7 @@ function Dishes({
   session: StoredCookSession;
   parts: Part[];
 }) {
-  const { saved, changes, pending, conflict } = cook.checks;
+  const { saved, changes, pending, conflict, held } = cook.checks;
   const recorded = recordedIn(session);
   const active = session.state === "active";
   // It never changes by itself, also when the dish on screen is recorded.
@@ -288,7 +290,7 @@ function Dishes({
               : conflict
                 ? `Your change is not saved: ${changes[key] ? "check" : "uncheck"}`
                 : "Not saved yet",
-            held: conflict,
+            held,
             onCheck: active
               ? (checked) => cook.checks.check(key, checked)
               : undefined,
@@ -323,6 +325,8 @@ function Drop({
   onGone: () => HTMLElement | null;
 }) {
   const [asking, setAsking] = useState(false);
+  // The question can be closed before the answer comes, so it also stands beside the button.
+  const [refused, setRefused] = useState("");
   const { saving } = cook.checks;
   return (
     <>
@@ -335,6 +339,7 @@ function Drop({
             aria-describedby="why-not-dropped"
             onClick={() => {
               cook.seenBeforeDrop();
+              setRefused("");
               setAsking(true);
             }}
           >
@@ -344,6 +349,7 @@ function Drop({
           <p id="why-not-dropped" className="min-h-6 text-sm">
             {saving && "Wait until your check is saved."}
           </p>
+          {refused && !asking && <Problem>{refused}</Problem>}
         </div>
       )}
       <DropCook
@@ -351,7 +357,14 @@ function Drop({
         recorded={recorded}
         open={asking && active}
         onClose={() => setAsking(false)}
-        onDrop={cook.abandon}
+        onDrop={async () => {
+          try {
+            await cook.abandon();
+          } catch (e) {
+            setRefused(errorText(e));
+            throw e;
+          }
+        }}
         returnTo={() => (active ? null : onGone())}
       />
     </>
