@@ -8,12 +8,19 @@ let early: Array<() => void> | null = [];
 
 /**
  * Says what was done, with Undo if that can be taken back. It stays for 10 seconds, and for as
- * long as the pointer or focus is on it (U02-D1). Undo runs once and closes it.
+ * long as the pointer or focus is on it (U02-D1). Undo runs once and closes it. Call the result
+ * to take it away, once what it would undo is settled.
  */
-export function say(words: string, undo?: () => void) {
+export function say(words: string, undo?: () => void): () => void {
   if (early) {
-    early.push(() => say(words, undo));
-    return;
+    let gone = false;
+    let close = () => {
+      gone = true;
+    };
+    early.push(() => {
+      if (!gone) close = say(words, undo);
+    });
+    return () => close();
   }
   let undone = false;
   const id = messages.add({
@@ -30,6 +37,7 @@ export function say(words: string, undo?: () => void) {
       },
     },
   });
+  return () => messages.close(id);
 }
 
 function Messages() {

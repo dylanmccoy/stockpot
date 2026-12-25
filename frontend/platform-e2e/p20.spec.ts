@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { expect, type Page, type PlaywrightTestArgs } from "@playwright/test";
 import { devMode, SCREENS, test, openLibrary } from "./fixtures";
+import { correctLine, openNewest, openTools, saveImport } from "./imports";
 import { pressEnter } from "./keyboard";
 
 const source = (title: string, last: string) =>
@@ -20,14 +21,15 @@ async function capture(page: Page, html: string) {
   await page.getByLabel("Source format").selectOption("text/html");
   await page.getByLabel("Paste source").fill(html);
   await page.getByRole("button", { name: "Capture for review" }).click();
+  await openTools(page);
 }
 
 async function reopen(page: Page) {
   await page.reload();
   await openLibrary(page);
   await page.getByRole("button", { name: "Import recipe" }).click();
-  await page.getByRole("button", { name: "Load saved imports" }).click();
-  await page.getByRole("button", { name: /Import .*review/ }).click();
+  await openNewest(page);
+  await openTools(page);
 }
 
 test("edits and reloads while queued, then cancels by keyboard on a phone", async ({
@@ -40,11 +42,13 @@ test("edits and reloads while queued, then cancels by keyboard on a phone", asyn
   await expect(check.getByRole("status")).toContainText(
     "Waiting in the local queue",
   );
-  await page.getByLabel("Ingredient 1").fill("Sea salt");
-  await page.getByRole("button", { name: "Save review corrections" }).click();
-  await expect(page.getByLabel("Ingredient 1")).toHaveValue("Sea salt");
+  await correctLine(page, /^Edit Salt/, "Sea salt");
+  await page.getByRole("button", { name: "Save corrections" }).click();
+  await expect(page.getByText(/^Your corrections are saved/)).toBeVisible();
   await reopen(page);
-  await expect(page.getByLabel("Ingredient 1")).toHaveValue("Sea salt");
+  await expect(
+    page.getByRole("button", { name: "Edit Sea salt" }),
+  ).toBeVisible();
   await expect(check.getByRole("status")).toContainText(
     "Waiting in the local queue",
   );
@@ -65,19 +69,20 @@ test("edits and reloads while queued, then cancels by keyboard on a phone", asyn
 const compareLate = async ({ page }: PlaywrightTestArgs) => {
   await register(page, "p20_done_");
   await capture(page, source("Toast", "Toast the bread"));
-  await page.getByLabel("Ingredient 1").fill("Flaky salt");
-  await page.getByRole("button", { name: "Save review corrections" }).click();
+  await correctLine(page, /^Edit Salt/, "Flaky salt");
+  await page.getByRole("button", { name: "Save corrections" }).click();
   const comparison = page.getByRole("region", { name: "Local AI comparison" });
   await expect(comparison).toContainText("Your draft is unchanged", {
     timeout: 15_000,
   });
   await expect(comparison).toContainText("earlier version");
   await expect(comparison).toContainText("Salt");
-  await expect(page.getByLabel("Ingredient 1")).toHaveValue("Flaky salt");
+  await expect(
+    page.getByRole("button", { name: "Edit Flaky salt" }),
+  ).toBeVisible();
   await reopen(page);
   await expect(comparison).toContainText("Toast the bread");
-  await page.getByRole("button", { name: "Approve and save recipe" }).click();
-  await expect(page.getByText("Status · approved")).toBeVisible();
+  await saveImport(page);
 };
 for (const [screen, viewport] of Object.entries(SCREENS))
   test.describe(screen, () => {

@@ -6,6 +6,7 @@ import {
   type PlaywrightTestArgs,
 } from "@playwright/test";
 import { SCREENS, register, test, openLibrary, signOut } from "./fixtures";
+import { openNewest, openTools, saveImport } from "./imports";
 import { pressEnter } from "./keyboard";
 import { recipeLoaded } from "./loaded";
 
@@ -26,17 +27,15 @@ async function capture(page: Page, html: string) {
   await page.getByLabel("Source format").selectOption("text/html");
   await page.getByLabel("Paste source").fill(html);
   await page.getByRole("button", { name: "Capture for review" }).click();
+  await openTools(page);
 }
 
 async function reopenImport(page: Page) {
   await page.reload();
   await openLibrary(page);
   await page.getByRole("button", { name: "Import recipe" }).click();
-  await page.getByRole("button", { name: "Load saved imports" }).click();
-  await page
-    .getByRole("button", { name: /Import .*review/ })
-    .first()
-    .click();
+  await openNewest(page);
+  await openTools(page);
 }
 
 async function openRecipe(page: Page, title: string) {
@@ -48,9 +47,7 @@ async function openRecipe(page: Page, title: string) {
 
 /** Approve the open review, then correct its first ingredient in the household's recipe. */
 async function saveAndCorrect(page: Page, title: string) {
-  await page.getByRole("button", { name: "Approve and save recipe" }).click();
-  await expect(page.getByText("Status · approved")).toBeVisible();
-  await page.getByRole("button", { name: "Back to library" }).click();
+  await saveImport(page);
   await openRecipe(page, title);
   await page.getByRole("button", { name: "Edit recipe" }).click();
   await page.getByLabel("Ingredient 1").fill("25 g sugar");
@@ -158,11 +155,7 @@ test.describe("with automatic checks", () => {
     ).toContainText("Cancel them first");
 
     const draft = () =>
-      page
-        .getByRole("textbox")
-        .evaluateAll((boxes) =>
-          boxes.map((box) => (box as HTMLInputElement).value),
-        );
+      page.getByRole("button", { name: /^Edit/ }).allTextContents();
     const before = await draft();
     await check.getByRole("button", { name: "Get supplemental notes" }).click();
     const notes = check.getByRole("region", { name: "Supplemental notes" });
@@ -193,7 +186,7 @@ test.describe("with automatic checks", () => {
     await expect(notes).toContainText("calls 3 of 100");
 
     // A queued request made while checks were on stays queued when they are off.
-    await page.getByRole("button", { name: "Back to library" }).click();
+    await openLibrary(page);
     await page.getByRole("button", { name: "Import recipe" }).click();
     await capture(page, source("Held " + randomUUID(), ["HOLD 1 g salt"]));
     await expect(check.getByRole("status").first()).toContainText(

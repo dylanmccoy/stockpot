@@ -1,0 +1,461 @@
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import {
+  adoptIdentities,
+  prepareDraft,
+  reconcileDraftWithLatest,
+  withFacts,
+  type Body,
+  type Document,
+} from "../api";
+import { sameValue } from "../draftMerge";
+import { say } from "../parts/Toast";
+import { isFinal, usePanelRequest, whyRefused } from "../usePanelRequest";
+import { useRecoverableDraft } from "../useRecoverableDraft";
+import {
+  answersToSend,
+  canTakeBack,
+  carried,
+  closeBox,
+  inStep,
+  movedOnto,
+  stillOpen,
+  takenBack,
+  untouched,
+  type Change,
+  type Draft,
+  type Import,
+  type Now,
+  type ReasonsNow,
+} from "./draft";
+
+const NEW_DOUBTS =
+  "Something new to check came up, so nothing was saved yet. Look at it, then save again.";
+
+/** The server could not say what an edit settled, so every doubt that is not answered stays open. */
+const UNHEARD: Now = {
+  review_reasons: [],
+  reason_lines: {},
+  doubt_ids: [],
+  knew: [],
+};
+const UNREAD = "Apply or cancel the open ingredient review first.";
+
+/**
+ * One import while someone checks it: the recipe they made of it so far, what still needs a look
+ * and the ways to end it. The server applies no answer, so what is saved is only ever `draft`.
+ */
+export function useReview(first: Import) {
+  const { read, write, run, busy, error, setError } = usePanelRequest();
+  const path = "/imports/" + first.id;
+  const edit = useRecoverableDraft<Import, Draft>({
+    scope: (item) => "import-review:" + item.id,
+    revision: (item) => item.draft_id,
+    value: untouched,
+    prepare: (draft) => {
+      const closed = closeBox(draft);
+      return { ...closed, document: prepareDraft(closed.document) };
+    },
+    adopt: (draft, sent, saved) =>
+      carried(
+        draft,
+        adoptIdentities(draft.document, sent.document, saved.document),
+      ),
+    merge: (draft, latest, base) =>
+      movedOnto(
+        draft,
+        latest,
+        reconcileDraftWithLatest(
+          draft.document,
+          latest.document,
+          base.document,
+        ),
+      ),
+    send: ({ id, revision, value: { document, sent } }) => {
+      const body = { operation_id: id, draft_id: revision, document };
+      return sent
+        ? write<Import>(path + "/approve", "POST", { ...body, doubts: sent })
+        : write<Import>(path, "PUT", body);
+    },
+    // What was opened or called fine is no edit.
+    kept: ({ document, answers }) => ({ document, answers }),
+    // The answers have to fit the document that they go with.
+    completes: true,
+  });
+  const { open, close, save: saveDraft, review, start } = edit;
+  /** The same draft with doubts that came since, from the server's own check or a refused save. */
+  const [fresh, setFresh] = useState<Import | null>(null);
+  /** The last save went through before the edits that are on screen. */
+  const [late, setLate] = useState(false);
+  const [saving, setSaving] = useState(false);
+
+  const opened = useRef(false);
+  useLayoutEffect(() => {
+    if (opened.current) return;
+    opened.current = true;
+    const waiting = open(first);
+    if (waiting) void waiting.then(setLate, () => undefined);
+  }, [open, first]);
+  useLayoutEffect(() => close, [close]);
+  // The reply to a save was lost before the page loaded again. Asking once more says how it went.
+  const unanswered = edit.unconfirmed && !edit.latest;
+  const askedAgain = useRef(first.state === "review");
+  useEffect(() => {
+    if (askedAgain.current || !unanswered) return;
+    askedAgain.current = true;
+    saveDraft().then(
+      (outcome) => outcome?.edited && setLate(true),
+      () => undefined,
+    );
+  }, [unanswered, saveDraft]);
+
+  const record = edit.record ?? first;
+  const newest = edit.latest ?? record;
+  const closed = newest.state !== "review";
+  const view = fresh?.draft_id === edit.revision ? fresh : record;
+
+  // Ahead of the render, so that two changes in one turn build on each other.
+  const latest = useRef(edit.value);
+  latest.current = edit.value;
+  /** The messages that offer Undo, with what each would take back. */
+  const messages = useRef<
+    Array<{ before: Draft; after: Draft; away: () => void }>
+  >([]);
+  const closeUndos = useCallback((now?: Draft) => {
+    const all = messages.current;
+    messages.current = all.filter(
+      ({ before, after }) => now && canTakeBack(now, before, after),
+    );
+    for (const each of all) if (!messages.current.includes(each)) each.away();
+  }, []);
+  // An Undo has nothing to change once the page is gone.
+  useEffect(() => () => closeUndos(), [closeUndos]);
+
+  const { change: put } = edit;
+  const change = useCallback(
+    (next: Change) => {
+      const before = latest.current;
+      if (!before) return null;
+      const after = inStep(before, { ...next(before), sent: null });
+      latest.current = after;
+      put(after);
+      closeUndos(after);
+      return { before, after };
+    },
+    [put, closeUndos],
+  );
+  /** Whether a technical tool in the open line holds fields that closing the line would drop. */
+  const unread = useCallback(() => {
+    const open = !!document.querySelector("[data-ingredient-review-open]");
+    setError((now) => (open ? UNREAD : now === UNREAD ? "" : now));
+    return open;
+  }, [setError]);
+  /** A change with a message that takes it back. The words can depend on what it did. */
+  const changeWithUndo = useCallback(
+    (words: string | ((after: Document) => string), next: Change) => {
+      if (unread()) return;
+      const made = change(next);
+      if (!made) return;
+      const told =
+        typeof words === "string" ? words : words(made.after.document);
+      if (sameValue({ ...made.before, sent: null }, made.after)) {
+        say(told);
+        return;
+      }
+      const away = say(told, () =>
+        change((now) => takenBack(now, made.before, made.after)),
+      );
+      messages.current.push({ ...made, away });
+    },
+    [change, unread],
+  );
+
+  /** The same for what a reason offers. What stands in the open box is an edit of its own, which Undo keeps. */
+  const changeClosed = useCallback(
+    (words: Parameters<typeof changeWithUndo>[0], next: Change) => {
+      if (unread()) return;
+      change(closeBox);
+      changeWithUndo(words, next);
+    },
+    [change, changeWithUndo, unread],
+  );
+
+  // What the server says of the document as it is now.
+  const doc = edit.value?.document;
+  const changed = useMemo(
+    () => !!doc && !sameValue(doc, withFacts(view.document)),
+    [doc, view.document],
+  );
+  const [now, setNow] = useState<Now | null>(null);
+  const said = useRef<{ about: string; now: Now } | null>(null);
+  const ask = useCallback(
+    async (item: Import, document: Draft["document"]) => {
+      const knew = item.doubts.map(({ id }) => id);
+      const about = JSON.stringify([item.draft_id, knew, document]);
+      if (said.current?.about === about) return said.current.now;
+      const reply = await read<ReasonsNow>(path + "/reasons", {
+        document: prepareDraft(document),
+      });
+      if (!reply) return null;
+      said.current = { about, now: { ...reply, knew } };
+      return said.current.now;
+    },
+    [read, path],
+  );
+  const asking = !closed && !edit.latest && changed;
+  useEffect(() => {
+    if (!asking || !doc) {
+      setNow(null);
+      return;
+    }
+    let current = true;
+    ask(view, doc).then(
+      (reply) => current && reply && setNow(reply),
+      // The reasons stay. A page without a connection says so itself.
+      () => undefined,
+    );
+    return () => {
+      current = false;
+    };
+  }, [asking, doc, view, ask]);
+
+  const found = useMemo(
+    () =>
+      edit.value && !closed && !edit.latest
+        ? stillOpen(edit.value, view, changed ? now : null)
+        : { doubts: [], reasons: [] },
+    [edit.value, edit.latest, closed, view, changed, now],
+  );
+
+  /**
+   * Changes the lines that the server names for a reason: all of them or none. It named those on the
+   * page in an earlier reading, so it is asked about the recipe as it is now, open box included.
+   */
+  const changeNamed = (
+    code: string,
+    line: string | undefined,
+    effect: (doc: Document, ids: string[]) => Document,
+    words: (before: Document) => string,
+  ) =>
+    run(async () => {
+      const draft = latest.current;
+      if (!draft || unread()) return;
+      const settled = closeBox(draft);
+      const same = sameValue(settled.document, withFacts(view.document));
+      const heard = same ? null : await ask(view, settled.document);
+      // The page was left.
+      if (!same && !heard) return;
+      const { reasons } = stillOpen(settled, view, heard);
+      const named = reasons.find((each) => each.code === code)?.lines ?? [];
+      const ids = line ? named.filter((id) => id === line) : named;
+      if (latest.current !== draft)
+        say("Nothing was changed, because you made another change meanwhile.");
+      else if (!ids.length)
+        say("Nothing was changed. This is not true of these lines any more.");
+      else if (!unread()) {
+        // The very lines that the server was asked about. Closing the box again makes other IDs.
+        change(() => settled);
+        changeWithUndo(words(settled.document), (now) => ({
+          ...now,
+          document: effect(now.document, ids),
+        }));
+      }
+    });
+
+  /** Reads the import again. The edits stay, whatever became of it. */
+  const look = useCallback(async () => {
+    const item = await read<Import>(path);
+    if (!item) return;
+    if (item.state === "review" && item.draft_id === edit.revision)
+      setFresh(item);
+    else review(item);
+  }, [read, path, edit.revision, review]);
+
+  /** Shows what the server has now, if that is why it refused. */
+  async function showedWhy(e: unknown) {
+    const code = whyRefused(e)?.code;
+    if (code !== "import_changed" && code !== "already_closed") return false;
+    await look();
+    return true;
+  }
+
+  /**
+   * The reply to the last save never came, and the edits went on. If the import is still as it was,
+   * that save never arrived, so this one takes all edits. Should it arrive later, it is refused.
+   */
+  async function dropUnsent() {
+    if (!edit.unconfirmed) return;
+    const item = await read<Import>(path);
+    if (item?.state === "review" && item.draft_id === edit.revision)
+      edit.unsent();
+  }
+
+  /** What became of a save. After a lost reply it can be the other kind than was pressed. */
+  function ended(
+    outcome: Awaited<ReturnType<typeof saveDraft>>,
+    { fine, answers }: Draft,
+    onSaved: (saved: Import) => void,
+  ) {
+    if (!outcome) return;
+    const { saved, edited } = outcome;
+    if (saved.state === "approved")
+      return edited ? setLate(true) : onSaved(saved);
+    // The newer version stands beside the later edits then.
+    if (edited) return;
+    setFresh(null);
+    latest.current = untouched(saved);
+    change((made) => ({
+      ...made,
+      fine,
+      answers: Object.fromEntries(
+        Object.entries(answers).filter(([id]) =>
+          saved.doubts.some((doubt) => doubt.id === id),
+        ),
+      ),
+    }));
+    say("Your corrections are saved. There is no recipe yet.");
+  }
+
+  /**
+   * The draft with the answers that go with it. Whether an edit settled a doubt has to be known by
+   * now, or its line would be marked. Edits made while the server says so are in it too.
+   */
+  async function complete() {
+    for (;;) {
+      const draft = latest.current;
+      if (!draft) return null;
+      if (unread()) throw new Error(UNREAD);
+      const closed = closeBox(draft);
+      let heard: Now | null = null;
+      if (!sameValue(closed.document, withFacts(view.document))) {
+        heard = await ask(view, closed.document).catch(() => UNHEARD);
+        // The page was left.
+        if (!heard) return null;
+      }
+      if (latest.current !== draft) continue;
+      const { doubts } = stillOpen(closed, view, heard);
+      return { ...closed, sent: answersToSend(closed, view, doubts) };
+    }
+  }
+
+  /** Sends what is on the page. `onSaved` gets the import once its recipe exists. */
+  const save = (onSaved: (saved: Import) => void) =>
+    run(async () => {
+      if (unread()) throw new Error(UNREAD);
+      setSaving(true);
+      // The same save is repeated as it is. Any edit takes the answers sent away.
+      if (!latest.current?.sent) await dropUnsent();
+      const ready = await complete();
+      if (!ready) return;
+      latest.current = ready;
+      put(ready);
+      closeUndos();
+      try {
+        ended(await saveDraft(), ready, onSaved);
+      } catch (e) {
+        if (isFinal(e)) change((mine) => mine);
+        if (whyRefused(e)?.code === "doubts_changed") {
+          await look();
+          throw new Error(NEW_DOUBTS);
+        }
+        if (!(await showedWhy(e))) throw e;
+      }
+    }).finally(() => setSaving(false));
+
+  /**
+   * Keeps the corrections on the server and makes no recipe. Only a technical tool needs it.
+   * `onSaved` is for a recipe that an earlier save made after all.
+   */
+  const saveCorrections = (onSaved: (saved: Import) => void) =>
+    run(async () => {
+      if (unread()) throw new Error(UNREAD);
+      await dropUnsent();
+      const made = change((mine) => mine);
+      if (!made) return;
+      closeUndos();
+      try {
+        ended(await saveDraft(), made.after, onSaved);
+      } catch (e) {
+        if (!(await showedWhy(e))) throw e;
+      }
+    });
+
+  const reject = (
+    reason: Body<"platform_app__imports__Rejection">["reason"],
+    onDone: () => void,
+  ) =>
+    run(async () => {
+      try {
+        const done = await write<Import>(path + "/reject", "POST", {
+          draft_id: edit.revision,
+          reason,
+        });
+        if (!done) return;
+        closeUndos();
+        edit.discard();
+        onDone();
+      } catch (e) {
+        if (!(await showedWhy(e))) throw e;
+      }
+    });
+
+  /** The import of another recipe on the same page. */
+  const choose = (index: number, onChosen: (id: string) => void) =>
+    run(async () => {
+      try {
+        const chosen = await write<Import>(path + "/candidate", "POST", {
+          draft_id: newest.draft_id,
+          index,
+        });
+        if (chosen) onChosen(chosen.id);
+      } catch (e) {
+        if (!(await showedWhy(e))) throw e;
+      }
+    });
+
+  return {
+    /** The import that the edits are about. */
+    view,
+    /** What the server has now, if that is something else. */
+    newer: edit.latest,
+    newest,
+    closed,
+    late,
+    draft: edit.value,
+    edited: edit.changed,
+    stored: edit.stored,
+    found,
+    change,
+    changeWithUndo,
+    changeClosed,
+    changeNamed,
+    unread,
+    look,
+    setFresh,
+    save,
+    saveCorrections,
+    reject,
+    choose,
+    keepMine: () => {
+      edit.keep();
+      setError("");
+    },
+    takeNewest: () => {
+      start(newest);
+      setLate(false);
+      setError("");
+    },
+    busy,
+    /** The recipe is on its way. `busy` is any request that ends or changes the import. */
+    saving,
+    error,
+    setError,
+  };
+}
+export type Review = ReturnType<typeof useReview>;

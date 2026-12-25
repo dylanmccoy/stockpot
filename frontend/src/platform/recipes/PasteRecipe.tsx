@@ -6,7 +6,12 @@ import { Sheet } from "../parts/Dialog";
 import { Input } from "../parts/Field";
 import { Problem } from "../parts/Section";
 import { say } from "../parts/Toast";
-import { errorText, isFinal, usePanelRequest } from "../usePanelRequest";
+import {
+  errorText,
+  isFinal,
+  usePanelRequest,
+  whyRefused,
+} from "../usePanelRequest";
 import { useKept } from "./useKept";
 import { sentence } from "./words";
 
@@ -17,6 +22,8 @@ export type PanelFor =
   | null;
 export type Captured = Reply<"CapturedImport">;
 
+const HOLDS_CREDENTIAL =
+  "This page holds something that looks like a password or key, so it was not kept. Paste its link, or copy only the text of the recipe.";
 const LARGEST = 20 * 1024 * 1024;
 /** `key` belongs to a text that was sent. Another text gets another one. */
 type Draft = { text: string; key?: string };
@@ -127,9 +134,13 @@ export function PasteRecipe({
           fileKey.current = null;
           if (!file) set(name, (draft) => ({ text: draft.text }));
         }
+        const why =
+          whyRefused(e)?.code === "holds_credential"
+            ? HOLDS_CREDENTIAL
+            : errorText(e);
         if (!opened.current)
-          say("Your recipe was not imported. " + sentence(errorText(e)));
-        throw e;
+          say("Your recipe was not imported. " + sentence(why));
+        throw why === HOLDS_CREDENTIAL ? new Error(why) : e;
       }
       // Another visit of the page may show the recipes by now.
       if (!made) return library.current.look?.();
