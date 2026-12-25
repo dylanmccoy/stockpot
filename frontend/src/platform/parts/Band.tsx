@@ -65,7 +65,8 @@ export function Band({
               className={
                 "justify-self-start text-sm text-quiet wrap-anywhere " +
                 // Room for the drawing here too.
-                (picture && drawn ? "max-md:mr-38" : "")
+                (picture && drawn ? "max-md:mr-38 " : "") +
+                (picture ? "" : "md:col-span-2 md:-mb-5")
               }
             >
               {over}

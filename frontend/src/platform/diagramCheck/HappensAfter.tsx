@@ -56,7 +56,7 @@ export function HappensAfter({
   if (!open)
     return (
       <div className="grid gap-1">
-        <div className="flex flex-wrap items-center gap-x-3">
+        <div className="flex flex-wrap items-center gap-x-5">
           <p>
             <b className="font-bold">Happens after</b> {afterWords(edited, all)}
           </p>
@@ -64,6 +64,7 @@ export function HappensAfter({
             <Button
               ref={button}
               look="link"
+              className="-ml-2"
               aria-label={`Change what step ${number} happens after`}
               onClick={() => {
                 setSaid(why);

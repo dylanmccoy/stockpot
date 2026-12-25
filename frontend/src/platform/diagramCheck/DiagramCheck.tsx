@@ -321,7 +321,7 @@ export function DiagramCheck({
                 key={line.id}
                 id={placeId(place)}
                 tabIndex={-1}
-                className={"grid gap-1 rounded-lg p-1" + look(place)}
+                className={"-mx-1 grid gap-1 rounded-lg p-1" + look(place)}
               >
                 <span>{line.text}</span>
                 {at(place)}
