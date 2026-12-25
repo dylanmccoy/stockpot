@@ -49,7 +49,17 @@ async function saved(page: Page, title: string) {
 /** Opens the check of a diagram that the server just made. */
 async function check(page: Page, title: string, act = click) {
   const recipe = await saved(page, "Suggested " + title);
-  await expect(page.getByText("A diagram is ready to check")).toBeVisible(SOON);
+  // The list has it once the model answered, and the recipe shows it when it opens.
+  const ready = async () => {
+    const list = recipe + "/engineering-conversions";
+    const { engineering_conversions: all } = await call<{
+      engineering_conversions: Array<{ answer_ready: boolean }>;
+    }>(page, "GET", list);
+    return all.some((each) => each.answer_ready);
+  };
+  await expect.poll(ready, SOON).toBe(true);
+  await page.reload();
+  await recipeLoaded(page);
   await act(button(page, "Check it"));
   await expect(page).toHaveURL(/\/diagram\/[^/]+$/);
   await expect(button(page, "Accept")).toBeVisible();
