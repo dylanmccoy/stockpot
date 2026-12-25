@@ -237,13 +237,8 @@ test("presses for the six pages", async ({ browser }) => {
     expect(now[name], name).toBeLessThanOrEqual(most);
     await context.close();
   }
-  test.info().annotations.push({
-    type: "presses",
-    description: JSON.stringify(now),
-  });
-  const sum = (all: object) =>
-    (Object.values(all) as number[]).reduce((a, b) => a + b);
-  expect(sum(now)).toBeLessThan(sum(before));
+  // Together 3 instead of 4.
+  expect(now).toEqual({ ...before, chal_temp_conflict: 1 });
 });
 
 test("a page with two recipes", async ({ page }) => {
