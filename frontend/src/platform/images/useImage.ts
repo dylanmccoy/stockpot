@@ -17,13 +17,11 @@ const GONE =
 /** The page shows the other text then. */
 const CHANGED =
   "The text of this image was changed somewhere else. Look at it, then try again.";
-/** A reading that was asked for elsewhere can be on its way still, or have come to nothing. */
-const readAgain = (source?: ImageSource) =>
-  source && unusedReading(source)
-    ? "This image was read again on another device. This is the newer reading."
-    : source?.recognition && !source.recognition.done
-      ? "The local AI is reading this image again, because another device asked. So the reading you looked at cannot be used."
-      : "Another device asked for a new reading of this image. So the reading you looked at cannot be used.";
+/** Why a reading was not used. It has to stay true while a newer one goes on and ends. */
+const NEWER =
+  "This image was read again on another device. This is the newer reading.";
+const REPLACED =
+  "Another device asked for a new reading of this image, so the one you looked at was not used.";
 
 /** One image: the text saved for it, the text that someone types and how its reading goes. */
 export function useImage(first: Saved) {
@@ -129,7 +127,7 @@ export function useImage(first: Saved) {
       if (why?.stale || why?.code === "blocked") {
         const now = await look();
         if (why.code === "recognition_changed")
-          throw new Error(readAgain(now?.source));
+          throw new Error(now && unusedReading(now.source) ? NEWER : REPLACED);
         if (why.code === "transcript_changed") throw new Error(CHANGED);
       }
       throw e;

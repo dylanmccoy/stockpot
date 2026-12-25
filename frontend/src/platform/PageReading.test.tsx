@@ -636,21 +636,57 @@ test("a second reading", async () => {
 });
 
 test.each([
-  [
-    recognition("queued", { job_id: "k" }),
-    /^The local AI is reading this image again, because another device asked\./,
-  ],
-  [
-    recognition("failed", { job_id: "k" }),
-    /^Another device asked for a new reading of this image\./,
-  ],
-])("a second reading that is not there yet · %#", async (newer, told) => {
-  let asked = false;
+  ["", "The text of the image", "Mine"],
+  [CURRY, "Step", "Brown it."],
+])(
+  "a second reading that ends later opens over nothing · %#",
+  async (text, label, typed) => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let now = read();
+    visit({
+      [ONE]: () => ours({ recognition: now, local: running }),
+      [TEXT]: words(text),
+      [ACCEPT]: () => {
+        now = recognition("queued", { job_id: "k" });
+        return refuse(409, {
+          code: "recognition_changed",
+          message: "Changed.",
+        });
+      },
+    });
+    if (text) {
+      await title("Weeknight curry");
+      await press("Look at it");
+    }
+    await opened();
+    await decide();
+    await press("Use this text");
+    const told =
+      "Another device asked for a new reading of this image, so the one you looked at was not used.";
+    expect(await screen.findByRole("alert")).toHaveTextContent(told);
+    if (text) await press(/^Edit step 1/);
+    const field = await screen.findByLabelText(label);
+    fireEvent.change(field, { target: { value: typed } });
+    now = read({ job_id: "k", attempt: 2 }, SECOND);
+    await later();
+    expect(screen.getByText(LOOK)).toBeVisible();
+    expect(screen.getByLabelText(label)).toBe(field);
+    expect(field).toHaveValue(typed);
+    // It is still true.
+    expect(screen.getByRole("alert")).toHaveTextContent(told);
+    await press("Look at it");
+    expect(await screen.findByText("Second reading")).toBeVisible();
+    expect(screen.queryByRole("alert")).toBeNull();
+  },
+);
+
+test("a second reading that came to nothing", async () => {
+  let now = read();
   visit({
-    [ONE]: () => ours({ recognition: asked ? newer : read(), local: running }),
+    [ONE]: () => ours({ recognition: now }),
     [TEXT]: words("Typed text"),
     [ACCEPT]: () => {
-      asked = true;
+      now = recognition("failed", { job_id: "k" });
       return refuse(409, { code: "recognition_changed", message: "Changed." });
     },
   });
@@ -659,7 +695,9 @@ test.each([
   await opened();
   await decide();
   await press("Use this text");
-  expect(await screen.findByRole("alert")).toHaveTextContent(told);
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    /^Another device asked for a new reading/,
+  );
   expect(await title("Typed text")).toBeVisible();
 });
 

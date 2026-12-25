@@ -131,6 +131,12 @@ export function OneImage({ first, image }: { first: Saved; image: Blob }) {
     return () => clearTimeout(later);
   }, [view]);
 
+  // The reading that was open is gone. One that ends later is opened below, or by the cook.
+  const gone = asked === "reading" && !reading;
+  useEffect(() => {
+    if (gone) setAsked(null);
+  }, [gone]);
+
   // A reading that just ended opens by itself only where nobody is writing.
   const job = reading?.job_id;
   const seen = useRef(job);
