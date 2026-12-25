@@ -151,8 +151,7 @@ test("a food chosen while the recipe cooks", async ({ page }) => {
     call<{ snapshot: object }>(page, "GET", "/cook-sessions/" + cook.id);
   const { snapshot } = await pinned();
   await open(page, made);
-  const line = "400 g cooking onion";
-  const sheet = await openLine(page, line);
+  const sheet = await openLine(page, ONION);
   await expect(sheet).toContainText("The cook that runs stays as it is.");
   await food(sheet, "Yellow onion").click();
   await expect(sheet.getByText("Saved: Yellow onion")).toBeVisible();
@@ -167,7 +166,8 @@ test("a food chosen while the recipe cooks", async ({ page }) => {
   await expect(
     page.getByRole("status").filter({ hasText: /^8 servings$/ }),
   ).toBeVisible();
-  await expect(button(page, line)).toBeVisible();
+  // Nobody had read the line before, so only now it follows them.
+  await expect(button(page, /^400 g/)).toBeVisible();
 });
 
 test("a line with two foods", async ({ page }) => {
