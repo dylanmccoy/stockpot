@@ -19,6 +19,21 @@ A page inside another one, such as the editor of a recipe, uses `useInside()`: `
 
 A panel that opens records of its own, such as [Imports.tsx](Imports.tsx), takes `key` and `open` from `useOwnPanel()`. It then starts anew when Back leads to another record, so a late reply finds nobody.
 
+## Dev mode
+
+Chef mode hides the technical tools. That is about looks. The server answers the same in both.
+
+| Need | How |
+| --- | --- |
+| A control that only dev mode has | `const { dev } = useMode()` from [mode.ts](../mode.ts), then `{dev && …}` |
+| A page with such controls among others | `const { waiting } = useModeOnPage()` from [mode.tsx](mode.tsx) once in the page. While `waiting`, show that it loads. A later mode then moves no control in use |
+| A whole page that only dev mode has | `<DevPage title="…">` from [mode.tsx](mode.tsx) around it. In chef mode it says how to turn dev mode on, and nothing inside is made or asked for |
+| Words in place of a hidden tool | Say what cannot be done and that dev mode is in Settings, as [RecipeFormat.tsx](../RecipeFormat.tsx) does |
+
+- `dev` is false until the server said otherwise. Never say that dev mode is off while it is unknown ([U03B-D3](../../../../docs/platform/followups.md#decisions)).
+- Settings links to a tool that no other page opens.
+- In tests, `register(page)` turns dev mode on and `register(page, { chef: true })` does not. `renderPanel` shows a panel in dev mode unless its last argument is `"chef"`.
+
 ## Finish an old screen
 
 An old screen sits in [Old](Old.tsx). It keeps its look and stays light, and so does the menu above it.

@@ -8,6 +8,7 @@ import {
   place,
   openCooks,
   tap,
+  signOut,
 } from "./fixtures";
 
 const button = (page: Page, name: string | RegExp) =>
@@ -282,7 +283,7 @@ test("signing out leaves no split behind", async ({ browser, page }) => {
   await credit(page).selectOption({ label: "A new food…" });
   await page.getByRole("textbox", { name: /^Name of the new food/ }).fill("Q7");
   expect(await storedText(page)).not.toMatch(/543|Q7/);
-  await button(page, "Sign out").click();
+  await signOut(page);
   await expect(page.getByLabel("Username")).toBeVisible();
   expect(await page.evaluate(() => JSON.stringify(sessionStorage))).toBe("{}");
   await expect(panel(page)).toHaveCount(0);

@@ -79,6 +79,7 @@ export const OTHER_CODES = [
   "already_closed",
   "already_exists",
   "busy",
+  "diagram_does_not_fit",
   "imported_before",
   "invalid_credentials",
   "invalid_join_code",

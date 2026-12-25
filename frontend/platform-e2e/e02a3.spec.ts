@@ -6,7 +6,13 @@ import {
   type Page,
   type PlaywrightTestArgs,
 } from "@playwright/test";
-import { onEachDevice, openLibrary, place } from "./fixtures";
+import {
+  onEachDevice,
+  openLibrary,
+  place,
+  devMode,
+  settings,
+} from "./fixtures";
 import { recipeLoaded, settingsLoaded } from "./loaded";
 
 const shots = process.env.E02A3_SHOTS;
@@ -162,6 +168,7 @@ async function setUp(page: Page, request: APIRequestContext, document: object) {
   await page.getByLabel("Registration code").fill("p01-fixture");
   await page.getByRole("button", { name: "Register" }).click();
   await expect(page.getByRole("button", { name: "New recipe" })).toBeVisible();
+  await devMode(page);
   const token = await page.evaluate(() =>
     sessionStorage.getItem("platform-token"),
   );
@@ -191,7 +198,6 @@ async function openRecipe(page: Page, title: string) {
 const button = (page: Page, name: string) =>
   page.getByRole("button", { name, exact: true });
 const hiddenControls = [
-  "Sign out",
   "Library",
   "Open cooking plan",
   "History and lifecycle",
@@ -250,6 +256,7 @@ for (const [name, document] of kinds) {
         await expect(page.getByRole("button", { name: control })).toBeHidden();
       await expect(page.getByRole("link", { name: "Stockpot" })).toBeHidden();
       await expect(place(page, "Recipes")).toBeHidden();
+      await expect(settings(page)).toBeHidden();
       await expect(page.locator("a.repair-link")).toHaveCount(
         name === "draft" ? 1 : 0,
       );
@@ -284,7 +291,7 @@ for (const [name, document] of kinds) {
     }
     await button(page, "Exit kitchen view").click();
     await expect(button(page, "Kitchen view")).toBeFocused();
-    await expect(button(page, "Sign out")).toBeVisible();
+    await expect(settings(page)).toBeVisible();
   });
 }
 
@@ -478,7 +485,7 @@ test("fullscreen returns to the same recipe and is forgotten on reload", async (
   await openRecipe(page, title);
   expect(await page.evaluate(() => !!document.fullscreenElement)).toBe(false);
   await expect(button(page, "Kitchen view")).toBeVisible();
-  await expect(button(page, "Sign out")).toBeVisible();
+  await expect(settings(page)).toBeVisible();
 });
 
 onEachDevice(() => {
@@ -690,7 +697,8 @@ test("an expired session leaves kitchen view and releases the lock", async ({
   expect((await wake(page)).held).toBe(0);
   expect(
     await page.evaluate(() => ({ ...document.documentElement.dataset })),
-  ).toEqual({});
+    // The sign-in page follows the device. Nothing of the kitchen is left.
+  ).toEqual({ theme: "device" });
 });
 
 const grouped = {

@@ -17,7 +17,7 @@ import {
   type Seeded,
   refuseWakeLock,
 } from "./dinners";
-import { onEachDevice, test } from "./fixtures";
+import { onEachDevice, test, settings } from "./fixtures";
 import { settingsLoaded } from "./loaded";
 
 const shots = process.env.E06B_SHOTS;
@@ -186,9 +186,9 @@ test("formats and kitchen view keep the reading state", async ({
     "Read the meal",
     "All meals",
     "Print",
-    "Sign out",
   ])
     await expect(button(page, name)).toBeHidden();
+  await expect(settings(page)).toBeHidden();
   await expect(page.getByLabel("Meal name")).toBeHidden();
   await button(page, "Exit kitchen view").click();
   await expectReading(page);

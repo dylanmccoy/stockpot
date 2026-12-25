@@ -865,7 +865,7 @@ test("each row and decision reads without color", async () => {
   expect(rowOf("Another member’s cooking plan")).toHaveTextContent(
     "Stays as written, read as the surviving food",
   );
-  expect(rowOf(/Purchase sizes · 75 g/)).toHaveTextContent(
+  expect(rowOf(/Pack sizes · 75 g/)).toHaveTextContent(
     "The saved package size is used instead",
   );
   expect(rowOf("Another member’s manual preference")).toHaveTextContent(

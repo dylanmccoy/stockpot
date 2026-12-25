@@ -1,8 +1,9 @@
 import type { ReactNode } from "react";
 import type { RecipeSummary } from "./api";
+import { useMode } from "./mode";
 
 /** Pages without a place in the menu yet, by their address. */
-export type LibraryPanel = "foods" | "preferences" | "evaluations" | "account";
+export type LibraryPanel = "foods" | "evaluations";
 
 function groupRecipes(recipes: RecipeSummary[]) {
   const groups = new Map<string, { title: string; recipes: RecipeSummary[] }>();
@@ -44,21 +45,18 @@ export function RecipeLibrary({
   onInterchange,
   children,
 }: Props) {
+  const { dev } = useMode();
   return (
     <section>
       <h2>Recipe library</h2>
       <button type="button" onClick={() => onPanel("foods")}>
         Food catalog
       </button>
-      <button type="button" onClick={() => onPanel("preferences")}>
-        Learning preferences
-      </button>
-      <button type="button" onClick={() => onPanel("evaluations")}>
-        Evaluation runs
-      </button>
-      <button type="button" onClick={() => onPanel("account")}>
-        Account
-      </button>
+      {dev && (
+        <button type="button" onClick={() => onPanel("evaluations")}>
+          Evaluation runs
+        </button>
+      )}
       <label>
         <input
           type="checkbox"
@@ -72,10 +70,12 @@ export function RecipeLibrary({
       <button type="button" onClick={onImage}>
         Recipe from an image
       </button>
-      <details className="secondary-actions">
-        <summary>⋯ Advanced import</summary>
-        <button onClick={onInterchange}>Import YAML / JSON</button>
-      </details>
+      {dev && (
+        <details className="secondary-actions">
+          <summary>⋯ Advanced import</summary>
+          <button onClick={onInterchange}>Import YAML / JSON</button>
+        </details>
+      )}
       {children}
       {groupRecipes(recipes).map(([id, group]) => (
         <section key={id}>
