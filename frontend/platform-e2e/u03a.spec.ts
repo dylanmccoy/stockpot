@@ -304,7 +304,7 @@ test("the start page and an unknown address", async ({
 }) => {
   for (const start of ["/", "/platform.html"]) {
     await page.goto(start);
-    await expect(heading(page, "Recipe library")).toBeVisible();
+    await expect(heading(page, "Recipes")).toBeVisible();
     expect(at(page)).toBe("/recipes");
   }
   for (const nowhere of ["/nope", "/recipes/x/nope", "/shopping/a/b"]) {
@@ -314,7 +314,7 @@ test("the start page and an unknown address", async ({
     expect(at(page)).toBe(nowhere);
   }
   await page.getByRole("link", { name: "Open Recipes" }).click();
-  await expect(heading(page, "Recipe library")).toBeVisible();
+  await expect(heading(page, "Recipes")).toBeVisible();
 });
 
 test("a link opens after signing in", async ({ page, browser }) => {

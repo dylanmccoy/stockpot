@@ -1,5 +1,5 @@
 import { expect, type Page } from "@playwright/test";
-import { SCREENS, register, test, openLibrary } from "./fixtures";
+import { SCREENS, register, test, openLibrary, openMore } from "./fixtures";
 import { pressEnter } from "./keyboard";
 
 const keepHistory = async ({ signedInPage: page }: { signedInPage: Page }) => {
@@ -36,8 +36,12 @@ const keepHistory = async ({ signedInPage: page }: { signedInPage: Page }) => {
   await expect(page.getByRole("button", { name: "Soup variant" })).toHaveCount(
     0,
   );
+  await openMore(page);
   await page.getByLabel("Show archived recipes").check();
-  await page.getByRole("button", { name: "Soup variant (archived)" }).click();
+  await page
+    .getByRole("region", { name: "Archived recipes" })
+    .getByRole("link", { name: "Soup variant (archived)" })
+    .click();
   await page.getByRole("button", { name: "History and lifecycle" }).click();
   const restored = page.waitForResponse(
     (r) => r.request().method() === "POST" && r.url().endsWith("/unarchive"),
@@ -76,7 +80,7 @@ test("phone keyboard archive preview and confirmed removal", async ({
   await page.getByLabel("Confirm permanent removal").check();
   await page.getByRole("button", { name: "Remove permanently" }).click();
   await expect(
-    page.getByRole("heading", { name: "Recipe library" }),
+    page.getByRole("heading", { name: "Recipes", exact: true }),
   ).toBeVisible();
   await expect(
     page.getByRole("button", { name: "Temporary soup" }),

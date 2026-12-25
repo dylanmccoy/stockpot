@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { expect, type Locator, type Page } from "@playwright/test";
 import { apiUrl } from "./api-url";
-import { openLibrary, register, test, signOut } from "./fixtures";
+import { openLibrary, openMore, register, test, signOut } from "./fixtures";
 
 const file = (name: string) => "platform-e2e/images/" + name;
 const recipe =
@@ -43,6 +43,7 @@ async function drawn(image: Locator) {
 }
 
 async function open(page: Page) {
+  await openMore(page);
   await button(page, "Recipe from an image").click();
   await expect(page.getByText("No saved images.")).toBeVisible();
 }
@@ -106,6 +107,7 @@ test("photo to recipe", async ({ signedInPage: page }, testInfo) => {
   // Reload shows what the server holds.
   await page.reload();
   await openLibrary(page);
+  await openMore(page);
   await button(page, "Recipe from an image").click();
   await page
     .getByRole("button", { name: /Nan’s ½ card .* open draft/ })
@@ -118,6 +120,7 @@ test("photo to recipe", async ({ signedInPage: page }, testInfo) => {
   await expect(page.getByText("Approved text · version 2")).toBeVisible();
   await page.reload();
   await openLibrary(page);
+  await openMore(page);
   await button(page, "Recipe from an image").click();
   await page.getByRole("button", { name: /approved/ }).click();
   await expect(page.getByText("Approved text · version 2")).toBeVisible();
@@ -308,6 +311,7 @@ for (const input of ["keyboard", "touch"] as const) {
           await tabTo(page, target);
           await page.keyboard.press("Enter");
         };
+        await openMore(page, press);
         await press(button(page, "Recipe from an image"));
         await expect(page.getByText("No saved images.")).toBeVisible(); // The form is disabled until the list loads.
         const chooser = page.waitForEvent("filechooser");

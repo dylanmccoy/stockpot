@@ -9,6 +9,7 @@ import signal
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Event, Thread
+import time
 
 from PIL import Image
 import uvicorn
@@ -21,6 +22,7 @@ from platform_app.worker import run
 from platform_app.worker_ticks import Worker
 from tests import disputed_page
 from tests.fake_queue import FakeQueue
+from tests.test_platform_b03b import card
 
 
 # Requests whose first acknowledgement was dropped.
@@ -46,6 +48,14 @@ def fixture_fetch(url):
     if url == "https://recipes.example/conflict":
         return (b"<h1>Cake</h1><h2>Ingredients</h2><ul><li>Kosher salt</li></ul>"
                 b"<h2>Steps</h2><p>Simmer gently</p>", "text/html", url)
+    # Links that are pasted on Recipes. The first page needs no check, and the second never uses its flour.
+    if url.startswith("https://kitchen.example/"):
+        if "slow" in url:
+            time.sleep(1.5)
+        if "dal" in url:
+            return card(["2 cups lentils", "1 tsp salt"], ["Boil the lentils.", "Add the salt."], title="Coconut dal"), "text/html", url
+        if "stew" in url:
+            return card(["2 cups flour", "1 lb beef"], ["Brown the beef."], title="Beef stew"), "text/html", url
     raise FetchError("The page is blocked. Paste it instead.")
 
 

@@ -354,7 +354,7 @@ test("an exported prompt is discarded, then its recipe is removed", async ({
   await page.getByLabel("Confirm permanent removal").check();
   await page.getByRole("button", { name: "Remove permanently" }).click();
   await expect(
-    page.getByRole("heading", { name: "Recipe library" }),
+    page.getByRole("heading", { name: "Recipes", exact: true }),
   ).toBeVisible();
   await expect(
     page.getByRole("button", { name: "Unanswered butter" }),

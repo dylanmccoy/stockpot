@@ -467,7 +467,8 @@ const frames = (page: Page, count: number) =>
     while (left--) await new Promise((done) => requestAnimationFrame(done));
   }, count);
 const LATE = [
-  ["Recipes", "/recipes", "Loading your recipes…", "Soup", "Evaluation runs"],
+  // Its tools come last, so it waits for nothing.
+  ["Recipes", "/recipes", null, "Soup", "Evaluation runs"],
   [
     "a recipe",
     "/recipes/ID",
@@ -493,8 +494,10 @@ for (const [name, path, waits, control, tool] of LATE)
       // In time: the control comes together with the tools.
       let release = await holdMode(page);
       await page.goto(address);
-      await expect(page.getByText(waits)).toBeVisible();
-      await expect(button(page, control)).toBeHidden();
+      if (waits) {
+        await expect(page.getByText(waits)).toBeVisible();
+        await expect(button(page, control)).toBeHidden();
+      } else await expect(button(page, control)).toBeVisible();
       await release();
       await expect(button(page, control)).toBeVisible();
       await expect(button(page, tool)).toBeVisible();

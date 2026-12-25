@@ -274,7 +274,7 @@ test("a tab that shows the previous person sends nothing", async ({
   expect(await tabToken(page)).toBe(mine);
   expect(await storedText(page)).not.toContain("Private soup");
   await openLibrary(page);
-  await expect(page.getByText(/^No recipes to show/)).toBeVisible();
+  await expect(page.getByText("No recipes yet")).toBeVisible();
   const { recipes } = await call<{ recipes: object[] }>(
     page,
     "GET",
