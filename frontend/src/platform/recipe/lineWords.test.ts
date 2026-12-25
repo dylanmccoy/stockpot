@@ -338,7 +338,9 @@ test("a number in the name of a food is no amount", () => {
       { food: "moon milk", amount: amount("1", "cup") },
     ],
   ]);
-  expect(read(milk, [at("2")], "2")).toBe("*2 cups* half and half or moon milk");
+  expect(read(milk, [at("2")], "2")).toBe(
+    "*2 cups* half and half or moon milk",
+  );
 });
 
 test.each([
