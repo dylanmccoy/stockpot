@@ -76,6 +76,9 @@ function visit(
 }
 const button = (name: string | RegExp) => screen.getByRole("button", { name });
 const press = (name: string | RegExp) => userEvent.click(button(name));
+/** The button stands beside Save and after the steps. */
+const showOriginal = () =>
+  userEvent.click(screen.getAllByRole("button", { name: "Show original" })[0]);
 const ready = () => screen.findByRole("button", { name: "Save recipe" });
 const group = (name: string | RegExp) => screen.getByRole("group", { name });
 const names = (box: HTMLElement) =>
@@ -125,7 +128,7 @@ test.each([
   await ready();
   expect(screen.getByText(words)).toBeVisible();
   expect(screen.getByText("Serves 4 · 45 min")).toBeVisible();
-  await press("Show original");
+  await showOriginal();
   const link = screen.queryByRole("link", { name: "Open the page" });
   if (words.endsWith(".com"))
     expect(link).toHaveAttribute("href", "https://www.example.com/dal");
@@ -146,7 +149,7 @@ test("words of a page are only text", async () => {
     }),
   );
   await ready();
-  await press("Show original");
+  await showOriginal();
   expect(screen.getAllByText(bad).length).toBeGreaterThanOrEqual(4);
   expect(window.document.querySelectorAll("img, q b")).toHaveLength(0);
 });
@@ -386,7 +389,7 @@ test("two recipes in one, where the page names only one", async () => {
 const shown = (list: string) =>
   within(screen.getByRole("region", { name: list }))
     .getAllByRole("button", { name: /^Edit/ })
-    .map((each) => each.textContent!.replace(/^Edit (step \d+)?\d*/, ""));
+    .map((each) => each.textContent!.replace(/^Edit (step \d\d)?/, ""));
 
 test("what a reason offers", async () => {
   const document = {
@@ -403,7 +406,7 @@ test("what a reason offers", async () => {
     review_reasons: ["heading_as_line", "repeated_lines"],
     reason_lines: { heading_as_line: ["i1"], repeated_lines: ["s3", "s4"] },
   });
-  const first = visit(item);
+  visit(item);
   await ready();
   expect(
     screen.getAllByText("This line belongs to the question above."),
@@ -418,12 +421,12 @@ test("what a reason offers", async () => {
   await press(/^Remove the repeats/);
   expect(shown("Steps")).toEqual(["Mix.", "Bake.", "Eat."]);
   expect(screen.getByText("Nothing left to check")).toBeVisible();
-  first.unmount();
+});
 
+test("numbers go, and a step is divided", async () => {
   const steps = lines("s", "1 Mix it", "2 Bake it", "Salt it.Eat it.");
   const { user } = visit(
     imported({
-      draft_id: "other",
       document: { ...dal, steps },
       review_reasons: ["numbers_before_steps", "steps_run_together"],
       reason_lines: {
@@ -436,7 +439,7 @@ test("what a reason offers", async () => {
   await press(/^Remove the numbers/);
   expect(shown("Steps").slice(0, 2)).toEqual(["Mix it", "Bake it"]);
   await press(/^Divide it/);
-  expect(screen.getByLabelText(/^Step/)).toHaveValue("Salt it.\nEat it.");
+  expect(screen.getByLabelText("Step")).toHaveValue("Salt it.\nEat it.");
   await press("Cancel");
   expect(shown("Steps")[2]).toBe("Salt it.Eat it.");
   await press(/^Divide it/);
@@ -447,7 +450,7 @@ test("what a reason offers", async () => {
 /** Opens a line, types in it and presses Done. */
 async function edit(line: RegExp, text: string) {
   await press(line);
-  const box = screen.getByLabelText(/^(Ingredient|Step)/);
+  const box = screen.getByLabelText(/^(Ingredient|Step)$/);
   fireEvent.change(box, { target: { value: text } });
   await press("Done");
 }
@@ -508,7 +511,7 @@ test("splitting by hand", async () => {
   );
   await ready();
   await press(/^Split them/);
-  const box = screen.getByLabelText(/^Ingredient/);
+  const box = screen.getByLabelText("Ingredient");
   expect(box).toHaveValue("Salt and pepper, to taste");
   expect(box).toHaveFocus();
   expect(count("1 thing")).toBeVisible();
@@ -562,7 +565,7 @@ test("one request holds the document and every doubt", async () => {
   await press("Add it: 3 cups milk");
   await press("Use this: Bake at 350 degrees.");
   await press(/^Edit step 1/);
-  await user.type(screen.getByLabelText(/^Step/), " Twice.");
+  await user.type(screen.getByLabelText("Step"), " Twice.");
   await press("Save recipe");
   await waitFor(() => expect(window.location.pathname).toBe("/recipes/r"));
   expect(calls.filter(({ method }) => method === "PUT")).toEqual([]);
@@ -624,7 +627,9 @@ test("what saving does with open doubts", async () => {
     "1 step that the page does not show stays out.",
   ]);
   await press("Keep it: 2 cups flour");
-  await press("Leave it out: 3 cups milk");
+  await userEvent.click(
+    screen.getAllByRole("button", { name: "Leave it out: 3 cups milk" })[0],
+  );
   expect(said()[0]).toBe("1 ingredient you leave open is saved as not sure.");
 }, 20_000);
 
@@ -648,6 +653,7 @@ test("new doubts keep the edits", async () => {
   const newer = { ...item, doubts: [FLOUR, SALT] };
   const { calls } = visit(item, {
     [ONE]: inTurn(item, newer),
+    [REASONS]: inTurn(STILL(item), STILL(newer)),
     [SAVE]: inTurn(
       refuse(409, {
         code: "doubts_changed",
@@ -803,7 +809,7 @@ test("a check that finishes later", async () => {
   // Meanwhile the cook answers one and types in a step.
   fireEvent.click(button("Keep it: 2 cups flour"));
   fireEvent.click(button(/^Edit step 1/));
-  fireEvent.change(screen.getByLabelText(/^Step/), {
+  fireEvent.change(screen.getByLabelText("Step"), {
     target: { value: "Rinse" },
   });
   expect(screen.queryByText(/second look|local AI/i)).toBeNull();
@@ -811,7 +817,7 @@ test("a check that finishes later", async () => {
   await later(10);
   expect(count("1 thing")).toBeVisible();
   expect(button(/^Split them/)).toBeVisible();
-  expect(screen.getByLabelText(/^Step/)).toHaveValue("Rinse");
+  expect(screen.getByLabelText("Step")).toHaveValue("Rinse");
   await later(9000);
   expect(sent(calls, CHECK)).toHaveLength(3);
 });
@@ -842,7 +848,7 @@ test("told in words, once", async () => {
   const chosen = screen.getByText("Dal").closest("[aria-current]");
   expect(chosen).toHaveTextContent("✓Dal, shown below");
   await press(/^Edit step 2/);
-  await press("Show original");
+  await showOriginal();
   expect(
     screen.getByText("The line you tapped").closest("li"),
   ).toHaveTextContent("Bake at 375 degrees.");
@@ -872,7 +878,7 @@ test("how an import ended", async () => {
     expect(
       screen.queryAllByRole("button", { name: /^Edit|Save|Reject/ }),
     ).toEqual([]);
-    await press("Show original");
+    await showOriginal();
     expect(
       screen.getByRole("complementary", { name: "Original" }),
     ).toHaveTextContent("2 cups flour");

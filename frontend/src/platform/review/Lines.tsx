@@ -143,26 +143,29 @@ function LineBox({
         onDone(!line || lineOf(done.document, line.id) ? back : undefined);
       }}
     >
-      <label className="grid gap-1 font-semibold">
-        {line
-          ? field === "ingredients"
-            ? "Ingredient"
-            : "Step"
-          : field === "ingredients"
-            ? "New ingredients"
-            : "New steps"}
+      <div className="grid gap-1">
+        <label htmlFor={"box " + box.at} className="font-semibold">
+          {line
+            ? field === "ingredients"
+              ? "Ingredient"
+              : "Step"
+            : field === "ingredients"
+              ? "New ingredients"
+              : "New steps"}
+        </label>
         <textarea
           ref={area}
           id={"box " + box.at}
           rows={Math.max(2, Math.min(8, box.text.split("\n").length + 1))}
           className="w-full rounded-lg border border-edge bg-card px-3 py-2 text-base font-normal text-ink"
+          aria-describedby="box-help"
           value={box.text}
           onChange={(e) => type({ text: e.target.value })}
         />
-        <small className="text-sm font-normal text-quiet">
+        <p id="box-help" className="text-sm text-quiet">
           Each row becomes a line of its own.
-        </small>
-      </label>
+        </p>
+      </div>
       <Input
         label="Section (optional)"
         maxLength={300}

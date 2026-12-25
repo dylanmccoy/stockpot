@@ -69,9 +69,12 @@ function Way({
   onPress: () => void;
 }) {
   return (
-    <Button look="link" onClick={onPress}>
+    <Button
+      look="link"
+      aria-label={about ? `${words}: ${about}` : undefined}
+      onClick={onPress}
+    >
       {words}
-      {about && <span className="sr-only">: {about}</span>}
     </Button>
   );
 }

@@ -65,7 +65,7 @@ export function useThings(
     const gone = used.current && !used.current.node.isConnected;
     const asked = wanted.current && document.getElementById(wanted.current);
     wanted.current = null;
-    if (asked) asked.focus();
+    if (asked) (asked.querySelector("input") ?? asked).focus();
     else if (gone && document.activeElement === document.body)
       (after() ?? title.current)?.focus({
         // Someone who taps sees what the press did, and the number leads on.
@@ -83,7 +83,7 @@ export function useThings(
       thing.focus({ preventScroll: true });
       thing.scrollIntoView({ block: "center" });
     },
-    /** Puts the focus on the control with this ID once it is there. */
+    /** Puts the focus on the control with this ID, or on the box of a form, once it is there. */
     focusOn: (id: string) => {
       wanted.current = id;
     },
