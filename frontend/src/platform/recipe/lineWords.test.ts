@@ -214,7 +214,12 @@ test("a length never scales", () => {
   expect(cut("1 inch piece of ginger", "1 inch", "piece")).toBe(
     "1 inch piece of ginger + 2 pieces",
   );
+  expect(cut("1-in. piece ginger", "1-in.", "piece")).toBe(
+    "1-in. piece ginger + 2 pieces",
+  );
   expect(cut("9-inch pie crust", "9-inch")).toBe("9-inch pie crust + 2");
+  const clams = line("12 in-shell clams", [[{ amount: amount("12") }]]);
+  expect(read(clams, [at("2")], "2")).toBe("*24* in-shell clams");
   // Nothing is added at the recipe's own size.
   const own = line(
     "1-inch piece ginger",

@@ -170,6 +170,7 @@ def test_two_sizes_are_one_food(alice):
 def test_a_word_that_points_to_another_food(alice):
     assert matched(alice, "1 cup drained tomatoes") in (None, [[None]])
     assert matched(alice, "1 cup breadcrumbs, very fresh") in (None, [[None]])
+    assert matched(alice, "400 g carton chopped tomatoes") in (None, [[None]])
 
 
 def test_drained_and_fresh_after_a_comma(alice):
@@ -199,6 +200,20 @@ def items(client, made, scale="1"):
 def test_what_a_remark_becomes():
     assert said(SUM) == ([[("butter", "100 g + 200 g", None)]], [])
     assert said(TWO) == ([[("chicken breast", "1", "lb")], [("chicken broth", "2", "cup")]], [])
+
+
+@pytest.mark.parametrize("line,food,left", [
+    ("1 cup pasta, plus 1 cup cooking water", ("pasta", "1", "cup"), "plus 1 cup cooking water"),
+    ("1 cup milk, plus 2 tbsp lukewarm", ("milk", "1", "cup"), "plus 2 tbsp lukewarm"),
+    ("1 lemon, plus 1 tbsp zest", ("lemon", "1", None), "plus 1 tbsp zest")])
+def test_what_is_no_food_of_its_own_stays_unread(line, food, left):
+    assert said(line) == ([[food]], [left])
+
+
+@pytest.mark.parametrize("line,first,second", [
+    ("3 eggs and 2 yolks", ("eggs", "3", None), ("yolks", "2", None)), ("1 lemon and 1 tbsp zest", ("lemon", "1", None), ("zest", "1", "tbsp"))])
+def test_a_part_after_and_is_still_a_second_food(line, first, second):
+    assert said(line) == ([[first], [second]], [])
 
 
 def test_a_further_amount_is_added_up(alice):

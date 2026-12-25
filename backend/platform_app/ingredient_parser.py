@@ -2,6 +2,7 @@
 
 from fractions import Fraction
 import re
+from typing import TypeGuard
 import unicodedata
 
 from platform_app.catalog_values import same_but_for_number
@@ -75,6 +76,9 @@ _DESCRIBING = {*DESCRIPTIONS, *PREPS, "pureed", "cut", "dry", "cold", "warm", "h
 # The part of a food, or a unit. By itself, as in "plus 2 tbsp juice", it does not say of which food.
 NOT_BY_ITSELF = frozenset([*"""brine drippings fat flesh juice liquid peel pulp rind seeds slices wedges yolk yolks white whites zest""".split(),
                            *UNITS, *LINE_COUNTED, *LINE_COUNTED.values(), *INFORMAL])
+# What is left from cooking another food, and how warm the first one is. Neither is a second food to buy.
+OF_THE_DISH = re.compile(r"\b(?:blanching|braising|cooking|marinating|pasta|poaching|potato|rice|simmering|soaking|steaming)\s+(?:water|liquid|juices?)\b"
+                         r"|\b(?:lukewarm|tepid|(?:room\s+)?temperature)$", re.I)
 # No food starts with these, as in "1 cup milk or enough to cover" or "2 apples and 2 to serve".
 NOT_A_FOOD = re.compile(r"(?:to|as|at|on|for|more|less|additional|thereabouts|enough|until|if|use|set|none|omit|skip|leave|not|slightly|possibly"
                         r"|whatever|any|cut(?=\s+(?:in|into|up|to|on|crosswise|lengthwise|\d+)\b|\s*$)|extra(?=\s+(?:for|to|if|as)\b|\s*$))\b", re.I)
@@ -156,8 +160,8 @@ LENGTH_FIRST = re.compile(rf"(?P<length>{_LENGTH_AND_CUT})[\s-]*(?:of\s+)?(?P<fo
 _ONE_CUT = re.compile(r"(?:knob|piece|slice|sprig|stalk|stick|strip)\s+(?:of\s+)?[^\W\d]", re.I)
 # Named by itself, one of these is one. "2-inch ginger" is not one ginger.
 _ONE_THING = re.compile(r"(?:[^\W\d]+(?:-[^\W\d]+)*\s+)*(?:baguette|cake|crust|pita|shell|stick|tortilla)", re.I)
-# What a weight may come in without making another food of it. Jars, and cans of anything but these, do ([B12-D1]).
-_HOLDER = frozenset("bag box carton container pack package pouch punnet tub".split())
+# What a weight may come in without making another food of it. Jars, cartons and cans do, except for these cans ([B12-D1]).
+_HOLDER = frozenset("bag pack package punnet tub".split())
 _SAME_IN_A_TIN = re.compile(r"(?:(?:black|borlotti|butter|cannellini|garbanzo|haricot|(?:red\s+)?kidney|pinto|white)\s+beans|chick\s?peas"
                             r"|(?:(?:brown|green)\s+)?lentils|sweet\s?corn|corn)", re.I)
 # Words that make an alternative too unlike the first food to take its amount, as in "broth or bouillon cubes".
@@ -345,10 +349,10 @@ def _or_so(parts):
         part.split(",")[0].strip().casefold() in {*WORDS, "so", "more"} for part in parts)
 
 
-def _measured_food(choice, length=None):
+def _measured_food(choice: Choice | None, length=None) -> TypeGuard[Choice]:
     """Whether this part of a line states an amount and a whole food of its own. "2 slices" and "2 tbsp juice" do not."""
     return bool(choice and (length or choice.amount.kind == "measured") and choice.food[0].isalpha() and names_food(choice.food)
-                and not re.search(r"\d|\b(?:per|apiece|reserved)\b", choice.food, re.I) and choice.food.casefold() not in NOT_BY_ITSELF)
+                and not re.search(r"\d|\b(?:per|apiece|reserved)\b", choice.food, re.I))
 
 
 def _each_measured(text):
@@ -392,16 +396,18 @@ def _further(text):
             choice = _choice(part) or (_choice(f"{part} {choices[0].food}") if choices and not rest else None)
         except (PartRead, ValueError):
             return None
-        if (not _measured_food(choice) or choice.amount.sum or choice.package
+        if (not _measured_food(choice) or choice.food.casefold() in NOT_BY_ITSELF or OF_THE_DISH.search(choice.food)
+                or choice.amount.sum or choice.package
                 or re.search(r"\b(?:for|from|if|in|into|of|on|that|the|to|until)\b", choice.food, re.I)
                 or ANOTHER.search(JOINED_NAMES.sub("", choice.food))):
             return None
         choices.append(choice)
     first, *others = choices
-    kinds = [unit_info(choice.amount.unit, "us_customary") for choice in choices]
+    infos = [unit_info(choice.amount.unit, "us_customary") for choice in choices]
+    kinds = {info[1] if info else None for info in infos}
     if all(same_but_for_number(first.food.casefold(), other.food.casefold()) for other in others):
         alike = all((other.preparation, other.size, other.purpose) == (first.preparation, first.size, None) for other in others)
-        if not alike or first.purpose or not all(kinds) or len({kind[1] for kind in kinds if kind}) != 1 or kinds[0][1] == "count":
+        if not alike or first.purpose or len(kinds) != 1 or not kinds <= {"mass", "volume"}:
             return None
         return first.model_copy(update={"amount": Amount(sum=[choice.amount for choice in choices])})
     names = [{re.sub(r"(?:(?<=o)es|s)$", "", word) for word in choice.food.casefold().split()} for choice in choices]

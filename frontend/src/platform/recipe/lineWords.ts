@@ -43,7 +43,7 @@ const saysAmount = (text: string) =>
 
 /** What follows a number that is a length, as in “9-inch pie crust”. */
 const LENGTH =
-  /^\s*-?\s*(?:["″”]|(?:inch(?:es)?|[cm]m|centimet(?:er|re)s?)\b)/i;
+  /^\s*-?\s*(?:["″”]|(?:inch(?:es)?|[cm]m|centimet(?:er|re)s?)\b|in(?![\w-]))/i;
 /** An amount that the words should hold, and what it is now. */
 type Expected = { amount: Amount; factor: Exact; must: boolean };
 type Change = { from: number; to: number; text: string };

@@ -163,8 +163,8 @@ uv run python -m scripts.measure_ingredient_lines compare <before.json> <after.j
 | `ingredient-rules-10` ([B15](tickets/B15.md)) | All lines | To work with | Kept apart |
 | --- | --- | --- | --- |
 | **Same** as the labels | 23,477 (31%) | 18,822 | 4,655 |
-| **Unsure**, the product asks for help | 23,168 (31%) | 18,586 | 4,582 |
-| **Differs** from the labels | 3,330 (4%) | 2,698 | 632 |
+| **Unsure**, the product asks for help | 23,167 (31%) | 18,585 | 4,582 |
+| **Differs** from the labels | 3,331 (4%) | 2,699 | 632 |
 | **Not compared**, several foods or amounts | 25,703 (34%) | 20,607 | 5,096 |
 | Lines | 75,678 | 60,713 | 14,965 |
 
