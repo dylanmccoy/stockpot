@@ -83,84 +83,23 @@ export type Progress = {
   task_progress: TaskProgress[];
 };
 /** What the cook said about one tool that these tasks need: one at a time, or room for all at once. */
-export type EquipmentAnswer = Body<"EquipmentAnswer">;
+export type EquipmentAnswer = Reply<"SavedToolAnswer">;
 /** Tasks that need one tool at one moment, which no answer covers. The times are when all of them do. */
-export type EquipmentConflict = {
-  cause: "temperature" | "unclear_temperature" | "capacity" | "same_tool";
-  task_ids: string[];
-  dish_ids: string[];
-  start_at: string | null;
-  finish_at: string | null;
-};
+export type EquipmentConflict = Reply<"ToolOverlap">;
 /** When to cook. `ready_by_at` is null to start now. */
 export type ScheduleRequest = Omit<Body<"Schedule">, "version">;
-/** Why a task has no firm time. Times beside a reason are only the earliest. */
-export type NoTime =
-  | "not_worked_out"
-  | "no_time"
-  | "incomplete_graph"
-  | "no_consuming_action"
-  | "waits"
-  | "after_untimed_step";
-/** Hands-on first, then unattended. Minutes are exact fractions, or null when not recorded. */
-export type ScheduledTask = {
-  id: string;
-  /** Its dish or batch. Null for plating. */
-  scope_id: string | null;
-  kind: "action" | "step" | "component" | "recipe" | "plating";
-  line_id: string | null;
-  label: string;
-  cue: string | null;
-  /** In the recipe's words. */
-  equipment: string | null;
-  temperature: string | null;
-  optional: boolean;
-  depends_on: string[];
-  active_minutes: string | null;
-  passive_minutes: string | null;
-  start_at: string | null;
-  finish_at: string | null;
-  /** When the cook said so, to the second. `start_at` and `finish_at` have the same moments by the minute. */
-  started_at: string | null;
-  completed_at: string | null;
-  /** How much later it ends than in the schedule the cook last saved. Null when either is not certain. */
-  behind_minutes: string | null;
-  reason: NoTime | null;
-};
+/**
+ * One task of a schedule. `start_at` and `finish_at` are actual moments by the minute once it started or is
+ * done. With a `reason` they are only the earliest.
+ */
+export type ScheduledTask = Reply<"ScheduledTask">;
+/** Why a task has no firm time. */
+export type NoTime = NonNullable<ScheduledTask["reason"]>;
 /**
  * A saved schedule. It plans what was not recorded when it was saved, around what was started or
- * done by then, and null is not known.
+ * done by then, and null is not known. `outcome` “unproven” means that the target may still be met.
  */
-export type Schedule = ScheduleRequest & {
-  /** The cook session's version when it was saved. */
-  version: number;
-  saved_at: string;
-  /** The earliest moment work could start, a whole minute. */
-  from_at: string;
-  preview_digest: string;
-  /** The first actual start once there is one. Otherwise known only when every task has a time. */
-  start_at: string | null;
-  finish_at: string | null;
-  /** Bounds for when a time is missing. */
-  latest_start_at: string | null;
-  earliest_finish_at: string | null;
-  late_minutes: string | null;
-  slack_minutes: string | null;
-  /** What the target came to. `unproven` means that it may still be met. */
-  outcome: "met" | "impossible" | "unproven" | null;
-  /** The search stopped before it proved its order the fastest. */
-  estimate: boolean;
-  dishes: Array<{
-    dish_id: string;
-    ready_at: string | null;
-    hold_minutes: string | null;
-    behind_minutes: string | null;
-  }>;
-  tasks: ScheduledTask[];
-  conflicts: EquipmentConflict[];
-  /** Every oven task of the cook session whose temperature is not one clear number with its unit. */
-  unclear_task_ids: string[];
-};
+export type Schedule = Reply<"SavedSchedule">;
 export type PlannedRequirement = {
   id: string;
   ingredient_id: string;

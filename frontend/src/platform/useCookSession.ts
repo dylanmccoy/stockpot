@@ -4,6 +4,7 @@ import {
   minutesOf,
   type Guidance,
   type Progress,
+  type Schedule,
   type ScheduledTask,
   type ScheduleRequest,
   type ScopedAction,
@@ -91,6 +92,34 @@ const notSaved = (state?: string) =>
 /** Every dish and batch that is in a cook record. */
 export const recordedIn = (session: Pick<Progress, "cook_records">) =>
   new Set(session.cook_records.flatMap((made) => made.scope_ids));
+/** Beside which control something is said: the plan, its tools, the pause, being guided or one task. */
+export type Place =
+  | "plan"
+  | "again"
+  | "tools"
+  | "pause"
+  | "guidance"
+  | `task:${ScheduledTask["id"]}`;
+export type Said = { at: Place; words: string };
+/** Why the plan on screen is another one than before, although nobody here changed it. */
+function planNews(
+  { schedule: before, task_progress }: StoredCookSession,
+  now: StoredCookSession,
+) {
+  const asked = (schedule: Schedule) => [
+    schedule.mode,
+    schedule.ready_by_at,
+    schedule.time_zone,
+    schedule.plating_minutes,
+    schedule.equipment_answers,
+  ];
+  if (!before) return "Someone saved this plan.";
+  if (!now.schedule || !sameValue(asked(before), asked(now.schedule)))
+    return "The plan changed. Someone saved another one.";
+  return sameValue(task_progress, now.task_progress)
+    ? "The plan changed. Someone had the rest planned again."
+    : "The times changed, because of what someone marked on a task.";
+}
 /** What differs between two states of one cook session, in words. */
 function differences(
   before: StoredCookSession,
@@ -137,6 +166,15 @@ export function useCookSession(id: string, onMissing: () => void) {
   const unanswered = useRef(new Map<string, Unanswered>());
   const [offset, setOffset] = useState(0);
   const [message, setMessage] = useState("");
+  // Stands beside the control that it is about, which can be far from the top of the page.
+  const [said, setSaid] = useState<Said | null>(null);
+  const tell = (at: Place | undefined, words: string) =>
+    at ? setSaid({ at, words }) : setMessage(words);
+  /** Another device's plan came. `ours` are the versions that this one saved. */
+  const [news, setNews] = useState<{ version: number; words: string } | null>(
+    null,
+  );
+  const ours = useRef(new Set<number>());
   const [behind, setBehind] = useState("");
   const looks = useRef(0);
   // Whether `offset` came from a reply yet.
@@ -154,6 +192,16 @@ export function useCookSession(id: string, onMissing: () => void) {
     if (before && version < before.version) return;
     known.current = { ...before!, ...next };
     setSession(known.current);
+    const { schedule } = known.current;
+    if (before && schedule && schedule.version !== before.schedule?.version)
+      setNews(
+        ours.current.has(schedule.version)
+          ? null
+          : {
+              version: schedule.version,
+              words: planNews(before, known.current),
+            },
+      );
   }
   const learnRefusal = (why: Refusal) =>
     learn({
@@ -374,9 +422,16 @@ export function useCookSession(id: string, onMissing: () => void) {
     fields: object,
     about: (now: StoredCookSession) => unknown,
     moved: string,
-    { method = "POST", adds = false }: { method?: string; adds?: boolean } = {},
+    {
+      method = "POST",
+      adds = false,
+      at,
+    }: { method?: string; adds?: boolean; at?: Place } = {},
   ): Promise<Made | null> {
     setMessage("");
+    setSaid(null);
+    if (!navigator.onLine)
+      throw new Error("There is no connection, so nothing was sent.");
     const key = requestKey(path, fields);
     const seen = about(known.current!);
     const earlier = unanswered.current.get(key);
@@ -392,7 +447,10 @@ export function useCookSession(id: string, onMissing: () => void) {
         const progress = await main.write<Made>(url + path, method, body);
         if (!progress) return null;
         unanswered.current.delete(key);
+        if (progress.schedule) ours.current.add(progress.schedule.version);
         learn(progress);
+        // A read can have told of it before this reply did.
+        setNews((now) => (now && ours.current.has(now.version) ? null : now));
         // A repeated change gets its first reply, however much has changed since.
         if (version === earlier?.version) await look();
         return progress;
@@ -410,7 +468,7 @@ export function useCookSession(id: string, onMissing: () => void) {
           return null;
         }
         if (why?.code === "wrong_state") {
-          setMessage(why.message);
+          tell(at, why.message);
           await look();
           return null;
         }
@@ -420,7 +478,7 @@ export function useCookSession(id: string, onMissing: () => void) {
         }
         learnRefusal(why);
         if (!sameValue(about(known.current!), seen)) {
-          setMessage(moved);
+          tell(at, moved);
           return null;
         }
         if (why.version! <= version)
@@ -462,11 +520,13 @@ export function useCookSession(id: string, onMissing: () => void) {
       {},
       (now) => now.paused_at,
       "The pause had changed in the meantime, so your change was not made. It is shown as it is now.",
+      { at: "pause" },
     );
     // A repeated one can find that another device has changed it back.
     const { state, paused_at } = known.current!;
     if (made && state === "active" && !!paused_at !== paused)
-      setMessage(
+      tell(
+        "pause",
         paused
           ? "Cooking had been paused, and was resumed since."
           : "Cooking had been resumed, and was paused since.",
@@ -474,20 +534,21 @@ export function useCookSession(id: string, onMissing: () => void) {
   }
 
   /** Whether it was saved. The cook decides again only if another schedule was saved meanwhile. */
-  async function saveSchedule(asked: ScheduleRequest) {
+  async function saveSchedule(asked: ScheduleRequest, at: Place = "plan") {
     const made = await change(
       "/schedule",
       asked,
       (now) => now.schedule_version,
-      "The schedule changed in the meantime, from here or another device, so this one was not saved. Save it again if you still want it.",
-      { method: "PUT" },
+      "The plan changed in the meantime, so yours was not saved. Look at the newer one, and press again if you still want yours.",
+      { method: "PUT", at },
     );
     const { state, schedule_version } = known.current!;
     if (made && state === "active")
-      setMessage(
+      tell(
+        at,
         schedule_version === made.schedule_version
-          ? "The schedule is saved."
-          : "Your schedule had been saved, and another one replaced it since.",
+          ? "The plan is saved."
+          : "Your plan had been saved, and another one replaced it since.",
       );
     return !!made;
   }
@@ -499,10 +560,10 @@ export function useCookSession(id: string, onMissing: () => void) {
       { guidance },
       (now) => now.guidance,
       "Guided cooking had been switched in the meantime. It is shown as it is now.",
-      { method: "PATCH" },
+      { method: "PATCH", at: "guidance" },
     );
     if (made && known.current!.guidance !== guidance)
-      setMessage("Guided cooking was switched back since.");
+      tell("guidance", "Guided cooking was switched back since.");
   }
 
   /**
@@ -514,6 +575,7 @@ export function useCookSession(id: string, onMissing: () => void) {
     action: TaskAction,
   ) {
     const delays = action.what === "delay";
+    const at: Place = `task:${taskId}`;
     const path = `/tasks/${encodeURIComponent(taskId)}/${action.what}`;
     const fields = "fields" in action ? action.fields : {};
     const about = (now: Pick<Progress, "task_progress">) =>
@@ -526,18 +588,19 @@ export function useCookSession(id: string, onMissing: () => void) {
       delays
         ? `The plan changed in the meantime, so the delay of “${label}” was not saved. Look at the newer plan and save it again if you still want it.`
         : `“${label}” had changed in the meantime, so your change was not made. It is shown as it is now.`,
-      { adds: delays },
+      { adds: delays, at },
     );
     if (!made || known.current!.state !== "active") return !!made;
     // A repeated one gets its first reply, and can find that it was taken back or done again since.
     if (!stillSo(action, about(made), about(known.current!))) {
-      setMessage(
+      tell(
+        at,
         `Your change to “${label}” had been saved, and was changed again since. It is shown as it is now. Make it again if you still want it.`,
       );
       return false;
     }
     if (delays && repeated)
-      setMessage(`The delay of “${label}” is saved. It counts once.`);
+      tell(at, `The delay of “${label}” is saved. It counts once.`);
     return true;
   }
 
@@ -595,6 +658,10 @@ export function useCookSession(id: string, onMissing: () => void) {
     /** Add it to this device's clock to get the server's, in milliseconds. */
     offset,
     message,
+    /** What a change came to that says so beside its own control. */
+    said,
+    /** Why the plan on screen changed without a press here. */
+    news: news?.words ?? "",
     busy: main.busy,
     error: main.error,
     /** Why the progress on screen may be old. */

@@ -3,12 +3,19 @@ import type {
   EquipmentAnswer,
   EquipmentConflict,
   Part,
+  ScheduledTask,
   Schedule,
-  ScheduleRequest,
 } from "./cookSessionApi";
+import { isSure } from "./cooking/planFacts";
+import { namesOf } from "./cooking/PlanOutcome";
 import { sameValue } from "./draftMerge";
+import { Button } from "./parts/Button";
+import { Card } from "./parts/Card";
+import { Input } from "./parts/Field";
+import { Radio } from "./parts/Radio";
+import { Problem } from "./parts/Section";
+import type { Said, useCookSession } from "./useCookSession";
 import { usePanelRequest } from "./usePanelRequest";
-import "./Equipment.css";
 
 /** What is chosen on screen for one set of tasks. */
 type Choice = { use: EquipmentAnswer["use"] | ""; temperature: string };
@@ -56,7 +63,7 @@ function questionsOf(schedule: Schedule, chosen: string[]): Question[] {
 /** The answers chosen on this screen, and the save that sends them with the schedule as it is. */
 export function useEquipmentAnswers(
   schedule: Schedule | null,
-  save: (asked: ScheduleRequest) => Promise<boolean>,
+  save: ReturnType<typeof useCookSession>["saveSchedule"],
 ) {
   const { run, busy, error, setError } = usePanelRequest();
   const [chosen, setChosen] = useState<Record<string, Choice>>({});
@@ -101,13 +108,8 @@ export function useEquipmentAnswers(
     });
     const { mode, ready_by_at, time_zone, plating_minutes } = schedule;
     void run(async () => {
-      await save({
-        mode,
-        ready_by_at,
-        time_zone,
-        plating_minutes,
-        equipment_answers,
-      });
+      const asked = { mode, ready_by_at, time_zone, plating_minutes };
+      await save({ ...asked, equipment_answers }, "tools");
     });
   }
   return { chosen, choose, submit, busy, error };
@@ -118,26 +120,112 @@ const CAUSES: Record<EquipmentConflict["cause"], string> = {
   unclear_temperature:
     "These use an oven at once, and not every temperature is clear.",
   capacity: "These use an oven at once.",
-  same_tool: "These use the same equipment at once.",
+  same_tool: "These use the same tool at once.",
 };
 const SAID = {
   exclusive: "one at a time",
   shared: "room for all at once",
 };
 
-/** Which tasks use one tool at once, and what the cook says about it. Nothing here is needed to go on cooking. */
+/** What the plan knows about the tools of the tasks that are left. */
+function Compared({
+  schedule,
+  left,
+  fullName,
+}: {
+  schedule: Schedule;
+  /** What is neither done nor in a finished dish. */
+  left: ScheduledTask[];
+  fullName: (task: ScheduledTask) => string;
+}) {
+  // Plating is no work of a recipe.
+  const tasks = left.filter((task) => task.kind !== "plating");
+  const silent = tasks.filter((task) => !task.equipment);
+  const unsure = tasks.filter((task) => task.equipment && !isSure(task));
+  if (!tasks.length) return null;
+  if (silent.length === tasks.length)
+    return tasks.length === 1 ? (
+      <p>The recipe does not say which tools {fullName(tasks[0])} needs.</p>
+    ) : (
+      <p>
+        The recipes do not say which tools are needed, so two tasks may need the
+        oven at once.
+      </p>
+    );
+  const several = schedule.equipment_answers.some(
+    (answer) => answer.use === "shared",
+  );
+  return (
+    <>
+      {!!schedule.conflicts.length && (
+        <p>
+          <strong>
+            {schedule.conflicts.length === 1
+              ? "One question is open."
+              : `${schedule.conflicts.length} questions are open.`}
+          </strong>{" "}
+          With your answer the rest is planned again. Tasks can move then, and
+          the start and the finish can change or stay. You can cook without
+          answering.
+        </p>
+      )}
+      {!schedule.conflicts.length && !silent.length && !unsure.length && (
+        <p>
+          {several
+            ? "No question about a tool is open."
+            : "No two tasks need the same tool at once."}
+        </p>
+      )}
+      {!!silent.length && (
+        <p>
+          The recipes do not say which tools are needed for{" "}
+          {namesOf(silent.map(fullName))}, so{" "}
+          {silent.length === 1 ? "it" : "these"} may need the oven at the same
+          time as another task.
+        </p>
+      )}
+      {!!unsure.length && (
+        <p>
+          <strong>Not compared:</strong>{" "}
+          {unsure
+            .map((task) => `${fullName(task)} (“${task.equipment}”)`)
+            .join(", ")}
+          . {unsure.length === 1 ? "Its time is" : "Their times are"} not
+          certain, so check the tool yourself before you start.
+        </p>
+      )}
+      <p className="text-quiet">
+        Only the same words, or two ovens, are compared. Tools written in
+        different words are not.
+      </p>
+    </>
+  );
+}
+
+/** Which tasks need one tool at once, and what the cook says about it. Nothing here is needed to go on cooking. */
 export function Equipment({
   schedule,
   parts,
   recorded,
+  left,
   answers,
+  said,
   time,
+  nameOf,
+  fullName,
 }: {
   schedule: Schedule;
   parts: Part[];
   recorded: Set<string>;
+  left: ScheduledTask[];
   answers: ReturnType<typeof useEquipmentAnswers>;
+  /** What the last save here came to. */
+  said: Said | null;
   time: (at: string) => string;
+  /** The dish or batch of that ID. */
+  nameOf: (scopeId: string) => string;
+  /** The task with its dish. */
+  fullName: (task: ScheduledTask) => string;
 }) {
   const { chosen, choose, submit, busy, error } = answers;
   const unclear = new Set(schedule.unclear_task_ids);
@@ -151,7 +239,7 @@ export function Equipment({
     return {
       id,
       label: action?.label ?? "A task",
-      dish: part?.name ?? "A dish",
+      dish: nameOf(scope),
       equipment: action?.equipment ?? "",
       temperature: action?.temperature,
       done: recorded.has(scope),
@@ -162,156 +250,132 @@ export function Equipment({
   const questions = questionsOf(schedule, Object.keys(chosen));
   const conflicts = questions.filter((each) => each.conflict);
   const others = questions.filter((each) => !each.conflict);
-  const compared = schedule.tasks.some((task) => task.equipment);
-  const uncertain = schedule.tasks.filter(
-    (task) => task.equipment && task.reason,
-  );
 
   const row = ({ key, task_ids, conflict, saved: answer }: Question) => {
     const tasks = task_ids.map(about);
     const tool = answer?.tool ?? tasks[0].equipment;
     const choice = chosen[key] ?? savedChoice(answer);
-    const names = `for ${tool}: ${tasks.map(({ label, dish }) => `${label} in ${dish}`).join(", ")}`;
+    const names = ` for ${tool}: ${tasks.map(({ label, dish }) => `${label}, ${dish}`).join(" and ")}`;
     const asksHeat =
       choice.use === "shared" &&
       (task_ids.some((id) => unclear.has(id)) || !!answer?.temperature);
+    /** The cook said that they fit, and the temperatures of two of them do not. */
+    const heatApart =
+      answer?.use === "shared" &&
+      schedule.takes_turns.some(
+        (turn) =>
+          turn.because === "temperature" &&
+          turn.task_ids.every((id) => task_ids.includes(id)),
+      );
     const option = (use: Choice["use"], text: string) => (
-      <label>
-        <input
-          type="radio"
-          name={"equipment:" + key}
-          checked={choice.use === use}
-          onChange={() => choose(key, { ...choice, use })}
-        />
-        <span>
-          {text}
-          <span className="visually-hidden"> {names}</span>
-        </span>
-      </label>
+      <Radio
+        name={"equipment:" + key}
+        checked={choice.use === use}
+        onChange={() => choose(key, { ...choice, use })}
+      >
+        {text}
+        <span className="sr-only">{names}</span>
+      </Radio>
     );
     return (
       <li key={key}>
-        <fieldset>
-          <legend>{tool}</legend>
-          {conflict && (
-            <p className="cook-flag">
-              <strong>{CAUSES[conflict.cause]}</strong>{" "}
-              {conflict.start_at && conflict.finish_at
-                ? `Together from ${time(conflict.start_at)} to ${time(conflict.finish_at)}.`
-                : "Their clock times are not known yet."}
-            </p>
-          )}
-          <ul>
-            {tasks.map(({ id, label, dish, equipment, temperature, done }) => (
-              <li key={id}>
-                <strong>{label}</strong> · {dish} · “{equipment}”
-                {temperature
-                  ? ` · “${temperature}”`
-                  : unclear.has(id) && " · No temperature recorded"}
-                {done && " · Recorded"}
-              </li>
-            ))}
-          </ul>
-          <p>
-            {answer
-              ? `Saved answer: ${SAID[answer.use]}${answer.temperature ? `, at ${answer.temperature} where the recipe is unclear` : ""}.`
-              : "No answer is saved."}
-            {chosen[key] && " Your choice below is not saved yet."}
-          </p>
-          {option("exclusive", "One at a time")}
-          {option("shared", "Room for all at once")}
-          {option("", "No answer")}
-          {choice.use === "shared" && tasks.some((t) => t.temperature) && (
+        <Card className="p-4">
+          <fieldset className="grid min-w-0 gap-2">
+            <legend className="font-bold">{tool}</legend>
+            {conflict && (
+              <p>
+                <strong>{CAUSES[conflict.cause]}</strong>{" "}
+                {conflict.start_at && conflict.finish_at
+                  ? `Together from ${time(conflict.start_at)} to ${time(conflict.finish_at)}.`
+                  : "Their clock times are not known yet."}
+              </p>
+            )}
+            <ul className="grid gap-1">
+              {tasks.map(
+                ({ id, label, dish, equipment, temperature, done }) => (
+                  <li key={id}>
+                    <strong>{label}</strong> · {dish} · “{equipment}”
+                    {temperature
+                      ? ` · “${temperature}”`
+                      : unclear.has(id) && " · No temperature recorded"}
+                    {done && " · Finished"}
+                  </li>
+                ),
+              )}
+            </ul>
             <p>
-              In an oven, tasks whose temperatures do not match still take
-              turns.
+              {answer
+                ? `Saved answer: ${SAID[answer.use]}${answer.temperature ? `, at ${answer.temperature} where the recipe is unclear` : ""}.`
+                : "No answer is saved."}
+              {heatApart &&
+                " Their temperatures differ, so they still take turns."}
+              {chosen[key] && " Your choice below is not saved yet."}
             </p>
-          )}
-          {asksHeat && (
-            <label>
-              <span>
-                Temperature where the recipe is unclear, such as 180 °C
-                <span className="visually-hidden"> {names}</span>
-              </span>
-              <input
+            {option("exclusive", "One at a time")}
+            {option("shared", "Room for all at once")}
+            {option("", "No answer")}
+            {choice.use === "shared" &&
+              !heatApart &&
+              tasks.some((t) => t.temperature) && (
+                <p>
+                  In an oven, tasks whose temperatures do not match still take
+                  turns.
+                </p>
+              )}
+            {asksHeat && (
+              <Input
+                label={
+                  <>
+                    Temperature where the recipe is unclear, such as 180 °C
+                    <span className="sr-only">{names}</span>
+                  </>
+                }
                 value={choice.temperature}
                 maxLength={100}
                 onChange={(e) =>
                   choose(key, { ...choice, temperature: e.target.value })
                 }
               />
-            </label>
-          )}
-        </fieldset>
+            )}
+          </fieldset>
+        </Card>
       </li>
     );
   };
-  if (!compared && !questions.length) return null;
+  if (!left.length && !questions.length) return null;
   return (
-    <section aria-label="Shared equipment">
-      <h4>Shared equipment</h4>
-      {conflicts.length ? (
-        <p className="cook-flag">
-          <strong>
-            {conflicts.length === 1
-              ? "One overlap is open."
-              : `${conflicts.length} overlaps are open.`}
-          </strong>{" "}
-          {schedule.finish_at
-            ? "With the task times below, the start and finish hold only if these tasks can overlap. Planned again with your answer, tasks can move, and the start and finish may change or stay."
-            : schedule.tasks.some((task) => task.start_at)
-              ? "The task times below hold only if these tasks can overlap."
-              : "If these tasks cannot overlap, work may have to start earlier."}{" "}
-          You can cook without answering.
-        </p>
-      ) : (
-        <p>No overlap is open among the tasks that were compared.</p>
-      )}
-      {!!uncertain.length && (
-        <p className="cook-flag">
-          <strong>Not compared:</strong>{" "}
-          {uncertain
-            .map(({ id, equipment }) => {
-              const { label, dish } = about(id);
-              return `${label} in ${dish} (“${equipment}”)`;
-            })
-            .join(", ")}
-          . {uncertain.length === 1 ? "Its time is" : "Their times are"} not
-          certain, so check the equipment yourself before you start.
-        </p>
-      )}
-      {compared && (
-        <p>
-          Only the same wording, or two ovens, are compared. Equipment written
-          in different words is not.
-        </p>
-      )}
+    <section aria-label="Tools" className="grid w-full gap-3">
+      <h3 className="text-lg leading-snug font-bold">Tools</h3>
+      <Compared schedule={schedule} left={left} fullName={fullName} />
       {!!questions.length && (
         <form
           noValidate
+          className="grid justify-items-start gap-3"
           onSubmit={(event: FormEvent) => {
             event.preventDefault();
             submit(questions, toolOf);
           }}
         >
           {!!conflicts.length && (
-            <ul aria-label="Overlaps" className="equipment-questions">
+            <ul aria-label="Overlaps" className="grid w-full gap-3">
               {conflicts.map(row)}
             </ul>
           )}
           {!!others.length && (
             <>
-              <h5>Your other answers</h5>
-              <ul aria-label="Other answers" className="equipment-questions">
+              <h4 className="font-bold">Your other answers</h4>
+              <ul aria-label="Other answers" className="grid w-full gap-3">
                 {others.map(row)}
               </ul>
             </>
           )}
-          <button type="submit" aria-disabled={busy}>
+          <Button type="submit" busy={busy && "Saving…"}>
             Save answers and plan again
-          </button>
-          {busy && <p role="status">Saving the answers…</p>}
-          {error && <p role="alert">{error}</p>}
+          </Button>
+          <p role="status" className="empty:hidden">
+            {said?.at === "tools" && said.words}
+          </p>
+          {error && <Problem>{error}</Problem>}
         </form>
       )}
     </section>
