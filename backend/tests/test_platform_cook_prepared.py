@@ -36,6 +36,12 @@ def ask_record(client, reviewed, operation="cook", **changes):
     return client.post("/api/cook-records", json={"operation_id": operation, "review_id": reviewed["id"], **changes})
 
 
+def recorded(client, made):
+    """The records of a recipe as they were made, without who and when."""
+    listed = client.get(f"/api/recipes/{made['id']}/cook-records").json()["cook_records"]
+    return [{name: value for name, value in each.items() if name not in ("created_at", "recorded_by")} for each in listed]
+
+
 def record(client, reviewed, operation="cook", **changes):
     response = ask_record(client, reviewed, operation, **changes)
     assert response.status_code == 201, response.text
@@ -112,7 +118,7 @@ def test_a_recorded_cook_takes_the_sauce_its_plan_took(platform):
         "reverse_id": cook["effects"][0]["changes"][0]["id"], "reason": "Undo"})
     assert undone.status_code == 200, undone.text
     assert on_hand(client, food_id) == [("250", "g")]
-    assert client.get(f"/api/recipes/{dinner['id']}/cook-records").json()["cook_records"] == [cook]
+    assert recorded(client, dinner) == [cook]
 
 
 def test_the_cook_changes_skips_or_notes_a_portion(platform):
@@ -443,7 +449,7 @@ def test_a_review_from_before_prepared_rows_records_as_it_did(platform):
     # The ingredient line takes all it asked for, as it did before.
     assert taken(cook) == [("Red sauce", "100", "100", "Deducted")] and "prepared" not in cook["effects"][0]
     assert on_hand(client, food_id) == [("50", "g")]
-    assert client.get(f"/api/recipes/{dinner['id']}/cook-records").json()["cook_records"] == [cook]
+    assert recorded(client, dinner) == [cook]
     assert client.get(f"/api/cook-records/{cook['id']}/proposal").status_code == 200
 
 
