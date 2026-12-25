@@ -279,6 +279,9 @@ A successful browser run alone cannot verify the production build.
 
 A test marked `alone` checks a time limit. If it fails beside others, run `uv run pytest -m alone`, as CI does.
 
+Mark a test `long` if it takes over 15 s in CI. Long tests then start first, and none holds up a job that is otherwise done.
+Each backend job lists its slowest tests.
+
 Include the [roadmap and evidence checks](#check-the-roadmap-and-evidence).
 In the assigned ticket, fill in one `## Verification` section with the tested
 commit, commands and outcomes, one [proof table](#record-a-result) and changed

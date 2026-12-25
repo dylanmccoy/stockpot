@@ -3,6 +3,7 @@
 `uv`, `npm` and `node` are stand-ins, because the backend job of CI has no packages for the page. A release then uses
 the packages of this test run. The rehearsal in the ticket builds with the real ones.
 """
+import fcntl
 import json
 import os
 from pathlib import Path
@@ -75,11 +76,30 @@ def names(text):
     return dict(line.split(": ", 1) for line in text.splitlines() if ": " in line)
 
 
+def built_once(factory, name, build):
+    """A folder that `build` fills, shared by the workers of a test run, and what `build` returned. Copy it to change it."""
+    base = factory.getbasetemp()
+    folder = (base.parent if "PYTEST_XDIST_WORKER" in os.environ else base) / name
+    with open(folder.with_name(name + ".lock"), "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        done = folder.with_name(name + ".json")
+        if not done.exists():
+            shutil.rmtree(folder, ignore_errors=True)  # Of a worker whose build failed.
+            folder.mkdir()
+            done.write_text(json.dumps(build(folder)))
+        return folder, json.loads(done.read_text())
+
+
 class Checkout:
     """A repository with this code. Each release under test is a commit of it."""
 
-    def __init__(self, path):
-        self.path = path
+    def __init__(self, path, first=None):
+        """With `first`, the repository is there already."""
+        self.path, self.first = path, first
+        if not first:
+            self._make(path)
+
+    def _make(self, path):
         backend = path / "backend"
         for name in ("platform_app", "platform_deploy", "scripts"):
             shutil.copytree(BACKEND / name, backend / name, ignore=shutil.ignore_patterns("__pycache__"))
