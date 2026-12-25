@@ -26,13 +26,14 @@ import {
   adding,
   changing,
   newJob,
+  NO_DISH,
+  OFFLINE,
   placeOf,
   removing,
   whenText,
   type Choice,
   type Picked,
 } from "./jobs";
-import { OFFLINE } from "./Ideas";
 import { usePlans } from "./Plans";
 import {
   planWords,
@@ -47,15 +48,6 @@ import type { Dishes } from "./useWeek";
 const FIRST = 20;
 /** How long before a day a dish can have been cooked that is left over on it. */
 const LEFT_DAYS = 6;
-
-export const newChoice = (
-  day: string,
-  fields: Partial<Choice> = {},
-): Choice => ({
-  ...{ id: crypto.randomUUID(), mode: "add", day, slot: "dinner" },
-  ...{ kind: "recipe", pick: null, amount: "", plan: null },
-  ...fields,
-});
 
 /** Picks what to plan, or changes a plan. All of it is kept until it is saved or closed. */
 export function PlanSheet({
@@ -207,6 +199,7 @@ function Form({
               </p>
             </Card>
           )}
+          {problem.code === NO_DISH && <p>Pick another dish.</p>}
           {gone && pick && <p>You can plan it anew, as you picked it here.</p>}
           {problem.code === "recipe_archived" && pick?.recipe_id && (
             <Link
@@ -340,15 +333,18 @@ function Finder({
   // What is cooked before it is most likely what is left over.
   const first = isDay(day) ? addDays(day, -LEFT_DAYS) : "";
   const cooked = useLoad(
-    async (read) =>
-      first && isLeft
-        ? read<Reply<"PlannedMeals">>(
-            "/planned-meals?" +
-              new URLSearchParams({ start_on: first, end_on: day }),
-          )
-        : { planned_meals: [] },
+    async (read) => {
+      if (!first || !isLeft) return { from: "", plans: [] };
+      const found = await read<Reply<"PlannedMeals">>(
+        "/planned-meals?" +
+          new URLSearchParams({ start_on: first, end_on: day }),
+      );
+      return found && { from: first, plans: found.planned_meals };
+    },
     { key: isLeft ? first : "" },
   );
+  // What was read for another day, or before Leftovers was chosen, says nothing about this one.
+  const isOld = isLeft && !!first && cooked.data?.from !== first;
   const { list, listProblem, retryList, recipe } = dishes;
   const all = useMemo(() => {
     const recipes = [...(list ?? [])]
@@ -374,7 +370,7 @@ function Finder({
   }, [list, meals.data, kind]);
   const sources = !isLeft
     ? []
-    : (cooked.data?.planned_meals ?? [])
+    : (cooked.data?.plans ?? [])
         .filter((plan) => plan.kind === "cook")
         .reverse()
         .map((plan): Found => ({
@@ -394,12 +390,13 @@ function Finder({
   const found = [...sources, ...all].filter(({ pick }) => matches(pick.title));
   const failed =
     (kind !== "meal" && !list && listProblem) ||
-    (kind !== "recipe" && meals.state === "failed" && meals.error);
+    (kind !== "recipe" && meals.state === "failed" && meals.error) ||
+    (isOld && cooked.error);
   const loading =
     !failed &&
     ((kind !== "meal" && !list) ||
       (kind !== "recipe" && meals.state === "loading") ||
-      (isLeft && cooked.state === "loading"));
+      isOld);
   return (
     <div className="grid gap-3">
       <Chips label="What to plan" className="flex-wrap">
@@ -428,6 +425,7 @@ function Finder({
           onRetry={() => {
             void retryList();
             void meals.again();
+            void cooked.again();
           }}
         >
           <p>{failed}</p>

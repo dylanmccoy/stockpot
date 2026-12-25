@@ -1,6 +1,7 @@
 import { expect, type Locator, type Page } from "@playwright/test";
 import { button, call, chain, dish, line, press, seed } from "./dinners";
 import {
+  DEVICES,
   onEachDevice,
   register,
   SCREENS,
@@ -10,6 +11,7 @@ import {
   test,
 } from "./fixtures";
 import { recipeLoaded } from "./loaded";
+import { pressEnter } from "./keyboard";
 import { expectNoSideways, expectReadable, expectTouchable } from "./looks";
 import { counted, dayFromNow } from "./pantry";
 import { housemate, listed, said } from "./shopping";
@@ -64,17 +66,64 @@ async function few(page: Page) {
 test("a turn moves nothing below it", async ({ page }) => {
   await register(page, { chef: true });
   await kitchen(page);
-  for (const viewport of Object.values(SCREENS)) {
+  // It comes first and is all here, so it has one reason. It has no time either.
+  const long =
+    "A slow roasted tomato, white bean and rosemary stew with lemon and garlic crumbs";
+  await supper(page, "Hot soup", { minutes: 20, needs: [RICE] });
+  await supper(page, long, { needs: [RICE] });
+  const { ideas } = await call<{
+    ideas: Array<{
+      reasons: string[];
+      recipe: { title: string; total_minutes: number | null };
+    }>;
+  }>(
+    page,
+    "GET",
+    `/dinner-ideas?planned_on=${dayFromNow(0)}&time_zone=America%2FNew_York`,
+  );
+  // Both lengths of a title and of the reasons, and one without “Start by”.
+  const titles = ideas.map(({ recipe }) => recipe.title);
+  expect(titles).toEqual(expect.arrayContaining(["Hot soup", long]));
+  expect(titles.map(({ length }) => length)).toContain(80);
+  expect(new Set(ideas.map(({ reasons }) => reasons.length))).toEqual(
+    new Set([1, 2]),
+  );
+  expect(ideas.some(({ recipe }) => !recipe.total_minutes)).toBe(true);
+
+  /** Where the small dishes, the week and all below it are on the page. */
+  const places = () =>
+    page
+      .getByRole("main")
+      .locator("[aria-label='All ideas'] li, #week, [id^=day-], [href$=saved]")
+      .evaluateAll((all) =>
+        all.map((each) =>
+          Math.round(each.getBoundingClientRect().top + window.scrollY),
+        ),
+      );
+  const large = { ...SCREENS.phone, text: "200%" };
+  for (const { text = "100%", ...viewport } of [
+    ...Object.values(DEVICES),
+    large,
+  ] as Array<{ width: number; height: number; text?: string }>) {
     await page.setViewportSize(viewport);
     await openWeek(page);
-    const first = (await current(page).getAttribute("aria-label"))!;
-    const before = await topOf(heading(page, "This week"));
-    // It turns by itself after 7 seconds.
-    await expect(small(page, first)).not.toHaveAttribute("aria-current", /./, {
-      timeout: 15_000,
-    });
-    expect(await topOf(heading(page, "This week"))).toBe(before);
-    await expect(button(page, "Pause")).toBeVisible();
+    await page.addStyleTag({ content: `html { font-size: ${text}; }` });
+    const before = await places();
+    expect(before.length).toBe(titles.length + 9);
+    if (text === "200%") {
+      // It turns by itself after 7 seconds.
+      await expect(small(page, titles[0])).not.toHaveAttribute(
+        "aria-current",
+        /./,
+        { timeout: 15_000 },
+      );
+      expect(await places()).toEqual(before);
+    }
+    for (const title of titles) {
+      await small(page, title).click();
+      await expect(small(page, title)).toHaveAttribute("aria-current", "true");
+      expect(await places(), `${title} at ${viewport.width}`).toEqual(before);
+    }
   }
 });
 
@@ -260,7 +309,11 @@ test("the week goes on the list and back", async ({ page }) => {
   await register(page, { chef: true });
   await counted(page, BUTTER[0], "0");
   const roast = await supper(page, "Roast", {
-    ...{ needs: [BUTTER], lines: ["1 lb chicken breast, then 2 cups broth"] },
+    needs: [BUTTER],
+    lines: [
+      "1 lb chicken breast, then 2 cups broth",
+      "1 lb pork shoulder, plus 2 cups chicken broth",
+    ],
   });
   await plan(page, 0, { recipe_id: roast.id });
   await plan(page, 2, { recipe_id: roast.id, scale: "2" });
@@ -272,6 +325,10 @@ test("the week goes on the list and back", async ({ page }) => {
   expect(items.find(({ name }) => /butter/i.test(name))).toMatchObject({
     ...{ amount: "150", unit: "g" },
   });
+  // Food after “plus” has an amount of its own, so both go on the list.
+  const names = items.map(({ name }) => name.toLowerCase()).join(", ");
+  expect(names).toMatch(/pork/);
+  expect(names).toMatch(/chicken broth/);
   await message.getByRole("button", { name: "Undo" }).click();
   await expect(said(page, "The shopping list is as it was")).toBeVisible();
   expect((await listed(page)).items).toEqual([]);
@@ -316,9 +373,9 @@ test("the diagram on a dark device", async ({ page }) => {
     "aria-expanded",
     "false",
   );
-  await expect(button(page, "Show availability")).toHaveCount(0);
   const table = page.getByRole("table").first();
   await expect(table).toBeVisible();
+  await expect(button(page, "Show availability")).toHaveCount(0);
   expect(await table.evaluate((node) => !!node.closest("[data-old]"))).toBe(
     false,
   );
@@ -440,6 +497,11 @@ test.describe(() => {
       .evaluateAll((all) => all.map((each) => each.ariaLabel!));
     const cook = card(page).getByRole("button", { name: "Cook " + names[0] });
     const { x, y } = (await cook.boundingBox())!;
+    const cooked: string[] = [];
+    page.on("request", (sent) => {
+      if (sent.method() === "POST" && sent.url().endsWith("/cook-sessions"))
+        cooked.push(sent.url());
+    });
     const finger = await page.context().newCDPSession(page);
     const touch = (type: string, points: Array<{ x: number; y: number }>) =>
       finger.send("Input.dispatchTouchEvent", {
@@ -451,11 +513,11 @@ test.describe(() => {
     await touch("touchEnd", []);
     await expect(small(page, names[1])).toHaveAttribute("aria-current", "true");
     await expect(button(page, "Play")).toBeVisible();
-    // It started on Cook, and nothing cooks.
+    // It started on Cook, and nothing cooks. A press after it has done what it does by then.
+    await pressEnter(button(page, "Play"));
+    await expect(button(page, "Pause")).toBeVisible();
     await expect(page).toHaveURL("/meals");
-    expect(await call<object>(page, "GET", "/cook-sessions")).toMatchObject({
-      cook_sessions: [],
-    });
+    expect(cooked).toEqual([]);
   });
 });
 

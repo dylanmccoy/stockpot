@@ -1,6 +1,6 @@
 import { exact, over, same, times, written } from "../recipe/exact";
 import { AMOUNT } from "../shopping/lines";
-import type { Choice, NewPlan, Problem } from "./jobs";
+import { NO_DISH, type Choice, type NewPlan, type Problem } from "./jobs";
 import type { Plan } from "./planWords";
 
 /** The most that the server takes of any of them. */
@@ -83,6 +83,12 @@ export function changesOf(choice: Choice): Partial<NewPlan> {
  */
 export function onto(choice: Choice, problem: Problem): Choice {
   const { plan, mode, pick } = choice;
+  if (problem.code === NO_DISH)
+    return {
+      ...{ ...choice, problem, pick: null },
+      // The plan that was changed is gone too, or this would not have been an add.
+      ...(mode === "edit" && { mode: "add", plan: null }),
+    };
   const now = problem.now;
   if (mode !== "edit" || !plan || !now) return { ...choice, problem };
   const servings = pick?.servings ?? null;

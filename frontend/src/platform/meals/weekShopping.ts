@@ -5,8 +5,12 @@ import { scaleOf } from "../shopping/AddToList";
 import { useShoppingList } from "../shopping/ShoppingList";
 import type { Dish } from "../shopping/waiting";
 import { errorText, usePanelRequest } from "../usePanelRequest";
+import type { ShownRecipe } from "../recipes/words";
+import { saidOf } from "../cooking/planned";
+import { say } from "../parts/Toast";
+import { tabToken } from "../signIn";
 import type { Lacks, Plan } from "./planWords";
-import type { Dishes } from "./useWeek";
+import { oneSummary } from "./useWeek";
 
 /** The server takes no more in one request. */
 const MOST = 50;
@@ -35,13 +39,13 @@ export function dishesOf(
   {
     recipe,
     meal,
-  }: { recipe: Dishes["recipe"]; meal: (id: string) => Meal | undefined },
+  }: {
+    recipe: (id: string) => ShownRecipe;
+    meal: (id: string) => Meal | undefined;
+  },
   only?: Plan,
 ): Dish[] {
-  const left = (id: string) => {
-    const summary = recipe(id);
-    return summary ? leftOut(summary) : [];
-  };
+  const left = (id: string) => leftOut(recipe(id));
   const of = (plan: Plan): Dish[] => {
     const scale = plan.scale ?? "1";
     if (plan.recipe_id)
@@ -82,13 +86,11 @@ export function dishesOf(
 }
 
 export const WHOLE_WEEK = "week";
-export const aboutPlan = ({ id }: Plan) => "plan:" + id;
 
 /** Puts what the seven days lack on the shopping list, or what one plan lacks, with one press. */
 export function useWeekShopping(
   /** The plans that `toBuy` found in the seven days. */
   plans: Plan[],
-  known: Pick<Dishes, "list" | "recipe">,
   /** Those of the week on screen, which go along with one of them that is later than seven days. */
   seen: Plan[],
 ) {
@@ -104,12 +106,19 @@ export function useWeekShopping(
     };
   }, []);
   const add = async (only?: Plan) => {
-    const about = only ? aboutPlan(only) : WHOLE_WEEK;
+    const about = only ? saidOf(only) : WHOLE_WEEK;
     if (busy) return;
     // Once this page was left, a message has to say it.
     const refuse = (words: string) => {
       if (here.current) setProblem({ about, words });
       return here.current;
+    };
+    const token = tabToken();
+    const left = () => {
+      if (!here.current && token === tabToken())
+        say(
+          "Nothing was added to the shopping list, because Meals was left before it was ready.",
+        );
     };
     setProblem(undefined);
     setBusy(about);
@@ -125,16 +134,32 @@ export function useWeekShopping(
       const meals = await Promise.all(
         ids.map((id) => read<Meal>("/meals/" + encodeURIComponent(id))),
       );
-      if (meals.some((meal) => !meal)) return;
-      // It has the words that nobody could read, and the message has to name them.
-      const all = known.list
-        ? null
-        : await read<Reply<"SummaryList">>("/recipe-summaries");
-      const recipe: Dishes["recipe"] = (id) =>
-        all ? all.recipes.find((each) => each.id === id) : known.recipe(id);
+      const all = await read<Reply<"SummaryList">>("/recipe-summaries");
+      if (!all || meals.some((meal) => !meal)) return left();
+      // They have the words that nobody could read, and the message has to name them all.
+      const recipes = new Map<string, ShownRecipe>(
+        all.recipes.map((each) => [each.id, each]),
+      );
+      const cooked = [
+        ...wanted.flatMap(({ recipe_id }) => recipe_id ?? []),
+        ...meals.flatMap((meal) =>
+          meal!.dishes.flatMap(({ included, recipe_id }) =>
+            included ? [recipe_id] : [],
+          ),
+        ),
+      ];
+      for (const id of new Set(cooked)) {
+        if (recipes.has(id)) continue;
+        const one = await read<ShownRecipe>(oneSummary(encodeURIComponent(id)));
+        if (!one) return left();
+        recipes.set(id, one);
+      }
       const dishes = dishesOf(
         around,
-        { recipe, meal: (id) => meals.find((meal) => meal!.id === id)! },
+        {
+          recipe: (id) => recipes.get(id)!,
+          meal: (id) => meals.find((meal) => meal!.id === id)!,
+        },
         only,
       );
       if (dishes.length > MOST) {

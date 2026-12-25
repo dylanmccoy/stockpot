@@ -1,6 +1,6 @@
 import type { Body, Reply } from "../api";
 import { dayName, onDay } from "./days";
-import { titled, type Plan, type Slot } from "./planWords";
+import { isLast, titled, type Plan, type Slot } from "./planWords";
 
 export type NewPlan = Body<"platform_app__planned_meals__Add">;
 type Fields = Omit<Body<"platform_app__planned_meals__Change">, "version">;
@@ -71,10 +71,28 @@ export type Job = {
   choice?: Choice;
 };
 
+export const OFFLINE = "You are offline, so this waits for a connection.";
 const newKey = () => crypto.randomUUID();
+export const newChoice = (
+  day: string,
+  fields: Partial<Choice> = {},
+): Choice => ({
+  ...{ id: newKey(), mode: "add", day, slot: "dinner" },
+  ...{ kind: "recipe", pick: null, amount: "", plan: null },
+  ...fields,
+});
 export const adding = (title: string, body: NewPlan): Step => ({
   ...{ kind: "add", key: newKey(), title, body },
 });
+/** An idea for dinner, as the recipe is written. */
+export const cookingFor = (
+  day: string,
+  { id, title }: { id: string; title: string },
+) =>
+  adding(title, {
+    ...{ planned_on: day, slot: "dinner", kind: "cook" },
+    ...{ recipe_id: id, scale: "1" },
+  });
 export const changing = (plan: Plan, body: Fields, place: number): Step => ({
   ...{ kind: "change", key: newKey(), plan, body, place },
 });
@@ -118,7 +136,7 @@ export const whenText = (
  * server would not plan again has no Undo, or the new one would go and the day would be empty.
  */
 export function undoOf(job: Job, today: string): Job | null {
-  if (job.done.some(({ kind, plan }) => kind === "removed" && plan.archived))
+  if (job.done.some(({ kind, plan }) => kind === "removed" && isLast(plan)))
     return null;
   const steps: Step[] = [];
   let said = "";
@@ -187,6 +205,8 @@ export function mixedText({ act, done }: Job, today: string) {
     : stays;
 }
 
+/** The dish itself was deleted, so only another one can be planned. */
+export const NO_DISH = "no_dish";
 /** Why the server refused a request, in the words of this page. */
 export function problemOf(
   code: string,
@@ -203,13 +223,13 @@ export function problemOf(
           ? `${name} was changed meanwhile. Look at it, and remove it again if you still want to.`
           : `${name} was changed meanwhile.`,
     };
-  if (code === "not_found" || code === "removed")
+  const isGone = code === "not_found" || code === "removed";
+  if (isGone && step.kind === "add")
+    return { code: NO_DISH, words: `${name} is no longer there.` };
+  if (isGone)
     return {
       ...{ code: "gone", now: null },
-      words:
-        step.kind === "add" && code === "not_found"
-          ? `${name} is no longer there.`
-          : `${name} was removed meanwhile.`,
+      words: `${name} was removed meanwhile.`,
     };
   return { code, words: message };
 }

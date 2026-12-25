@@ -22,11 +22,11 @@ import { NO_TIMER, useCooking } from "./useCooking";
 export function useCookPresses({
   recipe,
   here: { cook, part, document, same },
-  amounts: { asked, change },
+  amounts: { asked, change, startAt },
 }: {
   recipe: Recipe;
   here: CookHere;
-  amounts: Pick<AmountsOnPage, "asked" | "change">;
+  amounts: Pick<AmountsOnPage, "asked" | "change" | "startAt">;
 }) {
   const { start, startTimer, move, say, sending, presses, opened } =
     useCooking();
@@ -37,15 +37,14 @@ export function useCookPresses({
   const open = presses.find(
     ({ kind, recipe: of }) => kind === "start" && of === recipe.id,
   );
-  // One that was opened from its plan has the servings of that plan.
-  const planned = planFrom(opened, recipe.id);
-  const [lost] = useState(
-    (open?.body.scale as string | undefined) ??
-      (cook ? undefined : (planned?.scale ?? undefined)),
-  );
+  const [lost] = useState(open?.body.scale as string | undefined);
+  // One that was opened from its plan has the servings of that plan, unless it cooks already. After
+  // a reload the answer to that can come later, and the page then follows the cook.
+  const [planned] = useState(cook ? null : planFrom(opened, recipe.id)?.scale);
   useEffect(() => {
     if (lost) change(lost);
-  }, [lost, change]);
+    else if (planned) startAt(planned);
+  }, [lost, planned, change, startAt]);
 
   async function begin(timer?: NewTimer) {
     const made = await start(recipe.id, asked, timer);

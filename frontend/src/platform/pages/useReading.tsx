@@ -24,7 +24,14 @@ export function useReading(
   const kitchen = !!reading && kitchenFor === reading;
   const [offered, setOffered] = useState<string | null>(null);
   useSteadyPage(reading);
-  useEffect(() => () => update({ kitchenFor: null }), [reading, update]);
+  useEffect(
+    () => () => {
+      update({ kitchenFor: null });
+      // It loads its settings again once this is opened anew.
+      setOffered(null);
+    },
+    [reading, update],
+  );
   return {
     kitchen,
     isOffered: !!reading && offered === reading,

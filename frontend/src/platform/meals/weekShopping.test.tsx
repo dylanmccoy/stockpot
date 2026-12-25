@@ -2,6 +2,7 @@ import { screen } from "@testing-library/react";
 import { expect, test } from "vitest";
 import {
   choose,
+  follow,
   kitchen,
   lacksOf,
   mealOf,
@@ -158,4 +159,54 @@ test("a later plan takes the others of its week along", async () => {
   expect(asked(ADD)[0].body.recipes).toEqual([
     ...[wants("soup", "3"), wants("soup", "2"), wants("soup", "1")],
   ]);
+});
+
+test("words of recipes that came or changed since the page opened", async () => {
+  const unsure = (...remarks: string[]) =>
+    ({ unsure: [{ remarks, text: "chicken" }] }) as never;
+  const { world, asked } = kitchen({ plans: [planOf()] });
+  await open();
+  const old = recipeOf("Old pie", unsure("then 1 cup milk"));
+  world.recipes = [
+    recipeOf("Soup", unsure("then salt")),
+    recipeOf("New stew", unsure("then 2 cups chicken broth")),
+  ];
+  // The list has no archived recipe, so it is asked for by itself.
+  world.routes["GET /recipe-summaries/old-pie"] = () => old;
+  world.meals = [
+    mealOf("Feast", [{ recipe_id: "new-stew" }, { recipe_id: "old-pie" }]),
+  ];
+  world.plans.push(
+    planOf({ title: "Feast", recipe_id: null, meal_id: "feast" }),
+  );
+  await pass(4);
+  await press(WEEK);
+  expect(asked(ADD)).toHaveLength(1);
+  expect(
+    screen.getAllByText(
+      "Nothing to add. Not on the list: then salt; then 2 cups chicken broth; then 1 cup milk",
+    ),
+  ).not.toEqual([]);
+});
+
+test("nothing is added while nobody can say what is left out", async () => {
+  const { world, asked } = kitchen({ plans: [planOf()] });
+  await open();
+  world.recipes = [];
+  await press(WEEK);
+  expect(asked(ADD)).toEqual([]);
+  expect(screen.getByRole("alert")).toHaveTextContent(/^Nothing was added\./);
+});
+
+test("Meals is left before the dishes are read", async () => {
+  const { hold, asked } = kitchen({ plans: [planOf()] });
+  await open();
+  const go = hold("GET /recipe-summaries");
+  await press(WEEK);
+  await follow("Soup");
+  await go();
+  expect(asked(ADD)).toEqual([]);
+  expect(
+    screen.getAllByText(/^Nothing was added to the shopping list, because/),
+  ).not.toEqual([]);
 });

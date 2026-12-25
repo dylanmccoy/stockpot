@@ -21,6 +21,7 @@ import {
   mixedText,
   problemOf,
   undoOf,
+  waitingText,
   type Choice,
   type Done,
   type Job,
@@ -298,7 +299,13 @@ export function PlansProvider({ children }: { children: ReactNode }) {
                 state: "unanswered",
                 cut: !(e instanceof RequestError),
               });
-              return draw();
+              draw();
+              if (job.state !== "unanswered" && !headingOf(job.day))
+                say(
+                  waitingText({ ...job, state: "unanswered" }) +
+                    ". It is sent again by itself.",
+                );
+              return;
             }
             const other = instead(job, step, whyRefused(e)!.code);
             if (!other) return await refuse(job, step, e);

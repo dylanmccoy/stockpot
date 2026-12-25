@@ -47,6 +47,13 @@ export function useTurning(ids: string[]) {
     return () => clearTimeout(timer);
   }, [running, shown, next]);
 
+  // The one on screen stays when others come. One that is gone counts as a turn.
+  useEffect(() => {
+    if (!shown || shown === current) return;
+    if (current) turned.current = Date.now();
+    setCurrent(shown);
+  }, [shown, current]);
+
   // The finger can go up beside the card.
   useEffect(() => {
     if (!down) return;

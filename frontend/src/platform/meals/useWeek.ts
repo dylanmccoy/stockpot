@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState, type RefObject } from "react";
-import type { Reply } from "../api";
+import { RequestError, type Reply } from "../api";
 import { useLoad } from "../pages/useLoad";
 import { useHere } from "../pages/useOnline";
 import { useVisit } from "../pages/visit";
@@ -102,6 +102,22 @@ export function useWeek(
   }, [found, known, from, today, problem]);
 }
 
+/** Where one recipe is, also an archived one, which is in no list. The ID is encoded already. */
+export const oneSummary = (id: string) => `/recipe-summaries/${id}?scale=1`;
+
+/** Reads each of these. One that was deleted meanwhile leaves with its plans. */
+async function readAll<T>(ids: string[], one: (id: string) => Promise<T>) {
+  const found = await Promise.all(
+    ids.map((id) =>
+      one(encodeURIComponent(id)).catch((e) => {
+        if (e instanceof RequestError && e.status === 404) return null;
+        throw e;
+      }),
+    ),
+  );
+  return found.flatMap((each) => each ?? []);
+}
+
 /**
  * What the plans say nothing about: the drawing, the minutes and the servings of each recipe, and
  * the dishes of each saved meal. An archived recipe is in no list, so it is read by itself.
@@ -124,18 +140,11 @@ export function useDishes(
     ...new Set(plans?.flatMap(({ meal_id }) => meal_id ?? [])),
   ].sort();
   const meals = useSteadyLoad<Array<Reply<"OpenedMeal">>>(
-    async (read) => {
-      const found = await Promise.all(
-        mealIds.map((id) =>
-          read<Reply<"OpenedMeal">>("/meals/" + encodeURIComponent(id)).catch(
-            // One that was deleted meanwhile leaves with its plans.
-            () => null,
-          ),
-        ),
-      );
-      return found.flatMap((meal) => meal ?? []);
-    },
-    { key: mealIds.join(" "), room },
+    async (read) =>
+      here
+        ? readAll(mealIds, (id) => read<Reply<"OpenedMeal">>("/meals/" + id))
+        : null,
+    { key: [here, ...mealIds].join(" "), room },
   );
   const { data: recipes } = list;
   const listed = useMemo(
@@ -152,20 +161,20 @@ export function useDishes(
       ].sort()
     : [];
   const others = useSteadyLoad<ShownRecipe[]>(
-    async (read) => {
-      const found = await Promise.all(
-        missing.map((id) =>
-          read<Reply<"ScaledSummary">>(
-            `/recipe-summaries/${encodeURIComponent(id)}?scale=1`,
-          ).catch(() => null),
-        ),
-      );
-      return found.flatMap((recipe) => recipe ?? []);
-    },
-    { key: missing.join(" "), room },
+    async (read) =>
+      here ? readAll(missing, (id) => read<ShownRecipe>(oneSummary(id))) : null,
+    { key: [here, ...missing].join(" "), room },
   );
+  const { problem: mealProblem, retry: retryMeals } = meals;
+  const { problem: otherProblem, retry: retryOthers } = others;
   return useMemo(
     () => ({
+      /** Why something that a plan shows could not be read. */
+      problem: mealProblem || otherProblem,
+      retry: () => {
+        if (mealProblem) void retryMeals();
+        if (otherProblem) void retryOthers();
+      },
       /** Every recipe that can be planned. Null until they are known. */
       list: recipes,
       listProblem: list.problem,
@@ -176,7 +185,18 @@ export function useDishes(
           : (listed.get(id) ?? others.data?.find((each) => each.id === id)),
       meal: (id: string | null) => meals.data?.find((each) => each.id === id),
     }),
-    [recipes, list.problem, list.retry, listed, others.data, meals.data],
+    [
+      recipes,
+      list.problem,
+      list.retry,
+      listed,
+      others.data,
+      meals.data,
+      mealProblem,
+      otherProblem,
+      retryMeals,
+      retryOthers,
+    ],
   );
 }
 export type Dishes = ReturnType<typeof useDishes>;

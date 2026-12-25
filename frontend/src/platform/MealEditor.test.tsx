@@ -184,10 +184,12 @@ async function fake(path: string, method = "GET", body?: any): Promise<any> {
     };
   if (path === "/recipe-summaries")
     return {
-      recipes: library.map(({ id }) => ({
-        id,
-        unsure: remarks[id] ? [{ text: id, remarks: [remarks[id]] }] : [],
-      })),
+      recipes: library
+        .filter((r) => !r.archived)
+        .map(({ id, revision_id }) => ({
+          ...{ id, revision_id },
+          unsure: remarks[id] ? [{ text: id, remarks: [remarks[id]] }] : [],
+        })),
     };
   if (path === "/preferences/recipe-view") return { version: 0, format: usual };
   if (path === "/meals/review") return reviewed(body.multiplier, body.dishes);
@@ -1889,6 +1891,35 @@ test("words that are not on the list", async () => {
     ["Steak", []],
     ["Mash", ["then 2 cups chicken broth"]],
     ["Sauce", []],
+  ]);
+});
+
+test("words of a recipe that was archived or changed when the page opened", async () => {
+  library[1].archived = true;
+  remarks = { mash: "then 2 cups chicken broth" };
+  const view = await openDinner();
+  await click(view, "Unarchive recipe for dish 2: Mash");
+  const add = screen.getByRole("button", { name: "Add to shopping list" });
+  await waitFor(() => expect(add).toBeEnabled());
+  // Sam changes a recipe, and the cook takes the change over.
+  library[0].revision_id = "steak-2";
+  remarks.steak = "then salt";
+  await view.user.type(screen.getByLabelText("Meal multiplier"), "0");
+  await view.user.click(
+    await screen.findByRole("button", {
+      name: "Review changes to dish 1: Steak",
+    }),
+  );
+  await view.user.click(
+    await screen.findByRole("button", {
+      name: "Use current revision for dish 1: Steak",
+    }),
+  );
+  await waitFor(() => expect(add).toBeEnabled());
+  await view.user.click(add);
+  const [, dishes] = vi.mocked(view.shopping.addRecipes).mock.calls[0];
+  expect(dishes.map(({ left }) => left)).toEqual([
+    ...[["then salt"], ["then 2 cups chicken broth"], []],
   ]);
 });
 

@@ -110,6 +110,29 @@ test("when ideas are read", async () => {
   expect(reads()).toBe(3);
 });
 
+test.each(["Pause", "nothing"])(
+  "the first dish stays when others come, after %s",
+  async (pressed) => {
+    const { world, writes } = kitchen({ ideas: IDEAS });
+    await open();
+    if (pressed === "Pause") await press("Pause");
+    world.ideas = [ideaOf("Stew"), ...IDEAS];
+    await visibility("hidden");
+    await visibility("visible");
+    expect(shown()).toBe("Curry");
+    // Once it is gone, a press that was meant for it does nothing.
+    world.ideas = [ideaOf("Stew"), ideaOf("Pasta")];
+    await visibility("hidden");
+    await visibility("visible");
+    expect(shown()).toBe("Stew");
+    await press("Cook Stew");
+    expect(writes()).toEqual([]);
+    await pass(1);
+    await press("Cook Stew");
+    expect(writes()).toHaveLength(1);
+  },
+);
+
 test("no ideas, and before they are in", async () => {
   const { world, hold } = kitchen({ ideas: [] });
   const go = hold("GET /dinner-ideas");
@@ -345,12 +368,15 @@ test("Save and Undo", async () => {
   const go = hold("POST /planned-meals");
   await press(/^Save for/, cardOf("Curry"));
   expect(save()).toHaveTextContent("Saving…");
+  // Whatever it says, its name has the dish.
+  expect(save()).toHaveAccessibleName("Saving…: Curry");
   await go();
   expect(writes()[0].body).toMatchObject({
     ...{ planned_on: on(25), slot: "dinner", kind: "cook", scale: "1" },
     recipe_id: "curry",
   });
   expect(save()).toHaveTextContent("On Fri");
+  expect(save()).toHaveAccessibleName("On Fri: Curry");
   expect(shown()).toBe("Curry");
   expect(day("Friday")).toHaveTextContent("Curry");
   await press("Undo", screen.getByRole("dialog", { name: /Curry on Friday/ }));

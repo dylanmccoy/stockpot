@@ -18,19 +18,19 @@ import {
   onDay,
   WEEK,
 } from "./days";
-import { OFFLINE } from "./Ideas";
 import {
-  adding,
+  cookingFor,
+  newChoice,
   newJob,
+  OFFLINE,
   placeOf,
   removing,
   waitingText,
   type Job,
 } from "./jobs";
 import { usePlans } from "./Plans";
-import { newChoice } from "./PlanSheet";
 import { PlanRow } from "./PlanRow";
-import { titled, type Lacks, type Plan } from "./planWords";
+import { isLast, titled, type Lacks, type Plan } from "./planWords";
 import { ideasFor } from "./useIdeas";
 import type { Dishes } from "./useWeek";
 import { WHOLE_WEEK, type WeekShopping } from "./weekShopping";
@@ -106,8 +106,16 @@ export function Week({
         </p>
       )}
       {problem && plans && (
-        <p className="flex flex-wrap items-center gap-x-3 text-sm text-quiet">
+        <p role="status" className="text-sm text-quiet">
           This may not be the latest plan. It is read again by itself.
+        </p>
+      )}
+      {dishes.problem && (
+        <p className="flex flex-wrap items-center gap-x-3 text-sm text-quiet">
+          Some dishes could not load, so not everything about them shows.
+          <Button look="link" onClick={dishes.retry}>
+            Try again
+          </Button>
         </p>
       )}
       {!plans && problem ? (
@@ -125,7 +133,7 @@ export function Week({
               all={plans}
               why={offline ? why : undefined}
               onRemove={(plan) => {
-                if (plan.status === "planned" && !plan.archived)
+                if (plan.status === "planned" && !isLast(plan))
                   return remove(plan, false);
                 setLast(plan);
                 setAsking(plan);
@@ -256,17 +264,11 @@ function Day({
         return setNote(
           `No idea is left ${day === today ? "for today" : "for " + name}.`,
         );
-      const { id, title } = idea.recipe;
       ask(
         newJob({
           ...{ act: "pick", day },
-          said: `Planned ${title} ${onDay(day, today)}`,
-          steps: [
-            adding(title, {
-              ...{ planned_on: day, slot: "dinner", kind: "cook" },
-              ...{ recipe_id: id, scale: "1" },
-            }),
-          ],
+          said: `Planned ${idea.recipe.title} ${onDay(day, today)}`,
+          steps: [cookingFor(day, idea.recipe)],
         }),
       );
     } catch (e) {
@@ -322,7 +324,7 @@ function Day({
           </ul>
         )}
         {own.map((job) => (
-          <JobLine key={job.id} job={job} onGone={toHeading} />
+          <JobLine key={job.id} {...{ job, off }} onGone={toHeading} />
         ))}
         {isOpen && !dinner && !pickJob && (
           <PickForMe
@@ -367,7 +369,15 @@ function PickForMe({
 }
 
 /** What has no answer yet on this day, or why it was refused. */
-function JobLine({ job, onGone }: { job: Job; onGone: () => void }) {
+function JobLine({
+  job,
+  off,
+  onGone,
+}: {
+  job: Job;
+  off: object;
+  onGone: () => void;
+}) {
   const { resend, forget, setChoice } = usePlans();
   const box = useFocusLost<HTMLDivElement>(onGone);
   const { id, state, problem, choice } = job;
@@ -399,7 +409,9 @@ function JobLine({ job, onGone }: { job: Job; onGone: () => void }) {
         <>
           <p role="status">{waitingText(job)}</p>
           {state === "unanswered" && (
-            <Button onClick={() => resend(id)}>Try again</Button>
+            <Button {...off} onClick={() => resend(id)}>
+              Try again
+            </Button>
           )}
         </>
       )}

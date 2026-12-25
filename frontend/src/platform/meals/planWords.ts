@@ -1,9 +1,10 @@
 import type { Reply } from "../api";
+import type { Plan } from "../cooking/planned";
 import { capital } from "../shopping/lines";
 import { timesText } from "../shopping/waiting";
 import { foodLine, minutesText } from "../recipes/words";
 
-export type Plan = Reply<"PlannedMeal">;
+export type { Plan };
 export type Lacks = Reply<"PlanLacks">;
 export type Slot = Plan["slot"];
 export const SLOTS: Slot[] = ["breakfast", "lunch", "dinner", "snack"];
@@ -26,6 +27,13 @@ export function lacksText(lacks: Lacks) {
     ? `${line}, not sure about ${count(unsure_count, "food")}`
     : line;
 }
+
+/**
+ * Whether the server would refuse to plan this again. `archived` on a saved meal is about one of its
+ * dishes, and such a meal can be planned.
+ */
+export const isLast = ({ archived, recipe_id }: Plan) =>
+  archived && !!recipe_id;
 
 /** The title with its scale, as in “Soup × 2”. */
 export const titled = ({ title, scale }: Pick<Plan, "title" | "scale">) =>

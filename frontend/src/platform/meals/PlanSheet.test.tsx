@@ -150,11 +150,17 @@ test("each refusal keeps the choice", async () => {
   ).toHaveAttribute("href", "/recipes/curry");
   refused(404, "not_found", "Not found");
   await pick("Plan it");
-  expect(sheet()).toHaveTextContent(/Curry × 1½ is no longer there/);
-  expect(within(sheet()).getByLabelText("Servings")).toHaveValue("6");
+  // The dish was deleted, so only another one can be planned, on the same day.
+  expect(sheet()).toHaveTextContent(
+    "Curry × 1½ is no longer there.Pick another dish.",
+  );
+  expect(sheet()).not.toHaveTextContent("plan it anew");
   world.routes = {};
+  await pick("Salt");
   await pick("Plan it");
-  expect(world.plans[0]).toMatchObject({ planned_on: on(25), scale: "3/2" });
+  expect(world.plans[0]).toMatchObject({
+    ...{ title: "Salt", planned_on: on(25), scale: "1" },
+  });
   const keys = writes().map(({ body }) => body.operation_id);
   expect(new Set(keys).size).toBe(4);
 });
@@ -205,4 +211,41 @@ test("nothing in the sheet changes while it saves", async () => {
   await go();
   expect(screen.queryByRole("dialog", { name: /^Add/ })).toBeNull();
   expect(world.plans).toHaveLength(1);
+});
+
+test("a plan and its meal that are both gone", async () => {
+  const feast = planOf({ title: "Feast", recipe_id: null, meal_id: "feast" });
+  const { world, writes } = kitchen({
+    ...{ recipes: RECIPES, plans: [feast], meals: [mealOf("Feast", [{}])] },
+  });
+  await open();
+  await choose(/^More for Feast/, "Change day, meal or amount");
+  type("How many times the recipe", "2");
+  world.plans = [];
+  world.meals = [];
+  await pick("Save");
+  expect(sheet()).toHaveTextContent("You can plan it anew");
+  await pick("Plan it");
+  expect(sheet()).toHaveTextContent("Feast × 2 is no longer there.");
+  await pick("Recipe");
+  await pick("Curry");
+  await pick("Plan it");
+  expect(writes().map(({ method }) => method)).toEqual([
+    ...["PATCH", "POST", "POST"],
+  ]);
+  expect(world.plans).toMatchObject([{ title: "Curry", planned_on: TODAY }]);
+});
+
+test("leftovers say when what was planned could not load", async () => {
+  const { world } = kitchen({
+    plans: [planOf({ title: "Old soup", planned_on: on(17) })],
+  });
+  await open();
+  await press("Add to today");
+  world.routes["GET /planned-meals"] = () => refuse(500, "Down");
+  await pick("Leftovers");
+  expect(sheet()).toHaveTextContent("The dishes could not load.");
+  world.routes = {};
+  await pick("Try again");
+  expect(dishes()[0]).toMatch(/^Old soup/);
 });

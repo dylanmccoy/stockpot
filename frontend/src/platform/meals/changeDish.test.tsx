@@ -5,6 +5,7 @@ import {
   choose,
   day,
   kitchen,
+  mealOf,
   open,
   pass,
   planOf,
@@ -122,6 +123,41 @@ test("half an Undo", async () => {
   await pass(4);
   expect(titles()).toEqual(["Soup × 2", "Pasta"]);
   expect(world.plans).toHaveLength(2);
+});
+
+test("another dish that was deleted meanwhile", async () => {
+  const { world, writes } = setUp();
+  await open();
+  world.recipes = world.recipes.filter(({ id }) => id !== "curry");
+  await swap();
+  expect(sheet()).toHaveTextContent("Curry is no longer there.");
+  // It still changes the soup, in its place.
+  await press("Tacos", sheet());
+  await press("Change dish", sheet());
+  expect(titles()).toEqual(["Tacos", "Pasta"]);
+  expect(writes().map(({ method }) => method)).toEqual([
+    ...["POST", "POST", "DELETE"],
+  ]);
+});
+
+test("a saved meal with an archived dish comes back", async () => {
+  const feast = { title: "Feast", recipe_id: null, meal_id: "feast" };
+  const { world } = kitchen({
+    plans: [planOf({ ...feast, slot: "lunch", archived: true })],
+    meals: [mealOf("Feast", [{ recipe_id: "bread" }])],
+  });
+  await open();
+  await choose(/^More for Feast/, "Remove");
+  expect(screen.queryByRole("dialog", { name: /^Remove Feast/ })).toBeNull();
+  expect(titles()).toEqual([]);
+  await press("Undo");
+  expect(titles()).toEqual(["Feast"]);
+  await choose(/^More for Feast/, "Change dish");
+  await press("Curry", sheet());
+  await press("Change dish", sheet());
+  await undo();
+  expect(titles()).toEqual(["Feast"]);
+  expect(world.plans).toMatchObject([{ meal_id: "feast", slot: "lunch" }]);
 });
 
 test("an archived dish has no Undo, because it cannot come back", async () => {

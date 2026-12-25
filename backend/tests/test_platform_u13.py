@@ -122,6 +122,7 @@ def test_adding_a_week_keeps_no_save_waiting(platform):
     adding.start()
     begun.wait()
     time.sleep(0.1)
+    assert adding.is_alive(), "The add was over before the other save"
     before = time.perf_counter()
     saved = sam.post("/api/recipes", json={"operation_id": "other", "document": {"title": "Toast"}})
     waited = time.perf_counter() - before

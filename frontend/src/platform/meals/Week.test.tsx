@@ -1,4 +1,4 @@
-import { screen, within } from "@testing-library/react";
+import { fireEvent, screen, within } from "@testing-library/react";
 import { expect, test } from "vitest";
 import { refuse } from "../fakeServer";
 import {
@@ -10,6 +10,7 @@ import {
   ideaOf,
   kitchen,
   lacksOf,
+  mealOf,
   missing,
   on,
   open,
@@ -339,4 +340,72 @@ test("midnight with an open sheet", async () => {
   // Its day and dish stay.
   expect(screen.getByLabelText("Day")).toHaveValue(on(24));
   expect(screen.getByRole("dialog")).toHaveTextContent("Curry");
+});
+
+test("nothing about food that was worked out for another amount", async () => {
+  const soup = planOf();
+  const { world } = kitchen({ plans: [soup], lacks: [lacksOf(soup)] });
+  await open();
+  expect(day("Today")).toHaveTextContent("You have everything");
+  world.routes["GET /shopping-offers"] = () => refuse(500, "Down");
+  await choose(/^More for Soup/, "Change day, meal or amount");
+  const sheet = screen.getByRole("dialog", { name: /^Change/ });
+  fireEvent.change(within(sheet).getByRole("textbox"), {
+    target: { value: "4" },
+  });
+  await press("Save", sheet);
+  expect(day("Today")).toHaveTextContent("Soup × 4");
+  expect(day("Today")).not.toHaveTextContent("You have everything");
+  world.routes = {};
+  await visibility("hidden");
+  await visibility("visible");
+  expect(day("Today")).toHaveTextContent("You have everything");
+});
+
+test("no answer for a day that is not on screen", async () => {
+  const { world, loseReply, loseRequest } = kitchen();
+  await open();
+  await press("Add to today");
+  const sheet = screen.getByRole("dialog", { name: /^Add/ });
+  await press("Curry", sheet);
+  fireEvent.change(within(sheet).getByLabelText("Day"), {
+    target: { value: "2027-02-10" },
+  });
+  loseReply(POST);
+  await press("Plan it", sheet);
+  expect(screen.queryByRole("dialog", { name: /^Add/ })).toBeNull();
+  const words = "Curry: not saved yet. It is sent again by itself.";
+  expect(screen.getAllByText(words)).not.toEqual([]);
+  await visibility("hidden");
+  await visibility("visible");
+  expect(world.plans).toHaveLength(1);
+
+  // Undo after Meals was left.
+  await press("Add to today");
+  await press("Curry", screen.getByRole("dialog", { name: /^Add/ }));
+  await press("Plan it", screen.getByRole("dialog", { name: /^Add/ }));
+  await follow("Saved meals");
+  loseRequest("DELETE");
+  await press("Undo", screen.getByRole("dialog", { name: /Curry today/ }));
+  expect(
+    screen.getAllByText(
+      "Undo for Curry: not saved yet. It is sent again by itself.",
+    ),
+  ).not.toEqual([]);
+});
+
+test("a dish of the week that could not load is read again", async () => {
+  const feast = { title: "Feast", recipe_id: null, meal_id: "feast" };
+  const { world } = kitchen({
+    plans: [planOf(feast)],
+    meals: [mealOf("Feast", [{}, {}])],
+    routes: { "GET /meals/feast": () => refuse(500, "Down") },
+  });
+  await open();
+  expect(day("Today")).not.toHaveTextContent("2 dishes");
+  expect(screen.getByText(/^Some dishes could not load/)).toBeVisible();
+  world.routes = {};
+  await press("Try again");
+  expect(day("Today")).toHaveTextContent("2 dishes");
+  expect(screen.queryByText(/^Some dishes could not load/)).toBeNull();
 });

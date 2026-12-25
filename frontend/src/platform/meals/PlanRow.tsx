@@ -1,5 +1,5 @@
 import { Link } from "react-router-dom";
-import { stateOf } from "../cooking/planned";
+import { saidOf, stateOf } from "../cooking/planned";
 import { pageOf } from "../cooking/cooks";
 import { DishDrawing } from "../dish/DishDrawing";
 import { Button, buttonLook } from "../parts/Button";
@@ -8,14 +8,12 @@ import { Problem } from "../parts/Section";
 import { useFocusLost } from "../useFocusLost";
 import { typedAmount } from "./amounts";
 import { daysFrom, WEEK, weekday } from "./days";
-import { changing, newJob, type Choice } from "./jobs";
-import { OFFLINE } from "./Ideas";
+import { changing, newChoice, newJob, OFFLINE, type Choice } from "./jobs";
 import { usePlans } from "./Plans";
-import { newChoice } from "./PlanSheet";
 import { planWords, titled, type Lacks, type Plan } from "./planWords";
 import { useCookPlan } from "./useCookPlan";
 import type { Dishes } from "./useWeek";
-import { aboutPlan, type WeekShopping } from "./weekShopping";
+import type { WeekShopping } from "./weekShopping";
 
 /** One plan of a day: what it is, what it lacks and what can be done with it. */
 export function PlanRow({
@@ -56,7 +54,7 @@ export function PlanRow({
   const isToCook = kind === "cook" && status === "planned";
   const goesOn = status === "cooking" && plan.cook_session_id;
   const cook = wordsOf(plan);
-  const list = shopping.stateOf(aboutPlan(plan));
+  const list = shopping.stateOf(saidOf(plan));
   const place = beside.indexOf(plan);
   const waits = jobs.some(
     ({ state, steps }) =>

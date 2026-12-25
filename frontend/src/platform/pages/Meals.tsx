@@ -4,6 +4,7 @@ import { dayOf, daysOn, isWeek, useMinute } from "../meals/days";
 import { Ideas } from "../meals/Ideas";
 import { headingOf, usePlans } from "../meals/Plans";
 import { PlanSheet } from "../meals/PlanSheet";
+import type { Plan } from "../meals/planWords";
 import { UnsavedMeals } from "../meals/UnsavedMeals";
 import { useIdeas } from "../meals/useIdeas";
 import { useDinnerTime, useDishes, useWeek } from "../meals/useWeek";
@@ -13,6 +14,10 @@ import { useDeviceTheme } from "../parts/useDeviceTheme";
 import { useShoppingList } from "../shopping/ShoppingList";
 import { useOffers } from "../shopping/useOffers";
 import { usePageTitle } from "./address";
+
+/** What of a plan decides what it lacks. */
+const readFor = ({ id, version, status, archived }: Plan) =>
+  [id, version, status, archived].join();
 
 /** What to cook tonight, and what is planned for the days after it. */
 export function Meals() {
@@ -41,23 +46,29 @@ export function Meals() {
     visit: "meals",
     changed: [
       today,
-      ...(soon ?? []).map(({ id, version, status, archived }) =>
-        [id, version, status, archived].join(),
-      ),
+      ...(soon ?? []).map(readFor),
       ...(items ?? []).map(({ id, food }) => id + food?.id),
       ...bought.map(({ id }) => id),
     ].join(" "),
     wait: !soon || (!items && !listProblem),
     room,
   });
-  const lacks = useMemo(
-    () =>
-      new Map(offers.data?.week.map((each) => [each.planned_meal_id, each])),
-    [offers.data],
-  );
+  const { data: offered, error: offersError, of } = offers;
+  // Only what was worked out for a plan as it is now, or it could promise food for another amount.
+  const lacks = useMemo(() => {
+    const read = new Set(of.split(" "));
+    const now = new Set(
+      soon?.filter((plan) => read.has(readFor(plan))).map(({ id }) => id),
+    );
+    return new Map(
+      (offersError ? [] : (offered?.week ?? []))
+        .filter(({ planned_meal_id }) => now.has(planned_meal_id))
+        .map((each) => [each.planned_meal_id, each]),
+    );
+  }, [offered, offersError, of, soon]);
   const { plans: buying, out } = toBuy(soon ?? [], lacks);
   const seen = shown?.filter(({ planned_on }) => planned_on >= today) ?? [];
-  const shopping = useWeekShopping(buying, dishes, toBuy(seen, lacks).plans);
+  const shopping = useWeekShopping(buying, toBuy(seen, lacks).plans);
   const everyPlan = useMemo(() => {
     const plans = [...(shown ?? []), ...(ahead ?? [])];
     return [...new Map(plans.map((plan) => [plan.id, plan])).values()];

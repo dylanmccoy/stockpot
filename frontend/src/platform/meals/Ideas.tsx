@@ -10,15 +10,15 @@ import { Problem } from "../parts/Section";
 import { Failed, Loading } from "../parts/States";
 import { useTurned } from "../useTurned";
 import { firstFree, nearDay } from "./days";
-import { adding, newJob, whenText, type Choice } from "./jobs";
+import { cookingFor, newChoice, newJob, OFFLINE, whenText } from "./jobs";
 import { usePlans } from "./Plans";
 import type { Plan } from "./planWords";
+import { firstAmount } from "./amounts";
 import { startBy } from "./startBy";
 import { useCookPlan } from "./useCookPlan";
 import type { Idea, useIdeas } from "./useIdeas";
 import { useTurning } from "./useTurning";
 
-export const OFFLINE = "You are offline, so this waits for a connection.";
 const NOT_YET = "Not saved yet";
 
 /** What to cook tonight: one idea at a time, with the others below it. */
@@ -276,35 +276,34 @@ function IdeaCard({
     ),
   ]);
   const day = plans && firstFree(today, taken);
+  const free = day ? "Save for " + nearDay(day, today) : "Save for a day";
   const movedOn = useTurned(day ?? "", !plans || !!plan || !!job);
   const save = () => {
     if (isTooSoon() || movedOn()) return;
-    const pick = {
-      ...{ recipe_id: id, meal_id: null, title },
-      servings: recipe.servings,
-    };
-    if (!day) {
-      const servings = recipe.servings ? String(recipe.servings) : "1";
-      const choice: Choice = {
-        ...{ id: crypto.randomUUID(), mode: "add", plan: null, pick },
-        ...{ day: today, slot: "dinner", kind: "recipe", amount: servings },
-      };
-      return setChoice(choice);
-    }
-    const slot = "dinner";
+    const { servings } = recipe;
+    if (!day)
+      return setChoice(
+        newChoice(today, {
+          pick: { recipe_id: id, meal_id: null, title, servings },
+          amount: firstAmount("recipe", servings),
+        }),
+      );
+    const when = whenText({ planned_on: day, slot: "dinner" }, today);
     ask(
       newJob({
         ...{ act: "save", day },
-        said: `Planned ${title} ${whenText({ planned_on: day, slot }, today)}`,
-        steps: [
-          adding(title, {
-            ...{ planned_on: day, slot, kind: "cook" },
-            ...{ recipe_id: id, scale: "1" },
-          }),
-        ],
+        said: `Planned ${title} ${when}`,
+        steps: [cookingFor(day, recipe)],
       }),
     );
   };
+  const busy = plan
+    ? "On " + nearDay(plan.planned_on, today)
+    : job
+      ? job.state === "unanswered"
+        ? NOT_YET
+        : "Saving…"
+      : !plans && !plansFailed && "Save for…";
   const off = offline
     ? {
         ...{ disabled: true, focusableWhenDisabled: true },
@@ -364,20 +363,12 @@ function IdeaCard({
             Cook
           </Button>
           <Button
-            busy={
-              plan
-                ? "On " + nearDay(plan.planned_on, today)
-                : job
-                  ? job.state === "unanswered"
-                    ? NOT_YET
-                    : "Saving…"
-                  : !plans && !plansFailed && "Save for…"
-            }
+            busy={busy}
+            aria-label={`${busy || free}: ${title}`}
             {...off}
             onClick={save}
           >
-            {day ? "Save for " + nearDay(day, today) : "Save for a day"}
-            <span className="sr-only">: {title}</span>
+            {free}
           </Button>
         </div>
         {offline && (

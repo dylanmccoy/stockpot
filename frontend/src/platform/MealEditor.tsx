@@ -606,10 +606,31 @@ export function MealEditor({
   if (fresh && !fresh.ready && !fresh.dishes.some((d) => d.included))
     problems.push("include at least one dish");
 
-  const leftOf = (recipeId: string) => {
-    const summary = unread.data?.recipes.find(({ id }) => id === recipeId);
-    return summary && leftOut(summary);
-  };
+  const summaryOf = (recipeId: string) =>
+    unread.data?.recipes.find(({ id }) => id === recipeId);
+  // A recipe that was unarchived, added or changed since that read. What nobody can read of it is
+  // not known, so it is read once more.
+  const unnamed =
+    fresh?.ready && draft && unread.data
+      ? draft.dishes
+          .filter(
+            (d) =>
+              d.included &&
+              summaryOf(d.recipe_id)?.revision_id !== d.revision_id,
+          )
+          .map((d) => d.recipe_id + "@" + d.revision_id)
+          .join(" ")
+      : "";
+  const [stillUnnamed, setStillUnnamed] = useState("");
+  const nameAgain = unread.again;
+  useEffect(() => {
+    if (!unnamed) return;
+    let active = true;
+    void nameAgain().then(() => active && setStillUnnamed(unnamed));
+    return () => {
+      active = false;
+    };
+  }, [unnamed, nameAgain]);
   /** Why this meal cannot go on the shopping list, or nothing. */
   const notForList = !draft
     ? ""
@@ -624,9 +645,11 @@ export function MealEditor({
               : "This meal is being checked."
             : !fresh.ready
               ? "This meal is not ready yet. The reasons are listed above."
-              : unread.data
-                ? ""
-                : CANNOT_NAME);
+              : unnamed && unnamed !== stillUnnamed
+                ? "This meal is being checked."
+                : unnamed || !unread.data
+                  ? CANNOT_NAME
+                  : "");
 
   // Someone else can delete a meal that has unsaved work here. Its draft must stay in reach.
   const unlisted = works.filter(
@@ -1146,7 +1169,7 @@ export function MealEditor({
                     .filter((dish) => dish.included)
                     .map((dish) => ({
                       title: title(dish),
-                      left: leftOf(dish.recipe_id),
+                      left: leftOut(summaryOf(dish.recipe_id)!),
                       sent: {
                         recipe_id: dish.recipe_id,
                         scale: scaleOf(draft.multiplier, dish.factor),
@@ -1157,7 +1180,14 @@ export function MealEditor({
                 }
               />
               {notForList === CANNOT_NAME && (
-                <Button look="link" onClick={() => void unread.again()}>
+                <Button
+                  look="link"
+                  onClick={() => {
+                    void unread.again();
+                    // Or the recipe is newer than what was checked.
+                    setReviewRound((n) => n + 1);
+                  }}
+                >
                   Try again
                 </Button>
               )}
