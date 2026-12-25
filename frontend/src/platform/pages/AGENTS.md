@@ -47,7 +47,7 @@ An old screen sits in [Old](Old.tsx). It keeps its look and stays light, and so 
 
 | Need | Where |
 | --- | --- |
-| The menu, the bar with [what is cooked](../cooking/CookBar.tsx), a lost connection, messages | [Frame.tsx](Frame.tsx), around every page. A fault in one page stays inside [PageFault](PageFault.tsx) |
+| The menu, the bar with [what is cooked](../cooking/CookBar.tsx), a lost connection, messages | [Frame.tsx](Frame.tsx), around every page. What comes and goes stands at the bottom, so that it moves nothing. A fault in one page stays inside [PageFault](PageFault.tsx) |
 | Something that outlives a page | [visit.tsx](visit.tsx) · gone once the person changes. Unsaved work goes in a [draft](../useRecoverableDraft.ts) instead |
 | Opening a page for something above all pages, such as Undo in a message | `useOpen()` from [address.ts](address.ts), as in [UndoCooks.tsx](../finish/UndoCooks.tsx) |
 | The open recipe | `useRecipe()` from [Recipe.tsx](Recipe.tsx), which reads it once for its pages |

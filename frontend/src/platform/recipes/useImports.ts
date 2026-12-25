@@ -145,8 +145,10 @@ export function useImports({
         const reply = await read<T>(path);
         return reply && { reply, problem: "" };
       } catch (e) {
-        if (e instanceof TypeError) updateVisit({ cutOff: true });
-        return { reply: null, problem: errorText(e) };
+        // “Connection interrupted” says so and asks again. A box above the cards would push them down.
+        const lost = e instanceof TypeError;
+        if (lost) updateVisit({ cutOff: true });
+        return { reply: null, problem: lost ? "" : errorText(e) };
       }
     }
     for (;;) {

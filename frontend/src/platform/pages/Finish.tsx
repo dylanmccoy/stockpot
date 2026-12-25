@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { dinnerName } from "../mealApi";
 import { pageOf } from "../cooking/cooks";
@@ -46,7 +46,8 @@ function withKey<T>(all: Record<string, T>, key: string, value?: T) {
 function FinishCook({ id }: { id: string }) {
   useDeviceTheme();
   usePageTitle("Finish");
-  const finish = useFinish(id);
+  const room = useRef<HTMLDivElement>(null);
+  const finish = useFinish(id, room);
   const { cooks } = useCooking();
   const { state, data, error, again } = finish.cook;
   if (state === "missing") return <NotFound />;
@@ -75,6 +76,7 @@ function FinishCook({ id }: { id: string }) {
   return (
     <main data-ui>
       <Band title={title} />
+      <div ref={room} />
       <div className="mx-auto grid max-w-list gap-5 px-4 py-5 md:gap-6 md:py-7">
         {!data && state === "loading" && <Loading words="Loading this cook…" />}
         {error && (

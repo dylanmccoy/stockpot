@@ -16,7 +16,11 @@ import { Card } from "../parts/Card";
 import { Problem } from "../parts/Section";
 import { Failed, Loading } from "../parts/States";
 import { Doubt } from "../recipe/line/Question";
-import type { Doubts, LineFoods } from "../recipe/line/useLineFood";
+import {
+  samePlace,
+  type Doubts,
+  type LineFoods,
+} from "../recipe/line/useLineFood";
 import { isFinal, usePanelRequest, whyRefused } from "../usePanelRequest";
 import type { Place } from "./openLines";
 
@@ -24,6 +28,8 @@ type Opened = {
   recipe: Recipe;
   /** What the line says, with a choice at the place that still has no food. */
   reading: Interpretation;
+  /** What to ask about the line before its food is saved, as the recipe page does. */
+  doubts: Doubts | null;
 };
 type Read = ReturnType<typeof usePanelRequest>["read"];
 
@@ -33,10 +39,14 @@ const GONE = "gone";
  * The newest revision of the recipe, with the reading of the line. It is `GONE` if the line is, or
  * has other words, or has its food by now. The list that led here can be older than the recipe.
  */
-async function openPlace(read: Read, { recipe: { id }, ...place }: Place) {
+async function openPlace(
+  read: Read,
+  place: Place,
+): Promise<Opened | typeof GONE | null> {
+  const address = "/recipes/" + encodeURIComponent(place.recipe.id);
   let recipe: Recipe | null;
   try {
-    recipe = await read<Recipe>("/recipes/" + encodeURIComponent(id));
+    recipe = await read<Recipe>(address);
   } catch (e) {
     if (e instanceof RequestError && e.status === 404) return GONE;
     throw e;
@@ -50,15 +60,30 @@ async function openPlace(read: Read, { recipe: { id }, ...place }: Place) {
     (await read<Interpretation>("/ingredients/interpret", { text: line.text }));
   if (!reading) return null;
   const choice = reading.requirements[place.requirement]?.choices[place.choice];
-  return reading.needs_review ||
+  if (
+    reading.needs_review ||
     (reading.source_text && reading.source_text !== line.text) ||
     choice?.food !== place.food ||
     choice.food_id
-    ? GONE
-    : { recipe, reading };
+  )
+    return GONE;
+  const said = await read<LineFoods>(
+    `${address}/line-food?ingredient_id=${encodeURIComponent(place.line.id)}`,
+  );
+  if (!said) return null;
+  // Someone saved the recipe between the two.
+  if (said.revision_id !== recipe.revision_id) return openPlace(read, place);
+  const { conflict, unsure, choices } = said;
+  const unread_amount =
+    choices.find((each) => samePlace(each, place))?.unread_amount ?? null;
+  const doubts =
+    conflict || unsure || unread_amount
+      ? { conflict, unsure, unread_amount }
+      : null;
+  return { recipe, reading, doubts };
 }
 
-/** The recipe with this substitute at the place, and nothing else changed. */
+/** The recipe with this food at the place, and nothing else changed. */
 function withPicked({ recipe, reading }: Opened, place: Place, picked: Picked) {
   const document = withFacts(recipe.document);
   const interpretation = reviewed(
@@ -109,8 +134,8 @@ export function LineChoice({
   const outdated = useRef(false);
   /** The food of a save that got no answer. The server may have it although nothing said so. */
   const [unsure, setUnsure] = useState("");
-  /** What the server asks before it saves this food. Pressing Save again says yes to it. */
-  const [doubts, setDoubts] = useState<Doubts | null>(null);
+  /** Whether the doubts about the line are on screen. Pressing Save again says yes to them. */
+  const [asked, setAsked] = useState(false);
   const { title, id } = place.recipe;
   const address = "/recipes/" + encodeURIComponent(id);
   const gone = data === GONE;
@@ -120,54 +145,39 @@ export function LineChoice({
     if (gone) changed.current();
   }, [gone]);
 
-  /** A substitute brings another amount, which only the whole recipe can hold. */
-  async function substitute(opened: Opened, chosen: Picked) {
-    const found = await read<LineFoods>(
-      `${address}/line-food?ingredient_id=${encodeURIComponent(place.line.id)}`,
-    );
-    if (!found) return null;
-    const unread = found.choices.find(
-      ({ requirement, choice }) =>
-        requirement === place.requirement && choice === place.choice,
-    )?.unread_amount;
-    if (unread)
-      throw new RequestError(
-        `“${unread}” is not an amount Stockpot can read, so nobody can say how much ${chosen.food.name} stands for it. Nothing was saved. Choose another food, or settle the amount in the recipe.`,
-        422,
+  const send = (opened: Opened, chosen: Picked) => {
+    const { unread_amount, unsure, conflict } = opened.doubts ?? {};
+    const { revision_id } = opened.recipe;
+    if (!unread_amount)
+      return write<Recipe>(
+        address,
+        "PUT",
+        {
+          base_revision: revision_id,
+          document: withPicked(opened, place, chosen),
+        },
+        () => changed.current(),
       );
-    return write<Recipe>(
-      address,
-      "PUT",
+    // Only this route leaves such an amount out.
+    return write<Reply<"RevisedRecipe">>(
+      address + "/line-food",
+      "POST",
       {
-        base_revision: opened.recipe.revision_id,
-        document: withPicked(opened, place, chosen),
-      },
+        base_revision: revision_id,
+        ingredient_id: place.line.id,
+        requirement: place.requirement,
+        choice: place.choice,
+        food_id: chosen.food.id,
+        reviewed_line: !!unsure || !!conflict,
+        reviewed_amount: true,
+      } satisfies Omit<Body<"SaveFood">, "operation_id">,
       () => changed.current(),
     );
-  }
+  };
 
-  const send = (opened: Opened, chosen: Picked, looked: Doubts | null) =>
-    chosen.factor
-      ? substitute(opened, chosen)
-      : write<Reply<"RevisedRecipe">>(
-          address + "/line-food",
-          "POST",
-          {
-            base_revision: opened.recipe.revision_id,
-            ingredient_id: place.line.id,
-            requirement: place.requirement,
-            choice: place.choice,
-            food_id: chosen.food.id,
-            // Only what was on screen is answered.
-            reviewed_line: !!looked && (looked.unsure || !!looked.conflict),
-            reviewed_amount: !!looked?.unread_amount,
-          } satisfies Omit<Body<"SaveFood">, "operation_id">,
-          () => changed.current(),
-        );
-
-  const save = (chosen: Picked, asked: Doubts | null) =>
+  /** `looked` says that the cook saw what is asked about the line, and saves anyway. */
+  const save = (chosen: Picked, looked = false) =>
     run(async () => {
-      let looked = asked;
       let opened = data;
       if (outdated.current) {
         // Their change stays: the food goes into what they saved.
@@ -175,13 +185,19 @@ export function LineChoice({
         if (!opened) return;
         set(opened);
         outdated.current = false;
-        // The questions were about the recipe as it was.
-        looked = null;
-        setDoubts(null);
+        // The yes was about the recipe as it was.
+        looked = false;
+        setAsked(false);
       }
       if (!opened || opened === GONE) return;
+      const unread = opened.doubts?.unread_amount;
+      if (unread && chosen.factor)
+        throw new Error(
+          `“${unread}” is not an amount Stockpot can read, so nobody can say how much ${chosen.food.name} stands for it. Nothing was saved. Choose another food, or settle the amount in the recipe.`,
+        );
+      if (opened.doubts && !looked) return setAsked(true);
       try {
-        if (await send(opened, chosen, looked)) onSaved(chosen.food.name);
+        if (await send(opened, chosen)) onSaved(chosen.food.name);
       } catch (e) {
         if (!isFinal(e)) {
           setUnsure(chosen.food.name);
@@ -189,12 +205,7 @@ export function LineChoice({
             `No answer came, so ${chosen.food.name} may be saved already. Save it again to be sure.`,
           );
         }
-        const why = whyRefused(e);
-        if (why?.code === "review_required") {
-          const { conflict = null, unsure = false, unread_amount = null } = why;
-          return setDoubts({ conflict, unsure, unread_amount });
-        }
-        if (why?.code !== "recipe_changed") throw e;
+        if (whyRefused(e)?.code !== "recipe_changed") throw e;
         outdated.current = true;
         if (unsure)
           throw new Error(
@@ -206,6 +217,7 @@ export function LineChoice({
       }
     });
 
+  const doubts = data && data !== GONE ? data.doubts : null;
   const choice =
     data && data !== GONE
       ? data.reading.requirements[place.requirement].choices[place.choice]
@@ -244,7 +256,7 @@ export function LineChoice({
           <p>
             <b className="font-bold">{picked.food.name}</b> for “{place.food}”
           </p>
-          {doubts && (
+          {asked && doubts && (
             <div role="status" className="grid gap-3">
               <p>{picked.food.name} is not saved yet.</p>
               <Doubt {...doubts} />
@@ -257,7 +269,7 @@ export function LineChoice({
               autoFocus
               look="main"
               busy={busy && "Saving…"}
-              onClick={() => void save(picked, doubts)}
+              onClick={() => void save(picked, asked)}
             >
               Save {picked.food.name}
             </Button>
@@ -265,7 +277,7 @@ export function LineChoice({
               <Button
                 onClick={() => {
                   setPicked(null);
-                  setDoubts(null);
+                  setAsked(false);
                 }}
               >
                 Choose another food
@@ -281,7 +293,7 @@ export function LineChoice({
           amount={requestedOf(choice).amount}
           onSelect={(chosen) => {
             setPicked(chosen);
-            void save(chosen, null);
+            void save(chosen);
           }}
         />
       )}
