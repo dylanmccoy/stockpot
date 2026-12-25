@@ -1,8 +1,8 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { BundlePanel } from "./BundlePanel";
-import { lost, refuse, renderPanel, sent, serve } from "./fakeServer";
+import { lost, refuse, sent, serve } from "./fakeServer";
+import { NO_RUNS, renderEvaluations } from "./renderEvaluations";
 
 const PREVIEW = "POST /evaluation-bundles/preview";
 const EXPORT = "POST /evaluation-bundles/export";
@@ -126,14 +126,15 @@ function deferred<T>() {
 
 async function open(routes: Record<string, unknown> = {}) {
   const calls = serve({
+    ...NO_RUNS,
     [CHOICES]: choices(),
     [PREVIEW]: echo,
     [EXPORT]: file,
     ...routes,
   });
   const user = userEvent.setup();
-  const view = renderPanel(<BundlePanel />);
-  await user.click(screen.getByRole("button", { name: "Export cases" }));
+  const view = renderEvaluations();
+  await user.click(await screen.findByRole("button", { name: "Export cases" }));
   await screen.findByRole("checkbox", { name: /^one/ });
   return { calls, user, ...view };
 }
@@ -482,13 +483,14 @@ test.each([
 test("a failed list can be read again, and a 401 signs out", async () => {
   let reads = 0;
   serve({
+    ...NO_RUNS,
     [CHOICES]: () =>
       [() => refuse(503, "Not now."), () => choices()][reads++](),
     [PREVIEW]: refuse(401),
   });
   const user = userEvent.setup();
-  const { signOut } = renderPanel(<BundlePanel />);
-  await user.click(button("Export cases"));
+  const { signOut } = renderEvaluations();
+  await user.click(await screen.findByRole("button", { name: "Export cases" }));
   expect(await screen.findByRole("alert")).toHaveTextContent("Not now.");
   await user.click(button("Retry loading cases"));
   await user.click(await screen.findByRole("checkbox", { name: /^one/ }));

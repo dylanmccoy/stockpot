@@ -4,84 +4,26 @@ import {
   useRef,
   useState,
   type ReactNode,
+  type Ref,
 } from "react";
-import { RequestError } from "./api";
+import { RequestError, type Reply } from "./api";
+import { Button } from "./parts/Button";
+import { Checkbox } from "./parts/Checkbox";
+import { Select } from "./parts/Field";
+import { Problem, Section } from "./parts/Section";
+import { Failed, Loading } from "./parts/States";
+import { Exact } from "./QueuedRun";
 import { REMOVED } from "./redactionText";
 import { errorText, isFinal, usePanelRequest } from "./usePanelRequest";
-import "./BundlePanel.css";
 
 const FILE_NAME = "stockpot-evaluation-bundle-v1.json";
 
-type Case = {
-  case_id: string;
-  title: string | null;
-  split: string;
-  source_family: string;
-  license: string | null;
-  available: boolean;
-  reason: string | null;
-};
-type Manifest = {
-  manifest_id: string;
-  dataset_version: string;
-  sealed_count: number;
-  cases: Case[];
-  cases_truncated: boolean;
-};
-type Source = {
-  import_id: string;
-  title: string | null;
-  state: string;
-  captured_at: string;
-};
-type Choices = {
-  manifests: Manifest[];
-  imports: Source[];
-  imports_truncated: boolean;
-  case_limit: number;
-  import_limit: number;
-};
-export type Line = { text: string; group: string | null };
-export type Entry = {
-  case_id: string;
-  split: string;
-  source_family: string;
-  input: {
-    media_type: string;
-    origin: string | null;
-    text: string;
-    sha256: string;
-  };
-  expected: { title: string; ingredients: Line[]; steps: Line[] };
-  verification: {
-    review_level: string;
-    correction_origin: string | null;
-    verified_by: string;
-    verified_at: string;
-    reason: string;
-  };
-  provenance: string | null;
-  license: string | null;
-  versions: { dataset: string; scorer: string; redaction: string };
-  digest: string;
-};
-export type Attachment = { media_type: string; text: string; sha256: string };
-type Kind = "case" | "import";
-export type Removal = {
-  kind: Kind;
-  id: string;
-  path: string;
-  categories: string[];
-  count: number;
-};
-type Preview = {
-  bundle: { entries: Entry[]; attachments: Attachment[] } | null;
-  attachment_import_ids: string[];
-  byte_size: number;
-  preview_digest: string | null;
-  removals: Removal[];
-  exclusions: Array<{ kind: Kind; id: string; message: string }>;
-};
+type Choices = Reply<"BundleChoices">;
+type Source = Reply<"BundleSource">;
+type Preview = Reply<"BundlePreview">;
+type Removal = Reply<"TextRemoval">;
+type Kind = Removal["kind"];
+export type Line = Reply<"ReviewedLine">;
 /** The IDs of cases, and of the imports whose saved source is attached. */
 type Picked = { cases: string[]; imports: string[] };
 type Selection = Picked & { manifest: string };
@@ -92,9 +34,9 @@ const stateWords: Record<string, string> = {
   approved: "approved",
   rejected: "rejected",
 };
-const noLicense = "No license recorded";
+export const noLicense = "No license recorded";
 
-const toggled = (ids: string[], id: string) =>
+export const toggled = (ids: string[], id: string) =>
   ids.includes(id) ? ids.filter((other) => other !== id) : [...ids, id];
 
 /** "expected.steps[0].text" reads as "Step 1". */
@@ -120,14 +62,85 @@ function place(path: string) {
   );
 }
 
-export function Removals({ items }: { items: Removal[] }) {
+/**
+ * A button that says why it is off, and what it did. While it is off it keeps the focus, which a
+ * request that starts or is refused would otherwise drop.
+ */
+export function Action({
+  blocked,
+  said = "",
+  quiet,
+  about,
+  children,
+  ...button
+}: {
+  /** Why it is off, or an empty text. */
+  blocked: string;
+  said?: string;
+  /** The reason changes with each key, so a screen reader reads it only at the button. */
+  quiet?: boolean;
+  /** The ID of its words. Two on one page need two. */
+  about: string;
+  children: ReactNode;
+  look?: "main" | "plain";
+  type?: "submit";
+  ref?: Ref<HTMLButtonElement>;
+  onClick?: () => void;
+}) {
   return (
+    <div className="grid max-w-full justify-items-start gap-1">
+      <Button
+        {...button}
+        disabled={blocked !== ""}
+        focusableWhenDisabled
+        aria-describedby={about}
+      >
+        {children}
+      </Button>
+      <p id={about} role={quiet ? undefined : "status"}>
+        {blocked || said}
+      </p>
+    </div>
+  );
+}
+
+/** A choice from a list, with what to know about it. `children` stands below. */
+export const Choice = ({ children }: { children: ReactNode }) => (
+  <div className="grid w-full justify-items-start gap-1 border-t border-line pt-2">
+    {children}
+  </div>
+);
+/** Text below a checkbox starts where its words start. */
+export const BELOW = "pl-10";
+
+export const LeftOut = ({
+  items,
+}: {
+  items: Array<{ id: string; words: string }>;
+}) =>
+  items.length > 0 && (
     <>
+      <h3 className="text-lg font-bold">Left out</h3>
+      <ul className="grid gap-1">
+        {items.map(({ id, words }) => (
+          <li key={id}>{words}</li>
+        ))}
+      </ul>
+    </>
+  );
+
+export function Removals({
+  items,
+}: {
+  items: Array<Pick<Removal, "path" | "categories" | "count">>;
+}) {
+  return (
+    <div>
       <p>
         {items.length ? "Removed:" : "Nothing matched the removal patterns."}
       </p>
       {items.length > 0 && (
-        <ul>
+        <ul className="list-disc pl-6">
           {items.map((item) => (
             <li key={item.path}>
               {place(item.path)}:{" "}
@@ -138,44 +151,81 @@ export function Removals({ items }: { items: Removal[] }) {
         </ul>
       )}
       <p>Names and private notes are not detected.</p>
-    </>
+    </div>
   );
 }
 
+/** The heading of one part of a case. */
+export const Subhead = ({ children }: { children: ReactNode }) => (
+  <h4 className="font-bold">{children}</h4>
+);
+
+// Every space and line break counts below, because a file holds exactly this text.
+
 export function Lines({ title, lines }: { title: string; lines: Line[] }) {
   return (
-    <>
-      <h6>{title}</h6>
+    <div className="grid gap-1">
+      <Subhead>{title}</Subhead>
       {lines.length === 0 ? (
         <p>None</p>
       ) : (
-        <ol>
+        <ol className="list-decimal pl-8">
           {lines.map((line, index) => (
-            <li key={index}>
+            <li key={index} className="whitespace-pre-wrap">
               {line.text}
               {line.group !== null && <> (group: {line.group})</>}
             </li>
           ))}
         </ol>
       )}
-    </>
+    </div>
+  );
+}
+
+export function Titled({ name, title }: { name: string; title: string }) {
+  return (
+    <div className="grid gap-1">
+      <Subhead>{name}</Subhead>
+      <p className="whitespace-pre-wrap">{title}</p>
+    </div>
   );
 }
 
 export function Facts({ rows }: { rows: Array<[string, string]> }) {
   return (
-    <dl>
+    <dl className="grid gap-x-6 gap-y-2 md:grid-cols-2">
       {rows.map(([name, value]) => (
         <div key={name}>
-          <dt>{name}</dt>
-          <dd>{value}</dd>
+          <dt className="font-semibold">{name}</dt>
+          <dd className="whitespace-pre-wrap">{value}</dd>
         </div>
       ))}
     </dl>
   );
 }
 
-function Reviewed({
+/** One case, example or source of a file, with all that the file holds about it. */
+export function Item({
+  label,
+  title,
+  children,
+}: {
+  label: string;
+  title: string;
+  children: ReactNode;
+}) {
+  return (
+    <article
+      aria-label={label}
+      className="grid w-full gap-3 border-t border-line pt-4"
+    >
+      <h3 className="text-lg leading-snug font-bold">{title}</h3>
+      {children}
+    </article>
+  );
+}
+
+const Reviewed = ({
   name,
   checked,
   onChange,
@@ -183,14 +233,11 @@ function Reviewed({
   name: string;
   checked: boolean;
   onChange: () => void;
-}) {
-  return (
-    <label>
-      <input type="checkbox" checked={checked} onChange={onChange} />I reviewed{" "}
-      {name}
-    </label>
-  );
-}
+}) => (
+  <Checkbox checked={checked} onChange={onChange}>
+    I reviewed {name}
+  </Checkbox>
+);
 
 /** Everything the file holds about one case. `children` shows its answers. */
 export function EntryView({
@@ -201,7 +248,7 @@ export function EntryView({
   onReview,
   children,
 }: {
-  entry: Omit<Entry, "expected">;
+  entry: Omit<Reply<"BundleEntry">, "expected">;
   /** What to call the case on screen, if its ID says little. */
   name?: string;
   removals: Removal[];
@@ -211,8 +258,7 @@ export function EntryView({
 }) {
   const { input, verification, versions } = entry;
   return (
-    <article aria-label={"Case " + name}>
-      <h5>{name}</h5>
+    <Item label={"Case " + name} title={name}>
       <Removals items={removals} />
       <Facts
         rows={[
@@ -235,18 +281,11 @@ export function EntryView({
           ["Entry digest", entry.digest],
         ]}
       />
-      <h6>Input</h6>
-      <pre
-        className="exact-text"
-        tabIndex={0}
-        role="region"
-        aria-label={"Input of " + name}
-      >
-        {input.text}
-      </pre>
+      <Subhead>Input</Subhead>
+      <Exact label={"Input of " + name}>{input.text}</Exact>
       {children}
       <Reviewed name={name} checked={reviewed} onChange={onReview} />
-    </article>
+    </Item>
   );
 }
 
@@ -257,15 +296,14 @@ function SourceView({
   reviewed,
   onReview,
 }: {
-  source: Attachment;
+  source: Reply<"BundleAttachment">;
   name: string;
   removals: Removal[];
   reviewed: boolean;
   onReview: () => void;
 }) {
   return (
-    <article aria-label={"Source " + name}>
-      <h5>Source {name}</h5>
+    <Item label={"Source " + name} title={"Source " + name}>
       <p>This name is shown here only. The file holds the text below.</p>
       <Removals items={removals} />
       <Facts
@@ -274,20 +312,13 @@ function SourceView({
           ["Text hash", source.sha256],
         ]}
       />
-      <pre
-        className="exact-text"
-        tabIndex={0}
-        role="region"
-        aria-label={"Text of the source " + name}
-      >
-        {source.text}
-      </pre>
+      <Exact label={"Text of the source " + name}>{source.text}</Exact>
       <Reviewed
         name={"the source " + name}
         checked={reviewed}
         onChange={onReview}
       />
-    </article>
+    </Item>
   );
 }
 
@@ -317,7 +348,8 @@ export function save(file: Blob, name: string) {
   URL.revokeObjectURL(url);
 }
 
-function BundleForm({ onClose }: { onClose: () => void }) {
+/** Choose cases and saved sources, read the file, download it. Nothing is kept once this is left. */
+export function BundlePanel() {
   const { read, download, error, setError } = usePanelRequest();
   const [choices, setChoices] = useState<Choices | null>(null);
   const [picked, setPicked] = useState<Selection>({ manifest: "", ...nothing });
@@ -332,7 +364,6 @@ function BundleForm({ onClose }: { onClose: () => void }) {
   // What the last render showed, for a list that arrives later.
   const shown = useRef({ choices, picked });
   shown.current = { choices, picked };
-  const heading = useRef<HTMLHeadingElement>(null);
   const previewHeading = useRef<HTMLHeadingElement>(null);
   const previewButton = useRef<HTMLButtonElement>(null);
 
@@ -394,7 +425,6 @@ function BundleForm({ onClose }: { onClose: () => void }) {
   );
 
   useEffect(() => {
-    heading.current?.focus();
     void load();
   }, [load]);
 
@@ -514,79 +544,74 @@ function BundleForm({ onClose }: { onClose: () => void }) {
   const removalsOf = (kind: Kind, id: string) =>
     preview?.removals.filter((r) => r.kind === kind && r.id === id) ?? [];
 
+  // A refusal takes the preview away, so it shows at the button that makes another.
+  const problem = error && <Problem>{error}</Problem>;
+
   return (
-    <section aria-label="Evaluation bundle" className="export-review">
-      <h3 ref={heading} tabIndex={-1}>
-        Export cases
-      </h3>
-      <button type="button" onClick={onClose}>
-        Close export
-      </button>
-      <p>
+    <div className="grid gap-4 wrap-anywhere">
+      <p className="max-w-text">
         Choose verified cases, read exactly what the file will hold, then
         download it.
       </p>
-      {error && <p role="alert">{error}</p>}
-      {dropped && <p role="status">{dropped}</p>}
       {!choices ? (
         error ? (
-          <button
-            type="button"
-            onClick={() => {
-              setError("");
-              void load();
-            }}
-          >
-            Retry loading cases
-          </button>
+          <Failed title={error}>
+            <Button
+              onClick={() => {
+                setError("");
+                void load();
+              }}
+            >
+              Retry loading cases
+            </Button>
+          </Failed>
         ) : (
-          <p>Loading cases…</p>
+          <Loading words="Loading cases…" />
         )
       ) : (
-        <>
-          <label>
-            Dataset to export from
-            <select
-              value={picked.manifest}
-              onChange={(e) =>
-                pick({ ...picked, manifest: e.target.value, cases: [] })
-              }
-            >
-              {choices.manifests.map((m) => (
-                <option key={m.manifest_id}>{m.manifest_id}</option>
-              ))}
-            </select>
-          </label>
-          <fieldset>
-            <legend>Cases</legend>
+        <Section title="What to export">
+          <Select
+            label="Dataset to export from"
+            className="w-full max-w-text"
+            value={picked.manifest}
+            onChange={(e) =>
+              pick({ ...picked, manifest: e.target.value, cases: [] })
+            }
+          >
+            {choices.manifests.map((m) => (
+              <option key={m.manifest_id}>{m.manifest_id}</option>
+            ))}
+          </Select>
+          <fieldset className="grid w-full gap-2">
+            <legend className="mb-2 text-lg font-bold">Cases</legend>
             {manifest?.cases.map((item, index) => (
-              <div key={item.case_id} className="bundle-choice">
-                <label>
-                  <input
-                    type="checkbox"
-                    checked={picked.cases.includes(item.case_id)}
-                    disabled={
-                      !item.available && !picked.cases.includes(item.case_id)
-                    }
-                    aria-describedby={"bundle-case-" + index}
-                    onChange={() =>
-                      pick({
-                        ...picked,
-                        cases: toggled(picked.cases, item.case_id),
-                      })
-                    }
-                  />
+              <Choice key={item.case_id}>
+                <Checkbox
+                  checked={picked.cases.includes(item.case_id)}
+                  disabled={
+                    !item.available && !picked.cases.includes(item.case_id)
+                  }
+                  aria-describedby={"bundle-case-" + index}
+                  onChange={() =>
+                    pick({
+                      ...picked,
+                      cases: toggled(picked.cases, item.case_id),
+                    })
+                  }
+                >
                   {item.case_id}
                   {item.title && ` · ${item.title}`}
-                </label>
-                <p id={"bundle-case-" + index}>
+                </Checkbox>
+                <p id={"bundle-case-" + index} className={BELOW}>
                   {!item.available && (
-                    <strong>Not available. {item.reason} </strong>
+                    <strong className="font-bold">
+                      Not available. {item.reason}{" "}
+                    </strong>
                   )}
                   {item.split} · {item.source_family} ·{" "}
                   {item.license ?? noLicense}
                 </p>
-              </div>
+              </Choice>
             ))}
             {manifest?.cases_truncated && (
               <p>Showing the first {manifest.cases.length} cases.</p>
@@ -597,69 +622,58 @@ function BundleForm({ onClose }: { onClose: () => void }) {
               </p>
             )}
           </fieldset>
-          <fieldset>
-            <legend>Saved sources to attach (optional)</legend>
-            <p>
+          <fieldset className="grid w-full gap-2">
+            <legend className="mb-2 text-lg font-bold">
+              Saved sources to attach (optional)
+            </legend>
+            <p className="max-w-text">
               A source is the page or text an import was made from. It can hold
               private wording, so each one needs its own review.
             </p>
             {choices.imports.length === 0 && <p>No saved sources.</p>}
             {choices.imports.map((item) => (
-              <div key={item.import_id} className="bundle-choice">
-                <label>
-                  <input
-                    type="checkbox"
-                    checked={picked.imports.includes(item.import_id)}
-                    onChange={() =>
-                      pick({
-                        ...picked,
-                        imports: toggled(picked.imports, item.import_id),
-                      })
-                    }
-                  />
+              <Choice key={item.import_id}>
+                <Checkbox
+                  checked={picked.imports.includes(item.import_id)}
+                  onChange={() =>
+                    pick({
+                      ...picked,
+                      imports: toggled(picked.imports, item.import_id),
+                    })
+                  }
+                >
                   Attach {names.get(item.import_id)}
-                </label>
-                <p>Import {stateWords[item.state] ?? item.state}</p>
-              </div>
+                </Checkbox>
+                <p className={BELOW}>
+                  Import {stateWords[item.state] ?? item.state}
+                </p>
+              </Choice>
             ))}
             {choices.imports_truncated && (
               <p>Only the latest sources are listed.</p>
             )}
           </fieldset>
-          {/* Not `disabled`, which would drop the focus when a request starts or is refused. */}
-          <button
-            type="button"
+          {!preview && problem}
+          {dropped && <p role="status">{dropped}</p>}
+          <Action
             ref={previewButton}
-            aria-disabled={previewBlocked !== ""}
-            aria-describedby="bundle-preview-blocked"
-            onClick={() => {
-              if (!previewBlocked) void showPreview();
-            }}
+            look="main"
+            about="bundle-preview-blocked"
+            blocked={previewBlocked}
+            onClick={() => void showPreview()}
           >
             Preview bundle
-          </button>
-          <p id="bundle-preview-blocked" role="status">
-            {previewBlocked}
-          </p>
-        </>
+          </Action>
+        </Section>
       )}
       {preview && (
-        <section aria-label="Bundle preview">
-          <h4 ref={previewHeading} tabIndex={-1}>
-            Bundle preview
-          </h4>
-          {preview.exclusions.length > 0 && (
-            <>
-              <h5>Left out</h5>
-              <ul>
-                {preview.exclusions.map((item) => (
-                  <li key={item.kind + item.id}>
-                    {nameOf(item.kind, item.id)}: {item.message}
-                  </li>
-                ))}
-              </ul>
-            </>
-          )}
+        <Section title="Bundle preview" headingRef={previewHeading}>
+          <LeftOut
+            items={preview.exclusions.map((item) => ({
+              id: item.kind + item.id,
+              words: `${nameOf(item.kind, item.id)}: ${item.message}`,
+            }))}
+          />
           {preview.bundle === null ? (
             <p>No case is left, so there is nothing to download.</p>
           ) : (
@@ -679,8 +693,7 @@ function BundleForm({ onClose }: { onClose: () => void }) {
                   reviewed={reviewed.cases.includes(entry.case_id)}
                   onReview={() => review("cases", entry.case_id)}
                 >
-                  <h6>Expected title</h6>
-                  <p>{entry.expected.title}</p>
+                  <Titled name="Expected title" title={entry.expected.title} />
                   <Lines
                     title="Expected ingredients"
                     lines={entry.expected.ingredients}
@@ -704,51 +717,28 @@ function BundleForm({ onClose }: { onClose: () => void }) {
               <p>
                 The file is saved to this device. Stockpot sends it nowhere.
               </p>
-              <button
-                type="button"
-                aria-disabled={downloadBlocked !== ""}
-                aria-describedby="bundle-download-blocked"
-                onClick={() => {
-                  if (!downloadBlocked)
-                    void exportFile(preview.preview_digest!);
-                }}
+              {problem}
+              <Action
+                look="main"
+                about="bundle-download-blocked"
+                blocked={downloadBlocked}
+                said={status}
+                onClick={() => void exportFile(preview.preview_digest!)}
               >
                 Download bundle
-              </button>
-              <p id="bundle-download-blocked" role="status">
-                {downloadBlocked || status}
-              </p>
+              </Action>
             </>
           )}
-          <button
-            type="button"
+          <Button
             onClick={() => {
               forget();
               previewButton.current?.focus();
             }}
           >
             Cancel preview
-          </button>
-        </section>
+          </Button>
+        </Section>
       )}
-    </section>
-  );
-}
-
-/** Closed, this is one button. Closing drops the selection and any download on its way. */
-export function BundlePanel() {
-  const [open, setOpen] = useState(false);
-  const opener = useRef<HTMLButtonElement>(null);
-  const wasOpen = useRef(false);
-  useEffect(() => {
-    if (!open && wasOpen.current) opener.current?.focus();
-    wasOpen.current = open;
-  }, [open]);
-  return open ? (
-    <BundleForm onClose={() => setOpen(false)} />
-  ) : (
-    <button type="button" ref={opener} onClick={() => setOpen(true)}>
-      Export cases
-    </button>
+    </div>
   );
 }

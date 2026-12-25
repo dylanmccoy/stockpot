@@ -82,7 +82,6 @@ it("finds a class from another component's stylesheet", () => {
 // From before this check. Remove a line once its class moves to platform.css. Add one only for
 // a print or kitchen rule about another component's part, which has to stay in its sheet.
 const KNOWN = [
-  "ChallengeAnswer challenge-row",
   "CookingPart cook-flag",
   "CookingPart cook-lines",
   "EngineeringTable engineering-table-section",
@@ -206,7 +205,6 @@ it("refuses a color outside the theme", () => {
 // The old screens' colors, one line per file in the order of the alphabet. A file's own ticket
 // removes its line. If you change an old sheet, correct its number. Add no line.
 const OLD_COLORS = [
-  "ChallengePanel.css 1",
   "ConversionTransfer.css 1",
   "CookSession.css 2",
   "CookTimers.css 3",
@@ -226,8 +224,7 @@ const OLD_COLORS = [
   "StoredPicture.css 4",
   "TaskActions.css 1",
   "Timeline.css 1",
-  "TrainingExport.css 1",
-  "platform.css 15",
+  "platform.css 14",
 ];
 
 it("the list of old files is exact and sorted", () => {
@@ -239,7 +236,12 @@ it("the list of old files is exact and sorted", () => {
 /** Panels that are made of the parts, outside their folders and beside those that are not yet. */
 const NEW_PANELS = [
   "AccountPanel",
+  "BundleImport",
+  "BundlePanel",
   "Catalog",
+  "ChallengeAnswer",
+  "ChallengeExport",
+  "ChallengePanel",
   "ChoicePicker",
   "DinnerTime",
   "EvaluationPanel",
@@ -251,6 +253,7 @@ const NEW_PANELS = [
   "QueuedRun",
   "RecipeLibrary",
   "SignIn",
+  "TrainingExport",
   "foodMergeEffects",
 ];
 // U09A redraws `RecipeDiagram`, which has the classes of the old diagram until then.

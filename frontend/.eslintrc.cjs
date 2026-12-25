@@ -137,6 +137,12 @@ module.exports = {
             message:
               "Wait for what the page shows. If time itself is under test, disable this line and say so.",
           },
+          {
+            selector:
+              "CallExpression[callee.name='expect'] > AwaitExpression > CallExpression[callee.property.name=/^(textContent|innerText|inputValue|getAttribute|allTextContents|allInnerTexts|count|is(Visible|Hidden|Enabled|Disabled|Checked|Editable))$/]",
+            message:
+              "This reads the page once, maybe before it is ready. Use a check that waits, such as expect(locator).toHaveText() or expect.poll().",
+          },
         ],
       },
     },

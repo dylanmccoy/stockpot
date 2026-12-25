@@ -124,9 +124,22 @@ export const CaseRow = ({
   </li>
 );
 
-/** A prompt or an answer, exactly as it was. Many are one long line. */
-const Exact = ({ children }: { children: string }) => (
-  <pre className="rounded-md border border-line bg-soft p-3 font-sans text-sm wrap-anywhere whitespace-pre-wrap">
+/** A text exactly as it was, such as a prompt or a page. Many are one long line. */
+export const Exact = ({
+  label,
+  children,
+}: {
+  /** For a text that can be a whole page: its name. It then scrolls in its own box, also by keyboard. */
+  label?: string;
+  children: string;
+}) => (
+  <pre
+    {...(label && { role: "region", tabIndex: 0, "aria-label": label })}
+    className={
+      "rounded-md border border-line bg-soft p-3 font-sans text-sm wrap-anywhere whitespace-pre-wrap " +
+      (label ? "max-h-80 overflow-auto" : "")
+    }
+  >
     {children}
   </pre>
 );

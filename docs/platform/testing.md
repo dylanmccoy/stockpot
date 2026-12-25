@@ -96,12 +96,16 @@ def test_reopen_link(platform):
   The page comes from `platform_app.import_routes.fetch_public`, which tests replace.
 - Import `queue` and `clock` for worker tests. Use `Provider(queue.url)` and
   `clock.advance(seconds)` as in [P20](../../backend/tests/test_platform_p20.py).
-  The loopback queue closes at teardown.
+  The loopback queue closes at teardown. Routes queue work with the same `clock`, so never set it from
+  `time.time()`. A module that starts to queue work joins `QUEUEING` in the fixtures.
 
 In browser tests press Enter with `pressEnter(control)` from
 [./keyboard](../../frontend/platform-e2e/keyboard.ts), never `control.press("Enter")`.
 A key press does not wait for a disabled button, so it is lost and the test fails later.
 ESLint refuses it, and `waitForTimeout`. If a wait is itself under test, disable that line with the reason.
+
+It also refuses `expect(await locator.textContent())` and the like, which read the page once, maybe too early.
+Use a check that waits, such as `expect(locator).toHaveText()`, or `expect.poll()` for an exact text.
 
 After opening a recipe, call `recipeLoaded(page)` from [./loaded](../../frontend/platform-e2e/loaded.ts)
 before the first tap or click. The buttons come when the first replies are in, and a slower reply
@@ -278,6 +282,8 @@ and serves its own unminified development bundle, which polls every 50 ms.
 A successful browser run alone cannot verify the production build.
 
 A test marked `alone` checks a time limit. If it fails beside others, run `uv run pytest -m alone`, as CI does.
+Mark every test that holds a time under 10 s, or better, check what was done instead of how long it took.
+[test_platform_timing.py](../../backend/tests/test_platform_timing.py) refuses the others, and a test clock set from the real time.
 
 Mark a test `long` if it takes over 15 s in CI. Long tests then start first, and none holds up a job that is otherwise done.
 Each backend job lists its slowest tests.
