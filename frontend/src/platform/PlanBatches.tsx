@@ -77,11 +77,15 @@ type Amount = {
 };
 type BatchInput = {
   requirement_id: string;
+  /** The line as the recipe has it. */
+  original: string;
   food: string;
   included: boolean;
   optional: boolean;
   display: string | null;
   estimated: boolean | null;
+  amount?: object | null;
+  scale_factor?: string | null;
   selection: PlanSelection;
   /** Whether "normal" gives the line the recipe's own scaling, not simply the batch scale. */
   recipe_scaling: boolean;

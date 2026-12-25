@@ -116,9 +116,9 @@ const OLD: Record<string, "plan" | "recipe" | undefined> = {
   recipe_changed: "recipe",
 };
 const NOW_SHOWN = {
-  plan: "Your saved choices had changed. This page shows them as they are now, so press Cook again.",
+  plan: "Your saved choices had changed. This page loads them as they are now. Look, and press Cook again.",
   recipe:
-    "Someone changed the recipe. This page shows it as it is now, so press Cook again.",
+    "Someone changed the recipe. This page loads it as it is now. Look, and press Cook again.",
 };
 export const NO_TIMER = HAS_ENDED + ". No timer started.";
 const sentence = (words: string) =>

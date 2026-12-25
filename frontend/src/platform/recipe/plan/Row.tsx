@@ -1,8 +1,9 @@
 import { useId, type ReactNode } from "react";
 import { readableText } from "../../readableAmount";
-import type { Recipe } from "../../api";
+import type { Amount, Choice } from "../../IngredientReview";
+import { exact, over, written } from "../exact";
 import { readsSize } from "../lineWords";
-import type { Plan, PlannedNeed } from "./choices";
+import type { Plan } from "./choices";
 
 /** What a line comes to. It is said in words, so the look is only an extra. */
 const STATUS = {
@@ -12,31 +13,32 @@ const STATUS = {
   unsure: "Not sure",
   left_out: "Left out",
 };
-/** An amount of the server for people. Eggs are counted without a unit. */
+/** What the server says a line comes to. Everything but the words is null while nobody knows. */
+type Planned = {
+  display: string | null;
+  estimated?: boolean | null;
+  amount?: object | null;
+  scale_factor?: string | null;
+};
+
+/**
+ * An amount of the server for people. Eggs are counted without a unit. `display` may be newer than
+ * the line. “9-inch pie crust” is one crust of 9 inches and not nine, so that has no amount.
+ */
 export function plannedAmount(
-  display: string | null | undefined,
-  estimated?: boolean | null,
+  line: string,
+  { display, estimated, amount, scale_factor }: Planned,
+  newer?: string | null,
 ) {
-  const words = readableText(display ?? "").replace(/ units?$/, "");
+  const { unit, value, max } = (amount ?? {}) as Partial<Amount>;
+  const counted = value ?? max;
+  if (counted && scale_factor) {
+    const own = written(over(exact(counted), exact(scale_factor)));
+    if (readsSize(line, { amount: { unit, value: own } } as Choice)) return "";
+  }
+  const words = readableText(newer ?? display ?? "").replace(/ units?$/, "");
   return estimated && /^\d/.test(words) ? "about " + words : words;
 }
-/** Whether the number that the server counts is the size of one piece. */
-export const isSize = (
-  { document }: Recipe,
-  { id, ingredient_id, selection }: PlannedNeed,
-) =>
-  document.ingredients.some(
-    (line) =>
-      line.id === ingredient_id &&
-      line.interpretation?.requirements.some(
-        (each) =>
-          each.id === id &&
-          each.choices.some(
-            (choice) =>
-              choice.id === selection.choice_id && readsSize(line.text, choice),
-          ),
-      ),
-  );
 export type Status = Plan["summary"]["lines"][number]["status"];
 
 export const StatusWord = ({ status }: { status: Status }) => (

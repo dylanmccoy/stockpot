@@ -91,13 +91,16 @@ export function useAmounts({
     by: "recipe" | "plan" | "cooking" | "cook";
   }>({ scale: "1", by: "recipe" });
   const [state, setShown] = useState<Shown>(() => asWritten(recipe, null));
-  const [failed, setFailed] = useState<{
+  const [problem, setFailed] = useState<{
+    of: string;
     scale: string;
     stale: boolean;
   } | null>(null);
   const [attempt, setAttempt] = useState(0);
 
   const revision = recipe.id + ":" + recipe.revision_id;
+  // It says something about one revision, so it ends when the page shows another.
+  const failed = problem?.of === revision ? problem : null;
   const newest: CookPlanView | null = cooking ?? saved;
   const cook = newest?.revision_id === recipe.revision_id ? newest : null;
   const planScale = cook?.scale ?? "1";
@@ -113,12 +116,8 @@ export function useAmounts({
         ask({ scale: planScale, by: cook === cooking ? "cooking" : "plan" });
       setFailed(null);
     } else if (!cook && asked.by === "plan")
-      // A save on this page leaves the plan behind, but not the servings that the cook looks at.
-      ask(
-        at === revision
-          ? { scale: "1", by: "recipe" }
-          : { scale: asked.scale, by: "cook" },
-      );
+      // The recipe or the plan moved on without the other. The servings that the cook looks at stay.
+      ask({ scale: asked.scale, by: "cook" });
   }
 
   // Another revision has other lines, so nothing of the old one stays.
@@ -205,7 +204,7 @@ export function useAmounts({
       // The same servings are on screen already, so only the part that failed is missing.
       const again = sameScale(before.scale, scale);
       if (stale || (!again && (!got || !lacks || !drawn))) {
-        setFailed({ scale, stale });
+        setFailed({ of: revision, scale, stale });
         if (stale && again) setShown({ ...before, recipe, cook, attempt });
         ask({ scale: before.scale, by: "cook" });
         return;

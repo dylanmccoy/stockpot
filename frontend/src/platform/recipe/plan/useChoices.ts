@@ -67,14 +67,18 @@ export function useChoices(recipe: Recipe, onReload: () => void) {
   latestReload.current = onReload;
 
   const revision = recipe.id + ":" + recipe.revision_id;
+  /** The revision on the page, also for a load or save that began before it came. */
+  const onPage = useRef(revision);
+  onPage.current = revision;
   const turn = useRef(0);
   /** Reads the saved plan. The changes in this tab stay, and move onto it. */
   const load = useCallback(async (): Promise<Plan | null> => {
     const mine = ++turn.current;
+    const of = onPage.current;
     const reply = await read<Reply<"CookingPlan">>(url).catch((e: unknown) => {
       if (mine === turn.current)
         setState((now) =>
-          now?.of === revision && now.plan ? now : { of: revision, plan: null },
+          now?.of === of && now.plan ? now : { of, plan: null },
         );
       throw e;
     });
@@ -100,9 +104,13 @@ export function useChoices(recipe: Recipe, onReload: () => void) {
         // What this tab kept is moved, or dropped if the plan says the same by now.
         void now.open(plan)?.catch(() => undefined);
     }
-    setState({ of: revision, plan });
+    setState({ of, plan });
     // Choices for a newer recipe than this page shows would otherwise be on no page.
-    if (plan.version && !isOld(plan) && plan.revision_id !== recipe.revision_id)
+    if (
+      plan.version &&
+      !isOld(plan) &&
+      recipe.id + ":" + plan.revision_id !== of
+    )
       latestReload.current();
     return plan;
   }, [read, url, revision]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -137,9 +145,11 @@ export function useChoices(recipe: Recipe, onReload: () => void) {
         if (outcome?.edited) draft.keep();
       }
       if (!outcome) return false;
-      turn.current++;
       setLost([]);
-      setState({ of: revision, plan: outcome.saved });
+      if (onPage.current === revision) {
+        turn.current++;
+        setState({ of: revision, plan: outcome.saved });
+      } else await load().catch(() => undefined);
       // What was changed since the press is not saved.
       return !outcome.edited;
     } catch (e) {

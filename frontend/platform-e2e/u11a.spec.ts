@@ -334,6 +334,36 @@ test("a recipe that was changed after the choices were saved", async ({
   await expect(lines(page)).toContainText("Plan: 100 g olive oil");
 });
 
+test("a recipe and choices that both changed on another device", async ({
+  page,
+}) => {
+  const made = await kitchen(page);
+  const now = await call<{ revision_id: string }>(
+    page,
+    ...(["PUT", "/recipes/" + made.id] as const),
+    {
+      base_revision: made.revision_id,
+      document: { ...made.document, title: "Better pasta" },
+    },
+  );
+  const selections = await butterOf(page, made);
+  await call(page, "PUT", `/recipes/${made.id}/cooking-plan`, {
+    ...{ version: 0, base_revision: now.revision_id, scale: "2", selections },
+    ...{ checked: [], component_choices: [] },
+  });
+  await cook(page).click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(
+    "Better pasta",
+  );
+  await expect(page.getByRole("article")).not.toContainText(
+    "still shows the earlier one",
+  );
+  expect(await cooks(page)).toEqual([]);
+  await cook(page).click();
+  await expect(page.getByText(KEEPS).first()).toBeVisible();
+  expect(await cooks(page)).toHaveLength(1);
+});
+
 test("signing out clears what was not saved", async ({ page }) => {
   await kitchen(page);
   await oilTaken(page);

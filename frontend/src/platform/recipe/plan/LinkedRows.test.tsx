@@ -32,6 +32,7 @@ const use = (path: string[], over: object = {}) => ({
 });
 const input = (id: string, over: object = {}) => ({
   ...{ requirement_id: id, food: id, included: true, optional: false },
+  ...{ original: "100 g " + id, amount: null, scale_factor: null },
   ...{ display: "100 g", estimated: false, selection: picked(id) },
   ...{ recipe_scaling: false, set_by_recipe: false },
   ...{ pending: null, proposed: null },
@@ -90,6 +91,16 @@ test("a use says how much it needs and where that comes from", () => {
   expect(row(/^Right/)).toHaveTextContent(/50 g from stock, 30 g to buy/);
   expect(part()).toHaveTextContent("To make 20 g of Left");
   expect(row(/^tomato/)).toHaveTextContent("100 g");
+});
+
+test("the size of a crust is no amount in a batch either", () => {
+  const crust = input("pie crust", {
+    ...{ original: "9-inch pie crust", display: "18 unit", scale_factor: "2" },
+    amount: { kind: "measured", value: "18", unit: "unit" },
+  });
+  shows([use(["Left"])], [batch({ inputs: [crust] })]);
+  expect(row(/^pie crust/)).toBeVisible();
+  expect(row(/^pie crust/)).not.toHaveTextContent(/18|9/);
 });
 
 test("each source is one press, and making all takes no amount from stock", async () => {
