@@ -35,17 +35,38 @@ export type Draft = {
   box: Box | null;
   /** The doubts that go with the save on its way. */
   sent: Array<{ id: string; answer: Answer | null }> | null;
+  /** The doubts of the version that the edits started from. A tab can hold a draft from before this. */
+  asked?: Asked;
+  /** Those of an earlier version about a line that only the edits still have. See `movedOnto`. */
+  carried?: Carried;
 };
+type Asked = Pick<Import, "doubts" | "split_lines">;
+/** `texts` has the words of each line that such a doubt is about. */
+type Carried = Asked & { texts: Record<string, string> };
 export type Change = (draft: Draft) => Draft;
 
 /** An import as it stands, before anyone changed anything. */
-export const untouched = ({ document }: Import): Draft => ({
+export const untouched = ({
+  document,
+  doubts,
+  split_lines,
+}: Import): Draft => ({
   document: withFacts(document),
   answers: {},
   fine: [],
   box: null,
   sent: null,
+  asked: { doubts, split_lines },
 });
+/** The import with the doubts that the edits brought along. The server does not know those. */
+export const withCarried = (item: Import, { carried }: Draft): Import =>
+  carried?.doubts.length
+    ? {
+        ...item,
+        doubts: [...item.doubts, ...carried.doubts],
+        split_lines: { ...item.split_lines, ...carried.split_lines },
+      }
+    : item;
 
 export const FIELDS = ["ingredients", "steps"] as const;
 const GROUPS = {
@@ -69,6 +90,11 @@ export const sourceOf = (id: string) =>
 /** The ID of a line that is a text of the original, with the place of that text. */
 export const fromOriginal = (locator: number) =>
   `temp:span:${locator}:${crypto.randomUUID()}`;
+/** The place of the text of the original that a line was taken from, if it was. */
+export const takenFrom = (id: string) => {
+  const [, locator] = /^temp:span:(\d+):/.exec(sourceOf(id)) ?? [];
+  return locator ? Number(locator) : null;
+};
 const madeFrom = (id: string) =>
   `temp:from:${sourceOf(id)}:${crypto.randomUUID()}`;
 export const addedFor = (doubt: Doubt) => "temp:" + doubt.id;
@@ -96,6 +122,28 @@ function reworded(line: Line, text: string): Line {
   if (line.text === text) return line;
   const { interpretation: _read, ...rest } = line;
   return { ...rest, text, unresolved: false };
+}
+
+const idsOf = ({ line_id, more_line_ids }: Doubt) =>
+  [line_id, ...more_line_ids].filter((id) => id !== null);
+/**
+ * The document with the lines of the carried doubts marked as not sure while they are open. The
+ * server marks those of its own doubts.
+ */
+export function marked({ document, carried }: Draft, open: Doubt[]): Document {
+  if (!carried?.doubts.length) return document;
+  const about = carried.doubts.flatMap(idsOf);
+  const unsure = carried.doubts
+    .filter(({ id }) => open.some((doubt) => doubt.id === id))
+    .flatMap(idsOf);
+  return {
+    ...document,
+    ingredients: document.ingredients.map((line) =>
+      about.includes(line.id!)
+        ? { ...line, unresolved: unsure.includes(line.id!) }
+        : line,
+    ),
+  };
 }
 
 /** The document with these lines, without the sections that nothing is in, in the order of the lines. */
@@ -553,7 +601,16 @@ export type Now = ReasonsNow & { knew: string[] };
 /** What still needs a look. `now` is null for a document that nobody changed. */
 export function stillOpen(draft: Draft, view: Import, now: Now | null) {
   const { document: doc } = draft;
+  const { doubts: brought = [], texts = {} } = draft.carried ?? {};
   const settled = ({ id, ...doubt }: Doubt) => {
+    if (brought.some((each) => each.id === id)) {
+      const about = idsOf({ id, ...doubt });
+      if (about.some((line) => lineOf(doc, line)?.text !== texts[line]))
+        return true;
+      // The server knows the doubt no more, but it says of every line whether this is true.
+      const still = now?.doubt_lines[doubt.rule];
+      return !!still && !still.includes(doubt.line_id!);
+    }
     if (settledByHand({ id, ...doubt }, doc, view.document)) return true;
     if (!now?.knew.includes(id) || now.doubt_ids.includes(id)) return false;
     // One line that was put in settles one doubt, and not another with the same words.
@@ -598,8 +655,35 @@ export function answersToSend(
   }));
 }
 
+/**
+ * The doubts about ingredients that the newer version lacks and the edits still have. Its own doubts
+ * say nothing of them, so without this they would be saved as if someone had checked them.
+ */
+function broughtAlong(draft: Draft, base: Document, latest: Document) {
+  const { asked, carried, document: doc, answers } = draft;
+  const fits = (doubt: Doubt, textOf: (id: string) => string | undefined) =>
+    doubt.field === "ingredients" &&
+    !!doubt.line_id &&
+    !(doubt.id in answers) &&
+    !lineOf(latest, doubt.line_id) &&
+    idsOf(doubt).every((id) => lineOf(doc, id)?.text === (textOf(id) ?? null));
+  return [
+    ...(asked?.doubts ?? []).filter((doubt) =>
+      fits(doubt, (id) => lineOf(base, id)?.text),
+    ),
+    ...(carried?.doubts ?? []).filter((doubt) =>
+      fits(doubt, (id) => carried!.texts[id]),
+    ),
+  ];
+}
+
 /** The edits moved onto a newer version of the import, as far as they fit it. */
-export function movedOnto(draft: Draft, latest: Import, doc: Document): Draft {
+export function movedOnto(
+  draft: Draft,
+  latest: Import,
+  doc: Document,
+  base: Document,
+): Draft {
   // A line that the newer version lacks goes in as a new one, and keeps a name to be found by.
   const named = FIELDS.reduce(
     (all, field) => ({
@@ -613,8 +697,35 @@ export function movedOnto(draft: Draft, latest: Import, doc: Document): Draft {
     }),
     doc,
   );
+  // The doubts can be other ones now, and their lines are marked again before a save.
+  const document = marked(
+    { ...draft, document: canonicalizeDraftGroups(named) },
+    [],
+  );
+  const now = (id: string) =>
+    named.ingredients[
+      draft.document.ingredients.findIndex((line) => line.id === id)
+    ].id!;
+  const doubts = broughtAlong(draft, base, latest.document).map((doubt) => ({
+    ...doubt,
+    line_id: now(doubt.line_id!),
+    more_line_ids: doubt.more_line_ids.map(now),
+  }));
+  const parts = { ...draft.asked?.split_lines, ...draft.carried?.split_lines };
   return {
-    ...carried(draft, canonicalizeDraftGroups(named)),
+    ...carried(draft, document),
+    asked: untouched(latest).asked,
+    carried: {
+      doubts,
+      split_lines: Object.fromEntries(
+        doubts.flatMap(({ id }) => (id in parts ? [[id, parts[id]]] : [])),
+      ),
+      texts: Object.fromEntries(
+        doubts
+          .flatMap(idsOf)
+          .map((id) => [id, lineOf(named, id)!.text] as const),
+      ),
+    },
     answers: Object.fromEntries(
       Object.entries(draft.answers).filter(([id]) =>
         latest.doubts.some((doubt) => doubt.id === id),

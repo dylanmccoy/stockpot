@@ -1597,6 +1597,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/image-sources/{source_id}/reasons": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Read Reasons */
+        post: operations["read_reasons_api_image_sources__source_id__reasons_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/image-sources/{source_id}/recognize": {
         parameters: {
             query?: never;
@@ -4112,6 +4129,24 @@ export interface components {
             /** Terms */
             terms: number[];
         };
+        /** ApprovedImage */
+        ApprovedImage: {
+            /** Id */
+            id: string;
+            /** Recipe Id */
+            recipe_id: string;
+            /** Revision Id */
+            revision_id: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "review" | "approved";
+            /** Unmatched Food Count */
+            unmatched_food_count: number;
+            /** Version */
+            version: number;
+        };
         /** ApprovedTerm */
         ApprovedTerm: {
             /** End */
@@ -4135,6 +4170,15 @@ export interface components {
             terms: components["schemas"]["ApprovedTerm"][];
             /** Unresolved */
             unresolved: string[];
+        };
+        /** AskedReading */
+        AskedReading: {
+            /** Id */
+            id: string;
+            /** Job Id */
+            job_id: string;
+            /** Version */
+            version: number;
         };
         /** AssignFamily */
         AssignFamily: {
@@ -6609,6 +6653,119 @@ export interface components {
             /** Version */
             version: number;
         };
+        /** ImageExecution */
+        ImageExecution: {
+            /** Compute Seconds */
+            compute_seconds: number | null;
+            /** Executed Model */
+            executed_model: string | null;
+            /** Fingerprint */
+            fingerprint: string | null;
+            /** Model Revision */
+            model_revision: string | null;
+            /** Queue Seconds */
+            queue_seconds: number | null;
+            /** Reported Model */
+            reported_model: string | null;
+            /** Runtime Build */
+            runtime_build: string | null;
+            /** Sha256 */
+            sha256: string | null;
+        };
+        /** ImageList */
+        ImageList: {
+            /** Image Sources */
+            image_sources: components["schemas"]["ListedImage"][];
+        };
+        /** ImageLocal */
+        ImageLocal: {
+            /** Can Recognize */
+            can_recognize: boolean;
+            /** Configured */
+            configured: boolean;
+            /** Destination */
+            destination: string | null;
+            /** Images */
+            images: boolean;
+            /** Reason */
+            reason: string | null;
+            worker: components["schemas"]["QueueWorker"];
+        };
+        /** ImageRecognition */
+        ImageRecognition: {
+            /** Attempt */
+            attempt: number;
+            /** Cancelling */
+            cancelling: boolean;
+            /** Done */
+            done: boolean;
+            execution: components["schemas"]["ImageExecution"] | null;
+            /** Image Digest */
+            image_digest: string;
+            /** Input Version */
+            input_version: number;
+            /** Job Id */
+            job_id: string;
+            /** Outcome */
+            outcome: ("read" | "abstained") | null;
+            /** Problem */
+            problem: string | null;
+            /** Provider Status */
+            provider_status: string | null;
+            reading: components["schemas"]["PageReading"] | null;
+            /** Reason */
+            reason: string | null;
+            requested: components["schemas"]["ImageRequested"] | null;
+            /** Retries Left */
+            retries_left: number;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "queued" | "sending" | "submitted" | "uncertain" | "needs_attention" | "complete" | "failed" | "cancelled" | "superseded";
+            /** Versions */
+            versions: {
+                [key: string]: string;
+            };
+        };
+        /** ImageRequested */
+        ImageRequested: {
+            /** Model Policy */
+            model_policy: string;
+            /** Priority */
+            priority: number;
+        };
+        /** ImageTranscript */
+        ImageTranscript: {
+            /** Doubts */
+            doubts: components["schemas"]["ShownDoubt"][];
+            drawing: components["schemas"]["DrawingWords"] | null;
+            /** Id */
+            id: string;
+            reading: components["schemas"]["TextReading"];
+            /**
+             * Reason Lines
+             * @description The IDs of the lines that a reason is about.
+             */
+            reason_lines: {
+                [key: string]: string[];
+            };
+            /** Review Reasons */
+            review_reasons: string[];
+            /** Source Id */
+            source_id: string;
+            /**
+             * Split Lines
+             * @description By the ID of a doubt about several foods.
+             */
+            split_lines: {
+                [key: string]: string[] | null;
+            };
+            /** Text */
+            text: string;
+            /** Version */
+            version: number;
+        };
         /** ImportCheck */
         ImportCheck: {
             /** Attempts */
@@ -7485,6 +7642,26 @@ export interface components {
             /** Name */
             name: string;
         };
+        /** ListedImage */
+        ListedImage: {
+            /** Attribution */
+            attribution: string | null;
+            /** Captured At */
+            captured_at: string;
+            /** Id */
+            id: string;
+            /** Recipe Id */
+            recipe_id: string | null;
+            /** Recipe Removed */
+            recipe_removed: boolean;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "review" | "approved";
+            /** Version */
+            version: number;
+        };
         /** ListedImport */
         ListedImport: {
             /** Id */
@@ -8293,6 +8470,63 @@ export interface components {
             unit: string;
             /** Version */
             version: number;
+        };
+        /** PageDecision */
+        PageDecision: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "keep" | "correct" | "unreadable" | "leave_out";
+            /** Span Id */
+            span_id: string;
+            /** Text */
+            text: string | null;
+        };
+        /** PagePart */
+        PagePart: {
+            /** Id */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "text" | "amount" | "time" | "allocation";
+            /** Line */
+            line: number;
+            /** Needs Decision */
+            needs_decision: boolean;
+            /** Reading */
+            reading: string | null;
+            region: components["schemas"]["PageRegion"];
+            /** Uncertain */
+            uncertain: boolean;
+        };
+        /** PageReading */
+        PageReading: {
+            /** Accepted Version */
+            accepted_version: number | null;
+            /**
+             * Decisions
+             * @description Null until the reading is accepted.
+             */
+            decisions: components["schemas"]["PageDecision"][] | null;
+            /** Spans */
+            spans: components["schemas"]["PagePart"][];
+        };
+        /**
+         * PageRegion
+         * @description A box on the image, as shares of its width and height.
+         */
+        PageRegion: {
+            /** Bottom */
+            bottom: number;
+            /** Left */
+            left: number;
+            /** Right */
+            right: number;
+            /** Top */
+            top: number;
         };
         /**
          * Passage
@@ -9148,6 +9382,15 @@ export interface components {
             /** Workflow */
             workflow: string | null;
         };
+        /** QueueAvailability */
+        QueueAvailability: {
+            /** Available */
+            available: boolean;
+            /** Destination */
+            destination: string | null;
+            /** Message */
+            message: string;
+        };
         /** QueueWorker */
         QueueWorker: {
             /** Alive */
@@ -9325,6 +9568,13 @@ export interface components {
              * @description The doubts of the saved draft that still hold.
              */
             doubt_ids: string[];
+            /**
+             * Doubt Lines
+             * @description The lines of this document that no step uses or that name two foods, by the rule of the doubt. It says so of every line, also of those that the saved draft lacks.
+             */
+            doubt_lines: {
+                [key: string]: string[];
+            };
             /** Reason Lines */
             reason_lines: {
                 [key: string]: string[];
@@ -9667,6 +9917,15 @@ export interface components {
             operation_id: string;
             /** Version */
             version: number;
+        };
+        /** RemovedImage */
+        RemovedImage: {
+            /** Bytes Deleted */
+            bytes_deleted: boolean;
+            /** Id */
+            id: string;
+            /** Removed */
+            removed: boolean;
         };
         /** RemovedItem */
         RemovedItem: {
@@ -10566,6 +10825,15 @@ export interface components {
             /** Version */
             version: number;
         };
+        /** SavedText */
+        SavedText: {
+            /** Id */
+            id: string;
+            /** Source Id */
+            source_id: string;
+            /** Version */
+            version: number;
+        };
         /** SavedVerdict */
         SavedVerdict: {
             /** Rules */
@@ -11401,6 +11669,48 @@ export interface components {
             /** States */
             states: ("out" | "low" | "half" | "available" | "full" | "unknown")[];
         };
+        /** StoredImage */
+        StoredImage: {
+            /** Approved Revision */
+            approved_revision: string | null;
+            /** Approved Version */
+            approved_version: number | null;
+            /** Attribution */
+            attribution: string | null;
+            /** Byte Size */
+            byte_size: number;
+            /** Captured At */
+            captured_at: string;
+            /** Digest */
+            digest: string;
+            /** Height */
+            height: number;
+            /** Id */
+            id: string;
+            local: components["schemas"]["ImageLocal"];
+            /** Media Type */
+            media_type: string;
+            /** Origin */
+            origin: string | null;
+            /** Reading Rules */
+            reading_rules: string | null;
+            /** Recipe Id */
+            recipe_id: string | null;
+            /** Recipe Removed */
+            recipe_removed: boolean;
+            recognition: components["schemas"]["ImageRecognition"] | null;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "review" | "approved";
+            /** Transcript Id */
+            transcript_id: string;
+            /** Version */
+            version: number;
+            /** Width */
+            width: number;
+        };
         /** StoredQualification */
         StoredQualification: {
             /** Qualification Id */
@@ -11636,6 +11946,33 @@ export interface components {
             to: "F" | "C";
             /** Value */
             value: string;
+        };
+        /** TextLine */
+        TextLine: {
+            /** Locator */
+            locator: number;
+            /** Text */
+            text: string;
+            /**
+             * Unused
+             * @description No part of the recipe was read from it.
+             */
+            unused: boolean;
+        };
+        /** TextReading */
+        TextReading: {
+            /** Document */
+            document: {
+                [key: string]: unknown;
+            };
+            /** Lines */
+            lines: components["schemas"]["TextLine"][];
+            /** Rules */
+            rules: string;
+            /** Unassigned */
+            unassigned: string[];
+            /** Warnings */
+            warnings: string[];
         };
         /**
          * TextRemoval
@@ -11981,6 +12318,20 @@ export interface components {
             unit: string;
             /** Value */
             value: string;
+        };
+        /** UploadedImage */
+        UploadedImage: {
+            /** Id */
+            id: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "review" | "approved";
+            /** Transcript Id */
+            transcript_id: string;
+            /** Version */
+            version: number;
         };
         /** Usual */
         Usual: {
@@ -16567,7 +16918,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ImageList"];
                 };
             };
             /** @description Validation Error */
@@ -16601,7 +16952,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["UploadedImage"];
                 };
             };
             /** @description Validation Error */
@@ -16634,7 +16985,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["StoredImage"];
                 };
             };
             /** @description Validation Error */
@@ -16671,7 +17022,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["RemovedImage"];
                 };
             };
             /** @description Validation Error */
@@ -16708,7 +17059,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ApprovedImage"];
                 };
             };
             /** @description Validation Error */
@@ -16745,7 +17096,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["QueueAvailability"];
                 };
             };
             /** @description Validation Error */
@@ -16792,6 +17143,43 @@ export interface operations {
             };
         };
     };
+    read_reasons_api_image_sources__source_id__reasons_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                source_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Edited"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReasonsNow"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     recognize_image_api_image_sources__source_id__recognize_post: {
         parameters: {
             query?: never;
@@ -16815,7 +17203,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["AskedReading"];
                 };
             };
             /** @description Validation Error */
@@ -16852,7 +17240,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["AskedReading"];
                 };
             };
             /** @description Validation Error */
@@ -16889,7 +17277,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["AskedReading"];
                 };
             };
             /** @description Validation Error */
@@ -16922,7 +17310,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ImageTranscript"];
                 };
             };
             /** @description Validation Error */
@@ -16959,7 +17347,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["SavedText"];
                 };
             };
             /** @description Validation Error */

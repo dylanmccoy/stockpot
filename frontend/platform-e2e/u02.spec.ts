@@ -586,8 +586,8 @@ test("old screens can be read on a light and a dark device", async ({
     expect(await looks(page)).toEqual(light);
     expect(await background(page)).toBe("rgb(249, 250, 246)");
   };
-  await page.goto("/images");
-  await page.getByRole("heading", { name: "Saved images" }).waitFor();
+  await page.goto("/recipes/import-text");
+  await page.getByLabel("Recipe YAML document").waitFor();
   await same();
 });
 

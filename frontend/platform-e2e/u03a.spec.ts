@@ -174,7 +174,7 @@ async function addresses(page: Page) {
       ["/imports", (on) => on.getByLabel("Public recipe URL")],
       ["/imports/" + source.id, (on) => button(on, "Edit Salt")],
       ["/images", (on) => heading(on, "Saved images")],
-      ["/images/" + card.id, (on) => on.getByLabel("Transcription")],
+      ["/images/" + card.id, (on) => on.getByLabel("The text of the image")],
     ],
     "meals and shopping": [
       ["/meals", (on) => heading(on, "This week")],
@@ -448,7 +448,7 @@ test("leaving keeps the draft of each page that has one", async ({
     ["/meals/" + meal.id, "Meal name", "Private Sunday"],
     ["/shopping", "Add something", "Private tea"],
     ["/imports/" + source.id, /^Ingredient$/, "Private salt"],
-    ["/images/" + card.id, "Transcription", "Private card"],
+    ["/images/" + card.id, "The text of the image", "Private card"],
   ] as const) {
     await page.goto(address);
     if (address.startsWith("/imports/"))
@@ -701,8 +701,8 @@ test("the new pages follow the device", async ({ signedInPage: page }) => {
     await expect.poll(() => background(page)).toBe("rgb(27, 18, 12)");
   }
   // A screen with an old sheet stays light, and so does its menu.
-  await page.goto("/images");
-  await expect(heading(page, "Saved images")).toBeVisible();
+  await page.goto("/recipes/import-text");
+  await expect(page.getByLabel("Recipe YAML document")).toBeVisible();
   await expect.poll(() => background(page)).toBe("rgb(249, 250, 246)");
 });
 
