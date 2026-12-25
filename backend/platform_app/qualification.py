@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 from fractions import Fraction
 import json
 import statistics
-from typing import Annotated, Literal
+from typing import Annotated, Literal, NotRequired, TypedDict
 
 from fastapi import Depends, HTTPException
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field
@@ -452,6 +452,200 @@ class SaveRequest(Comparison):
     rationale: Reason | None = None
 
 
+# What the routes reply. These only document: a reply is sent as it was made or saved, and nothing checks it
+# against them but tests/test_platform_u17a.py.
+Verdict = Literal["insufficient_evidence", "blocked", "needs_rationale", "eligible_for_review"]
+
+
+class PassedCount(TypedDict):
+    hits: int
+    total: int
+
+
+class AnswerLink(TypedDict):
+    run_id: str
+    repetition: int
+    attempt_id: str
+
+
+class JudgedAnswer(AnswerLink):
+    passed: bool
+
+
+class ReportReason(evaluation_queue.CodedMessage):
+    """One reason of any kind. It is about a run, a case or neither, and says no more than its rule knows."""
+    side: NotRequired[Literal["baseline", "candidate"] | None]
+    run_id: NotRequired[str | None]
+    repetition: NotRequired[int]
+    attempt_id: NotRequired[str]
+    case_id: NotRequired[str]
+    split: NotRequired[str]
+    source_family: NotRequired[str]
+    field: NotRequired[str]
+    line: NotRequired[str]
+    lines: NotRequired[list[str]]
+    numbers: NotRequired[list[str]]
+    expected_numbers: NotRequired[list[str]]
+    in_baseline: NotRequired[bool]
+    kind: NotRequired[str]
+    reason: NotRequired[str]
+    reasons: NotRequired[list[evaluation_queue.CodedMessage]]
+    versions: NotRequired[list[str]]
+    independent_pass_count: NotRequired[int]
+    saved_answer_count: NotRequired[int]
+    baseline: NotRequired[PassedCount | float]
+    candidate: NotRequired[PassedCount | float]
+    evidence: NotRequired[list[AnswerLink]]
+
+
+class JudgedDataset(TypedDict):
+    manifest_id: str
+    dataset_version: str
+    manifest_sha256: str
+
+
+class VerifiedModel(TypedDict):
+    alias: str
+    revision: str
+    sha256: str
+
+
+class JudgedRun(TypedDict):
+    run_id: str
+    kind: Literal["offline", "queued"]
+    state: Literal["pending", "running", "complete", "failed", "cancelled"]
+    started_at: str
+    requested_model: str | None
+    verified: bool
+    reasons: list[evaluation_queue.CodedMessage]
+
+
+class SetFailures(TypedDict):
+    rejected: int
+    no_answer: int
+    not_sent: int
+
+
+class SetMeasurements(TypedDict):
+    independent_pass_count: int
+    independent_answer_count: int
+    saved_answer_count: int
+    call_count: int
+    failures: SetFailures
+    active: evaluation_queue.TimeSpread
+    queue: evaluation_queue.TimeSpread
+    correction_effort: None
+
+
+class JudgedSet(TypedDict):
+    model: VerifiedModel | None
+    runtime_builds: list[str]
+    runs: list[JudgedRun]
+    measurements: SetMeasurements
+
+
+class RecordedFinding(TypedDict):
+    kind: Literal["unsafe_merge", "privacy_failure", "overwritten_correction"]
+    reason: str
+
+
+class UnmeasuredTopic(TypedDict):
+    code: str
+    label: str
+
+
+class UnsentCase(TypedDict):
+    case_id: str
+    split: str
+    source_family: str
+    reason: str
+
+
+class JudgedCaseSide(TypedDict):
+    passed: PassedCount
+    consistency: Literal["same", "changed", "not_measured"]
+    evidence: list[JudgedAnswer]
+
+
+class JudgedCase(TypedDict):
+    id: str
+    split: str
+    source_family: str
+    changed: bool
+    baseline: JudgedCaseSide
+    candidate: JudgedCaseSide
+
+
+class SetScores(evaluation_runs.PooledMetrics):
+    passed: PassedCount
+
+
+class SourceScores(TypedDict):
+    source_family: str
+    case_count: int
+    baseline: SetScores
+    candidate: SetScores
+    changed_cases: list[str]
+
+
+class SplitReport(TypedDict):
+    case_count: int
+    baseline: SetScores
+    candidate: SetScores
+    sources: list[SourceScores]
+
+
+class QualificationReport(TypedDict):
+    variable: str
+    verdict: Verdict
+    rules: str
+    dataset: JudgedDataset | None
+    workflow: str | None
+    versions: dict[str, str] | None
+    baseline: JudgedSet
+    candidate: JudgedSet
+    failed_prerequisites: list[ReportReason]
+    blockers: list[ReportReason]
+    drops: list[ReportReason]
+    findings: list[RecordedFinding]
+    cautions: list[evaluation_queue.CodedMessage]
+    not_measured: list[UnmeasuredTopic]
+    not_sent: list[UnsentCase]
+    cases: list[JudgedCase]
+    splits: dict[str, SplitReport] | None
+
+
+class StoredQualification(TypedDict):
+    qualification_id: str
+    verdict: Verdict
+
+
+class ListedQualification(StoredQualification):
+    variable: str
+    created_at: str
+    baseline_run_ids: list[str]
+    candidate_run_ids: list[str]
+
+
+class QualificationList(TypedDict):
+    qualifications: list[ListedQualification]
+    qualifications_truncated: bool
+
+
+class SavedVerdict(TypedDict):
+    verdict: Verdict
+    rules: str
+
+
+class OpenedQualification(TypedDict):
+    qualification_id: str
+    created_at: str
+    created_by: str
+    rationale: str | None
+    saved: SavedVerdict
+    report: QualificationReport
+
+
 def _load(connection, row):
     """One run as `judge` reads it. An offline replay asked no model, so it only has its dataset."""
     manifest = json.loads(row["manifest"])
@@ -530,17 +724,17 @@ def read(connection, actor, qualification_id):
 
 
 def install(app, authenticate, engine):
-    @app.post("/api/evaluation-runs/compare")
+    @app.post("/api/evaluation-runs/compare", responses={200: {"model": QualificationReport}})
     def compare_evaluation_runs(payload: Comparison, actor=Depends(authenticate)):
         with read_transaction(engine) as connection:
             return _report(connection, _rows(connection, actor, payload), _findings(payload))
 
-    @app.post("/api/evaluation-qualifications", status_code=201)
+    @app.post("/api/evaluation-qualifications", status_code=201, responses={201: {"model": StoredQualification}})
     def save_evaluation_qualification(payload: SaveRequest, actor=Depends(authenticate)):
         return operations.run(engine, actor, payload.operation_id, "evaluation.qualify", operations.sent(payload),
                               lambda connection: save(connection, actor, payload), about=[])
 
-    @app.get("/api/evaluation-qualifications")
+    @app.get("/api/evaluation-qualifications", responses={200: {"model": QualificationList}})
     def evaluation_qualifications(actor=Depends(authenticate)):
         with read_transaction(engine) as connection:
             rows = execute(connection, """SELECT * FROM evaluation_qualifications WHERE household_id = :household
@@ -548,7 +742,7 @@ def install(app, authenticate, engine):
                 limit=LIST_LIMIT + 1).mappings().all()
             return capped("qualifications", [_summary(connection, row) for row in rows], LIST_LIMIT)
 
-    @app.get("/api/evaluation-qualifications/{qualification_id}")
+    @app.get("/api/evaluation-qualifications/{qualification_id}", responses={200: {"model": OpenedQualification}})
     def evaluation_qualification(qualification_id: str, actor=Depends(authenticate)):
         with read_transaction(engine) as connection:
             return read(connection, actor, qualification_id)

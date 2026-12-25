@@ -192,6 +192,7 @@ async function addresses(page: Page) {
       ["/settings", (on) => heading(on, "Settings")],
       ["/preferences", (on) => heading(on, "What the app learned")],
       ["/evaluations", (on) => heading(on, "Evaluation runs")],
+      ["/evaluations/compare", (on) => heading(on, "Compare two models")],
     ],
   };
   const linked = [recipe, "/meals/" + meal.id];

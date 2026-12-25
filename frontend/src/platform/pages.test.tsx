@@ -737,12 +737,14 @@ test("the mode changes once confirmed", async () => {
   expect(await screen.findByText("Saving…")).toBeVisible();
   expect(box).not.toBeChecked();
   expect(screen.queryByRole("link", { name: "Evaluation runs" })).toBeNull();
+  expect(screen.queryByRole("link", { name: /two models/ })).toBeNull();
   // A second press meanwhile does nothing.
   await userEvent.click(box);
   await slow.answer(dev);
   expect(box).toBeChecked();
   expect(screen.getByText("Saved. Dev mode is on.")).toBeVisible();
   expect(screen.getByRole("link", { name: "Evaluation runs" })).toBeVisible();
+  expect(screen.getByRole("link", { name: /two models/ })).toBeVisible();
   expect(sent(calls, "PUT " + MODE)).toHaveLength(1);
 });
 
@@ -800,16 +802,21 @@ test("a mode without an answer that was changed since", async () => {
 });
 
 const DEV_ONLY = /show only in dev mode/;
-test.each([
-  ["chef", chef],
-  ["dev", dev],
-])(
+const TOOLS = [
+  ["/evaluations", "Evaluation runs"],
+  ["/evaluations/compare", "Compare two models"],
+];
+test.each(
+  TOOLS.flatMap(([address, name]) => [
+    ["chef", chef, address, name] as const,
+    ["dev", dev, address, name] as const,
+  ]),
+)(
   "nothing technical shows before the mode is known · %s",
-  async (_mode, mode) => {
+  async (_mode, mode, address, name) => {
     const slow = held();
-    const { calls } = visit("/evaluations", {
+    const { calls } = visit(address, {
       ["GET " + MODE]: slow.route,
-      "GET /evaluations": { runs: [] },
     });
     expect(await screen.findByText("Loading this page…")).toBeVisible();
     expect(screen.queryByText(DEV_ONLY)).toBeNull();
@@ -819,17 +826,18 @@ test.each([
     await slow.answer(mode);
     expect(!!screen.queryByText("⋯ Advanced import")).toBe(mode === dev);
     await move(() => window.history.back());
-    if (mode === dev)
-      expect(await screen.findByLabelText("Evaluation runs")).toBeVisible();
+    if (mode === dev) expect(await screen.findByLabelText(name)).toBeVisible();
     else {
       expect(await screen.findByText(DEV_ONLY)).toBeVisible();
-      expect(sent(calls, "GET /evaluations")).toEqual([]);
+      expect(calls.filter(({ path }) => path.includes("evaluation"))).toEqual(
+        [],
+      );
     }
   },
 );
 
-test("a mode that cannot load", async () => {
-  visit("/evaluations", {
+test.each(TOOLS)("a mode that cannot load · %s", async (address, name) => {
+  visit(address, {
     ["GET " + MODE]: inTurn(refuse(500, "Not today"), dev),
   });
   expect(await screen.findByText("Your mode could not load.")).toBeVisible();
@@ -840,7 +848,7 @@ test("a mode that cannot load", async () => {
   await move(() => window.history.back());
   await screen.findByText("Your mode could not load.");
   await press("Try again");
-  expect(await screen.findByLabelText("Evaluation runs")).toBeVisible();
+  expect(await screen.findByLabelText(name)).toBeVisible();
 });
 
 test("late replies never reach the next person", async () => {

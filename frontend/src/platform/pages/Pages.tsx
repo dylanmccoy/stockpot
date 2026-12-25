@@ -2,7 +2,7 @@ import { Navigate, Route, Routes } from "react-router-dom";
 import { Cooking } from "./Cooking";
 import { ConvertRecipe } from "./ConvertRecipe";
 import { EditRecipe } from "./EditRecipe";
-import { Evaluations } from "./Evaluations";
+import { CompareModels, Evaluations } from "./Evaluations";
 import { Food } from "./Food";
 import { Foods } from "./Foods";
 import { ImportText } from "./ImportText";
@@ -50,6 +50,7 @@ export const Pages = () => (
     <Route path="/account" element={<Navigate to="/settings" replace />} />
     <Route path="/preferences" element={<WhatItLearned />} />
     <Route path="/evaluations" element={<Evaluations />} />
+    <Route path="/evaluations/compare" element={<CompareModels />} />
     <Route path="*" element={<NotFound />} />
   </Routes>
 );

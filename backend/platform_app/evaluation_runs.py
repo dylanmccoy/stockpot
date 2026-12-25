@@ -21,7 +21,7 @@ from tempfile import TemporaryDirectory
 import time
 
 from fastapi import Depends, HTTPException, Query
-from typing import Literal
+from typing import Any, Literal, NotRequired, TypedDict
 
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.exc import OperationalError
@@ -82,6 +82,147 @@ class LiveRequest(BaseModel):
 class DecisionRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     operation_id: str = Field(min_length=1, max_length=128)
+
+
+# What the routes reply. These only document: a reply is sent as it was made or saved, and nothing checks it
+# against them but tests/test_platform_u17a.py. A part that no screen reads is `dict[str, Any]`.
+class StartedRun(TypedDict):
+    run_id: str
+
+
+class ListedRun(TypedDict):
+    run_id: str
+    kind: Literal["offline", "queued"]
+    manifest_id: str
+    baseline: str
+    state: Literal["pending", "running", "complete", "failed", "cancelled"]
+    started_at: str
+    finished_at: str | None
+    model: str | None
+
+
+class LiveWorkflow(TypedDict):
+    id: str
+    label: str
+    available: bool
+    reason: str | None
+
+
+class ModelPolicy(TypedDict):
+    id: Literal["default", "auto", "exact"]
+    available: bool
+    reasons: list[evaluation_queue.CodedMessage]
+
+
+class WorkerStatus(TypedDict):
+    alive: bool
+
+
+class EvaluationRunList(TypedDict):
+    manifest_ids: list[str]
+    baselines: list[str]
+    runs: list[ListedRun]
+    runs_truncated: bool
+    workflows: list[LiveWorkflow]
+    model_policies: list[ModelPolicy]
+    eligible_cases: dict[str, int | None]
+    configured: bool
+    worker: WorkerStatus
+
+
+class FrozenInput(TypedDict):
+    id: str
+    split: str
+    source_family: str
+    media_type: str
+    input_sha256: str
+
+
+class FrozenManifest(TypedDict):
+    manifest_id: str
+    synthetic: bool
+    schema_version: int
+    dataset_version: str
+    frozen_at: str | None
+    manifest_sha256: str
+    inputs: list[FrozenInput]
+    exclusions: list[evaluation.ExcludedCase]
+    versions: dict[str, str]
+
+
+class PooledMetric(TypedDict):
+    hits: int
+    total: int
+    value: float | None
+
+
+class PooledMetrics(TypedDict):
+    ingredient_precision: PooledMetric
+    ingredient_recall: PooledMetric
+    step_precision: PooledMetric
+    step_recall: PooledMetric
+    group_retention: PooledMetric
+
+
+class ComparedCaseSide(PooledMetrics):
+    passed: bool | None
+    error: str | None
+    elapsed_ms: float | None
+    checks: evaluation.ScoreChecks
+
+
+class CaseChange(TypedDict):
+    id: str
+    split: str
+    changed: bool
+    repetition: int
+    prior: ComparedCaseSide | None
+    current: ComparedCaseSide | None
+
+
+class SplitChange(TypedDict):
+    prior: PooledMetrics
+    current: PooledMetrics
+
+
+class ReplayChange(TypedDict):
+    before_baseline: str
+    after_baseline: str
+    dataset_version: str
+    deterministic: bool
+    changed_cases: list[str]
+    details: list[dict[str, Any]]
+
+
+class RunProvenance(TypedDict):
+    kind: Literal["offline", "queued"]
+    workflow: str
+    versions: dict[str, str]
+    identity: evaluation_queue.ModelIdentity | None
+
+
+class ComparedProvenance(TypedDict):
+    prior: RunProvenance
+    current: RunProvenance
+
+
+class RunComparison(TypedDict):
+    prior_run_id: str
+    status: Literal["compared", "manifest_mismatch", "unavailable"]
+    reason: str | None
+    result: ReplayChange | None
+    cases: list[CaseChange]
+    splits: dict[str, SplitChange]
+    passes_compared: NotRequired[int]
+    provenance: NotRequired[ComparedProvenance]
+
+
+class EvaluationRun(ListedRun):
+    manifest: FrozenManifest
+    report: evaluation.ReplayReport | None
+    error: evaluation_queue.CodedMessage | None
+    queued: NotRequired[evaluation_queue.QueuedRun]
+    comparison: NotRequired[RunComparison]
 
 
 def now():
@@ -469,7 +610,7 @@ def install(app, authenticate, engine, provider, worker_status):
     """`worker_status()` is passed in because the worker imports the queued runs to register their handler."""
 
     # Plain functions run in the thread pool, so a waiting replay never blocks the event loop.
-    @app.get("/api/evaluation-runs")
+    @app.get("/api/evaluation-runs", responses={200: {"model": EvaluationRunList}})
     def evaluation_runs(actor=Depends(authenticate)):
         reconcile(engine, actor["household_id"])
         with read_transaction(engine) as connection:
@@ -486,11 +627,11 @@ def install(app, authenticate, engine, provider, worker_status):
                                    for name in ("default", "auto", "exact")],
                 "eligible_cases": _eligible_cases(), "configured": reason is None, "worker": worker_status()}
 
-    @app.post("/api/evaluation-runs", status_code=201)
+    @app.post("/api/evaluation-runs", status_code=201, responses={201: {"model": StartedRun}})
     def start_evaluation_run(payload: RunRequest, actor=Depends(authenticate)):
         return start(engine, actor, payload)
 
-    @app.post("/api/evaluation-runs/live", status_code=201)
+    @app.post("/api/evaluation-runs/live", status_code=201, responses={201: {"model": StartedRun}})
     def start_live_evaluation_run(payload: LiveRequest, actor=Depends(authenticate)):
         return start_live(engine, actor, payload, provider)
 
@@ -516,7 +657,7 @@ def install(app, authenticate, engine, provider, worker_status):
                               lambda connection: evaluation_queue.fail(connection, actor, run_id, attempt_id),
                               about=[])
 
-    @app.get("/api/evaluation-runs/{run_id}")
+    @app.get("/api/evaluation-runs/{run_id}", responses={200: {"model": EvaluationRun}})
     def evaluation_run(run_id: str, compare_to: str | None = Query(default=None, max_length=128),
                        actor=Depends(authenticate)):
         reconcile(engine, actor["household_id"])
