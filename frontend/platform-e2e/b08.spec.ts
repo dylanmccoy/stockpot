@@ -39,7 +39,8 @@ test("set and undo a level by keyboard", async ({ signedInPage: page }) => {
   await undo(page, "Set Unknown → Half").focus();
   expect(await outlined(page)).toBe(true);
   await pressEnter(undo(page, "Set Unknown → Half"));
-  await expect(salt).toContainText("Unknown");
+  // Its only change was taken back.
+  await expect(salt).toContainText("Not in stock yet");
   await expect(historyLine(page, "Half → Unknown")).toContainText("Undone");
 });
 
