@@ -2,7 +2,7 @@
 
 [Planning index](../README.md) · [Dependency graph](dependency-graph.html) · [Parallel plan](parallel-plan.md) · [Implementation](../implementation.md) · [Testing](../testing.md) · [Acceptance criteria](../acceptance.md) · [Decisions and gaps](../followups.md)
 
-At `origin/main` `6c628af`, **117 of 150 tickets merged**. None is in progress, 26 tickets are planned and seven are deferred. **[U05A](U05A.md), [U14](U14.md), [U15](U15.md), [U17A](U17A.md) and [U08A](U08A.md) are ready.**
+At `origin/main` `1b0a4c9`, **118 of 150 tickets merged**. None is in progress, 25 tickets are planned and seven are deferred. **[U05A](U05A.md), [U14](U14.md), [U15](U15.md), [U08A](U08A.md) and [U17B](U17B.md) are ready.**
 
 Merged records a landed PR or merge commit. Check the linked handoffs for unfinished acceptance, including [P07 limitations](P07.md#limitations). `E02A` merge `056b8b7` added legacy/v1 coverage only (`frontend/src/pages/` and `frontend/e2e/`); platform slices [E02A1](E02A1.md) to [E02A4](E02A4.md) have since merged. Ready means all direct prerequisites merged. Deferred rows require their individual triggers. On merge the [ticket sync](../testing.md#after-a-merge) updates the ticket header, its row, the snapshot SHA, the counts, the ready list and the [graph data](dependency-graph.html).
 
@@ -217,7 +217,7 @@ Dylan approved these on 2026-12-23. They rebuild every screen, and add the work 
 | [U05A — The recipe page](U05A.md) | U03B, U04A, B02, B06, B09, B10A, H05, H08 | Planned |
 | [U14 — Shopping](U14.md) | U03A, B11B, H07, H08, H09 | Planned |
 | [U15 — Stock](U15.md) | U03A, B08, B11B, B12, H07, U16 | Planned |
-| [U17A — Dev mode: runs and comparing models](U17A.md) | U03B | Planned |
+| [U17A — Dev mode: runs and comparing models](U17A.md) | U03B | Merged · #424 · `1b0a4c9` |
 | [U05B — Change picture](U05B.md) | U05A, H05 | Planned |
 | [U06A — Tapping an ingredient](U06A.md) | U05A | Planned |
 | [U06B — Kitchen view, print and history](U06B.md) | U05A | Planned |
