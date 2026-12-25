@@ -263,7 +263,7 @@ def asks_for(reading, requirement, position):
     names = [Name(each, own=True) for each in _prepared(name, preparation[:1]) if "before measuring" in state]
     may_mean = ()
     held = unit or (first_unit if place else "")  # "1 piece ginger or turmeric"
-    if not held and any(map(A_LENGTH.fullmatch, notes)):
+    if not unit and any(map(A_LENGTH.fullmatch, notes)):
         held = "piece"
     piece = "" if held in LOOSE or (unit_info(held, "us_customary") or ("", ""))[1] in ("mass", "volume") else held
     for base in bases:

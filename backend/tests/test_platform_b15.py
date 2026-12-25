@@ -120,11 +120,19 @@ def test_a_number_before_a_length_may_be_how_many(line):
     assert value is None and left
 
 
+def test_a_length_after_or_takes_no_amount_of_another_food(alice):
+    count(alice, "food:fresh-ginger", "200")
+    assert said("100 g galangal or 5cm ginger") == ([[("galangal", "100", "g"), ("ginger", None, None)]], ["5cm"])
+    assert judged(of(alice, written(alice, "Dish", "100 g galangal or 5cm ginger")))[0] == "unsure"
+    assert matched(alice, "1 tbsp fresh ginger or 1-inch turmeric") == [["food:fresh-ginger", None]]
+    assert said("1 tbsp honey or 1-inch piece ginger") == ([[("honey", "1", "tbsp"), ("ginger", "1", "piece")]], ["1-inch"])
+    assert said("1 cup buttermilk or plain yogurt")[0] == [[("buttermilk", "1", "cup"), ("plain yogurt", "1", "cup")]]
+
+
 def test_what_may_be_how_many_is_a_doubt(alice):
     presence(alice, "food:fresh-ginger", "available")
     sure, doubt = written(alice, "Sure", "2-by-3-inch piece ginger"), written(alice, "Doubt", "2 x 5cm piece ginger")
     assert [judged(of(alice, made))[0] for made in (sure, doubt)] == ["ready", "unsure"]
-
 
 
 def test_no_plan_or_list_counts_nine_crusts(alice):

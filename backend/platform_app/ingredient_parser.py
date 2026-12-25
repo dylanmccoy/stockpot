@@ -461,22 +461,23 @@ def _without_length(part):
     return " ".join(said["length"].split()), f"1 {food}" if one else food
 
 
-def _share_amount(choices):
+def _share_amount(choices, sized):
     """Give "plain yogurt" its cup in "1 cup buttermilk or plain yogurt".
 
     Only a weight or a volume carries over. "2 cloves garlic or garlic powder" and "4 chicken
-    breasts or tofu" do not say how much of the second food to use.
+    breasts or tofu" do not say how much of the second food to use. Neither does "1 tbsp paste or
+    2-inch ginger", which says it by its length. `sized` holds the places of such foods.
     """
     first, *others = choices
     terms = first.amount.sum or [first.amount]
     if (first.amount.kind != "measured" or first.package or ANOTHER.search(JOINED_NAMES.sub("", first.food)) or not all(unit_info(term.unit, "us_customary") for term in terms)
             or any(other.amount.kind == "measured" for other in others)):
         return
-    for other in others:
+    for place, other in enumerate(others, 1):
         words = set(other.food.casefold().split())
         own_amount = (ANOTHER.search(JOINED_NAMES.sub("", other.food))
                       or words & {"of", "few", "several", "couple", "some", *INFORMAL, *UNITS, *COUNTED, *COUNTED.values()})
-        if (other.amount.kind == "unspecified" and names_food(other.food) and not own_amount
+        if (place not in sized and other.amount.kind == "unspecified" and names_food(other.food) and not own_amount
                 and not _unlike(first.food, other.food)):
             other.amount = first.amount.model_copy(deep=True)
 
@@ -676,10 +677,12 @@ def _interpret(text: str) -> Interpretation:
     for parts in alternatives:
         unresolved.extend("or " + part.strip() for part in parts[1:] if SO_MUCH.match(part))
         parts = [part for n, part in enumerate(parts) if not n or not SO_MUCH.match(part)]
-        cleaned_parts = []
-        for part in parts:
+        cleaned_parts, sized = [], set()
+        for place, part in enumerate(parts):
             length, part = _without_length(part)
-            unresolved.extend([length] if length else [])
+            if length:
+                unresolved.append(length)
+                sized.add(place)
             segments = part.strip(" ,").split(",")
             known = [segments[0]]
             for segment in segments[1:]:
@@ -692,7 +695,7 @@ def _interpret(text: str) -> Interpretation:
         if any(choice is None for choice in choices):
             return Interpretation(unresolved=[text])
         readable = [choice for choice in choices if choice]
-        _share_amount(readable)
+        _share_amount(readable, sized)
         requirements.append(Requirement(choices=readable, optional=optional, divided=divided))
     return Interpretation(requirements=requirements, unresolved=unresolved[:30])
 
