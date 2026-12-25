@@ -78,7 +78,9 @@ def test_the_reasons_of_an_edited_document_are_only_read(platform):
     assert (unused["rule"], two["rule"]) == ("no_step_uses", "two_foods")
     now = reasons(alice, draft)
     assert now == {"review_reasons": ["heading_as_line"], "reason_lines": draft["reason_lines"],
-                   "doubt_ids": [doubt["id"] for doubt in draft["doubts"]]}
+                   "doubt_ids": [doubt["id"] for doubt in draft["doubts"]],
+                   "doubt_lines": {rule: [doubt["line_id"] for doubt in draft["doubts"] if doubt["rule"] == rule]
+                                   for rule in ("no_step_uses", "two_foods")}}
 
     # A step typed in uses the flour, a heading that is gone is no reason, and a new one has the name that was sent.
     document = draft["document"]
@@ -108,7 +110,7 @@ def test_a_closed_import_has_no_reasons(platform):
     alice = platform.register()
     draft = opened(alice, card(["For the dough:", "2 cups flour"], ["Mix."]))
     done(save(alice, draft))
-    assert reasons(alice, draft) == {"review_reasons": [], "reason_lines": {}, "doubt_ids": []}
+    assert reasons(alice, draft) == {"review_reasons": [], "reason_lines": {}, "doubt_ids": [], "doubt_lines": {}}
     closed = read(alice, draft)
     assert (closed["reason_lines"], closed["split_lines"], closed["state"]) == ({}, {}, "approved")
 

@@ -229,17 +229,17 @@ test("image text saved without a reply keeps what was typed since", async ({
     .getByLabel(/^Photo, screenshot/)
     .setInputFiles("platform-e2e/images/rotated-photo.jpg");
   await page.getByRole("button", { name: "Upload image" }).click();
-  const box = page.getByLabel("Transcription");
+  const box = page.getByLabel("The text of the image");
   await box.fill("Pancakes");
   const operations = await loseNextReply(page, /\/transcript$/);
-  await page.getByRole("button", { name: "Save text" }).click();
+  await page.getByRole("button", { name: "Use this text" }).click();
   await expect(page.getByRole("alert").first()).toBeVisible();
   await box.fill("Pancakes for two");
-  await page.getByRole("button", { name: "Save text" }).click();
-  await expect(page.getByText("Text saved.")).toBeVisible();
+  await page.getByRole("button", { name: "Use this text" }).click();
   await expect(
-    page.getByText("Saved version 3", { exact: true }),
+    page.getByRole("heading", { name: "Pancakes for two" }),
   ).toBeVisible();
+  await page.getByRole("button", { name: "Change the text" }).click();
   await expect(box).toHaveValue("Pancakes for two");
   expect(operations).toHaveLength(3);
   expect(operations[1]).toBe(operations[0]);

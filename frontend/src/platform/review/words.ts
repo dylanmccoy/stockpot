@@ -1,4 +1,5 @@
 import type { Body } from "../api";
+import { isImage } from "../images/image";
 import {
   wordsOf,
   type Answer,
@@ -26,6 +27,7 @@ export function addressOf({ source }: Import) {
 /** Where a recipe comes from, such as “from example.com”. */
 export function cameFrom(item: Import) {
   const { method, media_type } = item.source;
+  if (isImage(item)) return "from an image";
   const address = addressOf(item);
   if (address) return "from " + address.hostname.replace(/^www\./, "");
   if (method === "upload") return "from a saved page";

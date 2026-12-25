@@ -3,6 +3,7 @@
 Identical bytes are stored once per household. Every upload owns its own transcript.
 Nothing here reads the picture. `recognition` does, on request. Only saved text becomes a recipe.
 """
+from collections import Counter
 from datetime import datetime, timezone
 import hashlib
 import unicodedata
@@ -13,13 +14,14 @@ from fastapi import Depends, Header, HTTPException, Request
 from pydantic import Field
 from starlette.concurrency import run_in_threadpool
 
-from platform_app import automatic_foods, conversion_suggestions, import_doubts, operations, recognition_jobs
+from platform_app import (automatic_foods, conversion_suggestions, image_replies as replies, import_doubts, operations,
+    recipe_drawings, recognition_jobs)
 from platform_app.capture import check_secrets, extract
 from platform_app.database import one, read_transaction
 from platform_app.image_copy import ImageRefused, sanitize
 from platform_app.image_http import image_response, image_type, receive_image
 from platform_app.import_saving import already_saved, recipe_to_save, same_recipe
-from platform_app.imports import Answered, keep_bytes, origin_url, release_bytes, stored_bytes
+from platform_app.imports import Answered, Edited, ReasonsNow, keep_bytes, origin_url, release_bytes, stored_bytes
 from platform_app.observations import Observation, record
 from platform_app.recipes import Document, Save, StrictModel, execute, normalize, uid, with_empty_fields, write_recipe
 from platform_app.stale import stale_edit
@@ -147,18 +149,36 @@ def picture(connection, actor, source_id):
     return stored_bytes(connection, actor["household_id"], row["digest"]), row["media_type"]
 
 
+def _read(text):
+    """The recipe that approving this text would save, and the evidence it was read from."""
+    return extract(text.encode(), "text/plain")
+
+
 def reading(text):
     """The recipe that approving this text would save, and the lines it would leave out."""
-    document, evidence = extract(text.encode(), "text/plain")
-    lines = {span["locator"]: span["text"] for span in evidence["spans"]}
-    return {"rules": evidence["version"], "document": document,
-            "unassigned": [lines[locator] for locator in evidence["unassigned"]], "warnings": evidence["warnings"]}
+    return _reading(*_read(text))
+
+
+def _reading(document, evidence):
+    unused = set(evidence["unassigned"])
+    lines = [{"locator": span["locator"], "text": span["text"], "unused": span["locator"] in unused} for span in evidence["spans"]]
+    return {"rules": evidence["version"], "document": document, "lines": lines,
+            "unassigned": [line["text"] for line in lines if line["unused"]], "warnings": evidence["warnings"]}
 
 
 def _named(document):
-    """The document with an ID for each line, so that a doubt can name it. The same text gives the same IDs."""
-    return {**document, **{field: [{"id": f"temp:{field}-{number}", **line} for number, line in enumerate(document[field])]
-                           for field in import_doubts.FIELDS}}
+    """The document with an ID for each line, so that a doubt can name it.
+
+    A line gets it from its own words, because the text can change while a person edits the recipe of an older one.
+    """
+    named, seen = dict(document), Counter()
+    for field in import_doubts.FIELDS:
+        named[field] = []
+        for line in document[field]:
+            identity = "temp:" + hashlib.sha256(f"{field}\n{line['text']}".encode()).hexdigest()[:32]
+            seen[identity] += 1
+            named[field].append({"id": identity if seen[identity] == 1 else f"{identity}-{seen[identity]}", **line})
+    return with_empty_fields(named)
 
 
 def _doubts(draft):
@@ -166,13 +186,37 @@ def _doubts(draft):
     return import_doubts.doubts(draft, draft, None, None)
 
 
+def _reasons_of(draft, evidence):
+    about = draft, evidence, "text/plain"
+    return {"review_reasons": import_doubts.reasons(*about, earlier=False), "reason_lines": import_doubts.reason_lines(*about)}
+
+
 def transcript(row):
-    read = reading(row["text"])
-    draft = _named(read["document"])
-    # A saved transcript is no longer in doubt.
-    found = _doubts(draft) if row["state"] == "review" else []
-    return {"id": row["transcript_id"], "source_id": row["id"], "version": row["version"], "text": row["text"],
-            "reading": {**read, "document": draft}, "doubts": import_doubts.shown(found, draft, draft)}
+    """The saved text with its recipe and, while that is not saved, what a person should look at."""
+    document, evidence = _read(row["text"])
+    draft = _named(document)
+    view = {"id": row["transcript_id"], "source_id": row["id"], "version": row["version"], "text": row["text"],
+            "reading": {**_reading(document, evidence), "document": draft}, "drawing": recipe_drawings.draw(draft, {})}
+    if row["state"] != "review":
+        return {**view, "doubts": [], "split_lines": {}, "review_reasons": [], "reason_lines": {}}
+    found = _doubts(draft)
+    return {**view, "doubts": import_doubts.shown(found, draft, draft), "split_lines": import_doubts.split_lines(found, draft),
+            **_reasons_of(draft, evidence)}
+
+
+def reasons_now(row, document):
+    """What still needs a look in a document that a person made of the text, with its lines as `document` names them."""
+    if row["state"] != "review":
+        return {"review_reasons": [], "reason_lines": {}, "doubt_ids": [], "doubt_lines": {}}
+    read, evidence = _read(row["text"])
+    draft, edited = _named(read), document.model_dump()
+    held = import_doubts.held(_doubts(draft), draft, draft, edited)
+    told = _reasons_of(edited, evidence)
+
+    def named(found):
+        return {code: [line for line in lines if line] for code, lines in found.items()}
+    return {**told, "reason_lines": named(told["reason_lines"]), "doubt_ids": [doubt.identity for doubt in held],
+            "doubt_lines": named(import_doubts.doubt_lines(edited))}
 
 
 def _changed(row, message):
@@ -217,7 +261,7 @@ def edit(engine, actor, source_id, payload):
 
 def _with_answers(row, payload):
     """The recipe that a person made of the transcript. It is only compared once the transcript was saved."""
-    draft = with_empty_fields(_named(reading(row["text"])["document"]))
+    draft = _named(reading(row["text"])["document"])
     document = payload.document.model_dump() if payload.document else draft
     return recipe_to_save(document, draft, draft, _doubts(draft), payload.doubts,
                           lambda found: import_doubts.shown(found, draft, draft), known=row["state"] == "review")
@@ -290,7 +334,7 @@ def remove(engine, actor, source_id, payload):
 
 def install(app, authenticate, engine, provider, worker_status):
     """`worker_status()` is passed in because the worker imports the recognition handler."""
-    @app.post("/api/image-sources", status_code=201)
+    @app.post("/api/image-sources", status_code=201, responses={201: {"model": replies.UploadedImage}})
     async def upload_image(request: Request, x_operation_key: str = Header(default=""),
                            x_source_attribution: str | None = Header(default=None),
                            x_source_origin: str | None = Header(default=None), actor=Depends(authenticate)):
@@ -308,12 +352,12 @@ def install(app, authenticate, engine, provider, worker_status):
         return await run_in_threadpool(capture, engine, actor, x_operation_key, data, media_type,
                                        attribution, origin)
 
-    @app.get("/api/image-sources")
+    @app.get("/api/image-sources", responses={200: {"model": replies.ImageList}})
     def list_images(actor=Depends(authenticate)):
         with read_transaction(engine) as connection:
             return {"image_sources": listing(connection, actor)}
 
-    @app.get("/api/image-sources/{source_id}")
+    @app.get("/api/image-sources/{source_id}", responses={200: {"model": replies.StoredImage}})
     def read_image_source(source_id: str, actor=Depends(authenticate)):
         with read_transaction(engine) as connection:
             view = detail(connection, actor, source_id, provider)
@@ -325,20 +369,26 @@ def install(app, authenticate, engine, provider, worker_status):
             data, media_type = picture(connection, actor, source_id)
         return image_response(data, media_type, "source")
 
-    @app.get("/api/image-sources/{source_id}/transcript")
+    @app.get("/api/image-sources/{source_id}/transcript", responses={200: {"model": replies.ImageTranscript}})
     def read_transcript(source_id: str, actor=Depends(authenticate)):
         with read_transaction(engine) as connection:
             row = owned(connection, actor, source_id)
         return transcript(row)
 
-    @app.patch("/api/image-sources/{source_id}/transcript")
+    @app.post("/api/image-sources/{source_id}/reasons", responses={200: {"model": ReasonsNow}})
+    def read_reasons(source_id: str, payload: Edited, actor=Depends(authenticate)):
+        with read_transaction(engine) as connection:
+            row = owned(connection, actor, source_id)
+        return reasons_now(row, payload.document)
+
+    @app.patch("/api/image-sources/{source_id}/transcript", responses={200: {"model": replies.SavedText}})
     def edit_transcript(source_id: str, payload: Edit, actor=Depends(authenticate)):
         return edit(engine, actor, source_id, payload)
 
-    @app.post("/api/image-sources/{source_id}/approve")
+    @app.post("/api/image-sources/{source_id}/approve", responses={200: {"model": replies.ApprovedImage}})
     def approve_image(source_id: str, payload: Approval, actor=Depends(authenticate)):
         return approve(engine, actor, source_id, payload, provider)
 
-    @app.delete("/api/image-sources/{source_id}")
+    @app.delete("/api/image-sources/{source_id}", responses={200: {"model": replies.RemovedImage}})
     def remove_image(source_id: str, payload: Versioned, actor=Depends(authenticate)):
         return remove(engine, actor, source_id, payload)

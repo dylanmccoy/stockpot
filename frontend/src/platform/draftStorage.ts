@@ -80,3 +80,14 @@ export function clearPrivateDrafts() {
     /* Storage may be unavailable. */
   }
 }
+
+/** Every revision of a draft that this tab holds, once the record itself is gone. */
+export function removePrivateDrafts(scope: string) {
+  const start = prefix + encodeURIComponent(scope) + "/";
+  try {
+    for (const item of Object.keys(sessionStorage))
+      if (item.startsWith(start)) sessionStorage.removeItem(item);
+  } catch {
+    /* Storage may be unavailable. */
+  }
+}
