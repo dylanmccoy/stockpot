@@ -455,5 +455,5 @@ def test_an_import_with_a_second_food_can_be_finished(alice):
         reply = done(save(alice, draft, answers={"two_foods": answer}, document=document, key="save " + key))
         assert (reply["state"], reply["doubts"], reply["unmatched_food_count"]) == ("approved", [], 0)
         made = recipe_of(alice, reply)
-        assert [identity for line in foods(made) for need in line for identity in need] == [CHICKEN, BROTH, "food:carrot"]
+        assert [identity for line in foods(made) for need in line for identity in need] == [CHICKEN, BROTH, "food:lemon"]
         assert not any(line["unresolved"] for line in made["document"]["ingredients"])
