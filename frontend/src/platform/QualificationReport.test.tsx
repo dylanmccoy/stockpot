@@ -599,3 +599,47 @@ test("retries a list that did not load", async () => {
   ).toBeVisible();
   expect(screen.queryByRole("alert")).toBeNull();
 });
+
+test("only a changed case is marked", async () => {
+  const [soup] = needsReason.cases;
+  const { user } = open({
+    [COMPARE]: report("needs_rationale", {
+      cases: [soup, { ...soup, id: "bread", changed: false }],
+    }),
+  });
+  await compare(user);
+  const marks = within(await result()).getAllByText("≠");
+  expect(marks.map((mark) => mark.closest("li")!.ariaLabel)).toEqual([
+    "Compared case soup",
+  ]);
+});
+
+test("the look of each verdict", async () => {
+  for (const verdict of [
+    "insufficient_evidence",
+    "needs_rationale",
+    "eligible_for_review",
+    "blocked",
+  ]) {
+    const { user, unmount } = open({ [COMPARE]: report(verdict) });
+    await compare(user);
+    const box = within(await result()).getByRole("status", { name: "Verdict" });
+    expect(box.className.includes("border-bad"), verdict).toBe(
+      verdict === "blocked",
+    );
+    unmount();
+  }
+});
+
+test("comparing saves nothing", async () => {
+  const { user, calls } = open();
+  await user.click(button("Add a finding"));
+  await user.type(screen.getByLabelText("What was seen for finding 1"), "Salt");
+  await compare(user);
+  await result();
+  expect(sent(calls, SAVE)).toEqual([]);
+  expect(calls.map(({ method, path }) => method + " " + path)).toEqual([
+    LIST,
+    COMPARE,
+  ]);
+});

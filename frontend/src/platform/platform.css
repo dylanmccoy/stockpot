@@ -236,12 +236,6 @@ label:has(input[type="radio"]) {
   display: none !important;
 }
 
-/* A case that changed, in an offline comparison and a queued run. */
-.evaluation-changed {
-  border-inline-start: 4px solid #8a5a00;
-  padding-inline-start: 0.5rem;
-}
-
 /* Text shown exactly as it leaves Stockpot, in a prompt or an evaluation bundle. */
 .exact-text {
   white-space: pre-wrap;

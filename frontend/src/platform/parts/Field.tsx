@@ -81,6 +81,16 @@ export function Input(all: Words & Omit<ComponentProps<"input">, "id">) {
   );
 }
 
+/** Several lines of text. */
+export function TextArea(all: Words & Omit<ComponentProps<"textarea">, "id">) {
+  const [words, props] = apart(all);
+  return (
+    <Field {...words}>
+      {(field) => <textarea rows={3} {...joined(props, field)} />}
+    </Field>
+  );
+}
+
 /** An exact amount. See AmountBox for `value`, `unit` and `onEdit`. */
 export function AmountInput(
   all: Words & Omit<ComponentProps<typeof AmountBox>, "id">,
