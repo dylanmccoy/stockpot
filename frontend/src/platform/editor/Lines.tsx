@@ -1,6 +1,7 @@
 import { useId, useRef, useState, type ReactNode } from "react";
 import { groupTitle, updateLineGroup, type Document, type Line } from "../api";
-import { decidedWords, type ReadLine } from "../lineReading";
+import { sameValue } from "../draftMerge";
+import { decidedWords, isOutdated, type LineReader } from "../lineReading";
 import { Button } from "../parts/Button";
 import { Input, TextArea } from "../parts/Field";
 import {
@@ -74,7 +75,7 @@ export function Lines({
   draft: EditorDraft;
   /** The recipe as last saved, or null for a new one. */
   saved: Document | null;
-  readLine: ReadLine;
+  readLine: LineReader;
   tried: boolean;
   problem: Problem | null;
   /** The keys of the lines whose details are open. */
@@ -385,8 +386,11 @@ function EditedLine({
     reading &&
       !reading.automatic &&
       line.text === saved?.text &&
-      (reading.needs_review ||
-        (reading.source_text && reading.source_text !== line.text)) &&
+      isOutdated(
+        reading,
+        line.text,
+        !sameValue(reading, saved.interpretation ?? null),
+      ) &&
       "Its words changed after someone checked it, so it counts for nothing until someone checks its details.",
     reading?.unresolved.some((each) => each.trim()) &&
       "Not read: " +

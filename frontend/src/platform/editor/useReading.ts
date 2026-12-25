@@ -1,11 +1,16 @@
 import { useEffect, useRef, useState } from "react";
 import type { Body, Line, Reply } from "../api";
 import type { Interpretation } from "../IngredientReview";
-import { cached, mergeReading, readingOf, type ReadLine } from "../lineReading";
+import {
+  cached,
+  mergeReading,
+  readingOf,
+  type LineReader,
+} from "../lineReading";
 import { errorText, usePanelRequest } from "../usePanelRequest";
 
 /** Reads lines for the page, each of the same words once. */
-export function useReadLine(): ReadLine {
+export function useReadLine(): LineReader {
   const { read } = usePanelRequest();
   const [readLine] = useState(() =>
     cached((text, match) => askLine(read, text, match)),
@@ -19,10 +24,7 @@ export async function askLine(
   text: string,
   match: boolean,
 ): Promise<Interpretation> {
-  const body: Body<"IngredientPreview"> = {
-    text,
-    ...(match ? { match } : {}),
-  };
+  const body: Body<"IngredientPreview"> = { text, match: match || undefined };
   const found = await read<Reply<"ReadLine">>("/ingredients/interpret", body);
   // Only once the page was left or somebody else signed in.
   if (!found) throw new Error("Nobody waits for this reading.");
@@ -50,7 +52,7 @@ export function useReading(
   saved: Line | undefined,
   /** A save would look for its foods. */
   match: boolean,
-  readLine: ReadLine,
+  readLine: LineReader,
 ) {
   const own = line.interpretation ?? null;
   const todo = readingOf(line, text, saved);

@@ -2,7 +2,7 @@ import type { Line } from "../api";
 import type { Interpretation } from "../IngredientReview";
 import { sameValue } from "../draftMerge";
 import { withoutBlanks } from "../lineFood";
-import type { ReadLine } from "../lineReading";
+import { isOutdated, type LineReader } from "../lineReading";
 import { Button } from "../parts/Button";
 import { Problem } from "../parts/Section";
 import { Loading } from "../parts/States";
@@ -28,7 +28,7 @@ export function IngredientDetails({
   saved: Line | undefined;
   /** A save would look for its foods. */
   match: boolean;
-  readLine: ReadLine;
+  readLine: LineReader;
   /** A save was refused, so what is wrong shows. */
   tried: boolean;
   /** `lost` names what was set by hand and went with the words of before. */
@@ -55,9 +55,7 @@ export function IngredientDetails({
       <Loading words="Reading this line…" />
     );
   const { reading, lost, unmatched } = shown;
-  const old =
-    (!!reading.needs_review && !touched) ||
-    (!!reading.source_text && reading.source_text !== text);
+  const old = isOutdated(reading, text, touched);
   const unchecked = unmatched || (old && !waiting && !error && !!own);
   /** What shows was read from other words, until the ones of now are read. */
   const behind = waiting || !!error;
@@ -97,10 +95,7 @@ export function IngredientDetails({
       </div>
       {error && <NotRead error={error} again={again} />}
       {/* A field that changes now would be lost, or stay beside the words of before. */}
-      <fieldset
-        disabled={behind}
-        className={"min-w-0" + (error ? " opacity-60" : "")}
-      >
+      <fieldset disabled={behind} className="min-w-0">
         <ReadingFields
           reading={reading}
           faults={tried && own ? faultsOf(withoutBlanks(own)) : undefined}
@@ -108,13 +103,9 @@ export function IngredientDetails({
         />
       </fieldset>
       <div className="flex flex-wrap gap-2">
-        {!behind &&
-          (unchecked ||
-            reading.automatic ||
-            !own ||
-            !!reading.needs_review) && (
-            <Button onClick={right}>This is right</Button>
-          )}
+        {!behind && (unchecked || reading.automatic || !own) && (
+          <Button onClick={right}>This is right</Button>
+        )}
         {touched && (
           <Button onClick={onBack}>
             {before ? "Put back as saved" : "Take my changes away"}

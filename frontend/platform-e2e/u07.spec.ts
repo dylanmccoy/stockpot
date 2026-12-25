@@ -677,6 +677,8 @@ test("a line that cannot be read keeps everything here", async ({ page }) => {
   await page.route("**/api/ingredients/interpret", (route) => route.abort());
   await button(page, "Details of 250 g flour").click();
   await expect(page.getByText(/^This line could not be read/)).toBeVisible();
+  await expect(details(page, "250 g flour").getByLabel("Food")).toBeDisabled();
+  await expectReadable(page);
   await button(page, "Save recipe").click();
   await expect(
     page.getByText(/^Nothing was saved, because “250 g flour” could not/),

@@ -282,12 +282,12 @@ export function reread(
 }
 
 /** Reads one line. With `match` it also finds the foods, as a save would. */
-export type ReadLine = (
+export type LineReader = (
   text: string,
   match: boolean,
 ) => Promise<Interpretation>;
 /** Asks once for the same words. What failed is asked again. */
-export function cached(read: ReadLine): ReadLine {
+export function cached(read: LineReader): LineReader {
   const asked = new Map<string, Promise<Interpretation>>();
   return (text, match) => {
     const key = JSON.stringify([text, match]);
@@ -307,6 +307,14 @@ export const decidedWords = (saved: Document | null) =>
       .filter((line) => !line.interpretation?.automatic)
       .map((line) => line.text),
   );
+
+/** Whether a reading belongs to other words. The server finds the same out at each save. */
+export const isOutdated = (
+  { source_text, needs_review }: Interpretation,
+  text: string,
+  /** This draft changed it. Until then it counts for nothing where the server said so. */
+  changed: boolean,
+) => (!!needs_review && !changed) || (!!source_text && source_text !== text);
 
 /**
  * Whether a cook changed a reading that does not fit the words of its line. Their values are newer
@@ -348,7 +356,7 @@ export function readingOf(line: Line, text: string, saved?: Line) {
 
 /** Reads what `readingOf` says to merge. */
 export async function mergeReading(
-  read: ReadLine,
+  read: LineReader,
   own: Interpretation,
   words: string,
   text: string,

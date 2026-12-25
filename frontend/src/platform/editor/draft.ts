@@ -14,7 +14,7 @@ import {
   awaitsCheck,
   mergeReading,
   readingOf,
-  type ReadLine,
+  type LineReader,
 } from "../lineReading";
 import { errorText } from "../usePanelRequest";
 import { faultsOf } from "./faults";
@@ -298,7 +298,7 @@ export function layOut(last: EditorDraft, saved: Document | null): EditorDraft {
 export async function complete(
   draft: EditorDraft,
   saved: Document | null,
-  read: ReadLine,
+  read: LineReader,
 ): Promise<EditorDraft> {
   const { document } = draft;
   const decided = decidedWords(saved);
