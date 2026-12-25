@@ -215,7 +215,7 @@ test("the next person sees nothing of it", async ({ page }) => {
   });
   await amount(page).fill("77.5");
   await button(page, "Save").click();
-  await expect(page.getByRole("button", { name: "Saving…" })).toBeVisible();
+  await expect(button(page, "Saving…")).toBeVisible();
   await signOut(page);
   await expect(page.getByLabel("Username")).toBeVisible();
   expect(await storedText(page)).not.toContain("77.5");
@@ -389,7 +389,11 @@ test("no ID in chef mode", async ({ page }) => {
   for (const part of ["Exact change", "History", "How it is tracked"])
     await page.getByText(part, { exact: true }).click();
   await expect(page.getByRole("list", { name: /^History of/ })).toBeVisible();
-  const words = await page.locator("main").innerText();
+  // The person of this test has a name that looks like an ID.
+  const words = (await page.locator("main").innerText()).replace(
+    /fixture_[0-9a-f-]+/g,
+    "",
+  );
   expect(words).not.toMatch(
     /food:|[0-9a-f]{8}-[0-9a-f]{4}|recalibrate|presence|quantity|curated|untracked|\bmode\b|version/i,
   );

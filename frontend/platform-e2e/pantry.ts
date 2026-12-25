@@ -161,6 +161,8 @@ export async function fillExact(
   await openPart(page, "Exact change", press);
   await page.getByLabel("What happened").selectOption(did);
   await page.getByLabel("Amount", { exact: true }).fill(amount);
+  // A food that was never counted has no unit yet.
+  await page.getByLabel("Unit", { exact: true }).last().selectOption("g");
   await page.getByLabel("Reason").fill(reason);
 }
 /** The lines of “History” with these words. */

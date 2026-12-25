@@ -308,6 +308,8 @@ export function AllParts() {
             part={0.25}
             need={0.4}
           />
+          <p>In a dense list, and marked as low: Milk, a little</p>
+          <Level label="Milk" words="A little" part={0.25} low thin />
         </Part>
         <Part name="Empty state">
           <Empty title="No recipes yet">

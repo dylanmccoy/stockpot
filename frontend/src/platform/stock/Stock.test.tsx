@@ -892,8 +892,10 @@ test("when the page reads again", async () => {
   const { user, calls } = openStock(stocked);
   await user.click(await row("Butter"));
   await user.type(screen.getByLabelText("How much"), "5");
-  const reads = () => sent(calls, STOCK).length;
-  const before = reads();
+  const asked = () =>
+    calls.filter(({ path }) => path.startsWith("/shopping-offers?"));
+  const reads = () => [sent(calls, STOCK).length, asked().length];
+  await waitFor(() => expect(reads()).toEqual([1, 1]));
   const see = (state: string) =>
     act(async () => {
       Object.defineProperty(document, "visibilityState", {
@@ -903,9 +905,10 @@ test("when the page reads again", async () => {
       document.dispatchEvent(new Event("visibilitychange"));
     });
   await see("hidden");
-  expect(reads()).toBe(before);
+  expect(reads()).toEqual([1, 1]);
   await see("visible");
-  await waitFor(() => expect(reads()).toBe(before + 1));
+  await waitFor(() => expect(reads()).toEqual([2, 2]));
+  expect(asked()[1].path).toMatch(/\?today=\d{4}-\d\d-\d\d&time_zone=\w+/);
   expect(screen.getByLabelText("How much")).toHaveValue("5");
   expect(await row("Butter")).toHaveAttribute("aria-expanded", "true");
 });
