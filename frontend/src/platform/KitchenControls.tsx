@@ -31,6 +31,15 @@ const SAVE_TEXT = {
 };
 
 /**
+ * Sets the text size of the page. In Chromium 151 a diagram, which is laid out by its own width,
+ * goes blank if the size changes together with a control that hides, so the page settles first.
+ */
+function sizeText(size: string) {
+  void document.documentElement.offsetHeight;
+  document.documentElement.style.fontSize = size;
+}
+
+/**
  * The kitchen view toolbar. Fullscreen and the wake request last only while the
  * view is open. Display settings follow the signed-in reader.
  */
@@ -71,16 +80,21 @@ export function KitchenControls({
     root.dataset.kitchenText = String(settings.text_size);
     root.dataset.kitchenTheme = theme;
     root.dataset.kitchenMonochrome = String(settings.monochrome);
-    root.style.fontSize = settings.text_size + "%";
     return () => {
       delete root.dataset.kitchen;
       delete root.dataset.kitchenDensity;
       delete root.dataset.kitchenText;
       delete root.dataset.kitchenTheme;
       delete root.dataset.kitchenMonochrome;
-      root.style.fontSize = "";
     };
   }, [open, settings, theme]);
+  // Alone, since the page must not shrink for a moment when only a color changes.
+  const size = open ? settings.text_size + "%" : "";
+  useLayoutEffect(() => {
+    if (!size) return;
+    sizeText(size);
+    return () => sizeText("");
+  }, [size]);
 
   useEffect(() => {
     const generation = view;

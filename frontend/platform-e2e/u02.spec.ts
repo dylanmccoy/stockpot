@@ -587,8 +587,8 @@ test("old screens can be read on a light and a dark device", async ({
     expect(await background(page)).toBe("rgb(249, 250, 246)");
   };
   await page.reload();
-  await place(page, "Stock").click();
-  await page.getByRole("heading", { name: /stock/i }).first().waitFor();
+  await place(page, "Meals").click();
+  await button(page, "New meal").waitFor();
   await same();
 });
 

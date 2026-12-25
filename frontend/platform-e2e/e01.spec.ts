@@ -54,7 +54,7 @@ const remainder = async ({ signedInPage: page }: { signedInPage: Page }) => {
   // 60 g of the 100 g are taken, so 40 g remain.
   const uses = page.getByRole("article", { name: "New action" });
   await expect(uses.first()).toContainText("60 g");
-  await expect(uses.nth(1)).toContainText("40 g (remainder)");
+  await expect(uses.nth(1)).toContainText("40 g of 100 g flour");
 };
 onEachDevice(() =>
   test(

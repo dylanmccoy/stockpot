@@ -506,7 +506,9 @@ test("each step in the diagram follows the servings on the page", async () => {
   await user.click(tab("Diagram"));
   const diagram = screen.getByRole("tabpanel", { name: "Diagram" });
   expect(within(diagram).queryByText(/Melt 100 g butter/)).toBeNull();
-  // In “Full step”, and in the list of actions.
+  expect(within(diagram).getAllByText(/Melt 200 g butter/)).toHaveLength(1);
+  // The list of actions has it too.
+  await user.click(button("Diagram options"));
   expect(within(diagram).getAllByText(/Melt 200 g butter/)).toHaveLength(2);
   expect(diagram).toHaveTextContent("Add 2 glugs (not scaled) oil.");
 });

@@ -179,11 +179,13 @@ export function combineMeal(
   const scales = new Map<string, string | null>();
   const adjusted = new Map<string, string[]>();
   const points = new Set<string>();
+  const before = new Map<string, number>();
   const portions: CombinedMeal["portions"] = new Map();
   const groupOf = new Map<string, string>();
   const group = (part: Part) => (by === "dish" ? dishKey(part.dish) : part.key);
 
   for (const part of parts) {
+    before.set(added(part.key, "written"), steps.length);
     if (!part.drawn) continue;
     const at = (id: string) => idIn(part.key, id);
     const graph = part.document.engineering!;
@@ -463,7 +465,7 @@ export function combineMeal(
     },
     scaled,
     notes,
-    scope: { owners, scales, points, stepNotes: adjusted },
+    scope: { owners, scales, points, before, stepNotes: adjusted },
     portions,
     parts,
     groupOf,

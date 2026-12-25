@@ -2,6 +2,7 @@ import { pancakes } from "./placements.fixture";
 import { render, screen, within } from "@testing-library/react";
 import { expect, test } from "vitest";
 import type { Document, EngineeringAction } from "./api";
+import { curry, shaped } from "./lanes.fixture";
 import { EngineeringTable, type PlanNote } from "./EngineeringTable";
 import { VerticalStages } from "./VerticalStages";
 
@@ -85,10 +86,9 @@ test("shows one row per occurrence with allocations, rest, pan and prose", () =>
   expect(rows[3]).toHaveTextContent("amount unknown");
   // An authored rest stays readable although the label says only "Dough".
   expect(table).toHaveTextContent("Let the dough rest.");
-  expect(table).toHaveTextContent("Rest time unknown");
   expect(table).toHaveTextContent("20 cm pan");
-  expect(table).toHaveTextContent("Wait 5 min");
-  const loose = screen.getByRole("region", { name: "Steps without actions" });
+  expect(table).toHaveTextContent("5 min waiting");
+  const loose = screen.getByRole("region", { name: "Other steps" });
   expect(loose).toHaveTextContent("Season to your liking with flour.");
 });
 
@@ -138,7 +138,18 @@ test("shows the plan's scale, substitution and omission on its rows", () => {
   expect(rows[0]).toHaveTextContent("80 g (remainder)");
   expect(rows[1]).toHaveTextContent("oat milk");
   expect(rows[3]).toHaveTextContent("Omitted");
-  expect(screen.getByRole("table")).toHaveTextContent("Wait 5 min");
+  // The step tells screen readers the same.
+  const mix = within(screen.getByRole("article", { name: "Mix" }));
+  const told = mix
+    .getAllByRole("listitem")
+    .filter((each) => each.classList.contains("sr-only"));
+  expect(told.map((each) => each.textContent)).toEqual([
+    expect.stringContaining("120 g"),
+    expect.stringContaining("80 g (remainder)"),
+    expect.stringContaining("400 ml oat milk (substitute)"),
+    expect.stringContaining("Omitted"),
+  ]);
+  expect(screen.getByRole("table")).toHaveTextContent("5 min waiting");
   expect(screen.getByRole("table")).toHaveTextContent("180 C");
 });
 
@@ -178,7 +189,13 @@ test("a rest with a recorded interval shows it, and a plain gap never rests", ()
   const d = doc();
   d.engineering!.actions[1].passive_minutes = "30";
   render(<EngineeringTable document={d} />);
-  expect(screen.getByRole("table")).toHaveTextContent("Rest 30 min");
+  expect(screen.getByRole("table")).toHaveTextContent("30 min waiting");
+  const kinds = screen
+    .getAllByRole("article")
+    .map((each) => [each.getAttribute("aria-label"), each.dataset.kind]);
+  expect(kinds.filter(([, kind]) => kind === "rest")).toEqual([
+    ["Dough", "rest"],
+  ]);
 });
 
 test("shows waiting cells, far connectors and the full step", () => {
@@ -195,15 +212,13 @@ test("shows waiting cells, far connectors and the full step", () => {
   );
   render(<EngineeringTable document={d} />);
   const table = screen.getByRole("table");
-  const idle = table.querySelectorAll(".engineering-idle");
+  const idle = table.querySelectorAll("[data-idle]");
   expect(idle.length).toBeGreaterThan(0);
   idle.forEach((cell) => {
     expect(cell).toHaveTextContent("Waiting");
     expect(cell).not.toHaveTextContent(/rest|min/i);
   });
-  expect(table.querySelector(".engineering-connector")).toHaveTextContent(
-    "Into",
-  );
+  expect(table.querySelector("[data-goes-on]")).toHaveTextContent("Into");
   expect(table.querySelector("details")).toHaveTextContent(
     "Mix the flour and milk.",
   );
@@ -258,7 +273,7 @@ test("a line whose two foods are both left out reads as omitted", () => {
     />,
   );
   const row = screen.getAllByRole("rowheader")[3];
-  expect(row.querySelector("strong")).toHaveAttribute("data-omitted");
+  expect(row.querySelector("strong [data-omitted]")).not.toBeNull();
   expect(within(row).getByRole("listitem")).toHaveTextContent(/^omitted · /);
 });
 
@@ -306,11 +321,10 @@ test("timing prerequisites alone do not label an action as combining", () => {
   ];
   recipe.steps.push({ id: "s-dough-neutral", text: "Dough." });
   render(<EngineeringTable document={recipe} />);
-  const cell = screen
-    .getByText("Dough", { selector: "h4 span" })
-    .closest("article");
+  const cell = screen.getByText("Dough", { selector: "h4" }).closest("article");
   expect(cell).not.toHaveAttribute("data-kind", "combine");
-  expect(cell).toHaveTextContent("After first and second");
+  expect(cell).toHaveTextContent("After first");
+  expect(cell).toHaveTextContent("After second");
 });
 
 function carbonara(): Document {
@@ -517,7 +531,7 @@ test("a changed plan keeps results as written and says why", () => {
   const emulsify = d.engineering!.actions.find((a) => a.id === "emulsify")!;
   const cell = (label: string) =>
     screen
-      .getByRole("heading", { name: new RegExp("^" + label) })
+      .getByRole("heading", { level: 4, name: new RegExp("^" + label) })
       .closest("article")!;
   const water = "Pasta water from Boil spaghetti";
   const shares = [
@@ -614,7 +628,7 @@ test("clicking an untraced action clears the trace", () => {
       onSelect={onSelect}
     />,
   );
-  screen.getByRole("heading", { name: /^Bake crisps/ }).click();
+  screen.getByRole("article", { name: /^Bake crisps/ }).click();
   expect(onSelect).toHaveBeenCalledWith(null);
 });
 
@@ -769,16 +783,162 @@ test("saved widths size their stage's header and cells, but never paper", () => 
     <EngineeringTable document={pancakes()} widths={widths} />,
   );
   expect(container.querySelector("table")).toHaveAttribute("data-sized");
-  const sized = [...container.querySelectorAll<HTMLElement>(".sized-stage")];
   expect(
-    sized.map((cell) => cell.style.getPropertyValue("--stage-width")),
-  ).toContain("20rem");
-  expect(screen.getByRole("columnheader", { name: "Phase 3" })).toHaveClass(
-    "sized-stage",
-  );
-  expect(screen.getByRole("columnheader", { name: "Phase 1" })).not.toHaveClass(
-    "sized-stage",
-  );
+    container.querySelector("table")!.style.getPropertyValue("--columns"),
+  ).toMatch(/^var\(--first\) (fit-content\(16rem\) ){2}20rem/);
   rerender(<EngineeringTable document={pancakes()} widths={widths} print />);
-  expect(container.querySelector(".sized-stage, [data-sized]")).toBeNull();
+  expect(container.querySelector("[style], [data-sized]")).toBeNull();
+});
+
+test("a cell says which step to wait for when no food comes from it", () => {
+  render(
+    <EngineeringTable
+      document={shaped("Cake", [
+        { label: "Preheat the oven" },
+        { label: "Mix", lines: ["200 g flour"] },
+        { label: "Bake", takes: [2], after: [1] },
+      ])}
+      tools={false}
+    />,
+  );
+  const bake = within(screen.getByRole("article", { name: "Bake" }));
+  expect(bake.getByText("After Preheat the oven (step 1)")).not.toHaveClass(
+    "sr-only",
+  );
+  // The row of the flour leads from Mix to Bake.
+  expect(bake.getByText("Result 2 from Mix (step 2)")).toHaveClass("sr-only");
+});
+
+test("the steps stand in the order of the recipe, each with the rows it covers", () => {
+  const { container } = render(
+    <EngineeringTable document={curry()} tools={false} />,
+  );
+  const numbers = [...container.querySelectorAll("summary")].map((each) =>
+    parseInt(each.textContent!),
+  );
+  expect(numbers).toEqual([1, 3, 4, 5, 6, 7, 8]);
+  // A screen reader finds a cell by counting: its row, and its place in the row. No cell spans.
+  const [head, ...rows] = [...container.querySelectorAll("tr")];
+  expect(rows).toHaveLength(12 + 7);
+  for (const row of rows) expect(row.cells).toHaveLength(head.cells.length);
+  expect(container.querySelector("[rowspan], [colspan]")).toBeNull();
+  const stands = (name: string) => {
+    const cell = screen.getByRole("article", { name }).closest("td")!;
+    return [head.cells[cell.cellIndex].textContent, cell.style.gridArea];
+  };
+  expect(stands("Season")).toEqual(["Phase 1", "2 / 2 / 5 / 3"]);
+  expect(stands("Stir")).toEqual(["Phase 2", "6 / 3 / 11 / 4"]);
+  expect(stands("Combine and simmer")[0]).toBe("Phase 4");
+  // The rows that a cell covers are only to be seen, so the step says its ingredients too.
+  const season = within(screen.getByRole("article", { name: "Season" }));
+  for (const line of ["1 lb chicken", "1 1/2 tsp salt", "1 tsp garam masala"])
+    expect(season.getByText(line).closest("li")).toHaveClass("sr-only");
+});
+
+test("a cell names a result that no row leads to it", () => {
+  const told = (name: string, words: string) =>
+    within(screen.getByRole("article", { name })).getByText(words);
+  const { unmount } = render(
+    <EngineeringTable
+      document={shaped("Pasta", [
+        { label: "Boil", lines: ["200 g pasta"], makes: "Pasta water" },
+        { label: "Toss", takes: [1] },
+        { label: "Emulsify", takes: [2, 1] },
+      ])}
+      tools={false}
+    />,
+  );
+  expect(told("Emulsify", "Pasta water from Boil (step 1)")).not.toHaveClass(
+    "sr-only",
+  );
+  expect(told("Emulsify", "Result 2 from Toss (step 2)")).toHaveClass(
+    "sr-only",
+  );
+  unmount();
+  render(
+    <EngineeringTable
+      document={shaped("Grains", [
+        { label: "Boil the water", makes: "Boiling water" },
+        { label: "Rinse", lines: ["1 cup bulgur"] },
+        { label: "Soak", takes: [2, 1] },
+      ])}
+      tools={false}
+    />,
+  );
+  expect(
+    told("Soak", "Boiling water from Boil the water (step 1)"),
+  ).not.toHaveClass("sr-only");
+});
+
+/** What the named step says about a need, and whether only a screen reader hears it. */
+const tells = (name: string, words: string) =>
+  within(screen.getByRole("article", { name }))
+    .getByText(words)
+    .classList.contains("sr-only")
+    ? "heard"
+    : "seen";
+const draw = (document: Document) =>
+  render(<EngineeringTable document={document} tools={false} />);
+
+test("a cell names a result when its row leads into another step first", () => {
+  const recipe = shaped("Pasta", [
+    { label: "Boil", lines: ["400 g spaghetti"] },
+    { label: "Pick", lines: ["1 bunch basil"] },
+    { label: "Blend", takes: [2] },
+    { label: "Toss", lines: ["2 tbsp oil", "50 g cheese"], takes: [1] },
+    { label: "Emulsify", takes: [4, 3] },
+  ]);
+  const { actions } = recipe.engineering!;
+  actions[0].outputs.push({ id: "water", label: "Pasta water" });
+  actions[4].inputs.push({ source: "output", source_id: "water" });
+  draw(recipe);
+  expect(screen.getByText(/Into Toss/)).toBeVisible();
+  expect(tells("Emulsify", "Pasta water from Boil (step 1)")).toBe("seen");
+  expect(tells("Emulsify", "Result 4 from Toss (step 4)")).toBe("heard");
+});
+
+test("steps that share a cell each name what they take", () => {
+  const recipe = shaped("Bread", [
+    { label: "Make dough", lines: ["500 g flour", "300 ml water"] },
+    { label: "Roll half" },
+    { label: "Shape half" },
+    { label: "Freeze", takes: [3] },
+    { label: "Bake", takes: [2] },
+  ]);
+  const [make, roll, shape] = recipe.engineering!.actions;
+  Object.assign(make.outputs[0], { quantity: "800", unit: "g" });
+  const dough = { source: "output" as const, source_id: make.outputs[0].id };
+  roll.inputs.push({ ...dough, quantity: "400" });
+  shape.inputs.push({ ...dough, remainder: true });
+  draw(recipe);
+  expect(tells("Freeze", "Result 3 from Shape half (step 3)")).toBe("seen");
+  expect(tells("Bake", "Result 2 from Roll half (step 2)")).toBe("seen");
+});
+
+test("a cell names what it takes when a step right before it goes elsewhere", () => {
+  const recipe = shaped("Loaf", [
+    { label: "Grease the tin", lines: ["100 g butter"] },
+    { label: "Rub", lines: ["500 g flour"] },
+    { label: "Knead", lines: ["200 ml milk"], takes: [2] },
+    { label: "Bake", takes: [3, 1] },
+  ]);
+  const [grease, rub] = recipe.engineering!.actions;
+  rub.inputs.push({ ...grease.inputs[0] });
+  draw(recipe);
+  expect(tells("Knead", "Result 2 from Rub (step 2)")).toBe("seen");
+  expect(tells("Bake", "Result 1 from Grease the tin (step 1)")).toBe("seen");
+  expect(tells("Bake", "Result 3 from Knead (step 3)")).toBe("heard");
+});
+
+test("a shared cell needs no words where all of it goes to one step", () => {
+  const recipe = shaped("Butter", [
+    { label: "Melt", lines: ["100 g butter"] },
+    { label: "Brown" },
+    { label: "Mix", takes: [1, 2] },
+  ]);
+  const [melt, brown] = recipe.engineering!.actions;
+  brown.inputs.push({ ...melt.inputs[0] });
+  draw(recipe);
+  expect(tells("Mix", "Result 1 from Melt (step 1)")).toBe("heard");
+  expect(tells("Mix", "Result 2 from Brown (step 2)")).toBe("heard");
 });

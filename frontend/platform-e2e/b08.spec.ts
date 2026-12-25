@@ -1,14 +1,10 @@
 import { expect, type Page } from "@playwright/test";
-import { register, test, place } from "./fixtures";
+import { register, tap, test } from "./fixtures";
 import { pressEnter } from "./keyboard";
+import { historyLine, openFood, openPart, saveChange } from "./pantry";
 
-const save = (page: Page) =>
-  page.getByRole("button", { name: "Save stock change" });
 const undo = (page: Page, line: string) =>
-  page
-    .getByRole("listitem")
-    .filter({ hasText: line })
-    .getByRole("button", { name: "Reverse change" });
+  historyLine(page, line).getByRole("button", { name: /^Undo/ });
 
 /** The outline a keyboard user sees on the control in focus. */
 const outlined = (page: Page) =>
@@ -18,39 +14,36 @@ const outlined = (page: Page) =>
   });
 
 test("set and undo a level by keyboard", async ({ signedInPage: page }) => {
-  await pressEnter(place(page, "Stock"));
-  await pressEnter(
-    page.getByRole("button", { name: "Browse tracking settings" }),
-  );
-  await pressEnter(page.getByRole("button", { name: /^Salt · presence/ }));
-  const level = page.getByLabel("Level");
+  const salt = await openFood(page, "Salt", pressEnter);
+  await openPart(page, "Exact change", pressEnter);
+  const level = page.getByLabel("Level", { exact: true });
   await level.focus();
   await page.keyboard.press("H");
   await expect(level).toHaveValue("half");
   expect(await outlined(page)).toBe(true);
-  // From the level to Save goes over Estimated and Reason, and nothing is typed.
+  // From the level to Save goes over the estimate and Reason, and nothing is typed.
   for (const next of [
-    page.getByLabel("Estimated"),
+    page.getByLabel("This is an estimate"),
     page.getByLabel("Reason"),
-    save(page),
+    saveChange(page),
   ]) {
     await page.keyboard.press("Tab");
     await expect(next).toBeFocused();
     expect(await outlined(page)).toBe(true);
   }
-  await pressEnter(save(page));
-  await expect(page.getByText("Stock change saved.")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Edit Half" })).toBeVisible();
-  await expect(level).toHaveValue("half");
-  await undo(page, "Set to Half").focus();
-  expect(await outlined(page)).toBe(true);
-  await pressEnter(undo(page, "Set to Half"));
+  await pressEnter(saveChange(page));
   await expect(
-    page.getByRole("button", { name: "Edit Unknown" }),
+    page.getByText("Salt was set to Half.", { exact: true }),
   ).toBeVisible();
-  await expect(
-    page.getByRole("listitem").filter({ hasText: "Half → Unknown" }),
-  ).toContainText("Undone");
+  await expect(salt).toContainText("Half");
+  await expect(level).toHaveValue("half");
+  await openPart(page, "History", pressEnter);
+  await undo(page, "Set Unknown → Half").focus();
+  expect(await outlined(page)).toBe(true);
+  await pressEnter(undo(page, "Set Unknown → Half"));
+  // Its only change was taken back.
+  await expect(salt).toContainText("Not in stock yet");
+  await expect(historyLine(page, "Half → Unknown")).toContainText("Undone");
 });
 
 test.describe("on a phone", () => {
@@ -60,26 +53,18 @@ test.describe("on a phone", () => {
     page,
   }) => {
     await register(page);
-    const open = async () => {
-      await place(page, "Stock").tap();
-      await page
-        .getByRole("button", { name: "Browse tracking settings" })
-        .tap();
-      await page.getByRole("button", { name: /^Salt · presence/ }).tap();
-    };
-    await open();
+    const salt = await openFood(page, "Salt", tap);
+    await openPart(page, "History", tap);
+    const levels = page.getByRole("group", { name: /^How much there is/ });
     for (const [level, line] of [
-      ["Full", "Set to Full"],
-      ["A little", "Set to A little"],
+      ["Full", "Set Unknown → Full"],
+      ["A little", "Set Full → A little"],
     ]) {
-      await page.getByLabel("Level").selectOption(level);
-      await save(page).tap();
-      await expect(
-        page.getByRole("listitem").filter({ hasText: line }),
-      ).toBeVisible();
+      await levels.getByRole("button", { name: level, exact: true }).tap();
+      await expect(historyLine(page, line)).toBeVisible();
     }
-    await undo(page, "Set to A little").tap();
-    await expect(page.getByRole("button", { name: "Edit Full" })).toBeVisible();
+    await undo(page, "Set Full → A little").tap();
+    await expect(salt).toContainText("Full");
     // The words fit, so nothing makes the page scroll sideways.
     expect(
       await page.evaluate(
@@ -90,11 +75,12 @@ test.describe("on a phone", () => {
     ).toBeLessThanOrEqual(0);
     await page.screenshot({ path: "shots/b08-phone-390.png", fullPage: true });
     await page.reload();
-    await open();
-    await expect(page.getByRole("button", { name: "Edit Full" })).toBeVisible();
-    await expect(page.getByLabel("Level")).toHaveValue("full");
+    await openFood(page, "Salt", tap);
+    await openPart(page, "History", tap);
+    await expect(salt).toContainText("Full");
     await expect(
-      page.getByRole("listitem").filter({ hasText: "A little → Full" }),
-    ).toContainText("Undone");
+      levels.getByRole("button", { name: "Full", exact: true }),
+    ).toHaveAttribute("aria-pressed", "true");
+    await expect(historyLine(page, "A little → Full")).toContainText("Undone");
   });
 });

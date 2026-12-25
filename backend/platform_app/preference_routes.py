@@ -27,12 +27,12 @@ def install(app, authenticate, engine):
     def save_kitchen_view_preference(payload: view_preferences.KitchenViewWrite, actor=Depends(authenticate)):
         return view_preferences.save_kitchen_view(engine, actor, payload)
 
-    @app.get("/api/preferences/diagram-layout")
+    @app.get("/api/preferences/diagram-layout", responses={200: {"model": view_preferences.DiagramLayout}})
     def diagram_layout_preference(recipe_id: str = Query(max_length=128), actor=Depends(authenticate)):
         with read_transaction(engine) as connection:
             return view_preferences.read_diagram_layout(connection, actor, recipe_id)
 
-    @app.put("/api/preferences/diagram-layout")
+    @app.put("/api/preferences/diagram-layout", responses={200: {"model": view_preferences.DiagramLayout}})
     def save_diagram_layout_preference(payload: view_preferences.DiagramLayoutWrite, actor=Depends(authenticate)):
         return view_preferences.save_diagram_layout(engine, actor, payload)
 

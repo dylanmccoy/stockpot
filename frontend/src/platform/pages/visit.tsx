@@ -12,6 +12,7 @@ import type { Recipe } from "../api";
 import type { Unsettled } from "../BundleImport";
 import type { CookPlanView } from "../recipe/planView";
 import type { ShownRecipe } from "../recipes/words";
+import type { Change } from "../stock/useCorrections";
 
 type Shown = {
   /** Whether Recipes lists the archived ones too. */
@@ -41,6 +42,12 @@ type Library = {
   look: (() => void) | null;
 };
 
+/** The Stock page while it is open, for an Undo or a save that ends after its own visit. */
+type StockPage = {
+  send: (change: Change) => Promise<void>;
+  look: (foods: string[]) => void;
+};
+
 type Visit = Shown & {
   update: (change: Partial<Shown>) => void;
   /** Reads again what failed, and what the household cooks. */
@@ -48,6 +55,7 @@ type Visit = Shown & {
   /** A recipe that was just saved, for the page about to open it. */
   saved: RefObject<Recipe | null>;
   library: RefObject<Library>;
+  stockPage: RefObject<StockPage | null>;
   /** The address of the evaluation tool that was just closed, for the focus on its button. */
   closedTool: RefObject<string>;
   /** Imports of evaluation cases without an answer. Sent again with its key, none is saved twice. */
@@ -88,6 +96,7 @@ export function VisitProvider({
     place: null,
     look: null,
   });
+  const stockPage = useRef<StockPage | null>(null);
   const closedTool = useRef("");
   const unsettledImports = useRef<Unsettled[]>([]);
   const update = useCallback(
@@ -106,6 +115,7 @@ export function VisitProvider({
       lookAgain,
       saved,
       library,
+      stockPage,
       closedTool,
       unsettledImports,
       signOut,

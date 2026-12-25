@@ -239,7 +239,7 @@ test.describe("phone", () => {
     await createCarbonara(request, token, "e02a2-kb");
     await openEngineering(page);
     await expect(
-      page.getByRole("region", { name: "Vertical phases" }),
+      page.getByRole("region", { name: "Steps from top to bottom" }),
     ).toBeVisible();
     await saveScale2(page);
     await expect(
@@ -315,15 +315,15 @@ test.describe("phone", () => {
       page.getByRole("button", { name: "Sauce (2)" }),
     ).toHaveAttribute("aria-expanded", "false");
     await expect(
-      page.getByRole("heading", { name: /^Whisk sauce/ }),
+      page.getByRole("article", { name: "Whisk sauce" }),
     ).toBeVisible();
     await expect(
-      page.getByRole("heading", { name: /^Emulsify sauce/ }),
+      page.getByRole("article", { name: "Emulsify sauce" }),
     ).toBeVisible();
     if (shots)
       await page.screenshot({ path: `${shots}/phone-collapsed-top.png` });
     await page
-      .getByRole("region", { name: "Scrollable engineering table" })
+      .getByRole("region", { name: "Table of the diagram" })
       .evaluate((node) => node.scrollTo(0, node.scrollHeight));
     if (shots) await page.screenshot({ path: `${shots}/phone-collapsed.png` });
     expect(
@@ -382,17 +382,17 @@ test.describe("phone", () => {
       });
     await page.getByRole("button", { name: "Vertical", exact: true }).tap();
     await expect(
-      page.getByRole("region", { name: "Vertical phases" }),
+      page.getByRole("region", { name: "Steps from top to bottom" }),
     ).toBeVisible();
     await page.setViewportSize({ width: 390, height: 844 });
     await expect(
-      page.getByRole("region", { name: "Vertical phases" }),
+      page.getByRole("region", { name: "Steps from top to bottom" }),
     ).toBeVisible();
     await page.getByRole("button", { name: "Table", exact: true }).tap();
     await expect(page.getByRole("table")).toBeVisible();
     await page.getByRole("button", { name: "Auto", exact: true }).tap();
     await expect(
-      page.getByRole("region", { name: "Vertical phases" }),
+      page.getByRole("region", { name: "Steps from top to bottom" }),
     ).toBeVisible();
     if (shots)
       await page.screenshot({
@@ -401,7 +401,7 @@ test.describe("phone", () => {
       });
     await page.getByRole("button", { name: "Table", exact: true }).tap();
     const region = page.getByRole("region", {
-      name: "Scrollable engineering table",
+      name: "Table of the diagram",
     });
     await region.scrollIntoViewIfNeeded();
     expect(
@@ -423,7 +423,7 @@ test.describe("phone", () => {
     await createCarbonara(request, token, "e02a2-hidden");
     await openEngineering(page);
     await expect(
-      page.getByRole("region", { name: "Vertical phases" }),
+      page.getByRole("region", { name: "Steps from top to bottom" }),
     ).toBeVisible();
     await page.getByRole("button", { name: "Sauce (2)" }).tap();
     await expect(
@@ -457,7 +457,7 @@ test.describe("phone", () => {
       page.getByRole("button", { name: "Topping (1)" }),
     ).toHaveAttribute("aria-expanded", "false");
     await page
-      .getByRole("region", { name: "Scrollable engineering table" })
+      .getByRole("region", { name: "Table of the diagram" })
       .evaluate((node) => node.scrollTo(0, node.scrollHeight));
     if (shots)
       await page.screenshot({ path: `${shots}/phone-collapsed-table.png` });
@@ -550,7 +550,7 @@ test.describe("phone", () => {
       ),
     ).toBe("32px");
     await expect(
-      page.getByRole("region", { name: "Vertical phases" }),
+      page.getByRole("region", { name: "Steps from top to bottom" }),
     ).toBeVisible();
     if (shots)
       await page.screenshot({
@@ -565,9 +565,7 @@ test.describe("phone", () => {
       "Emulsify sauce",
       "Bake crisps",
     ]) {
-      await page
-        .getByRole("heading", { name: new RegExp("^" + label) })
-        .scrollIntoViewIfNeeded();
+      await page.getByRole("article", { name: label }).scrollIntoViewIfNeeded();
     }
     expect(
       await page.evaluate(
@@ -616,7 +614,7 @@ test("desktop vertical override shows every action with inputs", async ({
   await openEngineering(page);
   await expect(page.getByRole("table")).toBeVisible();
   await pressEnter(page.getByRole("button", { name: "Vertical", exact: true }));
-  const region = page.getByRole("region", { name: "Vertical phases" });
+  const region = page.getByRole("region", { name: "Steps from top to bottom" });
   await expect(region).toBeVisible();
   for (const label of [
     "Crisp pancetta",
@@ -626,16 +624,14 @@ test("desktop vertical override shows every action with inputs", async ({
     "Emulsify sauce",
     "Bake crisps",
   ]) {
-    await expect(
-      region.getByRole("heading", { name: new RegExp("^" + label) }),
-    ).toBeVisible();
+    await expect(region.getByRole("article", { name: label })).toBeVisible();
   }
   await expect(region).toContainText("Pasta water from Boil spaghetti");
   await expect(region).toContainText("Sauce from Whisk sauce");
   await expect(region).toContainText("Serve at once.");
   await region
     .getByRole("article", { name: "Crisp pancetta" })
-    .getByText("Full step")
+    .locator("summary")
     .click();
   await expect(
     region.getByRole("article", { name: "Crisp pancetta" }),
@@ -737,7 +733,7 @@ test("rest instructions and waiting survive layout switches", async ({
   expect(created.status()).toBe(201);
   await openEngineering(page, "Pancakes");
   await expect(
-    page.getByRole("region", { name: "Vertical phases" }),
+    page.getByRole("region", { name: "Steps from top to bottom" }),
   ).toContainText("Rest batter 5 minutes.");
   if (shots)
     await page.screenshot({
@@ -747,7 +743,7 @@ test("rest instructions and waiting survive layout switches", async ({
   await pressEnter(page.getByRole("button", { name: "Table", exact: true }));
   const table = page.getByRole("table");
   await expect(table).toContainText("Rest batter 5 minutes.");
-  await expect(page.locator(".engineering-idle")).toHaveCount(3);
+  await expect(page.locator("[data-idle]")).toHaveCount(3);
   if (shots)
     await page.screenshot({
       path: `${shots}/phone-rest-table.png`,

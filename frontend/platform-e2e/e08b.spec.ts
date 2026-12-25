@@ -119,7 +119,11 @@ test("a running task past its planned end says so on a phone", async ({
   await button(page, `Start Boil, ${RICE}`).click();
   await expect(task(page, "Boil · ")).toContainText("Running");
   await expect(plan(page)).not.toContainText("Overdue.");
-  // The boil takes 35 minutes. Only this device's clock moves, and nothing is sent.
+  // The boil takes 35 minutes. Only this device's clock moves. A read of the cook would set it
+  // right again, and the page makes one once the bar has seen that the boil started.
+  await page.route("**/api/cook-sessions/*", (route) =>
+    route.request().method() === "GET" ? route.abort() : route.continue(),
+  );
   await page.clock.fastForward("38:00");
   await expect(task(page, "Boil · ")).toContainText(
     /Overdue\. It should have ended \d+ minutes ago\./,

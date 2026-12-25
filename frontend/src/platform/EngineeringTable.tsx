@@ -1,4 +1,10 @@
-import { useEffect, useRef, type CSSProperties, type ReactNode } from "react";
+import {
+  Fragment,
+  useEffect,
+  useRef,
+  type CSSProperties,
+  type ReactNode,
+} from "react";
 import { readableFraction, typedAmount } from "./readableAmount";
 import type {
   Document,
@@ -14,12 +20,17 @@ import {
   referenceLinks,
   restInstruction,
   traceIngredient,
-  type Kind,
   type Layout,
   type ReferenceLink,
   type Selection,
 } from "./diagram";
-import "./EngineeringTable.css";
+import { DiagramStep, NotDrawn, RowHeader } from "./DiagramStep";
+import { lanesOf } from "./lanes";
+import { PaperTable } from "./PaperTable";
+import type { Part } from "./recipe/lineWords";
+import { tablePlaces } from "./tablePlaces";
+
+export { AS_WRITTEN, LineTags } from "./LineTags";
 
 export type ScaledInput = {
   action_id: string;
@@ -44,24 +55,11 @@ export type PlanNote = {
   uncompared?: boolean;
 };
 
-const KIND_TEXT: Record<Kind, string> = {
-  prep: "Prep",
-  combine: "Combine",
-  heat: "Heat",
-  rest: "Rest",
-  finish: "Finish",
-};
-/** Goes with the steps of a recipe that a plan changes. */
-export const AS_WRITTEN =
-  "Steps are as the author wrote them. Their amounts leave out your plan's changes, even where no note says so.";
 /** What paper says for an allocation with no known amount. */
 export const UNRESOLVED = "Amount unresolved";
 /** What a plan makes of a result or a yield when nobody can tell. */
 export const NOT_WORKED_OUT =
   "Not worked out, because the plan does not simply scale the whole recipe";
-const DURATION =
-  /\d\s*(seconds?|minutes?|mins?|hours?|hrs?|days?)\b|overnight/i;
-
 // Platform quantities are exact, nonnegative decimals or fractions.
 function quantityParts(raw: string): [bigint, bigint] {
   const [value, denominator] = raw.split("/");
@@ -202,6 +200,8 @@ export type ReadingScope = {
   scales: Map<string, string | null>;
   /** Actions that only show where work meets. No recipe gives them a time or a step. */
   points: Set<string>;
+  /** How many steps of the meal come before a recipe that is told in words. By its point. */
+  before?: Map<string, number>;
   /** Sentences to show under an action. */
   remarks: Map<string, string[]>;
   /** What the plan changes in the foods a step names, by step. */
@@ -210,8 +210,21 @@ export type ReadingScope = {
   stock?: Map<string, string[]>;
 };
 
+/** An ingredient line for the servings on the page, as the list of the recipe shows it. */
+export type LineAt = {
+  parts: Part[];
+  /** Amounts that its words have no place for. */
+  added: string[];
+  /** What the plan changes besides the size. */
+  notes: string[];
+};
+
 export type EngineeringReadingProps = {
   document: Document;
+  /** Whether the controls show, and what only goes with them. They do unless this says no. */
+  tools?: boolean;
+  /** Left out, a line keeps its own words, with the planned amount beside them. */
+  lineAt?: (line: Line) => LineAt;
   /** Set when the document combines several recipes. */
   scope?: ReadingScope;
   scaled?: ScaledInput[] | null;
@@ -248,30 +261,6 @@ const referenceSelector = (
     `${selection.source}:${selection.id}:${selection.actionId}:${selection.position}`,
   )}"]`;
 
-/** The labels that follow an ingredient line. */
-export function LineTags({ line }: { line: Line }) {
-  const changed =
-    line.interpretation?.source_text &&
-    line.interpretation.source_text !== line.text;
-  return (
-    <>
-      {line.optional && <span className="optional-tag"> (optional)</span>}
-      {(line.interpretation?.needs_review || changed) && (
-        <span className="unresolved-tag"> (interpretation needs review)</span>
-      )}
-      {!!line.interpretation?.unresolved.length && (
-        <span className="unresolved-tag"> (partial interpretation)</span>
-      )}
-      {line.unresolved && (
-        <span className="unresolved-tag">
-          {" "}
-          (unresolved — excluded from calculations)
-        </span>
-      )}
-    </>
-  );
-}
-
 export function useEngineeringRenderer(props: EngineeringReadingProps) {
   const {
     document: doc,
@@ -283,7 +272,6 @@ export function useEngineeringRenderer(props: EngineeringReadingProps) {
     onSelect,
     collapsed,
     onToggleGroup,
-    quantityControl,
     print,
     rowOrder,
     scope,
@@ -348,7 +336,6 @@ export function useEngineeringRenderer(props: EngineeringReadingProps) {
       ? traceIngredient(graph, selection.id)
       : [],
   );
-  const isTraced = (actionId: string) => traced.has(actionId);
   const referenceSelected = (
     link: ReferenceLink,
     use: { actionId: string; position: number },
@@ -487,6 +474,42 @@ export function useEngineeringRenderer(props: EngineeringReadingProps) {
     else onSelect?.({ kind: "ingredient", id });
   };
 
+  /** What a step takes of a line that several share, or null when it takes the whole line. */
+  const shareOf = (
+    action: EngineeringAction,
+    input: EngineeringInput,
+    position: number,
+  ): { amount: string | null } | null => {
+    const uses = graph!.actions
+      .flatMap((a) => a.inputs)
+      .filter(
+        (i) => i.source === "ingredient" && i.source_id === input.source_id,
+      );
+    const total = graph!.totals.find(
+      (t) => t.ingredient_id === input.source_id,
+    )?.quantity;
+    const { quantity, fraction } = input;
+    const whole =
+      input.remainder ||
+      (quantity === undefined
+        ? fraction === undefined || sumAmounts([fraction]) === "1/1"
+        : !!total && sumAmounts([quantity]) === sumAmounts([total]));
+    if (uses.length === 1 && whole) return null;
+    const shown = amount(action, input, position);
+    if (!shown || shown === unknown) return { amount: null };
+    if (shown === "remainder") return { amount: "The rest" };
+    return { amount: shown.replace(/ (?:\(remainder\)|of total)$/, "") };
+  };
+
+  /** The number of an action's step in its own recipe. */
+  const numberOf = (id: string) => {
+    const { step_id } = actionById.get(id)!;
+    const own = doc.steps.filter(
+      (step) => ownerOf(step.id ?? "") === ownerOf(step_id),
+    );
+    return own.findIndex((step) => step.id === step_id) + 1 || null;
+  };
+
   const activateReference = (
     link: ReferenceLink,
     use: { actionId: string; position: number },
@@ -522,591 +545,308 @@ export function useEngineeringRenderer(props: EngineeringReadingProps) {
     selectIngredient(ingredientId);
   };
 
-  const referenceUseButton = (
-    link: ReferenceLink,
-    use: { actionId: string; position: number },
-    from: "source" | "use",
-  ) => {
-    const other =
-      from === "source"
-        ? labelOf(use.actionId)
-        : link.sourceActionId
-          ? labelOf(link.sourceActionId)
-          : lineNamed(link.sourceId, "ingredient");
-    const current = referenceSelected(link, use);
-    if (print)
-      return (
-        <span key={`${from}:${link.reference}:${use.actionId}:${use.position}`}>
-          [{link.reference}] {from === "source" ? "to" : "from"} {other}
-        </span>
-      );
-    return (
-      <button
-        key={`${from}:${link.reference}:${use.actionId}:${use.position}`}
-        type="button"
-        className={current ? "reference-current" : undefined}
-        {...{
-          ["data-reference-" + from]:
-            `${link.source}:${link.sourceId}:${use.actionId}:${use.position}`,
-        }}
-        aria-current={current || undefined}
-        aria-label={`[${link.reference}] ${from === "source" ? "to" : "from"} ${other}`}
-        onClick={() => activateReference(link, use, from)}
-      >
-        [{link.reference}] {from === "source" ? "to" : "from"} {other}
-      </button>
-    );
-  };
-
-  const renderAction = (id: string, vertical = false) => {
-    const action = actionById.get(id)!;
-    const resting = scope?.points.has(id) ? null : rest(action);
-    const joins = !!scope?.points.has(id);
-    const found = classify(
-      action,
-      new Set(
-        action.inputs
-          .filter((input) => input.source === "output")
-          .map((input) => input.source_id),
-      ).size,
-      !!resting?.isRest,
-    );
-    const kind = joins ? null : found;
-    const waits = kind !== "rest" && Number(action.passive_minutes ?? 0) > 0;
-    const times = [
-      action.active_minutes === undefined
-        ? "Active time unknown"
-        : "Active " + action.active_minutes + " min",
-    ];
-    if (action.passive_minutes !== undefined)
-      times.push(
-        (kind === "rest" ? "Rest " : "Wait ") + action.passive_minutes + " min",
-      );
-    else if (kind === "rest")
-      times.push(
-        DURATION.test(resting!.sentence + " " + action.label)
-          ? "Rest time as written"
-          : "Rest time unknown",
-      );
-    const parents = layout?.parents.get(id) ?? [];
-
-    const inputLines = action.inputs.flatMap((input, position) => {
-      if (input.source === "output") {
-        const output = outputs.get(input.source_id);
-        const qty = reserveAmount(action, input, position);
-        const link = linkForUse(action.id, position);
-        const note = resultNote(input.source_id, qty);
-        return [
-          <p key={`use:${position}`}>
-            {(output?.label ?? "Result") +
-              " from " +
-              labelOf(producerOf.get(input.source_id) ?? "", action.id)}
-            {qty ? " · " + qty : ""}
-            {note && <span className="plan-note">{"Plan: " + note}</span>}
-            {link &&
-              referenceUseButton(
-                link,
-                { actionId: action.id, position },
-                "use",
-              )}
-          </p>,
-        ];
-      }
-      const line = ingredients.find((l) => l.id === input.source_id);
-      if (!line) return [];
-      const hidden = !!line.group && collapsed?.has(line.group);
-      const link = linkForUse(action.id, position);
-      if (!vertical && !hidden && !link) return [];
-      const qty = amount(action, input, position);
-      const planNote =
-        (line.interpretation?.requirements.length ?? 0) > 1
-          ? undefined
-          : notes?.get(line.id!)?.[0];
-      const shownQty = displayQty(qty, line.text, !!planNote);
-      const shownText = shownQty ? shownQty + " · " + line.text : line.text;
-      if (vertical && hidden) {
-        return [
-          <p key={`in:${position}`} className="collapsed-input">
-            {shownText}
-            {planNote && (
-              <span className="plan-note">{"Plan: " + planNote.text}</span>
-            )}
-            {link &&
-              referenceUseButton(
-                link,
-                { actionId: action.id, position },
-                "use",
-              )}
-            <button
-              type="button"
-              aria-pressed={
-                selection?.kind === "ingredient" && selection.id === line.id
-              }
-              aria-label={`Trace ${shownText} (${lineTag(line.id!)}) from ${action.label}`}
-              onClick={() => traceFromAction(line.id!)}
-            >
-              Trace · collapsed
-            </button>
-          </p>,
-        ];
-      }
-      return [
-        <p key={`in:${position}`}>
-          {shownText}
-          {planNote && (
-            <span className="plan-note">{"Plan: " + planNote.text}</span>
-          )}
-          {link &&
-            referenceUseButton(link, { actionId: action.id, position }, "use")}
-          {!print && (
-            <button
-              type="button"
-              aria-pressed={
-                selection?.kind === "ingredient" && selection.id === line.id
-              }
-              aria-label={`Trace ${line.text} (${lineTag(line.id!)})${vertical ? " from " + action.label : ""}`}
-              onClick={() => traceFromAction(line.id!)}
-            >
-              Trace
-            </button>
-          )}
-        </p>,
-      ];
-    });
-
-    const outputLines = action.outputs.flatMap((output) => {
-      const link = linkForOutput(output.id);
-      const qty =
-        output.quantity !== undefined
-          ? formatAmount(
-              output.quantity,
-              output.unit,
-              scaleOf(output.id) ?? "1",
-            )
-          : null;
-      const note = resultNote(output.id, qty);
-      return [
-        <p key={`out:${output.id}`}>
-          {output.label}
-          {qty ? " · " + qty : ""}
-          {note && <span className="plan-note">{"Plan: " + note}</span>}
-          {link &&
-            link.uses.map((use) => referenceUseButton(link, use, "source"))}
-        </p>,
-      ];
-    });
-
-    return (
-      <article
-        key={id}
-        className={"engineering-cell" + (isTraced(id) ? " in-trace" : "")}
-        data-kind={kind ?? undefined}
-        data-wait={waits ? "true" : undefined}
-        data-traced={isTraced(id) || undefined}
-        aria-label={labelOf(id)}
-        onClick={(event) => {
-          if (
-            (event.target as HTMLElement).closest(
-              "button, a, summary, select, input, label",
-            )
-          )
-            return;
-          if (!selection) return;
-          if (selection.kind === "ingredient" && isTraced(id)) return;
-          if (
-            selection.kind === "reference" &&
-            (selection.actionId === id ||
-              action.outputs.some((o) => o.id === selection.id))
-          )
-            return;
-          onSelect?.(null);
-        }}
-      >
-        <h4>
-          <span>{action.label}</span>
-          {kind && <span className="kind-tag">{KIND_TEXT[kind]}</span>}
-          {isTraced(id) && <span className="in-trace-tag">In trace</span>}
-        </h4>
-        {ownerOf(id) && <p className="reading-owner">{ownerOf(id)}</p>}
-        {!joins && <p>{times.join(" · ")}</p>}
-        {resting && <p>{resting.sentence}</p>}
-        {action.temperature && <p>{action.temperature}</p>}
-        {action.equipment && <p>{action.equipment}</p>}
-        {action.cue && action.cue !== resting?.sentence && <p>{action.cue}</p>}
-        {parents.length > 0 && (
-          <p>After {parents.map((p) => labelOf(p, id)).join(" and ")}</p>
-        )}
-        {inputLines}
-        {scope?.remarks.get(id)?.map((text, i) => (
-          <p key={"remark:" + i} className="reading-remark">
-            {text}
-          </p>
-        ))}
-        {outputLines}
-        {!print && !joins && (
-          <details>
-            <summary>
-              Full step
-              {scope && (
-                <span className="visually-hidden"> of {labelOf(id)}</span>
-              )}
-            </summary>
-            <p>{shownStep(action.step_id)}</p>
-            {scope?.stepNotes?.has(action.step_id) && <p>{AS_WRITTEN}</p>}
-            {scope?.stepNotes?.get(action.step_id)?.map((text, i) => (
-              <p key={i} className="plan-note">
-                {"Plan: " + text}
-              </p>
-            ))}
-          </details>
-        )}
-      </article>
-    );
-  };
-
-  /** Whose line this is, and what stock covers of it while the reader asks. */
-  const lineScope = (id: string) =>
-    scope && (
-      <>
-        <span className="reading-owner">{ownerOf(id)}</span>
-        {scope.stock?.get(id)?.map((text, i) => (
-          <span key={i} className="reading-stock">
-            {text}
-          </span>
-        ))}
-      </>
-    );
-
-  const renderIngredientHeader = (row: Layout["rows"][number]) => {
-    if (row.groupId) {
-      const title =
-        doc.ingredient_groups?.find((g) => g.id === row.groupId)?.title ??
-        "Group";
-      const members = ingredients.filter((l) => l.group === row.groupId);
-      return (
-        <>
-          <strong>
-            {title} ({members.length} ingredients)
-          </strong>
-          <span className="collapsed-note">
-            Collapsed · actions stay visible
-          </span>
-          <ul className="collapsed-group">
-            {members.map((m) => (
-              <li key={m.id}>
-                <p>
-                  {m.text} {lineScope(m.id!)}
-                  {(notes?.get(m.id!) ?? []).map((change) => (
-                    <span key={change.text} className="plan-note">
-                      {"Plan: " + change.text}{" "}
-                    </span>
-                  ))}
-                  <button
-                    type="button"
-                    data-ingredient-control={m.id}
-                    aria-pressed={
-                      selection?.kind === "ingredient" && selection.id === m.id
-                    }
-                    aria-label={`Trace ${m.text} (${lineTag(m.id!)})`}
-                    onClick={() => traceFromAction(m.id!)}
-                  >
-                    Trace
-                  </button>
-                </p>
-                <ul>
-                  {graph!.actions.flatMap((action) =>
-                    action.inputs.flatMap((input, position) =>
-                      input.source === "ingredient" && input.source_id === m.id
-                        ? [
-                            <li key={action.id + ":" + position}>
-                              {amount(action, input, position)} · {action.label}
-                              {(() => {
-                                const link = linkForUse(action.id, position);
-                                return link
-                                  ? referenceUseButton(
-                                      link,
-                                      { actionId: action.id, position },
-                                      "source",
-                                    )
-                                  : null;
-                              })()}
-                            </li>,
-                          ]
-                        : [],
-                    ),
-                  )}
-                </ul>
-              </li>
-            ))}
-          </ul>
-        </>
-      );
-    }
-    if (row.ingredientId === null) {
-      const rowIndex = layout!.rows.indexOf(row);
-      const first =
-        row.laneId ??
-        layout!.actions.find((s) => s.row === rowIndex)?.actionIds[0];
-      return (
-        <>
-          <strong>
-            {row.shared
-              ? "Shares ingredients above"
-              : first && scope?.points.has(first)
-                ? "Ingredients with the written method"
-                : "No ingredients"}
-          </strong>
-          {first && ownerOf(first) && (
-            <span className="reading-owner">{ownerOf(first)}</span>
-          )}
-        </>
-      );
-    }
-    const line = ingredients.find((l) => l.id === row.ingredientId)!;
-    const changes = notes?.get(row.ingredientId) ?? [];
-    const wholeLine =
-      changes.filter((c) => c.omitted).length >=
-      Math.max(1, line.interpretation?.requirements.length ?? 0);
-    const allocations = graph!.actions.flatMap((action) =>
-      action.inputs.flatMap((input, position) =>
-        input.source === "ingredient" && input.source_id === row.ingredientId
-          ? [
-              <li key={action.id + ":" + position}>
-                {amount(action, input, position)} · {action.label}
-                {(() => {
-                  const link = linkForUse(action.id, position);
-                  return link
-                    ? referenceUseButton(
-                        link,
-                        { actionId: action.id, position },
-                        "source",
-                      )
-                    : null;
-                })()}
-              </li>,
-            ]
-          : [],
+  /** What an action is, and the sentence of the recipe that tells to rest. */
+  const natureOf = (action: EngineeringAction) => {
+    if (scope?.points.has(action.id)) return { kind: null, resting: null };
+    const resting = rest(action);
+    const taken = new Set(
+      action.inputs.flatMap((input) =>
+        input.source === "output" ? [input.source_id] : [],
       ),
     );
-    return (
-      <>
-        <strong data-omitted={wholeLine || undefined}>
-          {print ? (
-            line.text
-          ) : (
-            <button
-              type="button"
-              data-ingredient-control={line.id}
-              aria-pressed={
-                selection?.kind === "ingredient" && selection.id === line.id
-              }
-              aria-label={`Trace ${line.text} (${lineTag(line.id!)})`}
-              onClick={() => selectIngredient(line.id!)}
-            >
-              {line.text}
-            </button>
-          )}
-        </strong>
-        {print && <LineTags line={line} />}
-        {lineScope(line.id!)}
-        {changes.map((change) => (
-          <span key={change.text} className="plan-note">
-            {"Plan: " + change.text}
-          </span>
-        ))}
-        {allocations.length > 0 && <ul>{allocations}</ul>}
-        {quantityControl && quantityControl(line, lineIndex(line.id!))}
-      </>
-    );
+    return { kind: classify(action, taken.size, !!resting?.isRest), resting };
   };
 
   const linked = new Set(graph?.actions.map((a) => a.step_id) ?? []);
-  const loose = doc.steps.filter((s) => !linked.has(s.id ?? ""));
-
-  const renderLoose = () =>
-    loose.length > 0 ? (
-      <section aria-label="Steps without actions">
-        <h4>Steps without actions</h4>
-        {loose.some((step) => scope?.stepNotes?.has(step.id!)) && (
-          <p>{AS_WRITTEN}</p>
-        )}
-        <ul>
-          {loose.map((step) => (
-            <li key={step.id}>
-              {(props.stepText ?? ((each) => each.text))(step)}
-              {ownerOf(step.id!) && (
-                <span className="reading-owner">{ownerOf(step.id!)}</span>
-              )}
-              {scope?.stepNotes?.get(step.id!)?.map((text, i) => (
-                <span key={i} className="plan-note">
-                  {"Plan: " + text}
-                </span>
-              ))}
-            </li>
-          ))}
-        </ul>
-      </section>
-    ) : null;
-
   return {
     graph,
     layout,
     ingredients,
-    renderAction,
-    renderIngredientHeader,
-    renderLoose,
+    actionById,
+    outputs,
+    producerOf,
+    collapsedGroupOf,
+    links,
+    linkForUse,
+    linkForOutput,
     amount,
     reserveAmount,
     resultNote,
-    links,
+    scaleOf,
+    shareOf,
+    displayQty,
+    numberOf,
+    natureOf,
+    /** What a result comes to, or null without an amount. */
+    resultAmount: (output: EngineeringAction["outputs"][number]) =>
+      output.quantity === undefined
+        ? null
+        : formatAmount(output.quantity, output.unit, scaleOf(output.id) ?? "1"),
+    /** Whether the plan leaves out every food of a line. */
+    isOmitted: (line: Line) =>
+      (notes?.get(line.id!) ?? []).filter((change) => change.omitted).length >=
+      Math.max(1, line.interpretation?.requirements.length ?? 0),
+    /** What stands for the ingredient in a row of the table that has none. */
+    emptyRow(row: Layout["rows"][number]) {
+      const first =
+        row.laneId ??
+        layout!.actions.find((s) => s.row === layout!.rows.indexOf(row))
+          ?.actionIds[0];
+      return {
+        first,
+        words: row.shared
+          ? "Shares ingredients above"
+          : first && scope?.points.has(first)
+            ? "Ingredients with the written method"
+            : "No ingredients",
+      };
+    },
     lineText: lineNamed,
+    lineTag,
     labelOf,
+    ownerOf,
+    shownStep,
+    /** Steps without an action. */
+    loose: doc.steps.filter((s) => !linked.has(s.id ?? "")),
     traced,
     selection,
+    selectIngredient,
     traceFromAction,
+    referenceSelected,
+    activateReference,
   };
 }
+/** What `useEngineeringRenderer` knows about a diagram, for the parts that draw it. */
+export type Reader = ReturnType<typeof useEngineeringRenderer>;
 
 export function EngineeringTable(props: EngineeringReadingProps) {
-  const { scaled, scale } = props;
   const r = useEngineeringRenderer(props);
-  const graph = r.graph;
-  if (!graph?.complete || !r.layout) return null;
-  const layout = r.layout;
-  const columns =
-    props.columns ?? Array.from({ length: layout.columns }, (_, c) => c);
-  const widthOf = (column: number) =>
-    props.print ? undefined : props.widths?.[column];
-  const sized = columns.some((c) => widthOf(c) !== undefined);
-  /** A saved width goes through a variable so narrow screens can ignore it. */
-  const sizing = (column: number, className?: string) => {
-    const width = widthOf(column);
-    if (width === undefined) return { className };
-    return {
-      className: [className, "sized-stage"].filter(Boolean).join(" "),
-      style: { "--stage-width": width + "rem" } as CSSProperties,
-    };
-  };
-  const renderCell = (row: number, column: number) => {
-    const span = layout.actions.find(
-      (s) => s.column === column && s.row <= row && row < s.row + s.span,
-    );
-    if (span)
-      return span.row === row ? (
-        <td key={column} rowSpan={span.span} {...sizing(column)}>
-          {span.actionIds.map((id) => r.renderAction(id))}
-          {span.also?.map((m) => {
-            const row = layout.rows[m.row];
-            const members = row.groupId
-              ? props.document.ingredients.filter(
-                  (l) => l.group === row.groupId,
-                )
-              : row.ingredientId
-                ? props.document.ingredients.filter(
-                    (l) => l.id === row.ingredientId,
-                  )
-                : [];
-            const feeding = feedingIngredients(
-              graph,
-              m.actionId,
-              members.map((l) => l.id!),
-            );
-            const names = feeding.length
-              ? feeding.map((id) => r.lineText(id))
-              : [r.lineText(row.ingredientId)];
-            return (
-              <p key={m.actionId + m.row} className="engineering-also">
-                {names.join(" and ")}
-                {" also into "}
-                {r.labelOf(m.actionId)}
-              </p>
-            );
-          })}
-        </td>
-      ) : null;
-    const at = (m: { row: number; column: number }) =>
-      m.row === row && m.column === column;
-    const connected = layout.connectors.filter(at);
-    if (connected.length)
-      return (
-        <td key={column} {...sizing(column, "engineering-connector")}>
-          <div>
-            <span aria-hidden="true">↳ </span>Into{" "}
-            {connected.map((m) => r.labelOf(m.actionId)).join(" and ")}
-          </div>
-        </td>
-      );
+  if (!r.graph?.complete || !r.layout) return null;
+  if (props.print) return <PaperTable {...props} r={r} />;
+  return <ScreenTable {...props} r={r} />;
+}
+
+/** The cell of a step and the words beside it, centered in the rows that it covers. */
+const CELL = "flex flex-col justify-center bg-notice text-center ";
+/** A column is as wide as its words need, and at least this. */
+const WIDE = "@min-[20.5rem]:min-w-32 ";
+/** The ingredients stay in sight while the table scrolls, unless large text leaves no room. */
+const FIRST = "@min-[20.5rem]:sticky @min-[20.5rem]:left-0 ";
+
+/**
+ * One row for each ingredient and one column for each stage, from left to right. A grid puts every
+ * cell in its place, so the steps can stand in the page in the order to read them.
+ */
+function ScreenTable({ r, ...props }: EngineeringReadingProps & { r: Reader }) {
+  const { tools = true, widths, rowOrder, scope } = props;
+  const layout = r.layout!;
+  const { tracks, cells, leads } = tablePlaces(
+    layout,
+    lanesOf(props.document, rowOrder, scope?.before).order,
+  );
+  const columns = Array.from({ length: layout.columns }, (_, c) => c);
+  const sized = widths?.some((width) => width !== undefined);
+  /** From one line of the grid to another. The heads of the columns stand in the first row. */
+  const area = (from: number, to: number, column: number) => ({
+    gridArea: `${from + 2} / ${column + 1} / ${to + 2} / ${column + 2}`,
+  });
+  const inRow = (row: number, column: number) =>
+    area(row * tracks, (row + 1) * tracks, column);
+
+  const step = ({
+    id,
+    cell,
+    from,
+    to,
+    first,
+    last,
+  }: (typeof cells)[number]) => (
+    <td
+      key={id}
+      style={area(from, to, cell.column + 1)}
+      className={
+        CELL +
+        WIDE +
+        // Steps that share a cell look like one.
+        (first ? "rounded-t-md " : "-mt-0.75 ") +
+        (last ? "rounded-b-md" : "")
+      }
+    >
+      <DiagramStep
+        {...{ r, props, id }}
+        told={(need) => (leads(need, id) ? "above" : "apart")}
+        inTable
+      />
+      {last &&
+        cell.also?.map((mark) => {
+          const { groupId, ingredientId } = layout.rows[mark.row];
+          const members = groupId
+            ? r.ingredients.filter((line) => line.group === groupId)
+            : r.ingredients.filter((line) => line.id === ingredientId);
+          const feeding = feedingIngredients(
+            r.graph!,
+            mark.actionId,
+            members.map((line) => line.id!),
+          );
+          const names = feeding.length ? feeding : [ingredientId];
+          return (
+            <p key={mark.actionId + mark.row} className="px-3 pb-2 text-sm">
+              {names.map((id) => r.lineText(id)).join(" and ")}
+              {" also into "}
+              {r.labelOf(mark.actionId)}
+            </p>
+          );
+        })}
+    </td>
+  );
+  /** A place with nothing in it. A screen reader counts places, so each row has all of them. */
+  const empty = (column: number) => <td key={column} className="sr-only" />;
+  /** A place without a step says where its row goes on. */
+  const between = (row: number, column: number) => {
+    const at = (mark: { row: number; column: number }) =>
+      mark.row === row && mark.column === column;
+    const into = layout.connectors.filter(at);
     const idle = layout.idle.find(at);
-    if (idle)
+    const place = {
+      style: inRow(row, column + 1),
+    };
+    if (into.length)
       return (
-        <td key={column} {...sizing(column, "engineering-idle")}>
-          Waiting
-          <span className="visually-hidden">
-            {" "}
-            for {r.labelOf(idle.actionId)}
-          </span>
-          <span aria-hidden="true"> →</span>
+        <td
+          key={column}
+          data-goes-on
+          {...place}
+          className={WIDE + "self-center px-2 text-center text-sm"}
+        >
+          <span aria-hidden="true">↳ </span>Into{" "}
+          {into.map((mark) => r.labelOf(mark.actionId)).join(" and ")}
         </td>
       );
-    return <td key={column} {...sizing(column)} />;
+    return (
+      idle && (
+        <td key={column} data-idle {...place}>
+          <span className="sr-only">
+            Waiting for {r.labelOf(idle.actionId)}
+          </span>
+        </td>
+      )
+    );
   };
+  /** The heads of the columns are for who arranges them, and for screen readers. */
+  const head = (words: string) =>
+    tools ? words : <span className="sr-only">{words}</span>;
+  const headLook = tools
+    ? "sticky top-0 bg-page px-2 py-1 text-left text-sm font-bold "
+    : "";
 
   return (
     <section
-      aria-label="Engineering table"
-      className="engineering-table-section"
+      data-ui
+      aria-label="Steps as a table"
+      className="@container grid w-full gap-5"
     >
-      <h3>Engineering table</h3>
-      {scaled && !props.scope && <p>Amounts for scale {scale ?? "1"}.</p>}
+      {tools && props.scaled && !scope && (
+        <p className="text-sm">Amounts for scale {props.scale ?? "1"}.</p>
+      )}
       <div
-        className="engineering-table-scroll"
+        className={
+          "relative overflow-auto " +
+          (tools ? "@min-[20.5rem]:max-h-[80vh]" : "")
+        }
         tabIndex={0}
         role="region"
-        aria-label="Scrollable engineering table"
+        aria-label="Table of the diagram"
       >
-        <table className="engineering-table" data-sized={sized || undefined}>
-          <caption className="visually-hidden">
-            Phases run left to right. Each row is one ingredient; a tall cell
-            joins the rows it covers.
+        <table
+          data-sized={sized || undefined}
+          style={
+            {
+              "--plain": `repeat(${columns.length + 1}, auto)`,
+              // A saved width counts only where there is room for it. It leaves the others alone.
+              "--columns": [
+                "var(--first)",
+                ...columns.map((column) =>
+                  widths?.[column] !== undefined
+                    ? widths[column] + "rem"
+                    : sized
+                      ? "fit-content(16rem)"
+                      : "auto",
+                ),
+              ].join(" "),
+            } as CSSProperties
+          }
+          className={
+            (sized ? "@min-[20.5rem]:w-max " : "min-w-full ") +
+            "grid w-min gap-0.75 [--first:12rem] [grid-template-columns:var(--plain)] @min-[20.5rem]:[grid-template-columns:var(--columns)] @min-[44rem]:[--first:18rem]"
+          }
+        >
+          <caption className="sr-only">
+            Each ingredient has a row, and so has each step, in the order of the
+            recipe. A step stands in the column of its phase and says what it
+            needs.
           </caption>
-          <thead>
-            {props.title && (
-              <tr>
-                <th scope="colgroup" colSpan={columns.length + 1}>
-                  {props.title}
-                </th>
-              </tr>
-            )}
-            <tr>
-              <th scope="col" className="sticky-ingredients">
-                Ingredients and amounts
+          <thead className="contents">
+            <tr className="contents">
+              <th
+                scope="col"
+                style={area(-1, 0, 0)}
+                className={headLook + FIRST + "z-2"}
+              >
+                {head("Ingredients and amounts")}
               </th>
-              {columns.map((c) => (
-                <th scope="col" key={c} {...sizing(c)}>
-                  Phase {c + 1}
+              {columns.map((column) => (
+                <th
+                  scope="col"
+                  key={column}
+                  style={area(-1, 0, column + 1)}
+                  className={headLook + WIDE + "z-1"}
+                >
+                  {head(`Phase ${column + 1}`)}
                 </th>
               ))}
             </tr>
           </thead>
-          <tbody>
-            {layout.rows.map((row, rIdx) => (
-              <tr
+          <tbody className="contents">
+            {layout.rows.map((row, index) => (
+              <Fragment
                 key={
                   row.groupId ??
                   row.ingredientId ??
-                  (row.laneId ? "lane-" + row.laneId : "shared-" + rIdx)
+                  (row.laneId ? "lane-" + row.laneId : "shared-" + index)
                 }
               >
-                <th scope="row" className="sticky-ingredients">
-                  {r.renderIngredientHeader(row)}
-                </th>
-                {columns.map((c) => renderCell(rIdx, c))}
-              </tr>
+                <tr className="contents">
+                  <th
+                    scope="row"
+                    style={inRow(index, 0)}
+                    className={
+                      FIRST +
+                      "z-1 flex flex-col justify-center rounded-md bg-soft px-3 py-2 text-left font-normal"
+                    }
+                  >
+                    <RowHeader {...{ r, props, row }} />
+                  </th>
+                  {columns.map(
+                    (column) => between(index, column) || empty(column),
+                  )}
+                </tr>
+                {cells
+                  .filter(({ readIn }) => readIn === index)
+                  .map((each) => (
+                    <tr key={each.id} className="contents">
+                      {[-1, ...columns].map((column) =>
+                        column === each.cell.column
+                          ? step(each)
+                          : empty(column),
+                      )}
+                    </tr>
+                  ))}
+              </Fragment>
             ))}
           </tbody>
         </table>
       </div>
-      {!props.print && r.renderLoose()}
+      <NotDrawn {...{ r, props }} />
     </section>
   );
 }

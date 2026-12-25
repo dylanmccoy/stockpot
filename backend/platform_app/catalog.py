@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 from difflib import SequenceMatcher
 import json
 from fractions import Fraction
-from typing import Literal, NotRequired, TypedDict
+from typing import Annotated, Literal, NotRequired, TypedDict
 
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field
@@ -23,6 +23,27 @@ from platform_app.refusals import refuse
 
 SEARCH_LIMIT, HISTORY_LIMIT = 20, 20
 
+
+# What the routes for categories and new foods reply. These only document, as in measurement_evidence.py.
+class SavedCategory(TypedDict):
+    id: str
+    household_id: Annotated[str | None, Field(description="Null for one of the app's own.")]
+    name: str
+    normalized: str
+
+
+class Categories(TypedDict):
+    categories: list[SavedCategory]
+
+
+class SavedFood(TypedDict):
+    id: str
+    household_id: Annotated[str | None, Field(description="Null for one of the app's own.")]
+    name: str
+    normalized: str
+    form: str
+    category_id: str | None
+    state: Literal["curated", "draft", "approved"]
 
 
 class Model(BaseModel):
@@ -74,17 +95,10 @@ class OfferedRelation(SavedRelation):
     target_form: str
 
 
-class FoundFood(TypedDict):
+class FoundFood(SavedFood):
     """`basis` says what matched: its `name`, an `alias`, or how it relates to the food that did."""
-    id: str
-    household_id: str | None
-    name: str
-    normalized: str
-    form: str
-    category_id: str | None
-    state: str
-    score: float
-    basis: str
+    score: Annotated[float, Field(description="1 for the same name, 0.95 for one that differs only in number.")]
+    basis: Literal["name", "alias", "satisfies", "substitute"]
     relationships: NotRequired[list[OfferedRelation]]
 
 

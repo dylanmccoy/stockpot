@@ -182,7 +182,7 @@ async function addresses(page: Page) {
       ["/shopping", (on) => line(on)],
     ],
     "stock and cooking": [
-      ["/stock", (on) => heading(on, "Food stock")],
+      ["/stock", (on) => heading(on, "Stock")],
       ["/cooking", (on) => button(on, /^Resume Soup/)],
       ["/cooking/" + session.id, (on) => heading(on, "Cooking Soup")],
     ],
@@ -432,7 +432,7 @@ test("leaving keeps the draft of each page that has one", async ({
   const { source, card } = await sources(page);
   const away = async () => {
     await place(page, "Stock").click();
-    await expect(heading(page, "Food stock")).toBeVisible();
+    await expect(heading(page, "Stock")).toBeVisible();
     await page.goBack();
   };
   for (const [address, field, typed] of [
@@ -466,7 +466,7 @@ test("a conflict survives leaving", async ({ signedInPage: page }) => {
   const keep = button(page, "Keep my draft against this revision");
   await expect(keep).toBeVisible();
   await place(page, "Stock").click();
-  await expect(heading(page, "Food stock")).toBeVisible();
+  await expect(heading(page, "Stock")).toBeVisible();
   await page.goBack();
   await expect(page.getByLabel("Title")).toHaveValue("Mine");
   await keep.click();
@@ -548,7 +548,8 @@ test("stock is claimed only once confirmed", async ({ signedInPage: page }) => {
   await expect(said(page, /Bought/)).toHaveCount(0);
   // Nothing was sent yet, so the stock is as it was.
   await place(page, "Stock").click();
-  await expect(page.getByText(/10 g/).first()).toBeVisible();
+  await page.getByRole("searchbox").fill("Butter");
+  await expect(button(page, "Butter 10 g")).toBeVisible();
   receive.release();
   await expect(said(page, "Bought 1 thing")).toBeVisible();
   await expect(place(page, "Shopping")).toHaveAccessibleName("Shopping");
@@ -693,8 +694,8 @@ test("the new pages follow the device", async ({ signedInPage: page }) => {
     await expect.poll(() => background(page)).toBe("rgb(27, 18, 12)");
   }
   // A screen with an old sheet stays light, and so does its menu.
-  await place(page, "Stock").click();
-  await expect(heading(page, "Food stock")).toBeVisible();
+  await place(page, "Meals").click();
+  await expect(button(page, "New meal")).toBeVisible();
   await expect.poll(() => background(page)).toBe("rgb(249, 250, 246)");
 });
 
