@@ -1963,7 +1963,7 @@ test("a late refusal never shows on another run", async () => {
   );
   expect(within(opened).queryByRole("alert")).toBeNull();
   expect(screen.getByRole("alert")).toHaveTextContent(
-    "The run could not be cancelled. This run has already ended",
+    "Run live0000: The run could not be cancelled. This run has already ended",
   );
 });
 
@@ -1999,4 +1999,116 @@ test("the saved qualifications do not wait for the runs", async () => {
     expect.stringContaining("The saved runs could not be loaded. network down"),
     expect.stringContaining("gone"),
   ]);
+});
+
+const oneSet = (run_id: string) => ({
+  model: null,
+  runtime_builds: [],
+  runs: [
+    {
+      run_id,
+      state: "complete",
+      requested_model: "model-a",
+      verified: true,
+      reasons: [],
+    },
+  ],
+  measurements: {
+    independent_pass_count: 2,
+    independent_answer_count: 2,
+    saved_answer_count: 0,
+    call_count: 2,
+    failures: { rejected: 0, no_answer: 0, not_sent: 0 },
+    active: spread(null, null, 0),
+    queue: spread(null, null, 0),
+    correction_effort: null,
+  },
+});
+
+test("a run opened before the list says nothing about other runs", async () => {
+  const user = userEvent.setup();
+  const h = hold(listing, { on: true });
+  compareModels();
+  await h.reply("/evaluation-qualifications", {
+    qualifications: [
+      {
+        qualification_id: "saved000",
+        verdict: "blocked",
+        created_at: "2026-12-20T10:00:00Z",
+        baseline_run_ids: ["base0000"],
+        candidate_run_ids: ["cand0000"],
+      },
+    ],
+    qualifications_truncated: false,
+  });
+  await h.refuse("/evaluation-runs", new TypeError("network down"));
+  await click(user, /^Open qualification/);
+  await h.reply("/saved000", {
+    qualification_id: "saved000",
+    created_at: "2026-12-20T10:00:00Z",
+    created_by: "alice",
+    rationale: null,
+    saved: { verdict: "blocked", rules: "1" },
+    report: {
+      verdict: "blocked",
+      rules: "1",
+      dataset: null,
+      workflow: null,
+      versions: null,
+      baseline: oneSet("base0000"),
+      candidate: oneSet("cand0000"),
+      failed_prerequisites: [],
+      blockers: [],
+      drops: [],
+      findings: [],
+      cautions: [],
+      not_measured: [],
+      not_sent: [],
+      cases: [],
+      splits: null,
+    },
+  });
+  await click(user, /^Open baseline run/);
+  await h.reply("/base0000", liveRun("base0000"));
+  const opened = screen.getByRole("region", { name: "Opened run" });
+  expect(opened).toHaveTextContent("The other runs are not loaded.");
+  expect(opened).not.toHaveTextContent("There is no other complete run");
+  await click(user, "Retry loading runs");
+  await h.reply("/evaluation-runs", listing(liveSummary("base0000")));
+  expect(opened).toHaveTextContent("There is no other complete run");
+});
+
+test.each([
+  ["both", mount],
+  ["comparing", compareModels],
+])("a list cut at its limit says so · %s", async (_, show) => {
+  request.mockImplementation(async (path) =>
+    path === "/evaluation-runs"
+      ? { ...listing(summary("offline0")), runs_truncated: true }
+      : { qualifications: [], qualifications_truncated: false },
+  );
+  show();
+  expect(await screen.findByText("Showing the latest 1 runs.")).toBeVisible();
+});
+
+test("a run that cannot be read again says so and keeps its state", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+  const served = serveLive("running");
+  mount();
+  const opened = await openLive(user);
+  request.mockImplementationOnce(async () => {
+    throw new TypeError("network down");
+  });
+  await act(() => vi.advanceTimersByTimeAsync(3000));
+  expect(within(opened).getByRole("alert")).toHaveTextContent(
+    "The run could not be read again. network down",
+  );
+  expect(within(opened).getByText("State: Running")).toBeVisible();
+  // The next poll answers, and the message goes.
+  served.run = liveRun("live0000");
+  await act(() => vi.advanceTimersByTimeAsync(3000));
+  expect(await within(opened).findByText("State: Complete")).toBeVisible();
+  expect(within(opened).queryByRole("alert")).toBeNull();
+  vi.useRealTimers();
 });

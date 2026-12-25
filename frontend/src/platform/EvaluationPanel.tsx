@@ -452,6 +452,8 @@ export function EvaluationPanel({
   // Until the list is there, its own failure stays apart from every other message.
   const [listError, setListError] = useState("");
   const listed = useRef(false);
+  // The opened run may have moved on since. The next reply clears it.
+  const [pollError, setPollError] = useState("");
   const [place, setPlace] = useState<Place>("runs");
   const imported = useNamespaces();
   // These may overlap, so each has its own lock. They share the one message above.
@@ -520,6 +522,7 @@ export function EvaluationPanel({
         if (shown.current?.runId !== runId) setPrior("");
         shown.current = target;
         setRun(result);
+        setPollError("");
       }
     } catch (e) {
       if (ticket === latest.current) {
@@ -557,11 +560,19 @@ export function EvaluationPanel({
       const ticket = latest.current;
       // An open still loading has its own reply, so only a settled screen polls.
       if (!last || last !== shown.current) return null;
-      const next = await read<Run>(runPath(last.runId, last.compareTo));
-      return ticket === latest.current ? next : null;
+      try {
+        const next = await read<Run>(runPath(last.runId, last.compareTo));
+        return ticket === latest.current ? next : null;
+      } catch (e) {
+        if (ticket === latest.current) throw e;
+        return null;
+      }
     },
+    fail: (e) =>
+      setPollError("The run could not be read again. " + errorText(e)),
     show: (next) => {
       setRun(next);
+      setPollError("");
       // The list has the worker's state, and shows the run's state too.
       void load();
     },
@@ -626,21 +637,30 @@ export function EvaluationPanel({
   const compareBlocked =
     run?.state !== "complete"
       ? "Only a complete run can be compared."
-      : others.length === 0
-        ? "There is no other complete run to compare with."
-        : earlier.length === 0
-          ? "No complete run started before this one. Open a later run to compare."
-          : !prior
-            ? "Choose an earlier run."
-            : "";
+      : !listing
+        ? "The other runs are not loaded."
+        : others.length === 0
+          ? "There is no other complete run to compare with."
+          : earlier.length === 0
+            ? "No complete run started before this one. Open a later run to compare."
+            : !prior
+              ? "Choose an earlier run."
+              : "";
 
   // A late message about a run that is no longer open shows at the list, never on another run.
   const shownAt =
     ["offline", "live"].includes(place) || place === run?.run_id
       ? place
       : "runs";
+  const unnamed = ["offline", "live", "runs", run?.run_id].includes(place);
   const problem = (about: Place) =>
-    error && shownAt === about && <Problem>{error}</Problem>;
+    error &&
+    shownAt === about && (
+      <Problem>
+        {!unnamed && `Run ${place.slice(0, 8)}: `}
+        {error}
+      </Problem>
+    );
 
   const refresh = (
     <>
@@ -661,6 +681,9 @@ export function EvaluationPanel({
         <div className="w-full">
           <Empty title="No runs saved." />
         </div>
+      )}
+      {listing?.runs_truncated && (
+        <p>Showing the latest {listing.runs.length} runs.</p>
       )}
     </>
   );
@@ -771,9 +794,6 @@ export function EvaluationPanel({
           ) : (
             <Section title="Saved runs">
               {refresh}
-              {listing.runs_truncated && (
-                <p>Showing the latest {listing.runs.length} runs.</p>
-              )}
               <ul className="grid w-full gap-2 md:grid-cols-2">
                 {listing.runs.map((item) => (
                   <li key={item.run_id} className="grid">
@@ -833,6 +853,7 @@ export function EvaluationPanel({
               {runName(run)}
             </h3>
             {problem(run.run_id)}
+            {pollError && <Problem>{pollError}</Problem>}
             <Select
               label="Compare with"
               aria-label={"Compare with, for " + runName(run)}
@@ -874,6 +895,7 @@ export function EvaluationPanel({
                   name={runName(run)}
                   state={run.state}
                   queued={run.queued}
+                  // Unknown until the list is there, and then nothing is said.
                   workerAlive={listing?.worker.alive ?? true}
                   busy={decision.busy}
                   onCancel={() =>
