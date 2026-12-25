@@ -400,7 +400,11 @@ export function DiagramStep({
       data-traced={traced || undefined}
       className={
         "relative overflow-hidden rounded-lg " +
-        (traced ? "outline-3 outline-offset-2 outline-accent " : "")
+        (traced
+          ? "outline-3 outline-accent " +
+            // Between the cells of a table there is no room for a line around one.
+            (inTable ? "-outline-offset-3" : "outline-offset-2")
+          : "")
       }
       onClick={(event) => {
         const pressed = event.target as HTMLElement;

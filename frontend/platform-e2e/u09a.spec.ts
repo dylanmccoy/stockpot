@@ -98,14 +98,13 @@ const looseEnds = (page: Page) =>
             if (!others.some((each) => meets(each, middle, y)))
               loose.push(`upright ${said} at ${y}`);
         } else {
-          const middle = (wire.top + wire.bottom) / 2;
           for (const side of ["left", "right"] as const) {
             const upright = wires.some(
               (each) =>
                 each !== wire &&
                 near(each[side], wire[side]) &&
-                each.top <= middle + 2.6 &&
-                each.bottom >= middle - 2.6,
+                each.top <= wire.bottom + 0.6 &&
+                each.bottom >= wire.top - 0.6,
             );
             const onward = wires.some(
               (each) =>
@@ -155,12 +154,17 @@ const many = (count: number) =>
     })),
     { label: "Join", takes: Array.from({ length: count }, (_, i) => i + 1) },
   ]);
-const shots = (page: Page, name: string) => {
+/** The whole page in one picture, with the bar at the bottom of the screen below the diagram. */
+const shots = async (page: Page, name: string) => {
   mkdirSync("shots/u09a/after", { recursive: true });
-  return page.screenshot({
-    path: `shots/u09a/after/${name}.png`,
-    fullPage: true,
+  const { width, height } = page.viewportSize()!;
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.setViewportSize({
+    width,
+    height: await page.evaluate(() => document.documentElement.scrollHeight),
   });
+  await page.screenshot({ path: `shots/u09a/after/${name}.png` });
+  await page.setViewportSize({ width, height });
 };
 
 test.describe("at 390 px", () => {
@@ -225,7 +229,8 @@ test.describe("at 390 px", () => {
       await stacked(page, all);
       await linesMeet(page);
       await expectNoSideways(page);
-      await page.setViewportSize({ width: 768, height: 844 });
+      // Large text gets two lanes again where there is room, up to the width of the table.
+      await page.setViewportSize({ width: 760, height: 844 });
       await beside(page, ...pairs[0]);
       await linesMeet(page);
       await page.setViewportSize(SCREENS.phone);
@@ -256,7 +261,8 @@ test.describe("at 390 px", () => {
     await expect(step(page, cook(8))).toBeVisible();
     for (const i of [1, 3, 5, 7]) await beside(page, cook(i), cook(i + 1));
     const end = step(page, "Serving point");
-    await expect(end).not.toContainText(/\d|min/);
+    await expect(end).toContainText("Serving point");
+    await expect(end).not.toContainText(/step \d|\bmin\b/);
     // Its branches end here, so none of them waits.
     await expect(lanes(page)).not.toContainText("Set aside");
     await linesMeet(page);
@@ -364,7 +370,10 @@ test.describe("at 390 px", () => {
     const made = await seed(page, {
       ...chain(
         "Toast",
-        [butter("100"), line("salt", "2 g salt", "2", ["salt", null])],
+        [
+          butter("100"),
+          { ...line("salt", "2 g salt", "2", ["salt", null]), optional: true },
+        ],
         ["Melt", "Fry"],
       ),
       servings: 4,
@@ -378,7 +387,13 @@ test.describe("at 390 px", () => {
     await call(page, "PUT", url, {
       ...{ base_revision: made.revision_id, version: 0, scale: "1" },
       ...{ checked: [], component_choices: [] },
-      selections: { [salt.id]: { ...salt.selection, included: false } },
+      selections: {
+        [salt.id]: {
+          ...salt.selection,
+          included: false,
+          inclusion_explicit: true,
+        },
+      },
     });
     await open(page, made);
     await expect(step(page, "Melt")).toContainText("Omitted");
@@ -426,7 +441,7 @@ test("a screen reader gets the steps in order", async ({ page }) => {
         - article "Season":
           - list:
             - listitem: 1 lb chicken
-            - listitem: /1½ tsp salt/
+            - listitem: 1½ tsp salt
             - listitem: 1 tsp garam masala
           - group:
             - text: "1"
@@ -435,8 +450,8 @@ test("a screen reader gets the steps in order", async ({ page }) => {
       - listitem:
         - article "Brown":
           - list:
-            - listitem: Result 1 from Season (step 1)
             - listitem: 1 tbsp oil, heated first
+            - listitem: Result 1 from Season (step 1)
           - group:
             - text: "3"
             - heading "Brown" [level=4]

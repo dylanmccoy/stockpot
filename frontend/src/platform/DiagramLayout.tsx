@@ -216,12 +216,9 @@ export function DiagramLayout({
           </p>
           <div className="flex flex-wrap gap-3">
             {layout.stageWidths.map((width, stage) => (
-              <WidthField
-                key={stage}
-                stage={stage}
-                width={width}
-                layout={layout}
-              />
+              <div key={stage} className="w-36">
+                <WidthField stage={stage} width={width} layout={layout} />
+              </div>
             ))}
           </div>
           {layout.refusal && <Problem>{layout.refusal}</Problem>}
