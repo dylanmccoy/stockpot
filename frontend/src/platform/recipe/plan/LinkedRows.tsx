@@ -309,6 +309,11 @@ export function LinkedRows({
           );
         })}
       </ul>
+      {uses.some(({ supply }) => supply && supply.stored !== "0") && (
+        <p className="py-2 text-sm text-quiet">
+          What comes from stock is taken at Finish, and not before.
+        </p>
+      )}
       {plan.batches?.map((batch) => (
         <Batch
           key={batch.batch_id}

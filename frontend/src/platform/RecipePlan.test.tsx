@@ -6,7 +6,13 @@ import { renderPanel, serve } from "./fakeServer";
 import { dishOf, linkOf, previewOf, recipeOf } from "./mealGraph.fixture";
 import type { PlanUse } from "./PlanBatches";
 import type { CookPlanView } from "./recipe/planView";
-import { pageOpened, pageRoutes, recipePage, tab } from "./recipePage.fixture";
+import {
+  pageOpened,
+  pageRoutes,
+  recipePage,
+  tab,
+  savedPlan,
+} from "./recipePage.fixture";
 
 const uses = [
   { id: "sauce", label: "Red sauce", recipe_id: "sauce", amount: "100" },
@@ -56,7 +62,7 @@ beforeEach(() => {
   saved = plan();
   serve({
     ...pageRoutes("1", "2", "3"),
-    "GET /recipes/r1/cooking-plan": () => saved,
+    "GET /recipes/r1/cooking-plan": () => savedPlan({ version: 1, ...saved }),
     "GET /preferences/recipe-view?recipe_id=r1": {
       version: 0,
       format: "traditional",
@@ -97,23 +103,13 @@ test.each(["none", "draft", "complete"] as const)(
   },
 );
 
-test("a previewed plan replaces the saved one before it is saved", async () => {
-  const view = renderPanel(page());
-  await linked().findByText("200 g of Red sauce");
-  const preview = plan({
-    scale: "3",
-    uses: [linkOf(["sauce"], "b", { needed: "300" })],
-  });
-  view.rerender(page({ plan: preview }));
-  expect(await linked().findByText("300 g of Red sauce")).toBeVisible();
-  expect(linked().queryByText(/200 g/)).toBeNull();
-});
-
 test("a plan for an earlier revision scales no linked amount", async () => {
   saved = plan({ revision_id: "rev0" });
   const view = renderPanel(page());
   expect(
-    await screen.findByText(/^Your saved plan is for an earlier revision/),
+    await screen.findByText(
+      /^The recipe changed after you saved your cooking plan/,
+    ),
   ).toBeVisible();
   await pageOpened();
   expect(linked().getByText("100 g of Red sauce")).toBeVisible();
@@ -559,19 +555,24 @@ test("an action that takes a whole line says what the plan makes of the line", a
   recipe.document.engineering!.totals.pop();
   const amounts = ["60", null, "100", "120", null];
   saved = porridgePlan(recipe, "2", amounts);
-  const view = renderPanel(page({ recipe }));
+  let view = renderPanel(page({ recipe }));
+  /** The page as it opens with another saved plan. */
+  const reopen = async (next: CookPlanView) => {
+    view.unmount();
+    saved = next;
+    view = renderPanel(page({ recipe }));
+    await openDiagram();
+  };
   await openDiagram();
   expect(inputs()[1]).toBe("10 g walnuts Plan: 20 g walnuts");
 
   const without = { nuts0: { included: false } };
-  view.rerender(
-    page({ recipe, plan: porridgePlan(recipe, "2", amounts, without) }),
-  );
+  await reopen(porridgePlan(recipe, "2", amounts, without));
   await waitFor(() => expect(inputs()[1]).toBe("10 g walnuts Plan: Omitted"));
 
   // Two actions that both take the line cannot each have all of it.
   stir.inputs[2] = whole;
-  view.rerender(page({ recipe, plan: porridgePlan(recipe, "2", amounts) }));
+  await reopen(porridgePlan(recipe, "2", amounts));
   await waitFor(() =>
     expect(inputs()[1]).toBe("10 g walnuts Plan: amount unknown"),
   );
@@ -668,21 +669,21 @@ test("a draft works nothing out from a total that may disagree with its line", a
   expect(inputs()[2]).toBe("100 g oats (remainder)Plan: amount unknown");
 });
 
-test("actions follow a preview at once, and never a plan for an earlier revision", async () => {
+test("actions follow the saved plan, and never one for an earlier revision", async () => {
   const recipe = porridge(true);
   const lines = written(recipe);
   saved = { ...porridgePlan(recipe, "2", DOUBLED), revision_id: "rev0" };
   const view = renderPanel(page({ recipe }));
   await openDiagram();
-  await screen.findByText(/^Your saved plan is for an earlier revision/);
+  await screen.findByText(
+    /^The recipe changed after you saved your cooking plan/,
+  );
   expect(inputs()).toEqual(lines);
   expect((await yields())[0]).toBe("Makes Porridge — 500 g");
-  view.rerender(
-    page({
-      recipe,
-      plan: porridgePlan(recipe, "3", ["90", "15", "150", "180", null]),
-    }),
-  );
+  view.unmount();
+  saved = porridgePlan(recipe, "3", ["90", "15", "150", "180", null]);
+  renderPanel(page({ recipe }));
+  await openDiagram();
   await waitFor(() => expect(inputs()[0]).toBe(lines[0] + "Plan: 90 g"));
   expect((await yields())[0]).toBe("Makes Porridge — 1500 g");
 });

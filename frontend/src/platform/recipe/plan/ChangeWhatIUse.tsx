@@ -256,7 +256,7 @@ export function ChangeWhatIUse({
       : "";
   const servings = servingsText(scale, recipe.document.servings ?? null);
   return (
-    <div className="grid max-w-3xl gap-5">
+    <div className="grid gap-5 md:w-3/4">
       {cooking && (
         <Card tone="notice" className="px-4 py-3">
           {COOK_KEEPS}. What you change here is for the next cook.

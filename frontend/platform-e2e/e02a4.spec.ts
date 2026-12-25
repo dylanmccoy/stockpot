@@ -5,6 +5,7 @@ import { apiUrl } from "./api-url";
 import { expect } from "@playwright/test";
 import { test, openLibrary } from "./fixtures";
 import { pressEnter } from "./keyboard";
+import { deeper, openChoices, saveChoices } from "./loaded";
 
 const shots = process.env.E02A4_SHOTS;
 
@@ -346,11 +347,10 @@ test("prints the chosen format and cancel leaves the page as it was", async ({
   await page.getByRole("button", { name: "Sauce (2)" }).click();
   await expect(format(page)).toHaveValue("engineering");
   await format(page).selectOption("traditional");
-  // A typed, unpreviewed choice in the cooking plan must survive too.
-  await page.getByRole("button", { name: "Open cooking plan" }).click();
-  const scale = page
-    .getByRole("region", { name: "Cooking plan" })
-    .getByLabel("Cooking scale", { exact: true });
+  // A number typed and not yet used must survive too.
+  const section = await openChoices(page);
+  await deeper(section, /More$/).click();
+  const scale = section.getByLabel("Exact multiplier");
   await scale.fill("3");
   const writes: string[] = [];
   page.on("request", (r) => {
@@ -428,17 +428,16 @@ test("a changed line leaves the results made from it as written, on screen and o
 }) => {
   await open(page, request, carbonara(), "Carbonara");
   await showEngineering(page);
-  await page.getByRole("button", { name: "Open cooking plan" }).click();
-  const panel = page.getByRole("region", { name: "Cooking plan" });
+  const section = await openChoices(page);
   const boil = page.getByRole("article", { name: "Boil spaghetti" });
   const emulsify = page.getByRole("article", { name: "Emulsify sauce" });
   await expect(boil).toContainText("Pasta water · 300 ml");
-  await panel
-    .getByLabel("Scaling for this requirement")
-    .first()
-    .selectOption("custom");
-  await panel.getByRole("textbox", { name: "Custom multiplier" }).fill("3");
-  await panel.getByRole("button", { name: "Preview plan" }).click();
+  await section.getByRole("button", { name: /^spaghetti / }).click();
+  await section.getByLabel("Amount of spaghetti").selectOption("custom");
+  await section
+    .getByRole("textbox", { name: "Multiply spaghetti by" })
+    .fill("3");
+  await saveChoices(section);
   const said =
     "Plan: Not worked out, because the plan does not simply scale the whole recipe";
   const ends = [
@@ -468,18 +467,18 @@ test("a changed line leaves the results made from it as written, on screen and o
   await expect(sheet).not.toContainText("300 ml");
 });
 
-test("a previewed plan prints before it is saved", async ({
+test("other servings print before anything is saved", async ({
   signedInPage: page,
   request,
 }) => {
   await open(page, request, longPlain(), "Long plain recipe", false);
-  await page.getByRole("button", { name: "Open cooking plan" }).click();
-  const panel = page.getByRole("region", { name: "Cooking plan" });
-  await panel.getByLabel("Cooking scale", { exact: true }).fill("2");
-  await panel.getByRole("button", { name: "Preview plan" }).click();
+  const section = await openChoices(page);
+  await deeper(section, /More$/).click();
+  await section.getByLabel("Exact multiplier").fill("2");
+  await section.getByRole("button", { name: "Use this multiplier" }).click();
   await expect(
-    page.getByText("Preview updated.", { exact: false }),
-  ).toBeVisible();
+    page.getByRole("region", { name: "Ingredients", exact: true }),
+  ).toContainText("2 g ingredient number 1");
   await page.evaluate(() => dispatchEvent(new Event("beforeprint")));
   await expect(page.locator("[data-print-sheet]")).toContainText(
     "For 2 batches",

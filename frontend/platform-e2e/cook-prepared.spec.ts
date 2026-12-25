@@ -10,7 +10,7 @@ import {
   saveChange,
 } from "./pantry";
 import { pressEnter } from "./keyboard";
-import { recipeLoaded } from "./loaded";
+import { deeper, openChoices, recipeLoaded, saveChoices } from "./loaded";
 import { expectNoSideways } from "./looks";
 
 const linkTo = (child: Seeded, label: string, amount: string) => ({
@@ -81,18 +81,18 @@ test("a recorded cook takes its prepared sauce out of stock", async ({
   await openLibrary(page, pressEnter);
   await pressEnter(page.getByRole("button", { name: "Dinner", exact: true }));
   await recipeLoaded(page);
-  await pressEnter(page.getByRole("button", { name: "Open cooking plan" }));
+  const section = await openChoices(page, pressEnter);
+  await pressEnter(deeper(section, "How this is worked out"));
   await expect(
     page.getByRole("region", { name: "Prepared stock" }),
   ).toContainText("250 g recorded · 120 g planned here · 130 g left");
   await expect(
-    page.getByRole("region", { name: "Linked recipes", exact: true }),
-  ).toContainText("Portions from prepared stock are taken when you record");
-  await pressEnter(page.getByRole("button", { name: "Save cooking plan" }));
-  await expect(page.getByText("Cooking plan saved.")).toBeVisible();
+    page.getByRole("region", { name: "Recipes in this one" }),
+  ).toContainText("What comes from stock is taken at Finish");
+  await saveChoices(section, pressEnter);
 
-  await pressEnter(page.getByRole("button", { name: "Review before cooking" }));
-  await pressEnter(page.getByRole("button", { name: "Start cooking" }));
+  await pressEnter(page.getByRole("button", { name: "Cook", exact: true }));
+  await pressEnter(page.getByRole("link", { name: "Checks and schedule" }));
   await pressEnter(page.getByRole("link", { name: "Finish", exact: true }));
   await pressEnter(
     page.locator("summary").filter({ hasText: "1 amount leaves stock" }),

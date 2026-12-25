@@ -88,6 +88,23 @@ export function PlanDetails({ plan, recipe }: { plan: Plan; recipe: Recipe }) {
       {!!plan.prepared_stock?.length && (
         <PreparedBalances balances={plan.prepared_stock} />
       )}
+      {plan.batches?.some(({ scale }) => scale) && (
+        <section aria-label="Batches of linked recipes">
+          <h4 className="font-bold">Batches of linked recipes</h4>
+          <ul>
+            {plan.batches.map(
+              ({ batch_id, output_label, scale, yield: made }) =>
+                scale &&
+                made && (
+                  <li key={batch_id}>
+                    {output_label} · Scale {readableFraction(scale)} of a{" "}
+                    {readable(made.amount, made.unit)} {made.unit} batch
+                  </li>
+                ),
+            )}
+          </ul>
+        </section>
+      )}
       {plan.engineering_inputs && (
         <section aria-label="Amounts of each action">
           <h4 className="font-bold">Amounts of each action</h4>

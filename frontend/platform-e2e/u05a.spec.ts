@@ -350,12 +350,12 @@ test("a linked sauce that is not counted", async ({ page }) => {
   ]);
   // Its own ingredients follow the servings, and are marked there.
   await expect(links.getByRole("listitem")).toHaveText(
-    /^20 g butter\s*Missing$/,
+    /^20 g butter\s*Not sure$/,
   );
   await button(page, "More servings").click();
   await servings(page, "3 servings");
   await expect(links.getByRole("listitem")).toHaveText(
-    /^30 g butter\s*Missing$/,
+    /^30 g butter\s*Not sure$/,
   );
   await expect(links).toContainText("150 g of sauce");
 });
@@ -522,9 +522,9 @@ test("each tool opens from the menu in chef mode", async ({ page }) => {
   await register(page, { chef: true });
   const made = await seed(page, soup());
   await open(page, made);
-  await expect(page.getByRole("group", { name: "Cooking plan" })).toHaveCount(
-    0,
-  );
+  await expect(
+    page.getByRole("group", { name: "Change what I use" }),
+  ).toHaveCount(0);
   for (const [name, holds] of [
     ["Print", page.getByRole("button", { name: "Print", exact: true })],
     ["Units and measurements", page.getByLabel("Display units")],

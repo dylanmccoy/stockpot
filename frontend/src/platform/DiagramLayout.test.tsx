@@ -5,7 +5,7 @@ import { RequestError, type Recipe } from "./api";
 import { renderPanel, scripted } from "./fakeServer";
 import { LayoutDiscards } from "./DiagramLayout";
 import { alice, pancakes, withAction, without } from "./placements.fixture";
-import { pageReply, recipePage, tab } from "./recipePage.fixture";
+import { pageReply, recipePage, tab, savedPlan } from "./recipePage.fixture";
 import type { StoredLayout } from "./useDiagramLayout";
 
 const request = scripted();
@@ -50,7 +50,7 @@ function server(initial: Partial<StoredLayout> = {}) {
   request.mockImplementation(async (path, method, body) => {
     if (path.startsWith("/preferences/recipe-view"))
       return { version: 1, format: "engineering", effective: "engineering" };
-    if (path.endsWith("/cooking-plan")) return { revision_id: "rev1" };
+    if (path.endsWith("/cooking-plan")) return savedPlan();
     if (path.startsWith("/preferences/diagram-layout") && method === "PUT") {
       const sent = body as Sent;
       state.saves.push(sent);

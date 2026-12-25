@@ -84,7 +84,10 @@ test("one press cooks at the servings on the page, which stays", async () => {
   expect(sent().map(({ path, body }) => [path, body])).toEqual([
     [
       "/cook-sessions",
-      { recipe_id: "r1", scale: "3/2", operation_id: expect.any(String) },
+      {
+        ...{ recipe_id: "r1", scale: "3/2", operation_id: expect.any(String) },
+        plan: { version: 0, base_revision: "rev1" },
+      },
     ],
   ]);
   expect(panel()).toHaveTextContent("Step 1 of 8");
@@ -299,8 +302,8 @@ test("a refused start", async () => {
   expect(button("Cook")).toBeEnabled();
 });
 
-test("a plan that changes foods says so before the press", async () => {
-  const words = "Cook follows the recipe, without your plan’s changes";
+test("Cook starts with the plan on the page, and the cook keeps it", async () => {
+  const words = "This cook keeps its choices. Amounts can be changed at Finish";
   const requirement = {
     ...{ id: "q", ingredient_id: "oil", food: "olive oil", display: "2 tbsp" },
     ...{ included: false, scale_factor: "1", choices: [{ id: "a" }] },
@@ -312,11 +315,15 @@ test("a plan that changes foods says so before the press", async () => {
     ...{ version: 1, revision_id: "rev1", scale: "1" },
     requirements: [requirement],
   };
-  const { world } = await kitchen({ plan });
-  expect(page()).toHaveTextContent(words);
-  world.cooks = [at(1)];
-  await pass(3.1);
+  const { sent } = await kitchen({ plan });
+  expect(page()).toHaveTextContent("Plan: Omitted");
+  expect(page()).not.toHaveTextContent("Cook follows the recipe");
   expect(page()).not.toHaveTextContent(words);
+  await press("Cook");
+  expect(sent().map(({ body }) => body)).toMatchObject([
+    { recipe_id: "r1", plan: { version: 1, base_revision: "rev1" } },
+  ]);
+  expect(page()).toHaveTextContent(words);
 });
 
 test("the servings of the cook, and one press back to them", async () => {

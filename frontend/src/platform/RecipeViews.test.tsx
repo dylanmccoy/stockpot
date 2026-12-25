@@ -19,7 +19,13 @@ import {
 } from "./mealGraph.fixture";
 import type { Mode } from "./mode";
 import type { CookPlanView } from "./recipe/planView";
-import { pageOpened, pageReply, recipePage, tab } from "./recipePage.fixture";
+import {
+  pageOpened,
+  pageReply,
+  recipePage,
+  tab,
+  savedPlan,
+} from "./recipePage.fixture";
 
 const request = scripted();
 beforeEach(() => {});
@@ -140,7 +146,8 @@ function mockServer(options: Options = {}) {
         widths: {},
         labels: {},
       };
-    if (path === "/recipes/r1/cooking-plan") return options.plan ?? plan();
+    if (path === "/recipes/r1/cooking-plan")
+      return savedPlan({ version: 1, ...(options.plan ?? plan()) });
     return pageReply(path, body);
   });
 }
@@ -204,7 +211,7 @@ test("a plain recipe says its plan is for an earlier revision", async () => {
   show({ recipe: plainRecipe(), kitchen: true });
   expect(
     await screen.findByText(
-      "Your saved plan is for an earlier revision, so it is not used here.",
+      /^The recipe changed after you saved your cooking plan, so Cook does not use it/,
     ),
   ).toBeInTheDocument();
   await readsAs("125 g flour");
@@ -219,7 +226,9 @@ test("a plain recipe says when its plan could not load", async () => {
   });
   show({ recipe: plainRecipe(), kitchen: true });
   expect(
-    await screen.findByText("Your cooking plan could not load."),
+    await screen.findByText(
+      "Your cooking plan could not load. Cook still uses it.",
+    ),
   ).toBeInTheDocument();
 });
 
@@ -274,20 +283,11 @@ test("a plan for an earlier revision is not applied", async () => {
   mockServer({ plan: plan("rev0") });
   show();
   expect(
-    await screen.findByText(/plan is for an earlier revision/),
+    await screen.findByText(
+      /The recipe changed after you saved your cooking plan/,
+    ),
   ).toBeInTheDocument();
   await readsAs("125 g flour");
-});
-
-test("the open cooking plan's choices show before they are saved", async () => {
-  mockServer();
-  const preview = plan();
-  preview.requirements![0] = {
-    ...preview.requirements![0],
-    included: false,
-  };
-  show({ plan: preview });
-  expect(await screen.findByText("Plan: Omitted")).toBeInTheDocument();
 });
 
 test("explicit saves write one override, default or clear", async () => {
@@ -381,7 +381,8 @@ test("a late response for a previous recipe is dropped", async () => {
         recipe_override: null,
         effective: "traditional",
       };
-    if (path.endsWith("/cooking-plan")) return plan();
+    if (path.endsWith("/cooking-plan"))
+      return savedPlan({ version: 1, ...plan() });
     return pageReply(path, body);
   });
   const user = userEvent.setup();
@@ -428,7 +429,7 @@ test("a late failure from a signed-out session is ignored", async () => {
       return new Promise((_, fail) => {
         reject = fail;
       });
-    return pageReply(path, body) ?? plan();
+    return pageReply(path, body) ?? savedPlan({ version: 1, ...plan() });
   });
   const { signOut } = show();
   sessionStorage.setItem("platform-token", "second");
@@ -476,7 +477,7 @@ test("the reader's selection stays intact until a conflicting save has refreshed
         : new Promise((resolve) => {
             resolveRefresh = resolve;
           });
-    return pageReply(path, body) ?? plan();
+    return pageReply(path, body) ?? savedPlan({ version: 1, ...plan() });
   });
   const user = userEvent.setup();
   show();
@@ -738,7 +739,9 @@ test("a stale plan leaves the reserve as written at both ends", async () => {
   show({ recipe: carbonaraRecipe() });
   await user.click(await screen.findByRole("tab", { name: "Diagram" }));
   expect(
-    await screen.findByText(/plan is for an earlier revision/),
+    await screen.findByText(
+      /The recipe changed after you saved your cooking plan/,
+    ),
   ).toBeInTheDocument();
   expect(
     screen.getByRole("article", { name: "Boil spaghetti" }),
@@ -1166,17 +1169,17 @@ test("a plain recipe explains why engineering print is unavailable", async () =>
 test("a late plan for an earlier revision never reaches the printed sheet", async () => {
   mockServer();
   const served = request.getMockImplementation()!;
-  let late!: (value: CookPlanView) => void;
+  let late!: (value: object) => void;
   let calls = 0;
   request.mockImplementation(async (path, ...rest) => {
     if (!path.endsWith("/cooking-plan")) return served(path, ...rest);
     if (calls++ === 0) return new Promise((resolve) => (late = resolve));
-    return { revision_id: "rev2", scale: "1", requirements: [] };
+    return savedPlan({ revision_id: "rev2" });
   });
   const { rerender } = show();
   rerender(recipePage({ recipe: { ...recipe(), revision_id: "rev2" } }));
   await waitFor(() => expect(printButton()).toBeEnabled());
-  await act(async () => late(plan("rev2")));
+  await act(async () => late(savedPlan({ version: 1, ...plan("rev2") })));
   printEvent("beforeprint");
   expect(sheet()).not.toHaveTextContent("250");
 });
@@ -1185,7 +1188,7 @@ test("a late plan for another account never reaches the printed sheet", async ()
   sessionStorage.setItem("platform-token", "alice");
   mockServer();
   const served = request.getMockImplementation()!;
-  let late!: (value: CookPlanView) => void;
+  let late!: (value: object) => void;
   request.mockImplementation(async (path, ...rest) =>
     path.endsWith("/cooking-plan")
       ? new Promise((resolve) => (late = resolve))
@@ -1193,7 +1196,7 @@ test("a late plan for another account never reaches the printed sheet", async ()
   );
   show();
   sessionStorage.setItem("platform-token", "bob");
-  await act(async () => late(plan()));
+  await act(async () => late(savedPlan({ version: 1, ...plan() })));
   printEvent("beforeprint");
   expect(sheet()).not.toHaveTextContent("250");
   sessionStorage.clear();
@@ -1307,7 +1310,7 @@ test("the cooking plan previews as one dish", async () => {
           line("butter"),
           line("salt", { optional: true, choices: [{ id: "c-salt" }] }),
         ],
-        // The plan never lets stock pick in a batch, so neither may the diagram.
+        // Stock picks in a batch too, as it does for a cook (U11A-A24).
         batches: [
           {
             paths: [["sauce"], ["pie", "sauce"]],
@@ -1339,24 +1342,15 @@ test("the cooking plan previews as one dish", async () => {
           revision_id: "rev1",
           included: true,
           factor: "2",
-          component_choices: [
-            {
-              ...component_choices[0],
-              selections: { fat: chosen({ explicit: true }) },
-            },
-            {
-              ...component_choices[0],
-              path: ["pie", "sauce"],
-              separate: false,
-              selections: { fat: chosen({ explicit: true }) },
-            },
-          ],
+          component_choices,
           selections: {
-            "r-butter": chosen({ explicit: true }),
+            // Stock picks again, so that the server never refuses what it picked.
+            "r-butter": chosen({ choice_id: "butter", stock_food_id: null }),
             "r-salt": chosen({
               choice_id: "c-salt",
               included: false,
               inclusion_explicit: true,
+              stock_food_id: null,
             }),
           },
         },
@@ -1380,7 +1374,9 @@ test("an earlier plan, hidden links and an archived recipe", async () => {
   const asked = mockLinked({ plan: plan("rev0") }, () => previewOf(null));
   const earlier = show({ recipe: linking() });
   expect(
-    await screen.findByText(/plan is for an earlier revision/),
+    await screen.findByText(
+      /The recipe changed after you saved your cooking plan/,
+    ),
   ).toBeVisible();
   // As written: every food is pinned, so stock cannot pick another one.
   expect(await screen.findByRole("article", { name: "Layer" })).toBeVisible();
@@ -1423,17 +1419,17 @@ test("a late component view reaches no other recipe or revision", async () => {
           late.push(() => resolve(previewOf(sauced("Old sauce", "2")))),
         ),
   );
-  const { rerender } = show({ recipe: linking(), plan: plan() });
+  const { rerender } = show({ recipe: linking() });
   await waitFor(() => expect(late).toHaveLength(1));
   expect(screen.queryByRole("table")).toBeNull();
-  const open = (over: object, plans: CookPlanView) =>
-    rerender(recipePage({ recipe: linking(over), plan: plans }));
-  open({ revision_id: "rev2" }, plan("rev2"));
+  const open = (over: object) =>
+    rerender(recipePage({ recipe: linking(over) }));
+  open({ revision_id: "rev2" });
   await waitFor(() => expect(late).toHaveLength(2));
   await act(async () => late[0]());
   expect(screen.queryByRole("table")).toBeNull();
 
-  open({ id: "r2", revision_id: "other" }, plan("other"));
+  open({ id: "r2", revision_id: "other" });
   await screen.findByText(/Red sauce for Lasagna · makes/);
   await act(async () => late[1]());
   expect(screen.getByText(/Red sauce for Lasagna · makes/)).toBeVisible();

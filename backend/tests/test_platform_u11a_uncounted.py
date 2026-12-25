@@ -71,6 +71,22 @@ def test_what_has_to_be_made_anyway_is_missing(platform, choices):
     assert (item["name"], item["status"]) == ("Butter", "missing")
 
 
+def test_a_sauce_that_is_bought_is_missing_by_its_own_name(platform):
+    alice = platform.register()
+    food_id, red = red_sauce(alice)
+    pasta = around(alice, red, "Pasta")
+    count(alice, food_id, "40")
+    shown = alice.get(f"/api/recipes/{pasta['id']}/cooking-plan").json()
+    asking = {name: shown[name] for name in ("version", "scale", "checked", "selections")}
+    reply = alice.post(f"/api/recipes/{pasta['id']}/cooking-plan/preview", json={
+        "base_revision": shown["revision_id"], **asking, "component_choices": chosen(pasta, red, sourcing="buy")})
+    assert reply.status_code == 200, reply.text
+    said = reply.json()["summary"]
+    path = [pasta["document"]["components"][0]["id"]]
+    assert [(food["name"], food["lines"]) for food in said["missing"]] == [("Red sauce", [{"path": path, "ingredient_id": None}])]
+    assert (said["status"], said["unsure"], said["food_count"]) == ("missing", [], 1)
+
+
 def twice(client, red, other):
     """A dinner with two uses of one batch: 100 g of the sauce itself, and 100 g inside a pie of `other`'s kind."""
     return recipe(client, "Dinner", {"title": "Dinner", "components": [

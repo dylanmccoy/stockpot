@@ -20,7 +20,13 @@ import {
 import type { Mode } from "./mode";
 import { Toaster } from "./parts/Toast";
 import type { Summary } from "./recipe/useAmounts";
-import { pageOpened, recipePage, summaryOf, tab } from "./recipePage.fixture";
+import {
+  pageOpened,
+  recipePage,
+  summaryOf,
+  tab,
+  savedPlan,
+} from "./recipePage.fixture";
 
 /** Butter toast for 4 servings. Its first step names the butter. */
 function toast(over: Partial<Recipe> = {}): Recipe {
@@ -99,10 +105,15 @@ beforeEach(() => {
     const { recipe } = world;
     const scale = new URLSearchParams(path.split("?")[1]).get("scale") ?? "1";
     if (path.startsWith("/recipe-summaries/"))
-      return summaryOf({ scale, ...world.summary(scale) });
+      return summaryOf({
+        plan_version: path.includes("plan=true")
+          ? (world.plan as { version: number }).version
+          : null,
+        ...{ scale, ...world.summary(scale) },
+      });
     if (path.includes("?scale="))
       return { ...recipe, step_details: steps(String(100 * +number(scale))) };
-    if (path.endsWith("/cooking-plan")) return world.plan;
+    if (path.endsWith("/cooking-plan")) return savedPlan(world.plan);
     if (path === "/meals/preview") {
       const { factor } = (body as { dishes: Array<{ factor: string }> })
         .dishes[0];
@@ -191,7 +202,7 @@ test("the menu in chef and dev mode", async () => {
   const { user, unmount } = await open();
   await openMenu(user);
   expect(names()).toEqual([
-    ...["Edit recipe", "Print", "Kitchen view", "Cooking plan"],
+    ...["Edit recipe", "Print", "Kitchen view", "Change what I use"],
     ...["Units and measurements", "Past cooks", "History"],
     ...["Make a variant", "Archive"],
   ]);
@@ -204,7 +215,7 @@ test("the menu in chef and dev mode", async () => {
   const dev = await open({}, "dev");
   await openMenu(dev.user);
   expect(names()).toEqual([
-    ...["Edit recipe", "Print", "Kitchen view", "Cooking plan"],
+    ...["Edit recipe", "Print", "Kitchen view", "Change what I use"],
     ...[
       "Units and measurements",
       "How this recipe opens",
@@ -473,7 +484,9 @@ test("a plan of an earlier revision", async () => {
   world.plan = planned("2", {}, "rev0");
   await open();
   expect(words("Ingredients")).toEqual(["100 g butter", "200 g bread"]);
-  expect(screen.getByText(/plan is for an earlier revision/)).toBeVisible();
+  expect(
+    screen.getByText(/The recipe changed after you saved your cooking plan/),
+  ).toBeVisible();
 });
 
 /** What the browser prints now. */
@@ -497,7 +510,9 @@ test("print follows the servings on the page, beside a plan of an earlier revisi
   await waitFor(() => expect(words("Ingredients")[0]).toBe("200 g butter"));
   const sheet = printed();
   expect(sheet).toContain("For 8 servings");
-  expect(sheet).toContain("plan is for an earlier revision, so it is not used");
+  expect(sheet).toContain(
+    "The recipe changed after you saved your cooking plan",
+  );
   expect(sheet).toContain("Plan: 200 g");
   expect(sheet).toContain("Melt 200 g butter for 5 minutes.");
   expect(sheet).toContain("Toast in 2 glugs (not scaled) oil.");
@@ -548,7 +563,7 @@ test("servings between two whole numbers", async () => {
   expect(shown()).toBe("−1⅓ servings+");
   await user.click(button("Fewer servings"));
   expect(shown()).toBe("−1 serving+");
-  await waitFor(() => expect(scalesAsked()).toContain("1/4"));
+  await waitFor(() => expect(scalesAsked()).toContain("1/4&plan=true"));
   expect(button("Fewer servings")).toHaveAttribute("aria-disabled", "true");
   expect(await screen.findByText("1 serving is the least.")).toBeVisible();
 });
@@ -580,12 +595,13 @@ test("the strip beside a changed plan", async () => {
   world.plan = planned("1", {
     requirements: [{ ...first, included: false }, second],
   });
-  world.summary = () => lacksButter;
+  // The server judges what the plan takes, and that is without the butter.
+  world.summary = () => ({});
   await open();
-  expect(strip()).toHaveTextContent(
-    "For the recipe as written, without your plan's changes",
-  );
-  expect(words("Ingredients")[0]).toBe("100 g butterMissingPlan: Omitted");
+  expect(scalesAsked()).toContain("1&plan=true");
+  expect(strip()).toHaveTextContent("You have everything");
+  expect(strip()).not.toHaveTextContent("as written");
+  expect(words("Ingredients")[0]).toBe("100 g butterPlan: Omitted");
 });
 
 const doubt = {

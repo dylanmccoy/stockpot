@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { apiUrl } from "./api-url";
 import { pressEnter } from "./keyboard";
+import { deeper, openChoices, saveChoices } from "./loaded";
 import { devMode, openLibrary } from "./fixtures";
 
 test("personal cooking choices scale and reopen without changing the recipe", async ({
@@ -78,42 +79,51 @@ test("personal cooking choices scale and reopen without changing the recipe", as
   await page.reload();
   await openLibrary(page, pressEnter);
   await pressEnter(page.getByRole("button", { name: "Omelette" }));
-  await pressEnter(page.getByRole("button", { name: "Open cooking plan" }));
-  await expect(page.getByText("Provisional plan")).toBeVisible();
-  await page
-    .getByLabel("Choice for requirement 2")
-    .selectOption({ label: "dried oregano" });
-  await page.getByLabel("Include optional parsley").uncheck();
-  await page.getByLabel("Cooking scale", { exact: true }).fill("3/2");
-  await pressEnter(page.getByRole("button", { name: "Save cooking plan" }));
-  await expect(page.getByText("Cooking plan saved.")).toBeVisible();
+  const section = await openChoices(page, pressEnter);
+  const row = (food: string) =>
+    section.getByRole("button", { name: new RegExp("^" + food + " ") });
+  const multiplier = section.getByLabel("Exact multiplier");
+  const leftOut = section.getByLabel("Leave out parsley");
   await expect(
-    page.getByText("Buy 2 whole eggs", { exact: false }),
+    section.getByText("Nothing is saved, so Cook follows the recipe."),
   ).toBeVisible();
+  await pressEnter(row("fresh oregano"));
+  await section.getByRole("radio", { name: /^dried oregano/ }).check();
+  await pressEnter(row("parsley"));
+  await leftOut.check();
+  await pressEnter(deeper(section, /More$/));
+  await multiplier.fill("3/2");
+  await pressEnter(
+    section.getByRole("button", { name: "Use this multiplier" }),
+  );
+  await saveChoices(section, pressEnter);
+  await pressEnter(row("egg"));
+  await pressEnter(deeper(section, "Stock details"));
   await expect(
-    page
-      .getByLabel("Cooking plan")
-      .locator("ol")
-      .getByText("Add fresh oregano and parsley.", { exact: true }),
+    section.getByText("Buy 2 whole eggs", { exact: false }),
   ).toBeVisible();
-  await expect(
-    page.getByText(/Plan adjustment · Use dried oregano/),
-  ).toBeVisible();
+  await pressEnter(deeper(section, "How this is worked out"));
+  const planned = section.getByRole("region", { name: "Planned steps" });
+  await expect(planned.getByRole("listitem")).toContainText(
+    "Add fresh oregano and parsley.",
+  );
+  await expect(planned.getByText(/^Use dried oregano/)).toBeVisible();
   await page.reload();
   await openLibrary(page, pressEnter);
   await pressEnter(page.getByRole("button", { name: "Omelette" }));
-  await pressEnter(page.getByRole("button", { name: "Open cooking plan" }));
-  await expect(page.getByText("Saved plan", { exact: true })).toBeVisible();
-  await expect(page.getByLabel("Cooking scale", { exact: true })).toHaveValue(
-    "3/2",
-  );
-  await expect(page.getByLabel("Include optional parsley")).not.toBeChecked();
+  await openChoices(page, pressEnter);
+  await expect(
+    section.getByText(/^(Not saved yet|Nothing is saved)/),
+  ).toHaveCount(0);
+  await expect(multiplier).toHaveValue("3/2");
+  await pressEnter(row("parsley"));
+  await expect(leftOut).toBeChecked();
   const unchanged = await request.get(apiUrl + "/api/recipes/" + original.id, {
     headers,
   });
   expect((await unchanged.json()).revision_id).toBe(original.revision_id);
 
-  // Archived on another device: the plan gives the reason and stays usable.
+  // Archived on another device: the choices give the reason and stay usable.
   const archived = await request.post(
     apiUrl + "/api/recipes/" + original.id + "/archive",
     {
@@ -125,14 +135,17 @@ test("personal cooking choices scale and reopen without changing the recipe", as
     },
   );
   expect(archived.ok()).toBe(true);
-  for (const name of ["Preview plan", "Save cooking plan"]) {
-    await pressEnter(page.getByRole("button", { name }));
-    await expect(page.getByRole("alert")).toContainText("Unarchive");
-    await expect(
-      page.getByRole("region", { name: "Plan conflict" }),
-    ).toHaveCount(0);
-    await expect(
-      page.getByRole("button", { name: "Save cooking plan" }),
-    ).toBeEnabled();
-  }
+  const save = section.getByRole("button", { name: "Save", exact: true });
+  const conflict = section.getByText(
+    "Your choices were changed on another device",
+  );
+  // A choice is worked out by itself, and Save is the one press that is left.
+  await leftOut.uncheck();
+  await expect(
+    section.getByRole("alert").filter({ hasText: "Unarchive" }),
+  ).toBeVisible();
+  await pressEnter(save);
+  await expect(save).toHaveAccessibleDescription(/Unarchive/);
+  await expect(conflict).toHaveCount(0);
+  await expect(save).toBeEnabled();
 });

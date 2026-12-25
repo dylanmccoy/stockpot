@@ -23,7 +23,7 @@ import {
   openCooks,
 } from "./fixtures";
 import { saveImport } from "./imports";
-import { recipeLoaded } from "./loaded";
+import { openChoices, recipeLoaded } from "./loaded";
 
 // Release journeys that cross features: a nested meal, one dinner's times, a guided cook
 // and recovery on one recipe. Each feature's own journeys are in its own file.
@@ -544,13 +544,11 @@ const badAnswer = async (page: Page, stranger: Page) => {
   await button(page, "Approve import").tap();
   await expect(links(page)).toContainText("Needs relinking");
   await openRecipe(page, "Lasagna copy");
-  await button(page, "Open cooking plan").tap();
-  const uses = page.getByRole("region", {
-    name: "Linked recipes",
-    exact: true,
-  });
-  await expect(uses).toContainText("Not expanded · Needs relinking");
-  await expect(uses.getByRole("group")).toHaveCount(0);
+  await openChoices(page, tap);
+  const uses = page.getByRole("region", { name: "Recipes in this one" });
+  await expect(uses).toContainText("Needs relinking");
+  // No batch, so there is nothing of the sauce to choose.
+  await expect(uses.getByRole("heading", { level: 4 })).toHaveCount(0);
   await expect(uses).not.toContainText("tomatoes");
 
   // An answer cannot point that use at someone else's recipe. Kept as it is, it is named.

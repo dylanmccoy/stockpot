@@ -2,13 +2,12 @@ import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
 import { QuickQuantity } from "./QuickQuantity";
-import { CookPlanPanel } from "./CookPlanPanel";
 import {
   clearPrivateDrafts,
   readPrivateDraft,
   writePrivateDraft,
 } from "./draftStorage";
-import { RequestError, type Recipe } from "./api";
+import { type Recipe } from "./api";
 import { renderPanel, scripted } from "./fakeServer";
 
 const request = scripted();
@@ -113,180 +112,6 @@ test("quick conversion is a separate keyboard control and retains original evide
     ),
   );
   expect(screen.getByText(/Measurement evidence/)).toBeVisible();
-});
-
-test("stale cooking progress is kept until the user compares and retries", async () => {
-  sessionStorage.setItem("platform-token", "alice");
-  const doc = {
-    ...recipe.document,
-    ingredients: [{ id: "i", text: "Milk" }],
-    steps: [{ id: "s", text: "Simmer" }],
-  };
-  const plan = {
-    version: 1,
-    revision_id: "v1",
-    current_revision: "v1",
-    scale: "1",
-    selections: {},
-    requirements: [],
-    steps: [],
-    unresolved: [],
-    checked: [],
-    checklist: { ingredients: doc.ingredients, steps: doc.steps },
-  };
-  let saves = 0;
-  request.mockImplementation(async (_path, method) => {
-    if (method === "PUT") {
-      if (++saves === 1)
-        throw new RequestError("Plan changed", 409, {
-          code: "cooking_plan_changed",
-        });
-      return { ...plan, version: 3, checked: ["step:s"] };
-    }
-    return {
-      ...plan,
-      version: saves ? 2 : 1,
-      checked: saves ? ["ingredient:i"] : [],
-    };
-  });
-  const user = userEvent.setup();
-  renderPanel(<CookPlanPanel recipe={{ ...recipe, document: doc }} />);
-  await user.click(screen.getByRole("button", { name: "Open cooking plan" }));
-  await user.click(await screen.findByRole("checkbox", { name: "Simmer" }));
-  await user.click(screen.getByRole("button", { name: "Save cooking plan" }));
-  await user.click(
-    await screen.findByRole("button", { name: "Compare latest plan" }),
-  );
-  await user.click(
-    await screen.findByRole("button", {
-      name: "Keep my edits against latest plan",
-    }),
-  );
-  expect(screen.getByRole("checkbox", { name: "Simmer" })).toBeChecked();
-  expect(screen.getByRole("checkbox", { name: "Milk" })).toBeChecked();
-  await user.click(screen.getByRole("button", { name: "Save cooking plan" }));
-  await screen.findByText("Cooking plan saved.");
-  expect(request).toHaveBeenLastCalledWith(
-    "/recipes/r/cooking-plan",
-    "PUT",
-    expect.objectContaining({
-      version: 2,
-      checked: expect.arrayContaining(["step:s", "ingredient:i"]),
-    }),
-  );
-});
-
-test("same-requirement edits merge and competing values require acknowledgment after reload", async () => {
-  sessionStorage.setItem("platform-token", "alice");
-  const selection = {
-    choice_id: "c",
-    included: true,
-    inclusion_explicit: false,
-    explicit: false,
-    stock_food_id: null,
-    substitute: null,
-    substitution_factor: "1",
-    scale_mode: "normal",
-    custom_factor: "1",
-  };
-  const requirement = {
-    id: "q",
-    ingredient_id: "i",
-    original: "Milk",
-    food: "Milk",
-    choices: [{ id: "c", food: "Milk" }],
-    optional: false,
-    included: true,
-    explicit: false,
-    stock: "unknown",
-    display: "1 cup",
-    estimated: false,
-    practical: null,
-    details: [],
-    selection,
-  };
-  const plan = {
-    version: 1,
-    revision_id: "v1",
-    current_revision: "v1",
-    scale: "1",
-    selections: { q: selection },
-    requirements: [requirement],
-    steps: [],
-    unresolved: [],
-    checked: [],
-    checklist: { ingredients: [], steps: [] },
-  };
-  let reads = 0;
-  const remote = {
-    ...plan,
-    version: 2,
-    selections: {
-      q: {
-        ...selection,
-        explicit: true,
-        stock_food_id: "food:milk",
-        measurement_context: "remote context",
-      },
-    },
-  };
-  request.mockImplementation(async (_path, method) => {
-    if (method === "PUT")
-      throw new RequestError("Plan changed", 409, {
-        code: "cooking_plan_changed",
-      });
-    return ++reads === 1 ? plan : remote;
-  });
-  const user = userEvent.setup();
-  const view = renderPanel(<CookPlanPanel recipe={recipe} />);
-  await user.click(screen.getByRole("button", { name: "Open cooking plan" }));
-  const context = await screen.findByLabelText(
-    "Measurement context (optional)",
-  );
-  await user.type(context, "local context");
-  await user.click(screen.getByRole("button", { name: "Save cooking plan" }));
-  await user.click(
-    await screen.findByRole("button", { name: "Compare latest plan" }),
-  );
-  await user.click(
-    await screen.findByRole("button", {
-      name: "Keep my edits against latest plan",
-    }),
-  );
-  expect(context).toHaveValue("local context");
-  expect(screen.getByLabelText("Merged plan conflicts")).toHaveTextContent(
-    "Latest remote context",
-  );
-  expect(
-    screen.getByRole("button", { name: "Save cooking plan" }),
-  ).toBeDisabled();
-  view.unmount();
-  renderPanel(<CookPlanPanel recipe={recipe} />);
-  await user.click(screen.getByRole("button", { name: "Open cooking plan" }));
-  await screen.findByLabelText("Merged plan conflicts");
-  expect(
-    screen.getByRole("button", { name: "Save cooking plan" }),
-  ).toBeDisabled();
-  await user.click(
-    screen.getByRole("button", { name: "Acknowledge conflict summary" }),
-  );
-  expect(
-    screen.getByRole("button", { name: "Save cooking plan" }),
-  ).toBeEnabled();
-  await user.click(screen.getByRole("button", { name: "Save cooking plan" }));
-  expect(request).toHaveBeenLastCalledWith(
-    "/recipes/r/cooking-plan",
-    "PUT",
-    expect.objectContaining({
-      selections: {
-        q: expect.objectContaining({
-          explicit: true,
-          stock_food_id: "food:milk",
-          measurement_context: "local context",
-        }),
-      },
-    }),
-  );
 });
 
 test("closing quantity details with Escape returns focus to the quantity control", async () => {

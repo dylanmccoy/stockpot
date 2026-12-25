@@ -136,8 +136,8 @@ export function useAmounts({
   const scale = asked.scale;
   // Without an answer about the plan the page still opens, a little later.
   const ready = !reading || !opening;
-  /** The saved plan that was read again because the server judged with another. */
-  const asked_again = useRef<CookPlanView | null>(null);
+  /** The version that was read again because the server judged with another. Once is enough. */
+  const readAgain = useRef<string | null>(null);
   const loadPlan = useRef(load);
   loadPlan.current = load;
   useEffect(() => {
@@ -187,9 +187,12 @@ export function useAmounts({
       const dish = value(previewed)?.dishes[0] ?? null;
       // Another device saved or removed the choices since they were read here.
       if (!pinned && cook?.version && lacks) {
-        const other = lacks.plan_version !== cook.version;
-        if (other && asked_again.current !== cook) {
-          asked_again.current = cook;
+        const which = revision + ":" + cook.version;
+        if (
+          lacks.plan_version !== cook.version &&
+          readAgain.current !== which
+        ) {
+          readAgain.current = which;
           void loadPlan.current().catch(() => undefined);
         }
       }
@@ -232,7 +235,18 @@ export function useAmounts({
     return () => {
       current = false;
     };
-  }, [read, recipe, cook, cooking, cookId, planScale, scale, attempt, ready]);
+  }, [
+    read,
+    recipe,
+    cook,
+    cooking,
+    cookId,
+    planScale,
+    scale,
+    attempt,
+    ready,
+    revision,
+  ]);
 
   const change = useCallback((next: string) => {
     setFailed(null);

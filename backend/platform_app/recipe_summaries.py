@@ -348,7 +348,10 @@ def judge(plan, remarks, relied=None):
         _doubt_links(found, dish["document"])
     for need in needs(plan):
         path = tuple(need.covers[0]["path"])
-        if not need.ingredient_id:
+        if not need.ingredient_id and need.sort == MISSING and need.food_id:
+            # A linked recipe that the cook buys instead of making it.
+            found.lack(need.food_id, need.food_id, [_place(path)])
+        elif not need.ingredient_id:
             found.doubt(path[-1], need.name, [_place(path)])
         elif need.optional and need.accepts:
             continue

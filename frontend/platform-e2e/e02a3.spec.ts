@@ -13,7 +13,13 @@ import {
   devMode,
   settings,
 } from "./fixtures";
-import { recipeLoaded, settingsLoaded } from "./loaded";
+import {
+  deeper,
+  openChoices,
+  recipeLoaded,
+  saveChoices,
+  settingsLoaded,
+} from "./loaded";
 
 const shots = process.env.E02A3_SHOTS;
 const STIR =
@@ -203,7 +209,7 @@ const button = (page: Page, name: string) =>
   page.getByRole("button", { name, exact: true });
 const hiddenControls = [
   "Library",
-  "Open cooking plan",
+  "More actions",
   "History and lifecycle",
   "Edit recipe",
   "Convert to engineering",
@@ -360,7 +366,7 @@ for (const [size, viewport] of [
     await openRecipe(page, title);
     await button(page, "Kitchen view").click();
     await expect(
-      page.getByText(/plan is for an earlier revision/),
+      page.getByText(/recipe changed after you saved your cooking plan/),
     ).toBeVisible();
     await expect(page.getByText(/^Plan:/)).toHaveCount(0);
     await shot(page, "plain-earlier-plan-" + size);
@@ -415,19 +421,19 @@ for (const [size, viewport] of [
       await expect(links.getByText("100 g of sauce")).toBeVisible();
       await expect(links.getByText(/^Plan:/)).toHaveCount(0);
 
-      // A preview shows at once, before it is saved.
-      await button(page, "Open cooking plan").click();
-      const panel = page.getByRole("region", { name: "Cooking plan" });
-      await panel.getByLabel("Cooking scale", { exact: true }).fill("3");
-      await button(page, "Preview plan").click();
+      // Other servings show at once, before anything is saved.
+      const section = await openChoices(page);
+      await deeper(section, /More$/).click();
+      await section.getByLabel("Exact multiplier").fill("3");
+      await button(page, "Use this multiplier").click();
       await expect(links.getByText("300 g of sauce")).toBeVisible();
       // Nobody knows the plain recipe's oats, so they do not scale and nor does its yield.
       const makes = (amount: string) =>
         "Makes Bowl — " + (kind === "graph" ? amount : "500 g (not scaled)");
       await expect(links.getByText(makes("1500 g"))).toBeVisible();
-      await panel.getByLabel("Cooking scale", { exact: true }).fill("2");
-      await button(page, "Save cooking plan").click();
-      await expect(page.getByText("Cooking plan saved.")).toBeVisible();
+      await section.getByLabel("Exact multiplier").fill("2");
+      await button(page, "Use this multiplier").click();
+      await saveChoices(section);
       await expect(links.getByText("200 g of sauce")).toBeVisible();
 
       await openRecipe(page, document.title);
@@ -645,12 +651,13 @@ test("display changes keep unsaved plan edits and start no cook", async ({
   const stock = await (
     await request.get("/api/stock/history/food:butter", { headers })
   ).text();
-  await button(page, "Open cooking plan").click();
-  const check = page
-    .getByLabel("Cooking checklist")
-    .getByRole("checkbox", { name: STIR });
+  const section = await openChoices(page);
+  await deeper(section, /More$/).click();
+  await deeper(section, "Checklist").click();
+  const check = section.getByRole("checkbox", { name: STIR });
   await check.check();
-  await page.getByRole("textbox", { name: "Cooking scale" }).fill("2");
+  await section.getByRole("textbox", { name: "Exact multiplier" }).fill("2");
+  await button(page, "Use this multiplier").click();
   await button(page, "Kitchen view").click();
   await expect(check).toBeHidden();
   await diagram(page).click();
@@ -661,7 +668,7 @@ test("display changes keep unsaved plan edits and start no cook", async ({
   await button(page, "Exit kitchen view").click();
   await expect(check).toBeChecked();
   await expect(
-    page.getByRole("textbox", { name: "Cooking scale" }),
+    section.getByRole("textbox", { name: "Exact multiplier" }),
   ).toHaveValue("2");
   await expect(button(page, "Vertical")).toHaveAttribute(
     "aria-pressed",

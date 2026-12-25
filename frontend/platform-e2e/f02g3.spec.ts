@@ -292,6 +292,11 @@ async function readMeal(page: Page, hold: string, fail: boolean) {
 const loading = (page: Page) => page.getByText("The buttons appear when");
 const history = (page: Page) =>
   page.getByRole("button", { name: "History and lifecycle" });
+/** The last thing to press on the page, so all that comes late could push it. A press opens it. */
+const rarer = (page: Page) =>
+  page.locator("summary").filter({ hasText: "More recipe actions" });
+const opened = (page: Page) =>
+  page.locator("details", { has: rarer(page) }).getByRole("button");
 const frames = (page: Page) =>
   page.evaluate(
     () =>
@@ -371,10 +376,8 @@ for (const width of WIDTHS)
     }) => {
       test.slow(); // It opens the page twelve times, which takes over 20 s on a busy machine.
       await start(page, width);
-      const plan = page.getByRole("button", {
-        name: /^(Open|Close) cooking plan$/,
-      });
-      const place = async () => Math.round((await plan.boundingBox())!.y);
+      const more = rarer(page);
+      const place = async () => Math.round((await more.boundingBox())!.y);
       for (const [reply, pattern] of Object.entries(HELD))
         for (const during of ["pointerdown", "pointerup"])
           await test.step(`${reply}, ${during}`, async () => {
@@ -383,7 +386,7 @@ for (const width of WIDTHS)
             await page.evaluate(() => window.probe.expire());
             await expect(history(page)).toBeVisible();
             await settled(page);
-            await plan.evaluate((node) =>
+            await more.evaluate((node) =>
               node.scrollIntoView({ block: "center", behavior: "instant" }),
             );
             await frames(page);
@@ -392,18 +395,18 @@ for (const width of WIDTHS)
               window.probe.clicked = [];
               window.probe.on = type;
             }, during);
-            if (during === "pointerup") await plan.tap();
+            if (during === "pointerup") await more.tap();
             else {
-              await plan.hover();
+              await more.hover();
               await page.mouse.down();
               await frames(page);
               await page.mouse.up();
             }
             await page.evaluate(() => (window.probe.on = ""));
-            await expect(plan).toHaveText("Close cooking plan");
+            await expect(opened(page).first()).toBeVisible();
             await frames(page);
             expect(await page.evaluate(() => window.probe.clicked)).toEqual([
-              "Open cooking plan",
+              "⋯ More recipe actions",
             ]);
             // The reply was there, but it was drawn after the click.
             const read = await page.evaluate(() => window.probe.read);
@@ -424,10 +427,8 @@ for (const width of WIDTHS)
         scale: "1",
       });
       const panel = page.getByRole("region", { name: "Now cooking" });
-      const plan = page.getByRole("button", {
-        name: /^(Open|Close) cooking plan$/,
-      });
-      const place = async () => Math.round((await plan.boundingBox())!.y);
+      const more = rarer(page);
+      const place = async () => Math.round((await more.boundingBox())!.y);
       // Runs after `install`, so the first list of cooks is held too.
       await page.addInitScript(() => (window.probe.hold = "/cook-sessions$"));
 
@@ -451,12 +452,12 @@ for (const width of WIDTHS)
       await expect(history(page)).toBeVisible();
       await expect(panel).toHaveCount(0);
       await settled(page);
-      await plan.evaluate((node) =>
+      await more.evaluate((node) =>
         node.scrollIntoView({ block: "center", behavior: "instant" }),
       );
       await frames(page);
       const before = await place();
-      await plan.hover();
+      await more.hover();
       await page.mouse.down();
       await page.evaluate(() => {
         window.probe.clicked = [];
@@ -465,9 +466,9 @@ for (const width of WIDTHS)
       await frames(page);
       expect(await place()).toBe(before);
       await page.mouse.up();
-      await expect(plan).toHaveText("Close cooking plan");
+      await expect(opened(page).first()).toBeVisible();
       expect(await page.evaluate(() => window.probe.clicked)).toEqual([
-        "Open cooking plan",
+        "⋯ More recipe actions",
       ]);
       await expect(panel).toHaveCount(1);
       await frames(page);
