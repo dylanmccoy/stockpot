@@ -2,13 +2,13 @@ import { useEffect, useState, type ReactNode } from "react";
 import type { Line } from "./api";
 import { FLAGS } from "./ComponentLinks";
 import type { CheckKind, Part } from "./cookSessionApi";
-import { traceIngredient, type Selection } from "./diagram";
+import type { Selection } from "./diagram";
 import { EngineeringTable, LineTags } from "./EngineeringTable";
 import type { MealWarning } from "./mealApi";
 import { amountNeeded, type PlanUse } from "./PlanBatches";
 import { planNotes } from "./planNotes";
 import { readable, readableAdjustment } from "./readableAmount";
-import { useNarrowLayout } from "./diagramReading";
+import { TraceStatus, useNarrowLayout } from "./diagramReading";
 import { VerticalStages } from "./VerticalStages";
 
 /** Where the linked portion comes from. Cooking has no method for a use without a recipe. */
@@ -66,6 +66,7 @@ export function CookingPart({
   warnings,
   tooManyPaths,
   engineering,
+  head,
   check,
 }: {
   part: Part;
@@ -74,6 +75,8 @@ export function CookingPart({
   /** The plan linked too many recipes to work any of them out. */
   tooManyPaths: boolean;
   engineering: boolean;
+  /** What stands above the part, such as its name. */
+  head: ReactNode;
   /** The check beside one line, which includes the line's own text. */
   check: (kind: CheckKind, line: Line, index: number) => ReactNode;
 }) {
@@ -117,14 +120,6 @@ export function CookingPart({
   const adjusted = new Map(
     plan.steps?.map((step) => [step.id, step.adjustments ?? []]),
   );
-  const traced =
-    selection?.kind === "ingredient" && graph
-      ? document.ingredients.find((line) => line.id === selection.id)?.text +
-        " · " +
-        [...traceIngredient(graph, selection.id)]
-          .map((id) => graph.actions.find((action) => action.id === id)?.label)
-          .join(", ")
-      : null;
 
   /** Clearing removes the button that had focus, so the diagram takes it back. */
   function clearTrace() {
@@ -195,71 +190,73 @@ export function CookingPart({
   };
   return (
     <>
-      {batch?.problem || !plan.scale ? (
-        <p className="cook-flag">
-          This batch could not be scaled, so amounts show the recipe as written.
-        </p>
-      ) : (
-        <p>
-          Amounts for scale {readable(scale)}×
-          {batch?.total &&
-            `, making ${readable(batch.total, batch.unit)} ${batch.unit}`}
-        </p>
-      )}
-      {tooManyPaths && (
-        <p className="cook-flag">
-          This plan links too many recipes, so none of their methods are here.
-        </p>
-      )}
-      {!!concerns.length && (
-        <>
-          <h4>Check these yourself</h4>
-          <ul className="cook-flag">
-            {concerns.map((text, i) => (
-              <li key={i}>{text}</li>
-            ))}
-          </ul>
-        </>
-      )}
-      {!!uses.length && (
-        <>
-          <h4>Linked recipes</h4>
-          <ul>
-            {uses.map((use) => (
-              <UseLine key={JSON.stringify(use.path)} use={use} />
-            ))}
-          </ul>
-        </>
-      )}
+      <div data-old className="flow-root px-4 md:px-6">
+        {head}
+        {batch?.problem || !plan.scale ? (
+          <p className="cook-flag">
+            This batch could not be scaled, so amounts show the recipe as
+            written.
+          </p>
+        ) : (
+          <p>
+            Amounts for scale {readable(scale)}×
+            {batch?.total &&
+              `, making ${readable(batch.total, batch.unit)} ${batch.unit}`}
+          </p>
+        )}
+        {tooManyPaths && (
+          <p className="cook-flag">
+            This plan links too many recipes, so none of their methods are here.
+          </p>
+        )}
+        {!!concerns.length && (
+          <>
+            <h4>Check these yourself</h4>
+            <ul className="cook-flag">
+              {concerns.map((text, i) => (
+                <li key={i}>{text}</li>
+              ))}
+            </ul>
+          </>
+        )}
+        {!!uses.length && (
+          <>
+            <h4>Linked recipes</h4>
+            <ul>
+              {uses.map((use) => (
+                <UseLine key={JSON.stringify(use.path)} use={use} />
+              ))}
+            </ul>
+          </>
+        )}
+      </div>
       {engineering && graph?.complete && (
-        <>
-          {selection && (
-            <>
-              {traced && <p role="status">Tracing {traced}</p>}
-              <button type="button" onClick={clearTrace}>
-                Clear trace
-              </button>
-            </>
-          )}
+        <div className="grid gap-3 px-4 py-3 md:px-6">
+          <TraceStatus
+            document={document}
+            reading={{ selection, clearTrace }}
+          />
           {narrow ? (
             <VerticalStages {...reading} />
           ) : (
             <EngineeringTable {...reading} />
           )}
-        </>
+        </div>
       )}
-      <h4>Ingredients to check</h4>
-      {document.ingredients.length ? (
-        lines("ingredient")
-      ) : (
-        <p>No ingredient lines.</p>
-      )}
-      <h4>Steps to check</h4>
-      {document.steps.length ? (
-        lines("step")
-      ) : (
-        <p>Incomplete recipe · Steps are missing.</p>
-      )}
+      <div data-old className="flow-root px-4 md:px-6">
+        <h4>Ingredients to check</h4>
+        {document.ingredients.length ? (
+          lines("ingredient")
+        ) : (
+          <p>No ingredient lines.</p>
+        )}
+        <h4>Steps to check</h4>
+        {document.steps.length ? (
+          lines("step")
+        ) : (
+          <p>Incomplete recipe · Steps are missing.</p>
+        )}
+      </div>
     </>
   );
 }

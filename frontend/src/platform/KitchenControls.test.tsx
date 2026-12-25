@@ -531,6 +531,15 @@ test("same as device follows the device and sends nothing", async () => {
   expect(shown()).toBe("light");
 });
 
+test("a new color keeps the text size all along, so the page does not jump", async () => {
+  const device = fakeDevice(false);
+  await ready();
+  const style = vi.spyOn(document.documentElement.style, "fontSize", "set");
+  device(true);
+  expect(shown()).toBe("dark");
+  expect(style).not.toHaveBeenCalled();
+});
+
 test("a chosen theme stays whatever the device does, until same as device is chosen", async () => {
   const device = fakeDevice(true);
   const { user } = await ready();
