@@ -562,6 +562,10 @@ test("Back closes the sheet once", async ({ page }) => {
   await button(asks, "Close without saving").click();
   await expect(sheet(page)).toHaveCount(0);
   await expect(button(page, "More actions")).toBeFocused();
+  // A reload closes the sheet as well.
+  await openSheet(page);
+  await page.reload();
+  await recipeLoaded(page);
   // No extra press: the next one leaves the recipe.
   await page.goBack();
   await expect(button(page, "New recipe")).toBeVisible();
@@ -602,7 +606,7 @@ test("looking changes nothing, also while cooking", async ({ page }) => {
   await page.getByRole("link", { name: "Soup", exact: true }).click();
   await recipeLoaded(page);
   const id = page.url().split("/").pop()!.split("?")[0];
-  const running = () => call<object[]>(page, "GET", "/cook-sessions");
+  const running = () => call<object>(page, "GET", "/cook-sessions");
   const [cooks, recipe] = [
     await running(),
     await call(page, "GET", "/recipes/" + id),
@@ -635,7 +639,7 @@ test("looking changes nothing, also while cooking", async ({ page }) => {
   expect(sent.map((each) => each.url())).toEqual([]);
   await button(sheet(page), "Save drawing").click();
   await said(page, "Drawing saved");
-  expect(await running()).toEqual(cooks);
+  expect(await running()).toEqual({ ...cooks, read_at: expect.any(String) });
   expect((await call(page, "GET", "/recipes/" + id)).revision_id).toBe(
     recipe.revision_id,
   );
