@@ -578,8 +578,6 @@ test("reading writes nothing", async ({ page }) => {
   await button(page, "Auto").click();
   await options(page).click();
   await button(page, "Clear trace").click();
-  await page.waitForLoadState("networkidle");
-  expect(writes).toEqual([]);
   const now = await call<Seeded>(page, "GET", "/recipes/" + made.id);
   expect(now.revision_id).toBe(made.revision_id);
   const layout = await call<{ version: number }>(
@@ -587,6 +585,7 @@ test("reading writes nothing", async ({ page }) => {
     "/preferences/diagram-layout?recipe_id=" + made.id,
   );
   expect(layout.version).toBe(0);
+  expect(writes).toEqual([]);
 });
 
 // What it looks like and how it is reached, closed and with everything open.
