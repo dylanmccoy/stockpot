@@ -353,6 +353,12 @@ function savable(
   return !pending.size;
 }
 
+const putAt = <T,>(at: number, one: T, all: T[]) => [
+  ...all.slice(0, at),
+  one,
+  ...all.slice(at),
+];
+
 /** Where an action that the draft lacks belongs: before the first one of its step that needs it, or last. */
 function placeFor(action: EngineeringAction, others: EngineeringAction[]) {
   const made = new Set(action.outputs.map((output) => output.id));
@@ -424,7 +430,7 @@ export function putBack(
       ...graph,
       actions:
         at < 0
-          ? others.toSpliced(placeFor(previous, others), 0, previous)
+          ? putAt(placeFor(previous, others), previous, others)
           : graph.actions.map((item) => (item.id === id ? previous : item)),
     });
   }
