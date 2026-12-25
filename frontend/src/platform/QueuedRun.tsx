@@ -200,9 +200,9 @@ export const CaseRow = ({
   <li aria-label={name} className="grid gap-1 border-t border-line pt-3">
     <div className="flex items-start gap-2">
       {changed && (
-        <Tag strong>
-          <span aria-hidden="true">≠</span>
-        </Tag>
+        <span aria-hidden="true" className="flex-none">
+          <Tag strong>≠</Tag>
+        </span>
       )}
       <p>{title}</p>
     </div>

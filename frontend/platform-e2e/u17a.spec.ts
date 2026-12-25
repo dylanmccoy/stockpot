@@ -57,7 +57,7 @@ type Side = Record<string, { hits: number; total: number }>;
  * What a comparison and a live run can hold at most. Two whole live runs would take a minute at the
  * queue that all tests share.
  */
-async function fill(page: Page) {
+async function fill(page: Page, line = LINE) {
   await page.route("**/api/evaluation-runs/compare", async (route) => {
     const reply = await route.fetch();
     const report = await reply.json();
@@ -96,7 +96,7 @@ async function fill(page: Page) {
             message: "An answer has a number that the page does not have.",
             case_id: "soup",
             split: "representative",
-            line: LINE.slice(0, 300),
+            line: line.slice(0, 300),
             ...link,
           },
         ],
@@ -129,9 +129,9 @@ async function fill(page: Page) {
     const reply = await route.fetch();
     const run = await reply.json();
     if (run.queued) {
-      run.queued.cases[0].messages = [{ role: "user", content: LINE }];
+      run.queued.cases[0].messages = [{ role: "user", content: line }];
       run.queued.cases[0].consistency = "changed";
-      Object.assign(run.queued.attempts[0], { state: "complete", raw: LINE });
+      Object.assign(run.queued.attempts[0], { state: "complete", raw: line });
     }
     await route.fulfill({ response: reply, json: run });
   });
@@ -139,9 +139,9 @@ async function fill(page: Page) {
 
 const VIEWS = ["runs", "models"] as const;
 /** One of the two pages with as much on it as it can have. */
-async function show(page: Page, view: (typeof VIEWS)[number]) {
+async function show(page: Page, view: (typeof VIEWS)[number], line?: string) {
   await register(page);
-  await fill(page);
+  await fill(page, line);
   await cancelled(page, LONG);
   await cancelled(page, "model-b");
   if (view === "runs") {
@@ -230,7 +230,8 @@ for (const view of VIEWS) {
       test.slow();
       await page.setViewportSize(viewport);
       await page.emulateMedia({ reducedMotion: "reduce" });
-      await show(page, view);
+      // axe cannot measure a text that is taller than the screen.
+      await show(page, view, "Two cups of lentils.");
       await hideOld(page);
       await expectReadable(page);
       await expectTouchable(page);
@@ -388,17 +389,22 @@ test("the old panels keep their look", async ({ signedInPage: page }) => {
   await page.goto("/evaluations");
   await page.emulateMedia({ colorScheme: "dark" });
   const old = page.locator("[data-old]");
-  await expect(button(page, "Import cases")).toBeVisible();
+  await page.setViewportSize(SCREENS.phone);
+  await page.addStyleTag({ content: "html { font-size: 200%; }" });
   expect(
     await old.evaluate((box) => getComputedStyle(box).backgroundColor),
   ).toBe("rgb(255, 255, 255)");
-  for (const name of [
-    "Evaluation bundle",
-    "Import evaluation bundle",
-    "Training examples",
-    "Challenge cases",
-  ])
-    await expect(old.getByRole("region", { name })).toBeVisible();
+  for (const [name, close] of [
+    ["Export cases", "Close export"],
+    ["Import cases", "Close import"],
+    ["Export training examples", "Close training examples"],
+    ["Review challenge cases", "Close challenge cases"],
+  ]) {
+    await old.getByRole("button", { name }).click();
+    await expect(old.getByRole("button", { name: close })).toBeVisible();
+    await expectNoSideways(page);
+    await old.getByRole("button", { name: close }).click();
+  }
 });
 
 /** Compares two sets, reads the run behind them and saves, with one way of pressing. */
