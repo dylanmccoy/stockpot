@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { Reply } from "../api";
+import { RequestError, type Reply } from "../api";
 import { useOnline, useVisible } from "../pages/useOnline";
 import { useVisit } from "../pages/visit";
 import { say } from "../parts/Toast";
@@ -214,7 +214,10 @@ export function useCorrections(
         void again();
       } catch (e) {
         // Without an answer it stays as it is, to be sent again.
-        if (!isFinal(e)) return;
+        if (!isFinal(e)) {
+          if (e instanceof RequestError) tell(food, sentence(errorText(e)));
+          return;
+        }
         const why = whyRefused(e);
         keep((all) => {
           const entry = all[food];

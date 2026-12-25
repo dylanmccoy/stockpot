@@ -66,7 +66,7 @@ export function dayFromNow(days: number) {
   ].join("-");
 }
 
-/** A recipe that needs these amounts, planned for dinner. */
+/** Plans a recipe that needs these amounts for dinner, and returns its ID. */
 export async function dinner(
   page: Page,
   title: string,
@@ -86,10 +86,35 @@ export async function dinner(
     })),
     steps: [{ id: "temp:step", text: "Cook it." }],
   });
-  return call(page, "POST", "/planned-meals", {
+  await call(page, "POST", "/planned-meals", {
     kind: "cook",
     recipe_id: id,
     planned_on: dayFromNow(days),
     slot: "dinner",
+  });
+  return id;
+}
+
+/** Cooks a recipe as someone else would, and says at the end that these foods ran out. */
+export async function cookedUp(
+  page: Page,
+  planned: string,
+  ...foods: string[]
+) {
+  const session = await call<{ id: string; version: number }>(
+    page,
+    "POST",
+    "/cook-sessions",
+    { recipe_id },
+  );
+  const path = "/cook-sessions/" + session.id;
+  const { version } = session;
+  const review = await call(page, "POST", path + "/cook-reviews", { version });
+  await call(page, "POST", path + "/complete", {
+    version,
+    review_id: review.id,
+    deduct: true,
+    edits: [],
+    ran_out: foods,
   });
 }
