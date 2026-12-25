@@ -167,9 +167,19 @@ export function leaving(review: Review, answers: Answers) {
     estimates: taken.filter(({ line }) => line.estimated).length,
   };
 }
+/** The foods marked as gone of which Done really takes something, as `run_out` in stock.py does. */
+export const emptied = (review: Review, answers: Answers) =>
+  review.foods.filter(({ id, mode, stock }) => {
+    if (!(id in answers.gone)) return false;
+    if (mode === "quantity") return stock.some(({ value }) => toNumber(value));
+    return (
+      mode === "presence" &&
+      (!stock.length || stock.some(({ value }) => value !== "out"))
+    );
+  });
 /** The line just above Done. */
 export function stockLine(review: Review, answers: Answers) {
-  const gone = review.foods.some(({ id }) => id in answers.gone);
+  const gone = !!emptied(review, answers).length;
   if (!answers.deduct)
     return (
       "This cook does not lower stock" +

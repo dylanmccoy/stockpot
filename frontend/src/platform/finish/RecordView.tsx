@@ -12,7 +12,9 @@ import {
   cookedOn,
   dayOf,
   FACES,
+  failedWords,
   listOf,
+  NOT_PLANNED,
   portionsWords,
   wentTo,
   whyWords,
@@ -30,14 +32,16 @@ const kindOf = (balance: { state: string; basis: string }) =>
     .join("");
 
 /** Stock of the food that a short line could not use, so that nobody takes it for none. */
-export const unusedText = ({ unused }: { unused: Balance[] }) =>
-  "In stock but not used for this: " +
+export const unusedText = ({ unused }: { unused: Balance[] }, then = false) =>
+  (then
+    ? "In stock then, but not used for this: "
+    : "In stock but not used for this: ") +
   unused
     .map(
       (each) =>
         measured(each.value, each.unit) +
         kindOf(each) +
-        (each.stale ? " (needs a new count)" : ""),
+        (each.stale ? ` (${then ? "needed" : "needs"} a new count)` : ""),
     )
     .join(", ");
 
@@ -143,15 +147,9 @@ export function RecordView({
               .join(", ")}
           </p>
           <div className="text-sm text-quiet">
-            {record.ran_out.flatMap(({ food, stock_changes: changes }) =>
-              changes.map((change) => (
-                <p key={change.id}>
-                  {change.unit === "presence"
-                    ? `${food} is out in stock since then`
-                    : `Stock of ${food}${kindOf(change)} went from ${measured(change.before, change.unit)} to ${measured(change.after, change.unit)}`}
-                </p>
-              )),
-            )}
+            {record.ran_out.map((gone) => (
+              <Emptied key={gone.food_id} gone={gone} />
+            ))}
           </div>
         </section>
       )}
@@ -164,13 +162,29 @@ export function RecordView({
               {portionsWords(rest.portions)}
               {rest.planned_meal_id
                 ? " for " + wentTo(rest, today)
-                : `. ${rest.reason}`}
+                : rest.problem && `. ${NOT_PLANNED[rest.problem]}`}
             </li>
           ))}
         </ul>
       )}
     </div>
   );
+}
+
+/** What running out did to stock then. Stock can have more of it by now. */
+function Emptied({ gone }: { gone: Reply<"RanOut"> }) {
+  const { food, mode, stock_changes: changes } = gone;
+  if (mode === "presence")
+    return !!changes.length && <p>Stock of {food} was set to out</p>;
+  return changes
+    .filter(({ before }) => toNumber(before))
+    .map((change) => (
+      <p key={change.id}>
+        Stock of {food}
+        {kindOf(change)} went from {measured(change.before, change.unit)} to{" "}
+        {measured(change.after, change.unit)}
+      </p>
+    ));
 }
 
 function Recorded({ line }: { line: RecordLine }) {
@@ -195,7 +209,7 @@ function Recorded({ line }: { line: RecordLine }) {
           </p>
         ))}
         {short && <p>{whyWords(line.reason)}</p>}
-        {line.unused.length > 0 && <p>{unusedText(line)}</p>}
+        {line.unused.length > 0 && <p>{unusedText(line, true)}</p>}
         {note && <p>Note: {note}</p>}
       </div>
     </>
@@ -280,8 +294,7 @@ export function UndoCook({ id, name }: { id: string; name: string }) {
       {},
     ).then(
       (found) => on && found && setCheck(found),
-      (e: unknown) =>
-        on && setFailed(e instanceof Error ? e.message : "It gave no answer"),
+      (e: unknown) => on && setFailed(failedWords(e)),
     );
     return () => {
       on = false;

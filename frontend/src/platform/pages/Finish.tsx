@@ -3,7 +3,14 @@ import { Link, useParams } from "react-router-dom";
 import { dinnerName } from "../mealApi";
 import { pageOf } from "../cooking/cooks";
 import { useCooking } from "../cooking/useCooking";
-import { WHOLE, stockLine, stockOf, wrongIn, leaving } from "../finish/answers";
+import {
+  emptied,
+  WHOLE,
+  stockLine,
+  stockOf,
+  wrongIn,
+  leaving,
+} from "../finish/answers";
 import { Ended, Unsaved } from "../finish/Ended";
 import { Faces } from "../finish/Faces";
 import { LeftoversRow } from "../finish/LeftoversRow";
@@ -116,6 +123,7 @@ function Form({ finish, id }: { finish: Cook; id: string }) {
     (part) => !part.batch_id && open.includes(part.scope_id),
   );
   const isMeal = finish.parts.filter((part) => !part.batch_id).length > 1;
+  const isSaved = !!finish.cook.data?.snapshot.meal;
   const later = open.filter((scope) => !chosen.includes(scope));
   const wrong = review && ready ? wrongIn(review, answers, nameOf) : "";
   const blocked =
@@ -127,13 +135,14 @@ function Form({ finish, id }: { finish: Cook; id: string }) {
           ? "Done waits until it is known what leaves stock. Try again below."
           : wrong;
   const rested = dishes.filter(({ scope_id }) => answers.leftovers[scope_id]);
-  const wholeRest = finish.whole && !!answers.leftovers[WHOLE];
+  // One or the other, whatever has a tick now. A tick can come back.
+  const wholeRest = !!answers.leftovers[WHOLE];
   const keptAs = new Map(
-    Object.entries(answers.splits).map(([scope, { food }]) => [food, scope]),
+    Object.entries(answers.splits)
+      .filter(([scope]) => open.includes(scope))
+      .map(([scope, { food }]) => [food, scope]),
   );
-  const gone = (review?.foods ?? [])
-    .filter((food) => food.id in answers.gone)
-    .map((food) => food.name);
+  const gone = review ? emptied(review, answers).map(({ name }) => name) : [];
   const lowers = !!review && answers.deduct && !!leaving(review, answers).count;
   return (
     <>
@@ -211,7 +220,7 @@ function Form({ finish, id }: { finish: Cook; id: string }) {
             )}
           </section>
         )}
-        {!!dishes.length && (
+        {(!!dishes.length || isSaved) && (
           <div>
             {dishes.map(({ scope_id }) => (
               <LeftoversRow
@@ -228,7 +237,7 @@ function Form({ finish, id }: { finish: Cook; id: string }) {
                 onRest={(rest) => setRest(change, scope_id, rest)}
               />
             ))}
-            {!!finish.cook.data?.snapshot.meal && (
+            {isSaved && (
               <LeftoversRow
                 title="Leftovers of the whole meal"
                 of="the whole meal"

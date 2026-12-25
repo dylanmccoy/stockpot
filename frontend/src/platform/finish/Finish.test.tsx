@@ -8,7 +8,7 @@ import {
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { fakeAudio } from "../cooking/audio.fixture";
 import { listedCook, timerOf } from "../cooking/cooking.fixture";
-import { held, inTurn, lost, refuse } from "../fakeServer";
+import { held as heldBack, inTurn, lost, refuse } from "../fakeServer";
 import {
   address,
   button,
@@ -106,7 +106,7 @@ test("Done beside an unsaved check", async () => {
 });
 
 test("each state of the amounts", async () => {
-  const slow = held();
+  const slow = heldBack();
   const { world } = finishing({
     routes: { [REVIEW]: inTurn(slow.route, refuse(500, "Out of order")) },
   });
@@ -161,6 +161,32 @@ test("what ran out leaves stock too", async () => {
   );
 });
 
+const held = (mode: string, ...values: string[]) => ({
+  ...{ ...foodOf("Basil"), mode: mode as "quantity" },
+  stock: values.flatMap((value) => foodOf("Basil", value).stock),
+});
+test.each([
+  [held("quantity", "30"), true],
+  [held("quantity", "0", "30"), true],
+  [held("quantity", "0"), false],
+  [held("quantity"), false],
+  [held("presence", "low"), true],
+  [held("presence"), true],
+  [held("presence", "out"), false],
+  [held("always"), false],
+  [held("untracked"), false],
+])("only what stock counts leaves it when it ran out", async (food, leaves) => {
+  finishing({ lines: { curry: [] }, foods: [food] });
+  await open();
+  await press("Basil");
+  expect(stock()).toContain(
+    leaves ? "Only what ran out leaves stock" : "Nothing leaves stock",
+  );
+  expect(!!shown(/^Basil ran out/)).toBe(leaves);
+  await tick("Lower stock by what was used");
+  expect(stock()!.includes("apart from what ran out")).toBe(leaves);
+});
+
 test("a record says what ran out took from stock", async () => {
   const place = { unit: "g", state: "", basis: "" };
   const made = finishing().record("sam", ["curry"]);
@@ -172,7 +198,30 @@ test("a record says what ran out took from stock", async () => {
           {
             ...{ food_id: "garlic", food: "Garlic", mode: "quantity" },
             shopping_item_id: "item",
-            stock_changes: [{ id: "c", ...place, before: "500", after: "0" }],
+            stock_changes: [
+              { id: "c", ...place, before: "500", after: "0" },
+              { id: "d", ...place, state: "frozen", before: "0", after: "0" },
+            ],
+          },
+          {
+            ...{ food_id: "basil", food: "Basil", mode: "presence" },
+            shopping_item_id: null,
+            stock_changes: [
+              {
+                id: "e",
+                ...place,
+                unit: "presence",
+                before: "low",
+                after: "out",
+              },
+            ],
+          },
+        ],
+        leftovers: [
+          {
+            ...{ scope_id: "curry", portions: 2, planned_on: "2026-12-26" },
+            ...{ slot: "lunch", planned_meal_id: null, leftover_of_id: null },
+            ...{ problem: "day_full", reason: "That day already holds 20" },
           },
         ],
       }}
@@ -182,6 +231,9 @@ test("a record says what ran out took from stock", async () => {
     shown("This cook did not lower stock by what was used."),
   ).toBeVisible();
   expect(shown("Stock of Garlic went from 500 g to 0 g")).toBeVisible();
+  expect(shown(/from 0 g/)).toBeNull();
+  expect(shown("Stock of Basil was set to out")).toBeVisible();
+  expect(shown(/That day was full, so they were not planned$/)).toBeVisible();
 });
 
 test("a declined estimate", async () => {
@@ -467,8 +519,72 @@ test("leftovers of the whole meal wait for the Done that ends it", async () => {
   expect(dones()[0].leftovers).toEqual([]);
   cleanup();
   await open();
+  expect(button("More leftovers of Rice")).toHaveAccessibleDescription(
+    "You chose leftovers of the whole meal",
+  );
   await press("Done");
   expect(dones()[1].leftovers).toMatchObject([{ scope_id: null, portions: 1 }]);
+});
+
+test("leftovers of the whole meal and of a dish never meet", async () => {
+  finishing({ cook: dinner() });
+  await open();
+  await press("More leftovers of the whole meal");
+  await tick("Rice");
+  await press("More leftovers of Curry");
+  expect(button("More leftovers of Curry")).toHaveAccessibleDescription(
+    "You chose leftovers of the whole meal",
+  );
+  expect(button("Fewer leftovers of Curry")).toHaveAttribute(
+    "aria-disabled",
+    "true",
+  );
+  expect(button("More leftovers of the whole meal")).toHaveAttribute(
+    "aria-disabled",
+    "true",
+  );
+  await press("Fewer leftovers of the whole meal");
+  await press("More leftovers of Curry");
+  await tick("Rice");
+  expect(
+    button("More leftovers of the whole meal"),
+  ).toHaveAccessibleDescription("You chose leftovers of Curry");
+  await press("Fewer leftovers of Curry");
+  expect(button("More leftovers of the whole meal")).not.toHaveAttribute(
+    "aria-disabled",
+    "true",
+  );
+});
+
+test("leftovers of the whole meal show while only a batch is open", async () => {
+  const made = finishing({
+    cook: dinner({
+      parts: [
+        part("Curry"),
+        part("Rice"),
+        part("Dough", { scope_id: "b", dish_id: "rice", batch_id: "b" }),
+      ],
+    }),
+  });
+  await open();
+  await press("More leftovers of the whole meal");
+  await tick("Dough for Rice");
+  await press("Done");
+  cleanup();
+  await open();
+  expect(main()).toContain("Leftovers of the whole meal");
+  await press("Done");
+  expect(made.dones()[1].leftovers).toMatchObject([{ scope_id: null }]);
+});
+
+test("what someone else finished keeps no food from being gone", async () => {
+  const made = withDough();
+  await open();
+  await tick(/^Add what you kept to stock of Dough/);
+  expect(button("Dough")).toBeDisabled();
+  made.record("sam", ["b"]);
+  await pass(8);
+  expect(button("Dough")).toBeEnabled();
 });
 
 test("only a batch is still open", async () => {
@@ -547,7 +663,7 @@ test("a refused Done whose new amounts are lost says that nothing is saved", asy
     return refuse(409, { code: "stock_changed", message: "Stock changed" });
   });
   await press("Done");
-  expect(said()).toContain("Nothing is saved yet.");
+  expect(said()).toContain("Nothing is saved yet. The server gave no answer.");
   expect(button(CLEAN)).toHaveAttribute("aria-pressed", "true");
   vi.mocked(fetch).mockImplementation(answer);
   await press("Done");
@@ -716,7 +832,7 @@ test("an old address of the form leads to the page", async () => {
 });
 
 test("a late reply moves no one", async () => {
-  const slow = held();
+  const slow = heldBack();
   const made = finishing({ routes: { [COMPLETE]: slow.route } });
   await open();
   await press("Done");
@@ -771,7 +887,7 @@ test("a lost Undo", async () => {
 });
 
 test("signing out clears the answers", async () => {
-  const slow = held();
+  const slow = heldBack();
   const made = finishing({ routes: { [COMPLETE]: slow.route } });
   await open();
   await press(CLEAN);

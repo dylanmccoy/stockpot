@@ -9,12 +9,7 @@ import { useLoad } from "../pages/useLoad";
 import { say } from "../parts/Toast";
 import { useKept } from "../recipes/useKept";
 import { sentence } from "../recipes/words";
-import {
-  errorText,
-  isFinal,
-  usePanelRequest,
-  whyRefused,
-} from "../usePanelRequest";
+import { isFinal, usePanelRequest, whyRefused } from "../usePanelRequest";
 import {
   about,
   answersOf,
@@ -30,7 +25,7 @@ import {
 } from "./answers";
 import { answersAt, sentAt, stayedAt, type Sent, type Stayed } from "./kept";
 import { useUndoCook } from "./UndoCooks";
-import { dayOf, savedWords, type CookRecord } from "./words";
+import { dayOf, failedWords, savedWords, type CookRecord } from "./words";
 
 type FinishedCook = Reply<"FinishedCook">;
 /** What leaves stock, as far as this page knows. */
@@ -212,7 +207,7 @@ export function useFinish(id: string) {
       if (said.length) setNotice(said);
     } catch (e) {
       if (mine !== turn.current) return;
-      setAmounts({ state: "failed", review: null, error: errorText(e) });
+      setAmounts({ state: "failed", review: null, error: failedWords(e) });
       // It has ended, or someone finished a dish of it.
       if (isFinal(e)) void again();
     }
@@ -320,7 +315,7 @@ export function useFinish(id: string) {
           await settleNow.current(found);
           await Promise.all([again(), look()]);
         } catch (e) {
-          setLost(errorText(e));
+          setLost(failedWords(e));
         } finally {
           settling.current = false;
         }
@@ -435,7 +430,7 @@ export function useFinish(id: string) {
       } catch (e) {
         // One that got no answer stays in the tab, and the page says that it may be saved.
         if (isFinal(e) || !latestSent().length)
-          setNotice(["Nothing is saved yet. " + sentence(errorText(e))]);
+          setNotice(["Nothing is saved yet. " + failedWords(e)]);
       }
     });
 

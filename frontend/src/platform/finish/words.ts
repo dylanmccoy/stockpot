@@ -1,5 +1,7 @@
 import type { Reply } from "../api";
 import { DISH_TYPES } from "../dish/words";
+import { sentence } from "../recipes/words";
+import { whyRefused } from "../usePanelRequest";
 
 export type CookRecord = Reply<"MealCookRecord">;
 export type Face = Reply<"SavedDishAnswer">["rating"] & number;
@@ -59,6 +61,20 @@ const WHY: Record<string, string> = {
 };
 /** The server's reason for an amount. Records keep the words from when they were made. */
 export const whyWords = (reason: string) => WHY[reason] ?? reason;
+
+/** Why a request failed. Without a reply the browser has only words of its own. */
+export const failedWords = (e: unknown) =>
+  sentence(whyRefused(e)?.message ?? "The server gave no answer");
+
+/** Why leftovers were not planned, for a cook of the past. Done says it as the server does. */
+export const NOT_PLANNED: Record<
+  NonNullable<Reply<"PlannedLeftovers">["problem"]>,
+  string
+> = {
+  day_full: "That day was full, so they were not planned",
+  meal_deleted: "That meal was deleted, so they were not planned",
+  recipe_archived: "That recipe was archived, so they were not planned",
+};
 
 const DAY_MS = 86_400_000;
 const utc = (day: string) => Date.parse(day + "T00:00:00Z");

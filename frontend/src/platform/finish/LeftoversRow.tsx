@@ -23,7 +23,7 @@ export function LeftoversRow({
   rest?: Leftover;
   /** Where this device is, such as 2026-12-25. */
   today: string;
-  /** Why it cannot be used now, or "". */
+  /** Why it cannot be used now, or "". What is there can still be taken away. */
   blocked: string;
   onRest: (rest: Leftover | undefined) => void;
 }) {
@@ -48,7 +48,7 @@ export function LeftoversRow({
         look="bare"
         aria-label={`${how} leftovers of ${of}`}
         aria-describedby={words}
-        disabled={!!blocked || (by < 0 ? !portions : portions >= MOST)}
+        disabled={by < 0 ? !portions : !!blocked || portions >= MOST}
         focusableWhenDisabled
         onClick={() => set(portions + by)}
       >
