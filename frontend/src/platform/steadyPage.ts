@@ -70,7 +70,8 @@ const endPress = () => {
 const use = (event: Event) => {
   const control =
     event.target instanceof Element ? event.target.closest(CONTROLS) : null;
-  used = control ?? used;
+  // What lies over the page does not move with it, so what opened it is still the one to keep.
+  if (!control?.closest("[role=dialog], [role=menu]")) used = control ?? used;
 };
 
 if (typeof window !== "undefined") {

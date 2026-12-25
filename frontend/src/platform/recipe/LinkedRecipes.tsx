@@ -13,7 +13,7 @@ import { IngredientLine } from "./Ingredients";
 import type { Marks } from "./marks";
 import { sameScale } from "./servings";
 import { mayHave, uncounted } from "./shoppingWords";
-import type { AmountsOnPage } from "./useAmounts";
+import { usesOf, type AmountsOnPage } from "./useAmounts";
 import { Mark } from "./Words";
 import "../ComponentLinks.css";
 
@@ -40,7 +40,7 @@ export function LinkedRecipes({
   if (!outputs.length && !uses.length) return null;
   const { plan, linked, linkedError } = shown;
   const batches = linked?.dishes[0]?.batches ?? [];
-  const planned = linked?.dishes[0]?.uses ?? plan?.uses ?? [];
+  const planned = usesOf(shown);
   return (
     <section
       aria-label="Outputs and linked recipes"

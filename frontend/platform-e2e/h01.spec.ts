@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { expect, type Browser, type Page } from "@playwright/test";
 import { button, call, fits, focusShows, make, mash, press } from "./cooking";
-import { recipeLoaded } from "./loaded";
+import { fromMenu, recipeLoaded } from "./loaded";
 import {
   register,
   storedText,
@@ -127,10 +127,10 @@ test("each member keeps their own settings and drafts", async ({
     (await call<Mode>(other, "GET", "/preferences/display")).mode,
   ).not.toBe("metric");
   await openRecipe(page, "Mash");
-  await button(page, "Edit recipe").click();
+  await fromMenu(page, "Edit recipe");
   await page.getByLabel("Title").fill("Secret mash");
   await openRecipe(other, "Mash");
-  await button(other, "Edit recipe").click();
+  await fromMenu(other, "Edit recipe");
   await expect(other.getByLabel("Title")).toHaveValue("Mash");
   expect(await storedText(other)).not.toContain("Secret mash");
 });

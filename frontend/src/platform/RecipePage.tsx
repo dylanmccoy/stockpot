@@ -223,7 +223,8 @@ function Page({
             </p>
           )}
           {!kitchen && <Strip recipe={recipe} amounts={amounts} />}
-          <TabPanel value="recipe">
+          {/* Both hold controls, so Tab does not stop at the panel itself. */}
+          <TabPanel value="recipe" tabIndex={-1}>
             <div className="grid gap-8">
               <div className="grid gap-6 md:grid-cols-12 md:gap-12">
                 <div className="md:col-span-5">
@@ -259,7 +260,7 @@ function Page({
               />
             </div>
           </TabPanel>
-          <TabPanel value="diagram">
+          <TabPanel value="diagram" tabIndex={-1}>
             <RecipeDiagram
               recipe={recipe}
               state={diagram}

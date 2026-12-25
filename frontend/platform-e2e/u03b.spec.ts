@@ -478,7 +478,7 @@ const LATE = [
     "a recipe",
     "/recipes/ID",
     "The buttons appear when",
-    "Edit recipe",
+    "Cook",
     "Convert to engineering",
   ],
   [
@@ -526,7 +526,10 @@ for (const [name, path, waits, control, tool] of LATE)
         await frames(page, 2);
         expect(await place()).toBe(before);
         await page.mouse.up();
-        await expect(used).toHaveCount(0);
+        // Cook opens a tool on the same page, and the others leave the page.
+        if (control === "Cook")
+          await expect(group(page, "Cooking plan")).toBeFocused();
+        else await expect(used).toHaveCount(0);
       } else {
         await used.focus();
         const before = await place();

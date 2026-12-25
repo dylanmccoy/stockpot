@@ -3,7 +3,7 @@ import type { Recipe, Reply, StepDetails } from "../api";
 import type { MealPreview, Totals } from "../mealApi";
 import type { CookPlanView } from "./planView";
 import { errorText, usePanelRequest } from "../usePanelRequest";
-import { previewBody } from "./planView";
+import { linksAsWritten, previewBody } from "./planView";
 import { sameScale } from "./servings";
 
 export type Summary = Reply<"ScaledSummary">;
@@ -152,20 +152,24 @@ export function useAmounts({
     const links = linksRecipes(recipe) && !recipe.archived;
     const planned = sameScale(scale, planScale);
     const complete = sameScale(scale, "1") && !!recipe.step_details;
+    const preview = async () => {
+      const body = previewBody(recipe, cook, scale);
+      const answer = await read<MealPreview>("/meals/preview", body);
+      const again = !cook && answer?.plan && linksAsWritten(body, answer.plan);
+      return again ? read<MealPreview>("/meals/preview", again) : answer;
+    };
     void Promise.allSettled([
       complete ? recipe : read<Recipe>("/recipes/" + id + at),
       read<Summary>("/recipe-summaries/" + id + at),
-      links || (!planned && !recipe.archived)
-        ? read<MealPreview>("/meals/preview", previewBody(recipe, cook, scale))
-        : null,
-    ]).then(([details, summary, preview]) => {
+      links || (!planned && !recipe.archived) ? preview() : null,
+    ]).then(([details, summary, previewed]) => {
       if (!current) return;
       const value = <T>(answer: PromiseSettledResult<T | null>) =>
         answer.status === "fulfilled" ? answer.value : null;
       const why = (answer: PromiseSettledResult<unknown>) =>
         answer.status === "rejected" ? errorText(answer.reason) : "";
       const got = value(details);
-      const dish = value(preview)?.plan?.dishes[0] ?? null;
+      const dish = value(previewed)?.plan?.dishes[0] ?? null;
       const stale = !!got && got.revision_id !== recipe.revision_id;
       // The same servings are on screen already, so only the part that failed is missing.
       const again = sameScale(before.scale, scale);
@@ -183,12 +187,12 @@ export function useAmounts({
         summary: value(summary),
         summaryError: why(summary),
         plan: planned ? cook : (dish as CookPlanView | null),
-        linked: links ? (value(preview)?.plan ?? null) : null,
+        linked: links ? (value(previewed)?.plan ?? null) : null,
         linkedError:
-          !links || value(preview)?.plan
+          !links || value(previewed)?.plan
             ? ""
-            : why(preview)
-              ? "The linked recipes could not be worked out. " + why(preview)
+            : why(previewed)
+              ? "The linked recipes could not be worked out. " + why(previewed)
               : NOT_DRAWN,
         note: got ? noteOf(got, before.note) : before.note,
         ...{ recipe, cook, attempt },
@@ -240,4 +244,7 @@ export function useAmounts({
     },
   };
 }
+/** What the recipe takes of each recipe it links to, from the newest answer that says so. */
+export const usesOf = ({ linked, plan }: Pick<Amounts, "linked" | "plan">) =>
+  linked?.dishes[0]?.uses ?? plan?.uses ?? [];
 export type AmountsOnPage = ReturnType<typeof useAmounts>;

@@ -1,5 +1,5 @@
 import type { Recipe } from "../api";
-import type { MealSelection, PreviewBody } from "../mealApi";
+import type { MealSelection, PreviewBody, Totals } from "../mealApi";
 import type { ScaledInput } from "../EngineeringTable";
 import type {
   ComponentChoice,
@@ -98,7 +98,9 @@ const fromPlan = (plan: CookPlanView): Planned => ({
 });
 
 /** Each food of the recipe as the author put it first, so that stock picks nothing instead. */
-const asWritten = ({ document }: Recipe): Record<string, MealSelection> =>
+const asWritten = (
+  document: Recipe["document"],
+): Record<string, MealSelection> =>
   Object.fromEntries(
     document.ingredients.flatMap((line) => {
       const { interpretation: read, text, unresolved } = line;
@@ -142,7 +144,7 @@ export function previewBody(
         {
           ...{ id: DISH, recipe_id: recipe.id, included: true, factor: scale },
           revision_id: recipe.revision_id,
-          selections: asWritten(recipe),
+          selections: asWritten(recipe.document),
           component_choices: [],
         } as never,
       ],
@@ -156,4 +158,33 @@ export function previewBody(
     if (dish.selections[id] && choices.length > 1)
       dish.selections[id] = { ...dish.selections[id], explicit: true };
   return { multiplier: "1", dishes: [dish] };
+}
+
+/**
+ * The same question with the linked recipes as written too, or null if the answer has them so.
+ * Only that answer says what they are, and stock picked among their foods.
+ */
+export function linksAsWritten(
+  body: PreviewBody,
+  { dishes: [dish] }: Totals,
+): PreviewBody | null {
+  const batches = dish?.batches ?? [];
+  const picked = batches.some(({ requirements }) =>
+    requirements?.some(
+      ({ selection, choices }) =>
+        !!choices[0] && selection.choice_id !== choices[0].id,
+    ),
+  );
+  if (!picked) return null;
+  const component_choices = batches.flatMap(
+    ({ paths, revision_id, output_id, document }) =>
+      paths.map((path) => ({
+        ...{ path, revision_id, output_id, separate: false },
+        ...{ selections: asWritten(document), measurement_context: "" },
+      })),
+  );
+  return {
+    ...body,
+    dishes: body.dishes.map((each) => ({ ...each, component_choices })),
+  };
 }

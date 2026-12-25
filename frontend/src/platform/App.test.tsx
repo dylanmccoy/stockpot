@@ -207,6 +207,7 @@ test("grouped ordinary-editor conflict merge clears dangling removed group refs"
     id: "r1",
     revision_id: "rev1",
     number: 1,
+    step_details: [],
     document: {
       version: 1,
       title: "Soup",
@@ -220,6 +221,7 @@ test("grouped ordinary-editor conflict merge clears dangling removed group refs"
     id: "r1",
     revision_id: "rev2",
     number: 2,
+    step_details: [],
     document: {
       version: 1,
       title: "Soup",
@@ -753,7 +755,7 @@ test("kitchen view opens and closes while another request is unanswered", async 
           theme: "device",
           monochrome: false,
         });
-      return json({ version: 0, format: "traditional" });
+      return json({ version: 0, format: "traditional", mode: "dev" });
     }),
   );
   const user = userEvent.setup();
@@ -890,7 +892,9 @@ test("leaving the recipe with Back ends kitchen view", async () => {
             monochrome: false,
           }),
         );
-      return Promise.resolve(json({ version: 0, format: "traditional" }));
+      return Promise.resolve(
+        json({ version: 0, format: "traditional", mode: "dev" }),
+      );
     }),
   );
   const user = userEvent.setup();

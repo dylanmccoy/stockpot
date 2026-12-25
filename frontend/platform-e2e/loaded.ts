@@ -25,6 +25,16 @@ export async function recipeLoaded(page: Page) {
   ).toHaveCount(0);
 }
 
+/** Chooses something in the “…” menu of a recipe. */
+export async function fromMenu(
+  page: Page,
+  name: string,
+  press = (control: Locator) => control.click(),
+) {
+  await press(page.getByRole("button", { name: "More actions" }));
+  await press(page.getByRole("menuitem", { name, exact: true }));
+}
+
 /** Opens everything about one ingredient line of a recipe, such as its food and other units. */
 export async function openLine(
   page: Page,

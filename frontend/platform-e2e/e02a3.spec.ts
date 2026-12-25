@@ -62,7 +62,11 @@ const visibility = (page: Page, state: "visible" | "hidden") =>
 
 /** Every text on screen with less than 4.5:1 contrast, by the element that holds it. */
 const faint = (page: Page) =>
-  page.evaluate(() => {
+  page.evaluate(async () => {
+    // A color that still fades to its new value would be measured halfway.
+    await Promise.all(
+      document.getAnimations().map((each) => each.finished.catch(() => {})),
+    );
     const context = document.createElement("canvas").getContext("2d")!;
     /** Red, green, blue and alpha, whatever notation the style uses. */
     const rgba = (color: string) => {
@@ -335,9 +339,11 @@ for (const [size, viewport] of [
     expect(saved.ok(), await saved.text()).toBe(true);
     await openRecipe(page, title);
     await button(page, "Kitchen view").click();
-    await expect(page.getByText("Plan: 160 g oats")).toBeVisible();
+    const listed = page.getByRole("region", { name: "Ingredients" });
+    await expect(listed).toContainText("160 g oats");
+    // It writes no amount, so nothing in it could have been scaled.
     await expect(
-      page.getByText("Plan: Not scaled, amount not recognised"),
+      listed.getByText("A little honey to serve", { exact: true }),
     ).toBeVisible();
     expect(await noOverflow(page)).toBe(true);
     await shot(page, "plain-plan-" + size);

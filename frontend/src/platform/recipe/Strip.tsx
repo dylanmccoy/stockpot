@@ -10,7 +10,7 @@ import {
   notOnList,
   uncounted,
 } from "./shoppingWords";
-import type { AmountsOnPage, Summary } from "./useAmounts";
+import { usesOf, type AmountsOnPage, type Summary } from "./useAmounts";
 import { useShopping } from "./useShopping";
 
 /** The food as the recipe names it, such as “heavy cream” for the catalog's “Heavy cream”. */
@@ -78,7 +78,7 @@ export function Strip({
   const { added, adding, unanswered, problem, undoing } = shopping;
   const [first, ...more] = words(recipe, summary);
   const maybe = [
-    ...new Set((plan?.uses ?? []).flatMap((use) => uncounted(use) ?? [])),
+    ...new Set(usesOf(shown).flatMap((use) => uncounted(use) ?? [])),
   ];
   const left = leftOut(summary);
   const lacks = summary.missing.length > 0 || summary.unsure.length > 0;

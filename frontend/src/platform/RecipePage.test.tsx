@@ -25,6 +25,8 @@ function toast(over: Partial<Recipe> = {}): Recipe {
     false,
   );
   document.servings = 4;
+  for (const { id, interpretation } of document.ingredients)
+    interpretation!.requirements[0].choices[0].food_id = "f-" + id;
   document.steps[0].text = "Melt 100 g butter for 5 minutes.";
   return {
     ...{ id: "r1", revision_id: "rev1", number: 1, document },
@@ -171,11 +173,16 @@ function hold(which: (asked: Sent) => boolean) {
   return { waiting, send: (i: number) => act(async () => waiting[i]()) };
 }
 
+/** Opens the menu, which is there a moment after the press. */
+const openMenu = async (user: ReturnType<typeof userEvent.setup>) => {
+  await user.click(button("More actions"));
+  await screen.findAllByRole("menuitem");
+};
 test("the menu in chef and dev mode", async () => {
   const names = () =>
     screen.getAllByRole("menuitem").map((item) => item.textContent);
   const { user, unmount } = await open();
-  await user.click(button("More actions"));
+  await openMenu(user);
   expect(names()).toEqual([
     ...["Edit recipe", "Print", "Kitchen view", "Units and measurements"],
     ...["History", "Make a variant", "Archive"],
@@ -187,7 +194,7 @@ test("the menu in chef and dev mode", async () => {
     ...{ complete: true, totals: [], actions: [] },
   };
   const dev = await open({}, "dev");
-  await dev.user.click(button("More actions"));
+  await openMenu(dev.user);
   expect(names()).toEqual([
     ...["Edit recipe", "Print", "Kitchen view", "Units and measurements"],
     ...["How this recipe opens", "History", "Make a variant"],
@@ -200,11 +207,11 @@ test("the menu in chef and dev mode", async () => {
 test("a tool from the menu opens alone and takes the focus", async () => {
   const { user } = await open();
   expect(screen.queryByRole("group", { name: "Print" })).toBeNull();
-  await user.click(button("More actions"));
+  await openMenu(user);
   await user.click(screen.getByRole("menuitem", { name: "Print" }));
   const print = screen.getByRole("group", { name: "Print" });
   await waitFor(() => expect(print).toHaveFocus());
-  await user.click(button("More actions"));
+  await openMenu(user);
   await user.click(
     screen.getByRole("menuitem", { name: "Units and measurements" }),
   );
@@ -676,7 +683,7 @@ test("an archived recipe says what it cannot do", async () => {
   expect(button("Cook")).toBeDisabled();
   expect(add()).toBeDisabled();
   expect(button("More servings")).toHaveAttribute("aria-disabled", "true");
-  await user.click(button("More actions"));
+  await openMenu(user);
   for (const name of ["Edit recipe", "Make a variant"])
     expect(screen.getByRole("menuitem", { name })).toHaveAttribute(
       "aria-disabled",
@@ -702,7 +709,7 @@ test("archiving names what uses the recipe and can be undone", async () => {
           ? toast()
           : undefined;
   const { user } = await open({ onChange });
-  await user.click(button("More actions"));
+  await openMenu(user);
   await user.click(screen.getByRole("menuitem", { name: "Archive" }));
   expect(await screen.findByText(/^Lasagna links to it/)).toBeVisible();
   expect(screen.getByText(/^Friday and Sunday use it/)).toBeVisible();
@@ -717,7 +724,7 @@ test("a variant gets its name and opens", async () => {
   world.answer = ({ path }) =>
     path.endsWith("/variants") ? toast({ id: "r9" }) : undefined;
   const { user } = await open({ onOpen });
-  await user.click(button("More actions"));
+  await openMenu(user);
   await user.click(screen.getByRole("menuitem", { name: "Make a variant" }));
   await user.type(await screen.findByLabelText("Its name"), "Vegan toast");
   await user.click(button("Make a variant"));
