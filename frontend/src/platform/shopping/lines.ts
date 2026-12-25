@@ -167,7 +167,23 @@ export function itemAmount(item: Item) {
 const capital = (words: string) =>
   words.charAt(0).toLocaleUpperCase() + words.slice(1);
 
-/** What a line asks for, such as “3 lemons” or “500 g dry rice + 200 g cooked”. */
+/** What an item is about, for the middle of a sentence. */
+export const nameOf = (food: Item["food"], { name }: Pick<Item, "name">) =>
+  food ? plainName(food.name) : name;
+
+/** The same for a whole line, such as “eggs” for one that counts them. */
+export function lineName({ food, items }: Pick<Line, "food" | "items">) {
+  const name = nameOf(food, items[0]);
+  const counted = items.some((item) =>
+    ["unit", "dozen"].includes(wanted(item)?.unit ?? ""),
+  );
+  return food && counted ? plural(name) : name;
+}
+
+/**
+ * What a line asks for, such as “3 lemons” or “500 g dry rice + 200 g cooked”. Without an amount
+ * it is a name, which `headingOf` starts with a capital.
+ */
 export function titleOf(items: Item[]): string {
   const [first] = items;
   const { food } = first;
@@ -176,8 +192,9 @@ export function titleOf(items: Item[]): string {
   const packed = items.length === 1 && !!first.packages;
   const { parts, some } = partsOf(items);
   if (!parts.length)
-    return capital(
-      spaced(items.every((i) => i.state === first.state) && first.state, name),
+    return spaced(
+      items.every((item) => item.state === first.state) && first.state,
+      name,
     );
   const words = parts.map(({ value, unit, state }, i) => {
     const amount = packed ? itemAmount(first) : amountText(value, unit);
@@ -188,6 +205,10 @@ export function titleOf(items: Item[]): string {
   });
   return [...words, some && "some"].filter(Boolean).join(" + ");
 }
+
+/** The title where it stands alone. The words of a thing without a food stay as they were typed. */
+export const headingOf = (items: Item[]) =>
+  items[0].food ? capital(titleOf(items)) : titleOf(items);
 
 /** What of a partly ticked line is not ticked, such as “1 dozen not ticked yet”. */
 export function openText(line: Line): string {
@@ -334,3 +355,28 @@ export const listed = (names: string[]) =>
   names.length < 2
     ? names.join("")
     : names.slice(0, -1).join(", ") + " and " + names[names.length - 1];
+
+/** What stock counts it in: grams, milliliters or pieces. Null for a cup, a jar or a word. */
+export function counted(amount: string, unit: string) {
+  const name = unitOf(unit);
+  if (!AMOUNT.test(amount)) return null;
+  if (name === "unit" || name === "dozen")
+    return {
+      value: times(exact(amount), exact(name === "dozen" ? "12" : "1")),
+      unit: "unit",
+    };
+  const kind = kindOf(name);
+  if (kind < 0) return null;
+  return {
+    value: times(exact(amount), factor(name)),
+    unit: kind ? "ml" : "g",
+  };
+}
+/** A number or a fraction, as the server takes it. */
+export const AMOUNT = /^\d+(?:\.\d+)?(?:\/0*[1-9]\d*)?$/;
+
+/** How many packages of `size` hold at least `value`. */
+export function packagesFor(value: Exact, size: Exact) {
+  const [over, under] = [value[0] * size[1], value[1] * size[0]];
+  return Number((over + under - 1n) / under) || 1;
+}

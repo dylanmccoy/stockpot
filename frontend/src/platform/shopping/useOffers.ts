@@ -32,17 +32,20 @@ type Shown =
  */
 export function useOffers({
   changed = "",
+  wait = false,
   room,
 }: {
   /** Says what the list or the stock on screen holds, such as its IDs and versions. */
   changed?: string;
+  /** Asks nothing yet, for a page that does not know `changed` before its first answer. */
+  wait?: boolean;
   /** Stands above what the offers can move. See `drawInPlace`. */
   room: RefObject<HTMLElement | null>;
 }): Shown & { again: () => Promise<void> } {
   const { key } = useLocation();
   const online = useOnline();
   const visible = useVisible();
-  const here = online && visible;
+  const here = online && visible && !wait;
   const {
     data,
     problem: error,

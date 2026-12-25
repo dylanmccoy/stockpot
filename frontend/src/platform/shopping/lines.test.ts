@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 import {
   aislesOf,
+  headingOf,
   linesOf,
   openText,
   plural,
@@ -81,7 +82,8 @@ describe("the title of a line", () => {
     expect(
       titleOf([item("Salt", { amount: "5", unit: "g" }), item("Salt")]),
     ).toBe("5 g salt + some");
-    expect(titleOf([item("Salt"), item("Salt")])).toBe("Salt");
+    expect(headingOf([item("Salt"), item("Salt")])).toBe("Salt");
+    expect(titleOf([item("Salt")])).toBe("salt");
   });
 
   test("keeps the words of a thing without a food", () => {

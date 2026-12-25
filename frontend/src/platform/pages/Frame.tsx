@@ -1,4 +1,5 @@
-import { useLayoutEffect, useRef, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import {
   Link,
   NavLink,
@@ -11,6 +12,7 @@ import { Bar } from "../parts/Bar";
 import { Button, buttonLook } from "../parts/Button";
 import { Card } from "../parts/Card";
 import { Toaster } from "../parts/Toast";
+import { useLeftToBuy } from "../shopping/ShoppingList";
 import { useMedia } from "../useMedia";
 import { PageFault } from "./PageFault";
 import { useLoad } from "./useLoad";
@@ -27,30 +29,47 @@ const PLACES = [
 const MenuLink = ({
   name,
   address,
+  count,
   className = "",
 }: {
   name: string;
   address: string;
+  /** How many things there are to buy. */
+  count?: number | null;
   className?: string;
 }) => (
   <NavLink
     to={address}
+    aria-label={count ? `${name}, ${count} to buy` : undefined}
     className={
       "flex min-h-11 items-center px-1 font-medium underline-offset-8 decoration-3 hover:underline aria-[current]:font-bold aria-[current]:underline " +
       className
     }
   >
     {name}
+    {!!count && (
+      <span className="ml-1 flex h-6 min-w-6 items-center justify-center rounded-round bg-notice px-2 text-sm font-bold md:bg-card">
+        {count}
+      </span>
+    )}
   </NavLink>
 );
 
-const Places = ({ className }: { className: string }) => (
-  <nav data-ui aria-label="Pages" className={className}>
-    {PLACES.map(([name, address]) => (
-      <MenuLink key={address} name={name} address={address} />
-    ))}
-  </nav>
-);
+function Places({ className }: { className: string }) {
+  const left = useLeftToBuy();
+  return (
+    <nav data-ui aria-label="Pages" className={className}>
+      {PLACES.map(([name, address]) => (
+        <MenuLink
+          key={address}
+          name={name}
+          address={address}
+          count={address === "/shopping" ? left : null}
+        />
+      ))}
+    </nav>
+  );
+}
 
 /**
  * What the household cooks. It looks again on each page change, when the cook on screen ends and
@@ -124,6 +143,14 @@ function useRoomBelow() {
   return bottom;
 }
 
+const BELOW = "page-below";
+/** Puts what a page keeps in view right above the menu. */
+export function Below({ children }: { children: ReactNode }) {
+  const [box, setBox] = useState<HTMLElement | null>(null);
+  useLayoutEffect(() => setBox(document.getElementById(BELOW)), []);
+  return box && createPortal(children, box);
+}
+
 /** What stays around every page: the menu, a cook that runs, a lost connection and messages. */
 export function Frame({ children }: { children: ReactNode }) {
   const { kitchenFor, cutOff } = useVisit();
@@ -166,6 +193,7 @@ export function Frame({ children }: { children: ReactNode }) {
         data-stays
         className="sticky bottom-0 z-10 print:hidden"
       >
+        <div id={BELOW} />
         {!kitchen && (
           <>
             <ResumeCooking cooks={cooks} />

@@ -28,6 +28,10 @@ import { tabToken } from "./signIn";
 export const SignOutContext = createContext<() => void>(() => undefined);
 /** Told of a save that was confirmed after its panel closed. What is on screen may be older. */
 export const LateSaveContext = createContext<() => void>(() => undefined);
+/** Told of each save by its path, for what stays around the pages, such as the number in the menu. */
+export const WroteContext = createContext<(path: string) => void>(
+  () => undefined,
+);
 
 export const errorText = (e: unknown) =>
   e instanceof Error ? e.message : "Request failed";
@@ -190,6 +194,7 @@ export function usePanelRequest() {
   latestSignOut.current = signOut;
   const late = useRef(() => {});
   late.current = useContext(LateSaveContext);
+  const wrote = useContext(WroteContext);
   /** Who opened this panel. It never sends anything as someone else. */
   const owner = useRef(tabToken()).current;
   const begin = useContext(OpeningContext);
@@ -298,6 +303,7 @@ export function usePanelRequest() {
           keys.current.delete(signature);
           onSaved?.(result);
           saved = true;
+          wrote(path);
           return result;
         } catch (e) {
           if (isFinal(e)) keys.current.delete(signature);
@@ -307,7 +313,7 @@ export function usePanelRequest() {
       if (saved && !mounted.current && owner === tabToken()) late.current();
       return reply;
     },
-    [guarded, owner],
+    [guarded, owner, wrote],
   );
 
   const run = useCallback(
