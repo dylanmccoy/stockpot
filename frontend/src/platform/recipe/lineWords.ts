@@ -73,6 +73,13 @@ function expectedOf(choice: Choice, factor: Exact, food: number): Expected[] {
     .map((each) => ({ ...each, factor, food, choice }));
 }
 
+/** What the plan multiplies the written amount of a food by. */
+export function factorOf(plan: PlannedAmount | undefined): Exact {
+  const { substitute, substitution_factor } = plan?.selection ?? {};
+  const factor = exact(plan?.scale_factor ?? "1");
+  return substitute ? over(factor, exact(substitution_factor!)) : factor;
+}
+
 /** Finds each amount in the words. Null when one that must be there is not. */
 function changes(text: string, expected: Expected[]): Change[] | null {
   const numbers = numbersIn(text);
@@ -212,14 +219,7 @@ export function lineWords(
   const foods = (line.interpretation?.requirements ?? []).flatMap((food) => {
     const plan = planned?.find((each) => each.id === food.id);
     if (planned && !plan) return [];
-    const { substitute, substitution_factor } = plan?.selection ?? {};
-    const factor = exact(plan?.scale_factor ?? "1");
-    return [
-      {
-        choices: food.choices,
-        factor: substitute ? over(factor, exact(substitution_factor!)) : factor,
-      },
-    ];
+    return [{ choices: food.choices, factor: factorOf(plan) }];
   });
   if (!foods.length && total) {
     const amount = {

@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { tabTo } from "./dinners";
 import { pressEnter } from "./keyboard";
 import { devMode, openLibrary, place, signOut } from "./fixtures";
 import { openLine } from "./loaded";
@@ -55,13 +56,7 @@ test("keyboard and touch conversion preserve checklist, drafts and account isola
   await checklist.getByRole("checkbox", { name: "1 cup milk" }).check();
   await checklist.getByRole("checkbox", { name: "Simmer." }).check();
   await openLine(page, "1 cup milk", pressEnter);
-  await pressEnter(page.getByRole("button", { name: /Convert quantity for/ }));
-  await expect(page.getByLabel("Quick display units")).toBeFocused();
-  expect(
-    await page
-      .getByLabel("Quick display units")
-      .evaluate((el) => getComputedStyle(el).outlineStyle),
-  ).not.toBe("none");
+  await tabTo(page, page.getByLabel("Unit for Milk"));
   await page.setViewportSize({ width: 780, height: 844 });
   await page.evaluate(() =>
     document.documentElement.style.setProperty("zoom", "2"),
@@ -73,7 +68,7 @@ test("keyboard and touch conversion preserve checklist, drafts and account isola
       ),
     )
     .toBeTruthy();
-  await page.getByLabel("Quick display units").selectOption("metric");
+  await page.getByLabel("Unit for Milk").selectOption("ml");
   await page.evaluate(() =>
     document.documentElement.style.removeProperty("zoom"),
   );

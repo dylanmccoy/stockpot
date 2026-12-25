@@ -20,6 +20,7 @@ from platform_app import (card_lines, catalog, challenge_decisions, food_redirec
                           span_resolution)
 from platform_app.catalog_values import counted, key, plurals, same_but_for_number
 from platform_app.database import one, read_transaction
+from platform_app.food_replies import FoodComparison, ProposalList, WordingReview
 from platform_app.food_uses import IMMUTABLE, PINNED, Use, reading
 from platform_app.ingredient_backup import read_line
 from platform_app.ingredient_parser import (COUNTED, DESCRIPTIONS, INFORMAL, JOINED_NAMES, MEASURES, NUMBER_WORDS,
@@ -334,8 +335,9 @@ class Foods:
         return result
 
 
-def _shortlist(connection, household, asked):
-    foods = Foods(connection, household)
+def shortlist(connection, household, asked, foods=None):
+    """The foods worth offering for what a choice asks, the ones that cannot be used and why, and the substitutes."""
+    foods = foods or Foods(connection, household)
     candidates, excluded, substitutes = [], [], []
     exact, meant = foods.understood(asked)
     words = set(asked.wanted.split())
@@ -368,10 +370,10 @@ def _shortlist(connection, household, asked):
 
 # --- What is compared --------------------------------------------------------
 
-def _choices(line):
+def choices_of(line, read=read_line):
     """The line's reading, whether approval must save it, and its choices by position."""
     saved = line.get("interpretation")
-    reading = saved or read_line(line["text"]).model_dump()
+    reading = saved or read(line["text"]).model_dump()
     requirements = reading.get("requirements") or []
     if not requirements or reading.get("needs_review") or reading.get("source_text") not in (None, line["text"]):
         raise HTTPException(422, UNREADABLE)
@@ -390,7 +392,7 @@ def _decided(choice):
 
 def _target(line, position):
     """The line's reading and the choice to compare, or why there is none."""
-    reading, saves_reading, choices = _choices(line)
+    reading, saves_reading, choices = choices_of(line)
     if position is None:
         open_choices = [at for at, choice in choices.items() if not choice.get("food_id")]
         if len(open_choices) > 1:
@@ -407,14 +409,28 @@ def _target(line, position):
     return reading, saves_reading, at
 
 
-def _conflict(connection, household, recipe_id, wording):
-    """What the source page and its metadata each said, when only one of them had this line."""
+def open_comparisons(connection, household, recipe, line):
+    """The open food comparisons of a line, by their place in it."""
+    rows = execute(connection, """SELECT * FROM food_proposals WHERE household_id = :h AND recipe_id = :recipe
+        AND occurrence_id = :line AND task = :task AND state = 'open'""", h=household, recipe=recipe["id"],
+        line=line["id"], task=TASK).mappings()
+    return {(row["requirement"], row["choice"]): row for row in rows}
+
+
+def source_conflict(connection, household, recipe_id, wording):
+    """What the source page and its metadata each said, when only one of them had this line.
+
+    Also whether the page was checked again since the import, which asks about no line."""
     run = one(connection, """SELECT r.evidence FROM imports i JOIN import_runs r ON r.import_id = i.id
         WHERE i.recipe_id = :recipe AND i.household_id = :h ORDER BY i.rowid DESC LIMIT 1""",
         recipe=recipe_id, h=household)
     if not run:
-        return None
+        return None, False
     evidence = json.loads(run["evidence"])
+    return _disagreement(evidence, wording), bool(evidence.get("refresh_of"))
+
+
+def _disagreement(evidence, wording):
     candidates = evidence.get("candidates") or []
     selected = evidence.get("selected", 0)
     conflicts = candidates[selected].get("conflicts", []) if selected < len(candidates) else []
@@ -438,7 +454,7 @@ def _written(amount):
     return " ".join(filter(None, (count, amount.get("source_unit") or amount.get("unit"))))
 
 
-def _unread_amount(foods, reading, position):
+def unread_amount(foods, reading, position):
     """An amount the parser left in the food name, as in "1 head" of "head garlic" or "two", or None.
 
     Replacing that name with a catalog food would drop the words. A bare count would then count the
@@ -476,7 +492,7 @@ def put_food(foods, choice, food_id):
 
 def leave_unread_amount(foods, reading, position, result):
     """Move an amount that `reading` left in a food's name to the unresolved wording of `result`."""
-    unread = _unread_amount(foods, reading, position)
+    unread = unread_amount(foods, reading, position)
     if unread:
         choice = result["requirements"][position[0]]["choices"][position[1]]
         if choice["amount"]["kind"] == "measured":
@@ -494,7 +510,7 @@ def _row(connection, actor, proposal_id):
     return row
 
 
-def _latest_job(connection, row):
+def latest_job(connection, row):
     return one(connection, """SELECT * FROM owned_jobs WHERE household_id = :h AND owner_kind = :kind
         AND owner_id = :id ORDER BY attempt DESC LIMIT 1""", h=row["household_id"], kind=OWNER, id=row["id"])
 
@@ -512,7 +528,7 @@ def _job_id(job):
     return job["id"] if job else None
 
 
-def _no_ranking(provider, frozen):
+def no_ranking(provider, frozen):
     """Why this comparison cannot be ranked at all, or None. A review offers no candidates."""
     if "candidates" in frozen and not frozen["candidates"]:
         return NO_CANDIDATES
@@ -529,7 +545,7 @@ def _no_provider(provider):
 
 def _rank_refusal(provider, frozen, job, after):
     """Why another ranking cannot be asked for, or None. `after` is the ID of the job it follows."""
-    reason = _no_ranking(provider, frozen)
+    reason = no_ranking(provider, frozen)
     if reason:
         return reason
     attempt, state = (job["attempt"], job["state"]) if job else (0, None)
@@ -544,16 +560,16 @@ def _rank_refusal(provider, frozen, job, after):
     return None if state in (None, "failed", "uncertain") else "This ranking cannot be retried."
 
 
-def _ranking(connection, row, frozen, provider, open_at_head):
+def ranking_of(connection, row, frozen, provider, open_at_head):
     """The latest job, or None before the first, beside whether another can be asked for."""
-    job = _latest_job(connection, row)
+    job = latest_job(connection, row)
     return {"ranking": job and {
                 **owned_jobs.describe(job), "attempt": job["attempt"],
                 "requested": json.loads(job["requested"]) if job["requested"] else None,
                 # A review's answer is listed under `review`, folded over every attempt.
                 "result": json.loads(job["result"]) if job["result"] and not _spans(row) else None},
             "can_rank": open_at_head and _rank_refusal(provider, frozen, job, _job_id(job)) is None,
-            "ranking_blocked": None if job else _no_ranking(provider, frozen),
+            "ranking_blocked": None if job else no_ranking(provider, frozen),
             "retries_left": owned_jobs.RETRY_LIMIT - max((job["attempt"] if job else 0) - 1, 0)}
 
 
@@ -600,15 +616,15 @@ def _view(connection, actor, row, provider):
             "input_digest": row["digest"], "versions": frozen["versions"],
             "frozen": {name: frozen[name] for name in (span_resolution.SHOWN if spans else SHOWN)},
             "unavailable": {} if spans else foods.unavailable(frozen, _asked_by(row, frozen)),
-            "unread_amount": None if spans else _unread_amount(foods, frozen["reading"], (row["requirement"], row["choice"])),
-            **_ranking(connection, row, frozen, provider, open_at_head),
+            "unread_amount": None if spans else unread_amount(foods, frozen["reading"], (row["requirement"], row["choice"])),
+            **ranking_of(connection, row, frozen, provider, open_at_head),
             "decision": json.loads(row["decision"]) if row["decision"] else None,
             "applied_revision": row["applied_revision"]}
     if not spans:
         return view
     terms = span_resolution.fold(_results(connection, row))
     can_retry = open_at_head and bool(terms) and _term_retry_refusal(
-        provider, _latest_job(connection, row), terms) is None
+        provider, latest_job(connection, row), terms) is None
     offered = {"knowledge": None, "tracking": None}
     if terms and row["state"] == "open":
         document = food_redirects.live_document(foods.redirects, recipe["document"])
@@ -627,7 +643,7 @@ def read(engine, actor, proposal_id, provider):
         return _view(connection, actor, _row(connection, actor, proposal_id), provider)
 
 
-def _line(recipe, ingredient_id):
+def line_of(recipe, ingredient_id):
     line = next((x for x in recipe["document"]["ingredients"] if x["id"] == ingredient_id), None)
     if not line:
         raise HTTPException(404, "That ingredient is not part of this recipe")
@@ -637,12 +653,12 @@ def _line(recipe, ingredient_id):
 def _open_choices(connection, household, line, provider):
     """What a comparison of this line could be about, and why each could not be ranked."""
     try:
-        reading, _, choices = _choices(line)
+        reading, _, choices = choices_of(line)
     except HTTPException as unreadable:
         return {"choices": [], "problem": unreadable.detail}
     listed = [
-        {"requirement": r, "choice": c, "food": choice["food"], "ranking_blocked": _no_ranking(
-            provider, _shortlist(connection, household, asks_for(reading, r, c)))}
+        {"requirement": r, "choice": c, "food": choice["food"], "ranking_blocked": no_ranking(
+            provider, shortlist(connection, household, asks_for(reading, r, c)))}
         for (r, c), choice in choices.items() if not _decided(choice)]
     # A choice with stated evidence but no food cannot be compared, and needs an edit first.
     stuck = not listed and any(not choice.get("food_id") for choice in choices.values())
@@ -660,7 +676,7 @@ def listing(engine, actor, recipe_id, provider, ingredient_id=None, task=TASK):
         recipe = read_recipe(connection, actor, recipe_id)
         line = None
         if ingredient_id is not None:
-            found = _line(recipe, ingredient_id)
+            found = line_of(recipe, ingredient_id)
             line = (_review_line(found, provider) if task == span_resolution.TASK
                     else _open_choices(connection, actor["household_id"], found, provider))
         rows = execute(connection, """SELECT * FROM food_proposals WHERE recipe_id = :id AND household_id = :household
@@ -690,7 +706,7 @@ def _cancel_jobs(connection, row):
         owned_jobs.cancel(connection, household_id=row["household_id"], job_id=job_id, now=time.time())
 
 
-def _close(connection, row, state, *, decision=None, applied_revision=None):
+def close(connection, row, state, *, decision=None, applied_revision=None):
     execute(connection, """UPDATE food_proposals SET state = :state, decision = :decision,
         applied_revision = :applied, updated_at = :now WHERE id = :id""", state=state,
         decision=encode(decision) if decision else None, applied=applied_revision, now=_now(), id=row["id"])
@@ -705,7 +721,7 @@ def _enqueue(connection, row, attempt, frozen_input=None, version=1):
                        else row["digest"], attempt=attempt, now=time.time())
 
 
-def _editable(recipe):
+def editable(recipe):
     if recipe.get("archived"):
         raise refuse(409, "recipe_archived", "Unarchive the recipe before choosing a food")
 
@@ -718,7 +734,7 @@ def _open(connection, actor, proposal_id, *, archived_too=False, task=None):
             "a measurement review." if task == span_resolution.TASK else "a food comparison."))
     recipe = read_recipe(connection, actor, row["recipe_id"])
     if not archived_too:
-        _editable(recipe)
+        editable(recipe)
     if row["state"] != "open":
         raise refuse(409, "already_closed", f"This comparison is already {row['state']}.", state=row["state"],
                      applied_revision=row["applied_revision"])
@@ -744,13 +760,13 @@ def _supersede(connection, previous, revision_id):
     if previous["revision_id"] == revision_id:
         subject = "line already has an open review" if _spans(previous) else "choice already has an open comparison"
         raise HTTPException(409, {"message": f"This {subject}.", "proposal_id": previous["id"]})
-    _close(connection, previous, "superseded")
+    close(connection, previous, "superseded")
 
 
 def _create_review(connection, actor, recipe, payload, provider):
     if payload.choice is not None:
         raise HTTPException(422, "A measurement review takes the whole line")
-    line = _line(recipe, payload.ingredient_id)
+    line = line_of(recipe, payload.ingredient_id)
     problem = span_resolution.blocker(line)
     if problem:
         raise HTTPException(422, problem)
@@ -762,7 +778,7 @@ def _create_review(connection, actor, recipe, payload, provider):
     frozen = {
         "proposal_id": proposal_id, "recipe_id": recipe["id"], "revision_id": recipe["revision_id"],
         "occurrence_id": line["id"], "actor": actor["id"], "versions": span_resolution.VERSIONS, "text": line["text"],
-        "conflict": _conflict(connection, actor["household_id"], recipe["id"], line["text"]),
+        "conflict": source_conflict(connection, actor["household_id"], recipe["id"], line["text"])[0],
         "source_family": family, "source_digest": page,
     }
     row = _insert(connection, actor, recipe, line, proposal_id, frozen, span_resolution.TASK)
@@ -775,7 +791,7 @@ def _create_review(connection, actor, recipe, payload, provider):
 def create(engine, actor, recipe_id, payload, provider):
     def mutate(connection):
         recipe = read_recipe(connection, actor, recipe_id)
-        _editable(recipe)
+        editable(recipe)
         if payload.base_revision != recipe["revision_id"]:
             if one(connection, "SELECT id FROM revisions WHERE id = :id AND recipe_id = :recipe",
                    id=payload.base_revision, recipe=recipe_id):
@@ -783,7 +799,7 @@ def create(engine, actor, recipe_id, payload, provider):
             raise HTTPException(404, "Revision not found")
         if payload.task == span_resolution.TASK:
             return _create_review(connection, actor, recipe, payload, provider)
-        line = _line(recipe, payload.ingredient_id)
+        line = line_of(recipe, payload.ingredient_id)
         reading, saves_reading, (requirement, position) = _target(line, payload.choice)
 
         _supersede(connection, one(connection, """SELECT * FROM food_proposals WHERE recipe_id = :recipe
@@ -801,11 +817,11 @@ def create(engine, actor, recipe_id, payload, provider):
             "alternatives": [{"food": other["food"], "food_id": other.get("food_id")}
                              for index, other in enumerate(reading["requirements"][requirement]["choices"])
                              if index != position],
-            **_shortlist(connection, actor["household_id"], asks_for(reading, requirement, position)),
-            "conflict": _conflict(connection, actor["household_id"], recipe_id, line["text"]),
+            **shortlist(connection, actor["household_id"], asks_for(reading, requirement, position)),
+            "conflict": source_conflict(connection, actor["household_id"], recipe_id, line["text"])[0],
         }
         row = _insert(connection, actor, recipe, line, proposal_id, frozen, TASK, (requirement, position))
-        if payload.rank and not _no_ranking(provider, frozen):
+        if payload.rank and not no_ranking(provider, frozen):
             _enqueue(connection, row, 1)
         _event(connection, actor, payload.operation_id, "requested", row)
         return _view(connection, actor, row, provider)
@@ -820,7 +836,7 @@ def rank(engine, actor, proposal_id, payload, provider):
         row, recipe = _open(connection, actor, proposal_id)
         if recipe["revision_id"] != row["revision_id"]:
             raise recipe_changed(recipe)
-        job = _latest_job(connection, row)
+        job = latest_job(connection, row)
         refusal = _rank_refusal(provider, json.loads(row["frozen"]), job, payload.job_id)
         if refusal == RANKING_CHANGED:
             raise stale_edit("proposal_changed", refusal, current_job_id=_job_id(job))
@@ -866,6 +882,26 @@ def _with_food(recipe, row, frozen, foods, food_id, kind, relation, ranked):
     return document
 
 
+def ranked_foods(connection, foods, row):
+    """The foods that a comparison's last ranking named, best first."""
+    job = latest_job(connection, row)
+    result = json.loads(job["result"]) if job and job["result"] else {}
+    # Two ranked foods can be the same one by now. The better rank counts.
+    return list(dict.fromkeys(map(foods.live, result.get("food_ids", []))))
+
+
+def chosen_reason(foods, food_id, ranked):
+    return f"Food chosen {'from ranking' if food_id in ranked else 'by hand'}: {foods.foods[food_id]['name']}"[:500]
+
+
+def close_chosen(connection, row, revision_id, foods, food_id, kind, relation, ranked):
+    """End a comparison with the food that was saved for it."""
+    place = ranked.index(food_id) + 1 if food_id in ranked else None
+    close(connection, row, "approved", applied_revision=revision_id, decision={
+        "food_id": food_id, "name": foods.foods[food_id]["name"], "match": kind,
+        "relation_id": relation["id"] if relation else None, "origin": "ranked" if place else "manual", "rank": place})
+
+
 def approve(engine, actor, proposal_id, payload, provider):
     def mutate(connection):
         row, recipe = _open(connection, actor, proposal_id, task=TASK)
@@ -885,21 +921,14 @@ def approve(engine, actor, proposal_id, payload, provider):
         if frozen["conflict"] and not payload.reviewed_conflict:
             raise HTTPException(422, "Review the conflicting source evidence before approval")
 
-        job = _latest_job(connection, row)
-        result = json.loads(job["result"]) if job and job["result"] else {}
-        # Two ranked foods can be the same one by now. The better rank counts.
-        ranked = list(dict.fromkeys(map(foods.live, result.get("food_ids", []))))
-        origin = "ranked" if food_id in ranked else "manual"
-        name = foods.foods[food_id]["name"]
+        ranked = ranked_foods(connection, foods, row)
         document = _with_food(recipe, row, frozen, foods, food_id, kind, relation, ranked)
         saved = persist_document(
             connection, actor, recipe["id"], recipe,
             normalize(Document.model_validate(document), recipe["document"]), payload.operation_id,
             action="recipe.saved",
-            reason=f"Food chosen {'from ranking' if origin == 'ranked' else 'by hand'}: {name}"[:500])
-        _close(connection, row, "approved", applied_revision=saved["revision_id"], decision={
-            "food_id": food_id, "name": name, "match": kind, "relation_id": relation["id"] if relation else None,
-            "origin": origin, "rank": ranked.index(food_id) + 1 if origin == "ranked" else None})
+            reason=chosen_reason(foods, food_id, ranked))
+        close_chosen(connection, row, saved["revision_id"], foods, food_id, kind, relation, ranked)
         return _view(connection, actor, _row(connection, actor, proposal_id), provider)
 
     return operations.run(engine, actor, payload.operation_id, "food_proposal.approve",
@@ -912,7 +941,7 @@ def retry_term(engine, actor, proposal_id, payload, provider):
         row, recipe = _open(connection, actor, proposal_id, task=span_resolution.TASK)
         if recipe["revision_id"] != row["revision_id"]:
             raise recipe_changed(recipe)
-        job = _latest_job(connection, row)
+        job = latest_job(connection, row)
         if _job_id(job) != payload.job_id:
             raise stale_edit("proposal_changed", "The review changed. Reload it.", current_job_id=_job_id(job))
         terms = span_resolution.fold(_results(connection, row))
@@ -951,7 +980,7 @@ def approve_terms(engine, actor, proposal_id, payload, provider):
                 connection, actor, recipe["id"], recipe,
                 normalize(Document.model_validate(document), recipe["document"]), payload.operation_id,
                 action="recipe.saved", reason=f"Measurement reviewed: {wording}"[:500])
-        _close(connection, row, "approved", decision=decision, applied_revision=saved["revision_id"])
+        close(connection, row, "approved", decision=decision, applied_revision=saved["revision_id"])
         _event(connection, actor, payload.operation_id, "terms_approved", row)
         return _view(connection, actor, _row(connection, actor, proposal_id), provider)
 
@@ -963,7 +992,7 @@ def approve_terms(engine, actor, proposal_id, payload, provider):
 def cancel(engine, actor, proposal_id, payload, provider):
     def mutate(connection):
         row, _ = _open(connection, actor, proposal_id, archived_too=True)
-        _close(connection, row, "cancelled")
+        close(connection, row, "cancelled")
         _event(connection, actor, payload.operation_id, "cancelled", row)
         return _view(connection, actor, _row(connection, actor, proposal_id), provider)
 
@@ -1085,36 +1114,36 @@ def install(app, authenticate, engine, provider, worker_status):
         return {**view, "configured": provider is not None and provider.verification != "disabled",
                 "worker": worker_status()}
 
-    @app.post("/api/recipes/{recipe_id}/food-proposals", status_code=201)
+    @app.post("/api/recipes/{recipe_id}/food-proposals", status_code=201, responses={201: {"model": FoodComparison | WordingReview}})
     def create_food_proposal(recipe_id: str, payload: Create, actor=Depends(authenticate)):
         return live(create(engine, actor, recipe_id, payload, provider))
 
-    @app.get("/api/recipes/{recipe_id}/food-proposals")
+    @app.get("/api/recipes/{recipe_id}/food-proposals", responses={200: {"model": ProposalList}})
     def list_food_proposals(recipe_id: str, ingredient_id: str | None = None,
                             task: Literal["food-rank", "measurement-spans"] = TASK, actor=Depends(authenticate)):
         return listing(engine, actor, recipe_id, provider, ingredient_id, task)
 
-    @app.get("/api/food-proposals/{proposal_id}")
+    @app.get("/api/food-proposals/{proposal_id}", responses={200: {"model": FoodComparison | WordingReview}})
     def read_food_proposal(proposal_id: str, actor=Depends(authenticate)):
         return live(read(engine, actor, proposal_id, provider))
 
-    @app.post("/api/food-proposals/{proposal_id}/rank")
+    @app.post("/api/food-proposals/{proposal_id}/rank", responses={200: {"model": FoodComparison | WordingReview}})
     def rank_food_proposal(proposal_id: str, payload: Rank, actor=Depends(authenticate)):
         return live(rank(engine, actor, proposal_id, payload, provider))
 
-    @app.post("/api/food-proposals/{proposal_id}/approve")
+    @app.post("/api/food-proposals/{proposal_id}/approve", responses={200: {"model": FoodComparison}})
     def approve_food_proposal(proposal_id: str, payload: Approve, actor=Depends(authenticate)):
         return live(approve(engine, actor, proposal_id, payload, provider))
 
-    @app.post("/api/food-proposals/{proposal_id}/retry-term")
+    @app.post("/api/food-proposals/{proposal_id}/retry-term", responses={200: {"model": WordingReview}})
     def retry_food_proposal_term(proposal_id: str, payload: RetryTerm, actor=Depends(authenticate)):
         return live(retry_term(engine, actor, proposal_id, payload, provider))
 
-    @app.post("/api/food-proposals/{proposal_id}/approve-terms")
+    @app.post("/api/food-proposals/{proposal_id}/approve-terms", responses={200: {"model": WordingReview}})
     def approve_food_proposal_terms(proposal_id: str, payload: ApproveTerms, actor=Depends(authenticate)):
         return live(approve_terms(engine, actor, proposal_id, payload, provider))
 
-    @app.post("/api/food-proposals/{proposal_id}/cancel")
+    @app.post("/api/food-proposals/{proposal_id}/cancel", responses={200: {"model": FoodComparison | WordingReview}})
     def cancel_food_proposal(proposal_id: str, payload: Write, actor=Depends(authenticate)):
         return live(cancel(engine, actor, proposal_id, payload, provider))
 
