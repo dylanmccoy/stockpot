@@ -34,9 +34,9 @@ import { Card, CardButton } from "./parts/Card";
 import { Checkbox } from "./parts/Checkbox";
 import { Input, Select } from "./parts/Field";
 import { Problem } from "./parts/Section";
+import { useLoad } from "./pages/useLoad";
 import { Empty, Loading } from "./parts/States";
 import { leftOut } from "./recipe/shoppingWords";
-import type { ShownRecipe } from "./recipes/words";
 import { AddToList, badScale, scaleOf } from "./shopping/AddToList";
 import { tabToken } from "./signIn";
 import { StartCooking, type ReviewedPlan } from "./StartCooking";
@@ -81,6 +81,9 @@ const wording = (value: unknown) => {
   const item = value as { text?: string; title?: string; label?: string };
   return item.text ?? item.title ?? item.label ?? "";
 };
+
+const CANNOT_NAME =
+  "The recipes could not load, so nobody can say what would not be on the list.";
 
 export function MealEditor({
   id,
@@ -136,8 +139,8 @@ export function MealEditor({
   const [reviewRound, setReviewRound] = useState(0);
   const { read, write, run, busy, error, setError } = usePanelRequest();
   /** The lines of each recipe that nobody can read whole, for what the shopping list lacks. */
-  const [unread, setUnread] = useState<ShownRecipe[] | "loading" | "failed">(
-    "loading",
+  const unread = useLoad((read) =>
+    read<Reply<"SummaryList">>("/recipe-summaries"),
   );
   const signOut = useContext(SignOutContext);
   // Kept apart from a refused save, which a later review must not erase.
@@ -184,12 +187,6 @@ export function MealEditor({
     setListed(true);
     setRecipes(library.recipes);
   }
-  useEffect(() => {
-    read<Reply<"SummaryList">>("/recipe-summaries").then(
-      (found) => found && setUnread(found.recipes),
-      () => setUnread("failed"),
-    );
-  }, [read]);
   useEffect(() => {
     mounted.current = true;
     return () => {
@@ -607,8 +604,7 @@ export function MealEditor({
     problems.push("include at least one dish");
 
   const leftOf = (recipeId: string) => {
-    if (typeof unread === "string") return;
-    const summary = unread.find(({ id }) => id === recipeId);
+    const summary = unread.data?.recipes.find(({ id }) => id === recipeId);
     return summary && leftOut(summary);
   };
   /** Why this meal cannot go on the shopping list, or nothing. */
@@ -619,13 +615,15 @@ export function MealEditor({
       : badScale(draft.multiplier, "the meal multiplier") ||
         (draft.dishes.some((d) => d.included && badScale(d.factor, "it"))
           ? "Type a number for the factor of each dish, such as 2 or 1/2."
-          : !fresh || unread === "loading"
+          : !fresh || unread.state === "loading"
             ? reviewError
               ? "This meal could not be checked."
               : "This meal is being checked."
-            : fresh.ready
-              ? ""
-              : "This meal is not ready yet. The reasons are listed above.");
+            : !fresh.ready
+              ? "This meal is not ready yet. The reasons are listed above."
+              : unread.data
+                ? ""
+                : CANNOT_NAME);
 
   // Someone else can delete a meal that has unsaved work here. Its draft must stay in reach.
   const unlisted = works.filter(
@@ -1149,6 +1147,11 @@ export function MealEditor({
                     }))
                 }
               />
+              {notForList === CANNOT_NAME && (
+                <Button look="link" onClick={() => void unread.again()}>
+                  Try again
+                </Button>
+              )}
               {!!draft.dishes.length && (
                 <div data-old>
                   <StartCooking

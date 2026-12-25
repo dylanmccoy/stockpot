@@ -144,3 +144,18 @@ test("nothing to buy", async () => {
   await open();
   expect(screen.queryByRole("button", { name: WEEK })).toBeNull();
 });
+
+test("a later plan takes the others of its week along", async () => {
+  const { asked } = kitchen({
+    plans: [
+      planOf({ scale: "2" }),
+      planOf({ planned_on: on(30) }),
+      planOf({ planned_on: on(31), scale: "3" }),
+    ],
+  });
+  await open("/meals?from=" + on(30));
+  await choose(/^More for Soup.*Thursday/, "Add to shopping list");
+  expect(asked(ADD)[0].body.recipes).toEqual([
+    ...[wants("soup", "3"), wants("soup", "2"), wants("soup", "1")],
+  ]);
+});

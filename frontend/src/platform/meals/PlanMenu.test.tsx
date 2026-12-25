@@ -3,6 +3,7 @@ import { expect, test } from "vitest";
 import {
   choose,
   day,
+  follow,
   ideaOf,
   kitchen,
   on,
@@ -109,4 +110,34 @@ test("a dinner that is empty again can be picked", async () => {
   expect(
     screen.getByRole("button", { name: "Pick for me, today" }),
   ).toBeVisible();
+});
+
+test("Undo of an amount leaves an order that changed since", async () => {
+  const plans = ["A", "B"].map((title) =>
+    planOf({ title, recipe_id: title.toLowerCase() }),
+  );
+  const { writes } = kitchen({ plans });
+  await open();
+  await choose(/^More for A/, "Change day, meal or amount");
+  fireEvent.change(screen.getByRole("textbox"), { target: { value: "2" } });
+  await press("Save", sheet());
+  await choose(/^More for B/, "One place earlier");
+  expect(titles("Today")).toEqual(["B", "A × 2"]);
+  await undo(/^A is changed today/);
+  expect(titles("Today")).toEqual(["B", "A"]);
+  expect(Object.keys(writes()[2].body).sort()).toEqual([
+    ...["operation_id", "scale", "version"],
+  ]);
+});
+
+test("a refused Undo is said where its day is not on screen", async () => {
+  const { world } = kitchen({ plans: [planOf()] });
+  await open();
+  await choose(/^More for Soup/, "Change day, meal or amount");
+  fireEvent.change(screen.getByLabelText("Day"), { target: { value: on(24) } });
+  await press("Save", sheet());
+  await follow("Saved meals");
+  world.plans = world.plans.map((plan) => ({ ...plan, version: 9 }));
+  await undo(/^Soup is now/);
+  expect(screen.getAllByText("Soup was changed meanwhile.")).not.toEqual([]);
 });

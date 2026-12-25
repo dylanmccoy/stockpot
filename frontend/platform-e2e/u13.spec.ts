@@ -116,7 +116,9 @@ test("other weeks by button, address, reload and Back", async ({ page }) => {
   const soup = await supper(page, "Rice soup");
   await plan(page, 8, { recipe_id: soup.id });
   await openWeek(page);
-  await expect(page.getByRole("link", { name: "Rice soup" })).toHaveCount(0);
+  const week = page.getByRole("list", { name: "This week", exact: true });
+  await expect(week.getByRole("listitem")).toHaveCount(7);
+  await expect(week.getByRole("link")).toHaveCount(0);
   await page.getByRole("link", { name: "Next week" }).click();
   await expect(page).toHaveURL("/meals?from=" + dayFromNow(7));
   await expect(rowOf(page, 8).getByRole("link")).toHaveText("Rice soup");
@@ -152,7 +154,7 @@ test("a planned dinner cooks, on two devices, until it is cooked", async ({
   await expect(other).toHaveURL(/\/cooking\//);
   await other.goBack();
 
-  await page.getByRole("link", { name: "Finish", exact: true }).click();
+  await button(page, "Finish").click();
   await button(page, "Done").click();
   await expect.poll(status(page, "Green curry")).toBe("cooked");
   await expect(rowOf(other, 0)).toContainText("Cooked");
@@ -381,6 +383,7 @@ test("nothing moves with reduced motion", async ({ page }) => {
 /** Saves an idea, plans, moves, orders, changes and removes, with one way of pressing. */
 async function journey(page: Page, act: (control: Locator) => Promise<void>) {
   const [curry, rice] = await few(page);
+  await supper(page, "Pea soup");
   await plan(page, 0, { recipe_id: curry.id });
   await plan(page, 0, { recipe_id: rice.id });
   await openWeek(page);

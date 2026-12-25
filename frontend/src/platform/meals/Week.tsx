@@ -198,7 +198,6 @@ export const menuOf = ({ id }: Pick<Plan, "id">) =>
   document.querySelector<HTMLElement>(
     `#${CSS.escape("plan-" + id)} [data-menu]`,
   );
-export const headingOf = (day: string) => document.getElementById("day-" + day);
 
 function Day({
   day,

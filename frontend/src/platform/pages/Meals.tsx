@@ -2,12 +2,12 @@ import { useEffect, useMemo, useRef } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { dayOf, daysOn, isWeek, useMinute } from "../meals/days";
 import { Ideas } from "../meals/Ideas";
-import { usePlans } from "../meals/Plans";
+import { headingOf, usePlans } from "../meals/Plans";
 import { PlanSheet } from "../meals/PlanSheet";
 import { UnsavedMeals } from "../meals/UnsavedMeals";
 import { useIdeas } from "../meals/useIdeas";
 import { useDinnerTime, useDishes, useWeek } from "../meals/useWeek";
-import { headingOf, menuOf, Week } from "../meals/Week";
+import { menuOf, Week } from "../meals/Week";
 import { toBuy, useWeekShopping } from "../meals/weekShopping";
 import { useDeviceTheme } from "../parts/useDeviceTheme";
 import { useShoppingList } from "../shopping/ShoppingList";
@@ -56,7 +56,8 @@ export function Meals() {
     [offers.data],
   );
   const { plans: buying, out } = toBuy(soon ?? [], lacks);
-  const shopping = useWeekShopping(buying, dishes);
+  const seen = shown?.filter(({ planned_on }) => planned_on >= today) ?? [];
+  const shopping = useWeekShopping(buying, dishes, toBuy(seen, lacks).plans);
   const everyPlan = useMemo(() => {
     const plans = [...(shown ?? []), ...(ahead ?? [])];
     return [...new Map(plans.map((plan) => [plan.id, plan])).values()];

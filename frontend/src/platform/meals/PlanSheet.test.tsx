@@ -190,3 +190,19 @@ test("a plan that someone changed or removed meanwhile", async () => {
     { title: "Curry", planned_on: TODAY, slot: "lunch", scale: "2" },
   ]);
 });
+
+test("nothing in the sheet changes while it saves", async () => {
+  const { world, hold } = kitchen({ recipes: [recipeOf("Curry")] });
+  await open();
+  await press("Add to today");
+  await press("Curry", sheet());
+  const go = hold("POST /planned-meals");
+  await press("Plan it", sheet());
+  expect(screen.getByLabelText("Day")).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Pick another" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Saving…" })).toHaveFocus();
+  expect(screen.getByRole("button", { name: "Cancel" })).toBeEnabled();
+  await go();
+  expect(screen.queryByRole("dialog", { name: /^Add/ })).toBeNull();
+  expect(world.plans).toHaveLength(1);
+});

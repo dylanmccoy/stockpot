@@ -15,7 +15,8 @@ export type Step =
 /** What a request came to. `gone` was removed by someone else first, and `kept` was changed by them. */
 export type Done =
   | { kind: "added"; plan: Plan }
-  | { kind: "changed"; before: Plan; plan: Plan; place: number }
+  /** `place` is where it stood, or null when only its amount changed. */
+  | { kind: "changed"; before: Plan; plan: Plan; place: number | null }
   | { kind: "removed"; plan: Plan; place: number }
   | { kind: "gone" | "kept"; plan: Plan };
 
@@ -112,8 +113,13 @@ export const whenText = (
   today: string,
 ) => (slot === "dinner" ? "" : `for ${slot} `) + onDay(planned_on, today);
 
-/** What takes back what was done, in the opposite order, or null when nothing was. */
+/**
+ * What takes back what was done, in the opposite order, or null when nothing was. A dish that the
+ * server would not plan again has no Undo, or the new one would go and the day would be empty.
+ */
 export function undoOf(job: Job, today: string): Job | null {
+  if (job.done.some(({ kind, plan }) => kind === "removed" && plan.archived))
+    return null;
   const steps: Step[] = [];
   let said = "";
   let day = job.day;
@@ -124,19 +130,16 @@ export function undoOf(job: Job, today: string): Job | null {
       day = done.plan.planned_on;
     } else if (done.kind === "changed") {
       const { before, plan, place } = done;
-      steps.push(
-        changing(
-          plan,
-          {
-            ...{ planned_on: before.planned_on, slot: before.slot },
-            position: place,
-            ...(before.kind === "cook"
-              ? { scale: before.scale! }
-              : { portions: before.portions! }),
-          },
-          0,
-        ),
-      );
+      // Someone else can have moved its neighbours since, so an amount alone moves nothing.
+      const moved = place !== null && {
+        ...{ planned_on: before.planned_on, slot: before.slot },
+        position: place,
+      };
+      const amount =
+        before.kind === "cook"
+          ? before.scale !== plan.scale && { scale: before.scale! }
+          : before.portions !== plan.portions && { portions: before.portions! };
+      steps.push(changing(plan, { ...moved, ...amount }, 0));
       said = `${before.title} is as it was before`;
       day = before.planned_on;
     } else if (done.kind === "removed") {

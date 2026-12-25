@@ -123,3 +123,15 @@ test("half an Undo", async () => {
   expect(titles()).toEqual(["Soup × 2", "Pasta"]);
   expect(world.plans).toHaveLength(2);
 });
+
+test("an archived dish has no Undo, because it cannot come back", async () => {
+  const { world } = kitchen({ plans: [{ ...soup(), archived: true }] });
+  await open();
+  await swap();
+  expect(titles()).toEqual(["Curry"]);
+  expect(
+    screen.getAllByText("Changed Soup to Curry for lunch today"),
+  ).not.toEqual([]);
+  expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+  expect(world.plans).toHaveLength(1);
+});

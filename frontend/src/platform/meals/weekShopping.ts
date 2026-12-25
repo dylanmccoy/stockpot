@@ -89,6 +89,8 @@ export function useWeekShopping(
   /** The plans that `toBuy` found in the seven days. */
   plans: Plan[],
   known: Pick<Dishes, "list" | "recipe">,
+  /** Those of the week on screen, which go along with one of them that is later than seven days. */
+  seen: Plan[],
 ) {
   const { read } = usePanelRequest();
   const { waiting, addRecipes } = useShoppingList();
@@ -112,7 +114,12 @@ export function useWeekShopping(
     setProblem(undefined);
     setBusy(about);
     try {
-      const wanted = only ? [...plans, only] : plans;
+      const isLater = only && !plans.some(({ id }) => id === only.id);
+      const others = isLater ? [...plans, ...seen] : plans;
+      const around = [
+        ...new Map(others.map((plan) => [plan.id, plan])).values(),
+      ];
+      const wanted = only ? [...around, only] : around;
       const ids = [...new Set(wanted.flatMap(({ meal_id }) => meal_id ?? []))];
       // As they are saved now, not as this page read them before.
       const meals = await Promise.all(
@@ -126,7 +133,7 @@ export function useWeekShopping(
       const recipe: Dishes["recipe"] = (id) =>
         all ? all.recipes.find((each) => each.id === id) : known.recipe(id);
       const dishes = dishesOf(
-        plans,
+        around,
         { recipe, meal: (id) => meals.find((meal) => meal!.id === id)! },
         only,
       );

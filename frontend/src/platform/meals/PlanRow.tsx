@@ -115,7 +115,7 @@ export function PlanRow({
           <Link
             to={recipe_id ? "/recipes/" + recipe_id : "/meals/" + meal_id}
             state={isToCook ? stateOf(plan) : undefined}
-            className="inline-flex min-h-7 items-center hover:underline"
+            className="inline-flex min-h-11 items-center hover:underline"
           >
             {titled(plan)}
           </Link>

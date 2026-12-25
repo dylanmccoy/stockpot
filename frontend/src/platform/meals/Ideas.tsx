@@ -328,7 +328,7 @@ function IdeaCard({
           <Link
             to={"/recipes/" + id}
             draggable={false}
-            className="hover:underline"
+            className="inline-flex min-h-11 items-center hover:underline"
           >
             {title}
           </Link>

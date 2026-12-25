@@ -1,4 +1,4 @@
-import { useId, useMemo, useState, type ReactNode } from "react";
+import { useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import type { Reply } from "../api";
 import { DishDrawing } from "../dish/DishDrawing";
@@ -112,6 +112,7 @@ function Form({
   const { jobs, ask, setChoice } = usePlans();
   const offline = !useOnline();
   const why = useId();
+  const send = useRef<HTMLButtonElement>(null);
   const [told, setTold] = useState({ pick: "", amount: "", day: "" });
   const { mode, day, slot, kind, pick, amount, plan, problem } = choice;
   const change = (fields: Partial<Choice>) => {
@@ -134,6 +135,8 @@ function Form({
     };
     setTold(wrong);
     if (!pick || wrong.amount || wrong.day) return;
+    // The fields are off until the answer is in, and would drop the focus.
+    send.current?.focus();
     const asked = { ...choice, problem: undefined };
     setChoice(asked);
     const when = whenText({ planned_on: day, slot }, today);
@@ -215,67 +218,69 @@ function Form({
           )}
         </div>
       )}
-      {mode === "edit" ? null : pick ? (
-        <div className="grid gap-1">
-          <p className="font-semibold">
-            {kind === "leftovers" ? "Leftovers of" : "Dish"}
-          </p>
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className="text-lg font-bold wrap-anywhere">{pick.title}</p>
-            <Button
-              look="link"
-              onClick={() => change({ pick: null, problem: undefined })}
-            >
-              Pick another
-            </Button>
-          </div>
-        </div>
-      ) : (
-        <Finder
-          {...{ choice, dishes, today }}
-          error={told.pick}
-          onKind={(kind) => change({ kind })}
-          onPick={(pick) =>
-            change({ pick, amount: firstAmount(kind, pick.servings) })
-          }
-        />
-      )}
-      {(mode !== "swap" || gone) && (
-        <>
-          <Input
-            label="Day"
-            type="date"
-            value={day}
-            hint={isDay(day) ? dayName(day, today) : undefined}
-            error={told.day}
-            onChange={(e) => change({ day: e.target.value })}
-          />
+      <fieldset disabled={saving} className="grid min-w-0 gap-4">
+        {mode === "edit" ? null : pick ? (
           <div className="grid gap-1">
-            <p className="font-semibold">Meal</p>
-            <Chips label="Meal" className="flex-wrap">
-              {SLOTS.map((each: Slot) => (
-                <Chip
-                  key={each}
-                  chosen={slot === each}
-                  onClick={() => change({ slot: each })}
-                >
-                  {slotName(each)}
-                </Chip>
-              ))}
-            </Chips>
+            <p className="font-semibold">
+              {kind === "leftovers" ? "Leftovers of" : "Dish"}
+            </p>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-lg font-bold wrap-anywhere">{pick.title}</p>
+              <Button
+                look="link"
+                onClick={() => change({ pick: null, problem: undefined })}
+              >
+                Pick another
+              </Button>
+            </div>
           </div>
-          {pick && (
+        ) : (
+          <Finder
+            {...{ choice, dishes, today }}
+            error={told.pick}
+            onKind={(kind) => change({ kind })}
+            onPick={(pick) =>
+              change({ pick, amount: firstAmount(kind, pick.servings) })
+            }
+          />
+        )}
+        {(mode !== "swap" || gone) && (
+          <>
             <Input
-              label={AMOUNT_NAMES[counted]}
-              inputMode={counted === "portions" ? "numeric" : "text"}
-              maxLength={20}
-              value={amount}
-              error={told.amount}
-              onChange={(e) => change({ amount: e.target.value })}
+              label="Day"
+              type="date"
+              value={day}
+              hint={isDay(day) ? dayName(day, today) : undefined}
+              error={told.day}
+              onChange={(e) => change({ day: e.target.value })}
             />
-          )}
-        </>
-      )}
+            <div className="grid gap-1">
+              <p className="font-semibold">Meal</p>
+              <Chips label="Meal" className="flex-wrap">
+                {SLOTS.map((each: Slot) => (
+                  <Chip
+                    key={each}
+                    chosen={slot === each}
+                    onClick={() => change({ slot: each })}
+                  >
+                    {slotName(each)}
+                  </Chip>
+                ))}
+              </Chips>
+            </div>
+            {pick && (
+              <Input
+                label={AMOUNT_NAMES[counted]}
+                inputMode={counted === "portions" ? "numeric" : "text"}
+                maxLength={20}
+                value={amount}
+                error={told.amount}
+                onChange={(e) => change({ amount: e.target.value })}
+              />
+            )}
+          </>
+        )}
+      </fieldset>
       {offline && (
         <p id={why} className="text-sm text-quiet">
           {OFFLINE}
@@ -286,6 +291,7 @@ function Form({
           <Button>Cancel</Button>
         </Close>
         <Button
+          ref={send}
           type="submit"
           look="main"
           disabled={offline}

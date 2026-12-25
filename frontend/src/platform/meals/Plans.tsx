@@ -65,6 +65,9 @@ export function usePlans() {
   return plans;
 }
 
+/** The heading of a day, which has its plans and its refusals below it, while the page shows it. */
+export const headingOf = (day: string) => document.getElementById("day-" + day);
+
 const NO_JOBS: Job[] = [];
 type Kept = { choice: Choice | null };
 const CLOSED: Kept = { choice: null };
@@ -186,7 +189,12 @@ export function PlansProvider({ children }: { children: ReactNode }) {
         });
         if (!plan) return null;
         learn(plan.id, plan, step.body.position ?? undefined);
-        return { kind: "changed", before, plan, place };
+        const { planned_on, slot, position } = step.body;
+        const moves = planned_on ?? slot ?? position;
+        return {
+          ...{ kind: "changed", before, plan },
+          place: moves === undefined ? null : place,
+        };
       }
       const gone = await write<RemovedPlan>(urlOf(before.id), "DELETE", {
         ...{ operation_id: step.key, version },
@@ -258,6 +266,7 @@ export function PlansProvider({ children }: { children: ReactNode }) {
       if (open) drop(job.id);
       else patch(job.id, { state: "refused", problem });
       draw();
+      if (!open && !headingOf(job.day)) say(problem.words);
     }
 
     async function run(id: string) {

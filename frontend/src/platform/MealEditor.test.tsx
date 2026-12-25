@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { RequestError } from "./api";
 import { Addressed, renderPanel, scripted } from "./fakeServer";
 import { clearPrivateDrafts } from "./draftStorage";
+import { VisitProvider } from "./pages/visit";
 import { MealEditor } from "./MealEditor";
 import { dishOf, planOf, recipeOf } from "./mealGraph.fixture";
 import * as drafts from "./mealDrafts";
@@ -332,7 +333,11 @@ const Meals = (props: Props) => (
   <Addressed
     start={drafts.oneOff() && drafts.isUnsaved(drafts.oneOff()!) ? "new" : null}
   >
-    {(id, onOpen) => <MealEditor id={id} onOpen={onOpen} {...props} />}
+    {(id, onOpen) => (
+      <VisitProvider signOut={vi.fn()}>
+        <MealEditor id={id} onOpen={onOpen} {...props} />
+      </VisitProvider>
+    )}
   </Addressed>
 );
 
@@ -1885,6 +1890,24 @@ test("words that are not on the list", async () => {
     ["Mash", ["then 2 cups chicken broth"]],
     ["Sauce", []],
   ]);
+});
+
+test("nothing is added while nobody can say what is left out", async () => {
+  const usual = request.getMockImplementation()!;
+  let fails = true;
+  request.mockImplementation((async (path: string, ...rest: []) => {
+    if (path === "/recipe-summaries" && fails) throw new TypeError("offline");
+    return usual(path, ...rest);
+  }) as never);
+  const view = await openDinner();
+  const add = screen.getByRole("button", { name: "Add to shopping list" });
+  await waitFor(() =>
+    expect(add).toHaveAccessibleDescription(/^The recipes could not load/),
+  );
+  expect(add).toBeDisabled();
+  fails = false;
+  await click(view, "Try again");
+  await waitFor(() => expect(add).toBeEnabled());
 });
 
 test("an optional line follows the usual choice until the cook makes one", async () => {
