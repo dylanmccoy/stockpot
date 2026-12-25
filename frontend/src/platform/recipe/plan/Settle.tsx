@@ -8,6 +8,9 @@ import type { Choices } from "./useChoices";
 
 type Doing = { busy: boolean; run: (action: () => Promise<void>) => void };
 
+const doesNotFit = (lost: string[]) =>
+  `Your choice for ${listed(lost)} does not fit the recipe any more, so it is left out.`;
+
 /** Another device saved other choices first. Nothing can be saved until one of the two is taken. */
 export function OtherChoices({
   choices: { work, base, latest, revision, keepMine, takeTheirs },
@@ -20,7 +23,11 @@ export function OtherChoices({
   onSettled: (save: boolean) => void;
 }) {
   if (!latest || !work || !base) return null;
-  const { differs, work: both } = rebase(work, chosen(latest), base, latest);
+  const {
+    differs,
+    lost,
+    work: both,
+  } = rebase(work, chosen(latest), base, latest);
   const newer = revision?.split(":")[0] !== latest.revision_id;
   return (
     <Card tone="notice" role="alert" className="grid gap-3 p-4">
@@ -39,12 +46,15 @@ export function OtherChoices({
           ))}
         </ul>
       ) : (
-        <p>
-          {sameFoods(both, chosen(latest))
-            ? "Nothing that you chose here is different now."
-            : "What you changed here fits together with that."}
-        </p>
+        !lost.length && (
+          <p>
+            {sameFoods(both, chosen(latest))
+              ? "Nothing that you chose here is different now."
+              : "What you changed here fits together with that."}
+          </p>
+        )
       )}
+      {lost.length > 0 && <p>{doesNotFit(lost)}</p>}
       <div className="flex flex-wrap gap-3">
         <Button
           disabled={busy}
@@ -100,7 +110,6 @@ export function OldChoices({
 export const Lost = ({ lost }: { lost: string[] }) =>
   lost.length ? (
     <Card tone="notice" role="status" className="p-4">
-      Your choice for {listed(lost)} does not fit the recipe any more, so it is
-      left out.
+      {doesNotFit(lost)}
     </Card>
   ) : null;

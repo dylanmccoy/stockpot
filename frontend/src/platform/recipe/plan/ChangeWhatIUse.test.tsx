@@ -375,6 +375,164 @@ test("choices for an earlier recipe move to the one of now, without those that n
   ).toBeVisible();
 });
 
+/** The choices that a server saved, without telling this page. */
+const savedElsewhere = (server: ReturnType<typeof planServer>, fat: object) => {
+  server.now = chose(fat, { version: server.now.version + 1 });
+};
+async function goBack({ user }: Awaited<ReturnType<typeof openSection>>) {
+  await user.click(screen.getByText("More"));
+  await user.click(
+    screen.getByRole("button", { name: "Go back to the recipe" }),
+  );
+  await user.click(screen.getByRole("button", { name: "Remove my choices" }));
+}
+
+test("going back also removes a save whose answer was lost", async () => {
+  let answers = false;
+  const server = planServer({
+    routes: {
+      ["PUT " + PLAN]: () => {
+        if (!answers) savedElsewhere(server, oil);
+        return answers ? server.now : lost();
+      },
+    },
+  });
+  const page = await openSection();
+  await page.user.click(row(/^olive oil/));
+  await page.user.click(radio(/^olive oil/));
+  await page.user.click(save());
+  await screen.findByText(/may not be saved/);
+  answers = true;
+  await goBack(page);
+  await screen.findByText("Cook follows the recipe as it is written.");
+  expect(sent(server.calls, "DELETE " + PLAN)).toHaveLength(1);
+  expect(server.now.version).toBe(0);
+});
+
+test("going back leaves choices of another device that were never shown", async () => {
+  const server = planServer();
+  const page = await openSection();
+  await page.user.click(row(/^olive oil/));
+  await page.user.click(radio(/^butter/));
+  savedElsewhere(server, oil);
+  await goBack(page);
+  expect(
+    await screen.findByText(/^Your choices were changed on another device$/),
+  ).toBeVisible();
+  expect(screen.queryByText(/^Cook follows the recipe as/)).toBeNull();
+  expect(sent(server.calls, "DELETE " + PLAN)).toHaveLength(0);
+});
+
+test("a change made while a save is on its way is not saved with it", async () => {
+  const slow = held();
+  const { calls } = planServer({ routes: { ["PUT " + PLAN]: slow.route } });
+  const { user } = await openSection();
+  await user.click(row(/^olive oil/));
+  await user.click(radio(/^butter/));
+  await user.click(save());
+  await user.click(radio("Something else"));
+  await user.type(
+    screen.getByLabelText("What you use instead of butter"),
+    "gh",
+  );
+  await act(async () =>
+    slow.answer(chose({ choice_id: "butter", explicit: true })),
+  );
+  expect(await screen.findByText(/^Not saved yet/)).toBeVisible();
+  expect(saves(calls)).toHaveLength(1);
+  expect(screen.getByLabelText("What you use instead of butter")).toHaveValue(
+    "gh",
+  );
+  expect(screen.queryByText(SAVED)).toBeNull();
+});
+
+test("something else takes its share of what the recipe asks for first", async () => {
+  const { calls } = planServer({ now: chose(oil) });
+  const { user } = await openSection();
+  await user.click(row(/^olive oil/));
+  await user.click(radio("Something else"));
+  await user.type(
+    screen.getByLabelText("What you use instead of butter"),
+    "ghee",
+  );
+  await user.click(save());
+  await screen.findByText(SAVED);
+  expect(saves(calls)[0].selections).toMatchObject({
+    fat: { choice_id: "butter", substitute: "ghee", explicit: true },
+  });
+});
+
+test("a choice whose food left the recipe is named", async () => {
+  const server = planServer();
+  const first = await openSection();
+  await first.user.click(row(/^olive oil/));
+  await first.user.click(radio(/^butter/));
+  first.unmount();
+  const next = planOfWork(
+    { selections: { fat: picked("oil"), parsley: picked("parsley") } },
+    { revision_id: "rev2", current_revision: "rev2" },
+  );
+  next.requirements[0].choices = [next.requirements[0].choices[1]];
+  server.now = next;
+  await openSection({ recipe: { ...pasta, revision_id: "rev2" } });
+  const card = await screen.findByRole("alert");
+  expect(card).toHaveTextContent(
+    "Your choice for “100 g fat” does not fit the recipe any more",
+  );
+  expect(card).not.toHaveTextContent("Nothing that you chose");
+});
+
+test("moving old choices meets what another device saved since", async () => {
+  const server = planServer({
+    now: chose(
+      { choice_id: "butter", explicit: true },
+      { version: 3, current_revision: "rev2" },
+    ),
+    routes: { ["DELETE " + PLAN]: () => lost() },
+  });
+  const recipe = { ...pasta, revision_id: "rev2" };
+  const first = await openSection({ recipe });
+  await first.user.click(
+    screen.getByRole("button", {
+      name: "Use them with the recipe as it is now",
+    }),
+  );
+  await waitFor(() =>
+    expect(sent(server.calls, "DELETE " + PLAN)).toHaveLength(1),
+  );
+  first.unmount();
+  server.now = chose(oil, { ...newer, version: 9 });
+  const again = await openSection({ recipe });
+  const card = await screen.findByRole("alert");
+  expect(card).toHaveTextContent("Your choices were changed on another device");
+  expect(card).toHaveTextContent("butter: olive oil there, butter here");
+  expect(save()).toBeDisabled();
+  await again.user.click(
+    screen.getByRole("button", { name: "Take the others" }),
+  );
+  expect(row(/^olive oil 100 g/)).toBeVisible();
+  expect(saves(server.calls)).toEqual([]);
+});
+
+test("what could not be worked out goes on no list", async () => {
+  planServer({
+    routes: { ["POST " + PLAN + "/preview"]: () => refuse(500, "Broke") },
+  });
+  const { user } = await openSection();
+  await user.click(row(/^olive oil/));
+  await user.click(radio(/^butter/));
+  await screen.findByText(/This could not be worked out/);
+  await user.click(screen.getByText("More"));
+  expect(
+    screen.getByRole("button", { name: "Add to shopping list" }),
+  ).toBeDisabled();
+  expect(
+    screen.getByText(
+      "Your last change is not worked out yet. Press Try again above.",
+    ),
+  ).toBeVisible();
+});
+
 test("while it cooks, the section says what a change is for", async () => {
   planServer();
   await openSection({ cooking: true });

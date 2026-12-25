@@ -6,6 +6,7 @@ import { isFinal, usePanelRequest, whyRefused } from "../../usePanelRequest";
 import { sameScale } from "../servings";
 import { useRecoverableDraft } from "../../useRecoverableDraft";
 import {
+  asWritten,
   carryOver,
   chosen,
   isOld,
@@ -20,6 +21,9 @@ import {
 
 /** Choices for an earlier recipe that move to the recipe as it is now. */
 type Moving = { from: Plan; work: Work };
+
+const OTHERS =
+  "Another device has saved choices meanwhile, so nothing was removed. They are shown here now.";
 
 /**
  * What this person chose for a recipe: the saved cooking plan, and what they changed since in this
@@ -79,9 +83,12 @@ export function useChoices(recipe: Recipe, onReload: () => void) {
     const now = latestDraft.current;
     const move = moving.latest();
     if (move && revisionOf(move.from) !== revisionOf(plan)) {
-      const { work, lost } = carryOver(move.work, move.from, plan);
+      // Another device can have saved choices since. Then somebody has to choose between the two.
+      const onto = plan.version ? asWritten(plan) : plan;
+      const { work, lost } = carryOver(move.work, move.from, onto);
       now.discard();
-      void now.open(plan, work)?.catch(() => undefined);
+      void now.open(onto, work)?.catch(() => undefined);
+      if (onto !== plan) now.review(plan);
       setLost(lost);
       moving.change(() => null);
     } else {
@@ -115,28 +122,46 @@ export function useChoices(recipe: Recipe, onReload: () => void) {
     if (!again) draft.change((now) => ({ ...now, scale }));
     try {
       let outcome = await draft.save();
-      while (outcome?.edited) {
-        // A save without an answer came first. What was changed after it goes on top.
-        draft.keep();
-        outcome = await draft.save();
-      }
-      if (again && outcome && !sameScale(outcome.saved.scale, scale)) {
+      if (outcome?.edited) draft.keep();
+      if (
+        again &&
+        outcome &&
+        (outcome.edited || !sameScale(outcome.saved.scale, scale))
+      ) {
+        // A save without an answer came first. What was changed before this press goes on top.
         draft.change((now) => ({ ...now, scale }));
         outcome = await draft.save();
+        if (outcome?.edited) draft.keep();
       }
       if (!outcome) return false;
       turn.current++;
       setLost([]);
       setState({ of: revision, plan: outcome.saved });
-      return true;
+      // What was changed since the press is not saved.
+      return !outcome.edited;
     } catch (e) {
       await settle(e);
       throw e;
     }
   }
+  /** What is saved now, to remove it. A save without an answer may have arrived. */
+  async function toRemove(): Promise<Plan> {
+    if (!latestDraft.current.unconfirmed || latest) return saved!;
+    try {
+      return (await draft.save())?.saved ?? saved!;
+    } catch (e) {
+      if (!isFinal(e)) throw e;
+      return saved!;
+    }
+  }
   /** Removes the saved plan. The choices in `work` stay, for the recipe as it is now. */
   async function remove(work: Work | null) {
-    const from = saved!;
+    const from = work ? saved! : await toRemove();
+    if (!from.version) {
+      // Choices of another device were never on this page, so nobody meant to remove them.
+      const now = await load();
+      if (now?.version) throw new Error(OTHERS);
+    }
     if (work) moving.change(() => ({ from, work }));
     try {
       if (from.version) await write(url, "DELETE", { version: from.version });

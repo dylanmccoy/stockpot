@@ -23,9 +23,11 @@ def dish(household, identity, recipe_id, revision_id, document, scale, chosen):
         selections[name] = selection
     choices = chosen.get("component_choices") or []
     lost = component_batches.misfits(household, document, choices) if choices else []
-    return meals.Dish.model_validate({
-        "id": identity, "recipe_id": recipe_id, "revision_id": revision_id, "factor": scale, "selections": selections,
+    made = meals.Dish.model_validate({
+        "id": identity, "recipe_id": recipe_id, "revision_id": revision_id, "selections": selections,
         "component_choices": [choice for choice in choices if choice["path"] not in lost]})
+    # The scale was checked before. Written as a fraction it can be longer than what a request may send.
+    return made.model_copy(update={"factor": scale})
 
 
 def saved(connection, actor, recipe_id):

@@ -400,3 +400,11 @@ def test_the_section_has_the_amounts_of_the_stock_page(kitchen, alice):
     [row] = save(alice, made, picked(made, 0, 1))["stock_check"]["rows"]
     [on_hand] = row["stock_detail"]
     assert (on_hand["value"], on_hand["unit"]) == (balance["value"], balance["unit"]) == ("80", "g")
+
+
+def test_an_exact_scale_can_be_long_as_a_fraction(kitchen, alice):
+    made = pasta(alice, either("100"))
+    started = pressed(alice, recipe_id=made["id"], plan=with_plan(save(alice, made, picked(made, 0, 1))))
+    assert judged_plan(alice, made, "1.111111111")["missing"][0]["food_id"] == OIL
+    asked_for = {"scale": "1.111111111", "cook_session_id": started["id"]}
+    assert ok(alice.get(f"/api/recipe-summaries/{made['id']}", params=asked_for))["missing"][0]["food_id"] == OIL

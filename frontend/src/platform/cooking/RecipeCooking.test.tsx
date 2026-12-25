@@ -359,7 +359,7 @@ test("choices that another device changed", async () => {
   world.plan = saved(2);
   await press("Cook");
   expect(page()).toHaveTextContent(
-    "Nothing started. Your choices were changed on another device. This page shows them as they are now, so press Cook again.",
+    "Nothing started. Your saved choices had changed. This page shows them as they are now, so press Cook again.",
   );
   expect(panel()).toBeNull();
   await press("Cook");

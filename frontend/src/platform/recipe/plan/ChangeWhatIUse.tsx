@@ -424,7 +424,9 @@ export function ChangeWhatIUse({
                     ? "A number is not complete yet."
                     : out.waiting
                       ? "Working out what you need…"
-                      : ""
+                      : out.error
+                        ? "Your last change is not worked out yet. Press Try again above."
+                        : ""
                 }
                 dishes={() => [
                   {

@@ -92,6 +92,23 @@ export const chosen = (plan: Plan): Work => ({
   checked: plan.checked,
   choices: typedChoices(plan.component_choices),
 });
+/** The same recipe before anybody chose anything for it. */
+export const asWritten = (plan: Plan): Plan => ({
+  ...plan,
+  ...{ version: 0, checked: [], component_choices: [] },
+  selections: Object.fromEntries(
+    plan.requirements.map(({ id, choices }) => [
+      id,
+      {
+        ...{ choice_id: choices[0].id, explicit: false, stock_food_id: null },
+        ...{ included: true, inclusion_explicit: false },
+        ...{ substitute: null, substitution_factor: "1" },
+        ...{ scale_mode: "normal", custom_factor: "1" },
+        measurement_context: "",
+      } satisfies PlanSelection,
+    ]),
+  ),
+});
 /** The plan was made for an earlier recipe, so nothing uses it. */
 export const isOld = (plan: Plan) =>
   plan.version > 0 && plan.revision_id !== plan.current_revision;
@@ -220,15 +237,28 @@ function mergeLine(
 
 /**
  * The choices made since `base`, moved onto those of another device, `theirs`. What only one of the
- * two changed is kept. Where both did, mine counts, and `differs` names it.
+ * two changed is kept. Where both did, mine counts, and `differs` names it. `lost` names what I
+ * changed and the recipe no longer has.
  */
 export function rebase(
   mine: Work,
   theirs: Work,
   base: Work,
   latest?: Plan,
-): { work: Work; differs: Difference[] } {
+): { work: Work; differs: Difference[]; lost: string[] } {
   const differs: Difference[] = [];
+  const lost: string[] = [];
+  const edited = (id: string) =>
+    !!mine.selections[id] &&
+    !sameValue(
+      ...([base, mine].map(({ selections: { [id]: s } }) => ({
+        ...s,
+        ...(s && foodOf(s)),
+      })) as [object, object]),
+    );
+  for (const id of Object.keys(mine.selections))
+    if (!theirs.selections[id] && edited(id))
+      lost.push("an ingredient that the recipe no longer has");
   const selections = { ...theirs.selections };
   for (const [id, there] of Object.entries(theirs.selections)) {
     const [was, here] = [base.selections[id], mine.selections[id]];
@@ -240,7 +270,10 @@ export function rebase(
     const gone =
       merged.explicit &&
       need?.choices.every((each) => each.id !== merged.choice_id);
-    if (gone) continue;
+    if (gone) {
+      if (edited(id)) lost.push(`“${need!.original}”`);
+      continue;
+    }
     selections[id] = merged;
     if (conflicts.length && latest && need)
       differs.push({
@@ -254,7 +287,11 @@ export function rebase(
   const choices = [
     ...new Set([...was.keys(), ...here.keys(), ...there.keys()]),
   ].flatMap((path) => {
-    if (latest && !names.has(path)) return [];
+    if (latest && !names.has(path)) {
+      if (!sameValue(was.get(path) ?? null, here.get(path) ?? null))
+        lost.push("a linked recipe");
+      return [];
+    }
     const conflicts: DraftConflict[] = [];
     const kept = mergeValue(
       was.get(path) ?? null,
@@ -276,6 +313,7 @@ export function rebase(
       checked: mergeChecks(base.checked, mine.checked, theirs.checked),
     },
     differs,
+    lost: [...new Set(lost)],
   };
 }
 

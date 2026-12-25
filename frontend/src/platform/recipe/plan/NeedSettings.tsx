@@ -242,6 +242,8 @@ export function NeedSettings({
                           substitute: e.target.value,
                           stock_food_id: null,
                           explicit: true,
+                          // Its share is of what the recipe asks for first.
+                          choice_id: need.choices[0]?.id,
                         }
                       : {
                           ...NO_SUBSTITUTE,
