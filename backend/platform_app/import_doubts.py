@@ -9,7 +9,7 @@ import hashlib
 import re
 from typing import Literal, NamedTuple
 
-from platform_app import card_lines, step_details
+from platform_app import card_lines, page_lines, step_details
 from platform_app.cards import LABELS, STEP_LABEL
 from platform_app.ingredient_parser import interpret
 from platform_app.persistence import encode, uid
@@ -34,6 +34,18 @@ _HEADING = re.compile(
     r"equipment|tools|storage|substitutions?|variations?|faqs?|comments?|reviews?|ingredients?|directions?|instructions?|method|"
     r"preparation)|(?:for\s+)?(?:dough|topping|filling|sauce|icing|frosting|glaze|marinade|dressing|garnish|crust|batter)s?|"
     r"(?:to|for)\s+(?:serve|serving|garnish|decorate)|step\s+\d+\s*(?:/|of)\s*\d+|for\s+the(?:\s+[^\W\d_]+){1,3}", re.I)
+
+
+# "3-4 hours." is the end of the step before it.
+_ONLY_A_TIME = re.compile(r"\W*\d[\d\s/.,–-]*[^\W\d_]+\W*")
+# "0 as needed oil" has the number of a site that has no amount.
+_NOTHING = re.compile(r"\W*0(?:[.,]0+)?(?![\d.,/⁄])")
+# "Looking for more soups?" is the title of something else and no step, and "To make the icing" that of the next ones.
+_LEADS_ON = re.compile(r"[^.!?]+\?\s*|to\s+make\s+the(?:\s+[^\W\d_]+){1,3}\W*", re.I)
+
+
+# "For a softer bun, click here" sends the cook to another page.
+_POINTS = re.compile(r"\b(?:go|click|tap|find\s+(?:it|them|one)|get\s+(?:it|them|one)|see)\s+here\b(?!\s+and\s+there)", re.I)
 
 
 class Doubt(NamedTuple):
@@ -238,8 +250,9 @@ def reasons(draft, evidence, media_type, *, earlier):
     look = next((code for name, code in (("regeneration", "regeneration"), ("refresh_of", "refresh"),
                                          ("recheck_of", "recheck")) if evidence.get(name)), None)
     lines = [line["text"] for field in FIELDS for line in draft[field]]
+    page = media_type == "text/html"  # Pasted text is read as before.
     found = {
-        "several_recipes": len(candidates) > 1 or (media_type == "text/plain" and _starts_again(evidence)),
+        "several_recipes": len(candidates) > 1 or bool(chosen.get("two_recipes")) or (media_type == "text/plain" and _starts_again(evidence)),
         "title_missing": draft["title"].strip().casefold() == "untitled import" or (
             media_type == "text/plain" and _named_after_a_line(draft, evidence)),
         "ingredients_missing": not draft["ingredients"],
@@ -247,12 +260,19 @@ def reasons(draft, evidence, media_type, *, earlier):
         look: look is not None,
         "imported_before": earlier,
         "lines_cut": any(len(chosen.get("document", draft)[field]) >= MOST_LINES for field in FIELDS),
-        "lines_left_out": bool(evidence.get("unassigned")) if media_type == "text/plain" else _lists_more(chosen, evidence),
+        "lines_left_out": bool(evidence.get("unassigned")) if media_type == "text/plain" else bool(chosen.get("lines_missing")) or _lists_more(chosen, evidence),
         "no_page_data": media_type == "text/html" and not chosen.get("structured_source"),
         "no_amounts": bool(draft["ingredients"]) and not any(card_lines.numbers(line["text"]) for line in draft["ingredients"]),
         "line_without_words": not all(_WORD.search(text) for text in lines) or any(
-            _only_an_amount(line["text"]) for line in draft["ingredients"]),
-        "heading_as_line": any(_is_heading(text) for text in lines),
+            _only_an_amount(line["text"]) for line in draft["ingredients"]) or any(
+            page and _ONLY_A_TIME.fullmatch(line["text"]) for line in draft["steps"]) or any(
+            page and _NOTHING.match(line["text"]) for line in draft["ingredients"]),
+        "heading_as_line": any(_is_heading(text) for text in lines) or any(
+            page and _LEADS_ON.fullmatch(line["text"]) for line in draft["steps"]) or page and any(map(_POINTS.search, lines)),
+        "tools_among_ingredients": page and (any(map(page_lines.names_tools, _sections(draft))) or any(
+            card_lines.key(line["text"]) in (chosen.get("perhaps_tools") or ()) for line in draft["ingredients"])),
+        "numbers_before_steps": page and page_lines.perhaps_numbered(draft["steps"], [line["text"] for line in draft["ingredients"]]),
+        "steps_run_together": bool(chosen.get("steps_run_together")) and len(draft["steps"]) == 1,
         "repeated_lines": any(_repeats(draft[field]) > 1 for field in FIELDS),
     }
     return [code for code, holds in found.items() if holds]
@@ -281,6 +301,8 @@ def _lists_more(chosen, evidence):
     group, visible = None, {field: [] for field in FIELDS}
     for entry in chosen.get("locators") or []:
         span = spans.get(entry["locator"], {"kind": None, "text": ""})
+        if entry.get("role") == "around":
+            continue  # The reader knows that it is a button, a kitchen tool or the like.
         if entry.get("role") == "line":
             visible[entry["field"]].append((span["text"], group, span["kind"]))
         else:
@@ -306,6 +328,12 @@ def _only_an_amount(text):
 def _is_heading(text):
     return bool(_WORD.search(text)) and (
         text.rstrip().endswith(":") or bool(STEP_LABEL.fullmatch(text) or _HEADING.fullmatch(text.strip(" *#-–—."))))
+
+
+def _sections(draft):
+    """The section names of the ingredients. A draft that is not saved yet has them on its lines."""
+    names = {group["id"]: group["title"] for group in draft.get("ingredient_groups") or []}
+    return {names.get(line["group"], line["group"]) for line in draft["ingredients"] if line.get("group")}
 
 
 def _repeats(lines):
