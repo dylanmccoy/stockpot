@@ -5,7 +5,7 @@ import { useLoad } from "../pages/useLoad";
 import { Band } from "../parts/Band";
 import { Button } from "../parts/Button";
 import { CardLink } from "../parts/Card";
-import { Input, Select } from "../parts/Field";
+import { Input, Select, TextArea } from "../parts/Field";
 import { Problem, Section } from "../parts/Section";
 import { Empty, Failed, Loading } from "../parts/States";
 import { useDeviceTheme } from "../parts/useDeviceTheme";
@@ -197,19 +197,16 @@ function FromText() {
           <option value="text/plain">Plain text</option>
           <option value="text/html">HTML</option>
         </Select>
-        <label className="grid gap-1 font-semibold">
-          Paste source
-          <textarea
-            rows={6}
-            className="w-full rounded-lg border border-edge bg-card px-4 py-2 font-normal text-ink"
-            value={text}
-            onChange={(e) => {
-              setText(e.target.value);
-              setFile(null);
-              if (chooser.current) chooser.current.value = "";
-            }}
-          />
-        </label>
+        <TextArea
+          label="Paste source"
+          rows={6}
+          value={text}
+          onChange={(e) => {
+            setText(e.target.value);
+            setFile(null);
+            if (chooser.current) chooser.current.value = "";
+          }}
+        />
         <Input
           ref={chooser}
           type="file"

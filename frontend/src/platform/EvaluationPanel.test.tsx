@@ -303,10 +303,10 @@ test("highlights only the changed case", async () => {
   const soup = within(view).getByRole("listitem", {
     name: "Comparison of soup",
   });
-  expect(eggs).toHaveClass("evaluation-changed");
+  expect(within(eggs).getByText("≠")).toBeVisible();
   expect(within(eggs).getByText(/· Changed/)).toBeVisible();
   expect(within(eggs).getByText("Ingredient recall: 2/2 → 1/2")).toBeVisible();
-  expect(soup).not.toHaveClass("evaluation-changed");
+  expect(within(soup).queryByText("≠")).toBeNull();
   expect(within(soup).getByText(/· Unchanged/)).toBeVisible();
 });
 
@@ -1009,10 +1009,10 @@ test("highlights the case that changed between passes", async () => {
 
   const eggs = within(opened).getByRole("listitem", { name: "Case eggs" });
   expect(eggs).toHaveTextContent("Changed between passes");
-  expect(eggs).toHaveClass("evaluation-changed");
+  expect(within(eggs).getByText("≠")).toBeVisible();
   const soup = within(opened).getByRole("listitem", { name: "Case soup" });
   expect(soup).toHaveTextContent("Same in every pass");
-  expect(soup).not.toHaveClass("evaluation-changed");
+  expect(within(soup).queryByText("≠")).toBeNull();
 });
 
 const uncertain = {
@@ -1702,4 +1702,413 @@ test("an imported namespace is offered offline only", async () => {
   );
   expect(opened).toHaveTextContent("Measured on imported cases");
   expect(opened).not.toHaveTextContent("Synthetic fixture measurement");
+});
+
+// --- The new look ------------------------------------------------------------
+const compareModels = () => renderPanel(<EvaluationPanel comparing />);
+/** The boxes and words around `text` that look like a failure. */
+const looksFailed = (text: HTMLElement, within_: HTMLElement) => {
+  for (
+    let box: HTMLElement | null = text;
+    box && box !== within_.parentElement;
+    box = box.parentElement
+  )
+    if (/\b(text|border)-bad\b/.test(box.className)) return true;
+  return false;
+};
+
+test("only a changed case is marked", async () => {
+  const user = userEvent.setup();
+  serve(compared, summary("after000"), summary("before00"));
+  mount();
+  const view = await compare(user);
+  const marks = within(view).getAllByText("≠");
+  expect(marks.map((mark) => mark.closest("li")!.ariaLabel)).toEqual([
+    "Comparison of eggs",
+  ]);
+  // A case of one offline run is compared with nothing.
+  expect(
+    within(screen.getByRole("region", { name: "Opened run" })).getAllByText(
+      "≠",
+    ),
+  ).toHaveLength(1);
+});
+
+test("unknown values and open states look plain", async () => {
+  const user = userEvent.setup();
+  serveLive("cancelled", {
+    attempts: [
+      attempt("eggs", 1, { state: "pending", score: null, raw: null }),
+      attempt("eggs", 2, { state: "cancelled", score: null, raw: null }),
+    ],
+    measurements: {
+      independent: 0,
+      calls: 0,
+      failures: 0,
+      active: spread(null, null, 0),
+      queue: spread(null, null, 0),
+    },
+  });
+  mount();
+  const opened = await openLive(user);
+  for (const words of [
+    "State: Cancelled",
+    "Cancelled. Nothing was waiting at the queue.",
+    "Ran: unknown. The queue reported no model.",
+    "Active time: Unknown (0 known, 6 unknown)",
+    "Pass 1: Waiting",
+    "Pass 2: Cancelled",
+  ])
+    expect(looksFailed(within(opened).getByText(words), opened), words).toBe(
+      false,
+    );
+  expect(within(opened).queryByRole("alert")).toBeNull();
+  expect(opened).not.toHaveTextContent(/Failed:|Not passed/);
+});
+
+test("the list, the run and the choice follow a run", async () => {
+  for (const show of [mount, compareModels]) {
+    const user = fake();
+    let state = "pending";
+    request.mockImplementation(async (path) =>
+      path === "/evaluation-qualifications"
+        ? { qualifications: [savedRow], qualifications_truncated: false }
+        : path === "/evaluation-qualifications/q1000000"
+          ? {
+              ...savedRow,
+              created_by: "alice",
+              rationale: null,
+              saved: { verdict: "insufficient_evidence", rules: "r/1" },
+              report: emptyReport,
+            }
+          : path === "/evaluation-runs"
+            ? listing(liveSummary("live0000", state))
+            : liveRun("live0000", state),
+    );
+    const view = show();
+    if (show === mount) {
+      await user.click(
+        await screen.findByRole("button", { name: "Compare two models" }),
+      );
+      await user.click(screen.getByRole("button", { name: /Open .*live0000/ }));
+    } else {
+      await user.click(
+        await screen.findByRole("button", { name: /^Open qualification/ }),
+      );
+      await user.click(
+        await screen.findByRole("button", { name: /^Open baseline run/ }),
+      );
+    }
+    const words = [
+      ["pending", "Waiting to start"],
+      ["running", "Running"],
+      ["complete", "Complete"],
+    ];
+    for (const [next, said] of words) {
+      state = next;
+      await act(() => vi.advanceTimersByTimeAsync(3000));
+      expect(screen.getByText("State: " + said)).toBeVisible();
+      expect(
+        screen.getByText(
+          `Constrained selection on p09, live0000, no exact model · ${said}`,
+        ),
+      ).toBeVisible();
+      if (show === mount)
+        expect(
+          screen.getByRole("button", { name: /Open .*live0000/ }).closest("li"),
+        ).toHaveTextContent(said);
+    }
+    view.unmount();
+    vi.useRealTimers();
+  }
+});
+
+test("offers only what the server takes", async () => {
+  const user = userEvent.setup();
+  const served = serveLive("running", uncertain);
+  mount();
+  await openLive(user);
+  const offered = () =>
+    screen
+      .queryAllByRole("button", { name: /^(Cancel run|Send again|Mark as)/ })
+      .map((control) => control.textContent);
+  expect(offered()).toEqual(["Send again", "Mark as failed", "Cancel run"]);
+  for (const [state, extra, left] of [
+    ["running", {}, ["Cancel run"]],
+    ["pending", {}, ["Cancel run"]],
+    // The request is still named, but its run has ended.
+    ["cancelled", uncertain, []],
+    ["complete", uncertain, []],
+    ["failed", uncertain, []],
+  ] as const) {
+    served.run = liveRun("live0000", state, extra);
+    await user.click(screen.getByRole("button", { name: "Refresh runs" }));
+    await waitFor(() => expect(offered(), state).toEqual(left));
+  }
+});
+
+test("cancelling a run that has ended", async () => {
+  const user = userEvent.setup();
+  const served = serveLive("running");
+  mount();
+  const opened = await openLive(user);
+  request.mockImplementationOnce(async () => {
+    served.run = liveRun("live0000");
+    throw new RequestError("This run has already ended", 409);
+  });
+  await user.click(screen.getByRole("button", { name: /^Cancel run/ }));
+  expect(await within(opened).findByRole("alert")).toHaveTextContent(
+    "The run could not be cancelled. This run has already ended",
+  );
+  expect(await within(opened).findByText("State: Complete")).toBeVisible();
+  expect(screen.queryByRole("button", { name: /^Cancel run/ })).toBeNull();
+});
+
+test.each([
+  ["Start run", "The run could not be started."],
+  ["Start live run", "The live run could not be started."],
+])("a start without an answer · %s", async (name, said) => {
+  const user = userEvent.setup();
+  serveLive();
+  mount();
+  const start = await screen.findByRole("button", { name });
+  const more =
+    "If it started anyway, “Refresh runs” shows it. Starting it again makes no second run.";
+  request.mockImplementationOnce(async () => {
+    throw new TypeError("network down");
+  });
+  await user.click(start);
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    `${said} network down. ${more}`,
+  );
+  request.mockImplementationOnce(async () => {
+    throw new RequestError("Too many runs", 409);
+  });
+  await user.click(start);
+  await waitFor(() =>
+    expect(screen.getByRole("alert")).toHaveTextContent("Too many runs"),
+  );
+  expect(screen.getByRole("alert")).not.toHaveTextContent("Starting it again");
+  const [first, second] = posts().map(([, , body]) => body);
+  expect(second).toEqual(first);
+});
+
+test.each([
+  ["both", mount],
+  ["comparing", compareModels],
+])("each part loads and is empty by itself · %s", async (_, show) => {
+  const user = userEvent.setup();
+  const h = hold(listing, { on: true });
+  show();
+  expect(screen.getByText("Loading runs…")).toBeVisible();
+  await h.refuse("/evaluation-runs", new TypeError("network down"));
+  expect(screen.getByRole("alert")).toHaveTextContent(
+    "The saved runs could not be loaded. network down",
+  );
+  await click(user, "Retry loading runs");
+  await h.reply("/evaluation-runs", listing());
+  expect(screen.getByText("No runs saved.")).toBeVisible();
+  if (show === mount) await click(user, "Compare two models");
+  expect(screen.getByText("There is no live run to choose.")).toBeVisible();
+  expect(screen.getByText("Loading saved qualifications…")).toBeVisible();
+  await h.refuse("/evaluation-qualifications", new TypeError("gone"));
+  expect(screen.getByRole("alert")).toHaveTextContent(
+    "The saved qualifications could not be loaded. gone",
+  );
+  await click(user, "Retry loading saved qualifications");
+  await h.reply("/evaluation-qualifications", {
+    qualifications: [],
+    qualifications_truncated: false,
+  });
+  expect(screen.getByText("No qualifications saved.")).toBeVisible();
+  // A list that cannot be read again stays.
+  await click(user, "Refresh runs");
+  await h.refuse("/evaluation-runs", new TypeError("offline"));
+  expect(screen.getByRole("alert")).toHaveTextContent("offline");
+  expect(screen.getByText("No runs saved.")).toBeVisible();
+});
+
+test("comparing alone has no form that starts a run", async () => {
+  serveLive();
+  compareModels();
+  await screen.findByLabelText(/^Use of run/);
+  expect(screen.queryByRole("button", { name: /^Start/ })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Import cases" })).toBeNull();
+  expect(screen.queryByRole("button", { name: /^Open Cons/ })).toBeNull();
+});
+
+test("a late refusal never shows on another run", async () => {
+  const user = userEvent.setup();
+  const h = hold(() =>
+    listing(
+      liveSummary("live0000", "running"),
+      liveSummary("other000", "running"),
+    ),
+  );
+  mount();
+  await screen.findByRole("button", { name: /^Open .*live0000/ });
+  await click(user, /^Open .*live0000/);
+  await h.reply("/live0000", liveRun("live0000", "running"));
+  await click(user, /^Cancel run/);
+  await click(user, /^Open .*other000/);
+  await h.reply("/other000", liveRun("other000", "running"));
+  await act(async () =>
+    h
+      .find("/live0000/cancel", true)
+      .reject(new RequestError("This run has already ended", 409)),
+  );
+  const opened = screen.getByRole("region", { name: "Opened run" });
+  expect(within(opened).getByRole("heading", { level: 3 })).toHaveTextContent(
+    "other000",
+  );
+  expect(within(opened).queryByRole("alert")).toBeNull();
+  expect(screen.getByRole("alert")).toHaveTextContent(
+    "Run live0000: The run could not be cancelled. This run has already ended",
+  );
+});
+
+test("the saved qualifications do not wait for the runs", async () => {
+  const user = userEvent.setup();
+  const h = hold(listing, { on: true });
+  compareModels();
+  await h.reply("/evaluation-qualifications", {
+    qualifications: [
+      {
+        qualification_id: "saved000",
+        verdict: "blocked",
+        created_at: "2026-12-20T10:00:00Z",
+        baseline_run_ids: ["one"],
+        candidate_run_ids: ["two"],
+      },
+    ],
+    qualifications_truncated: false,
+  });
+  expect(screen.getByText("Loading runs…")).toBeVisible();
+  // Nothing is said about runs that are not known yet.
+  expect(screen.queryByText("There is no live run to choose.")).toBeNull();
+  await h.refuse("/evaluation-runs", new TypeError("network down"));
+  await click(user, /^Open qualification/);
+  await h.refuse("/saved000", new TypeError("gone"));
+  // Opening one that fails leaves the way to read the runs again.
+  expect(
+    screen.getByRole("button", { name: "Retry loading runs" }),
+  ).toBeVisible();
+  expect(
+    screen.getAllByRole("alert").map((alert) => alert.textContent),
+  ).toEqual([
+    expect.stringContaining("The saved runs could not be loaded. network down"),
+    expect.stringContaining("gone"),
+  ]);
+});
+
+const oneSet = (run_id: string) => ({
+  model: null,
+  runtime_builds: [],
+  runs: [
+    {
+      run_id,
+      state: "complete",
+      requested_model: "model-a",
+      verified: true,
+      reasons: [],
+    },
+  ],
+  measurements: {
+    independent_pass_count: 2,
+    independent_answer_count: 2,
+    saved_answer_count: 0,
+    call_count: 2,
+    failures: { rejected: 0, no_answer: 0, not_sent: 0 },
+    active: spread(null, null, 0),
+    queue: spread(null, null, 0),
+    correction_effort: null,
+  },
+});
+
+test("a run opened before the list says nothing about other runs", async () => {
+  const user = userEvent.setup();
+  const h = hold(listing, { on: true });
+  compareModels();
+  await h.reply("/evaluation-qualifications", {
+    qualifications: [
+      {
+        qualification_id: "saved000",
+        verdict: "blocked",
+        created_at: "2026-12-20T10:00:00Z",
+        baseline_run_ids: ["base0000"],
+        candidate_run_ids: ["cand0000"],
+      },
+    ],
+    qualifications_truncated: false,
+  });
+  await h.refuse("/evaluation-runs", new TypeError("network down"));
+  await click(user, /^Open qualification/);
+  await h.reply("/saved000", {
+    qualification_id: "saved000",
+    created_at: "2026-12-20T10:00:00Z",
+    created_by: "alice",
+    rationale: null,
+    saved: { verdict: "blocked", rules: "1" },
+    report: {
+      verdict: "blocked",
+      rules: "1",
+      dataset: null,
+      workflow: null,
+      versions: null,
+      baseline: oneSet("base0000"),
+      candidate: oneSet("cand0000"),
+      failed_prerequisites: [],
+      blockers: [],
+      drops: [],
+      findings: [],
+      cautions: [],
+      not_measured: [],
+      not_sent: [],
+      cases: [],
+      splits: null,
+    },
+  });
+  await click(user, /^Open baseline run/);
+  await h.reply("/base0000", liveRun("base0000"));
+  const opened = screen.getByRole("region", { name: "Opened run" });
+  expect(opened).toHaveTextContent("The other runs are not loaded.");
+  expect(opened).not.toHaveTextContent("There is no other complete run");
+  await click(user, "Retry loading runs");
+  await h.reply("/evaluation-runs", listing(liveSummary("base0000")));
+  expect(opened).toHaveTextContent("There is no other complete run");
+});
+
+test.each([
+  ["both", mount],
+  ["comparing", compareModels],
+])("a list cut at its limit says so · %s", async (_, show) => {
+  request.mockImplementation(async (path) =>
+    path === "/evaluation-runs"
+      ? { ...listing(summary("offline0")), runs_truncated: true }
+      : { qualifications: [], qualifications_truncated: false },
+  );
+  show();
+  expect(await screen.findByText("Showing the latest 1 runs.")).toBeVisible();
+});
+
+test("a run that cannot be read again says so and keeps its state", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+  const served = serveLive("running");
+  mount();
+  const opened = await openLive(user);
+  request.mockImplementationOnce(async () => {
+    throw new TypeError("network down");
+  });
+  await act(() => vi.advanceTimersByTimeAsync(3000));
+  expect(within(opened).getByRole("alert")).toHaveTextContent(
+    "The run could not be read again. network down",
+  );
+  expect(within(opened).getByText("State: Running")).toBeVisible();
+  // The next poll answers, and the message goes.
+  served.run = liveRun("live0000");
+  await act(() => vi.advanceTimersByTimeAsync(3000));
+  expect(await within(opened).findByText("State: Complete")).toBeVisible();
+  expect(within(opened).queryByRole("alert")).toBeNull();
+  vi.useRealTimers();
 });

@@ -1,8 +1,8 @@
-import { useRef, type ReactNode } from "react";
+import { type ReactNode } from "react";
 import { IngredientReview } from "../IngredientReview";
 import { groupTitle, type Document, type Line } from "../api";
 import { Button } from "../parts/Button";
-import { Input } from "../parts/Field";
+import { Input, TextArea } from "../parts/Field";
 import { amountOf } from "./amounts";
 import { DoubtCheck, isTogether, ReasonCheck, type Ways } from "./Check";
 import {
@@ -22,6 +22,11 @@ import { reasonOf, shortened } from "./words";
 export const lineId = (id: string) => "line " + id;
 export const addId = (field: Field) => "add " + field;
 const HEADINGS = { ingredients: "Ingredients", steps: "Steps" };
+/** The label of the box for one line, and for new ones. */
+const LABELS = {
+  ingredients: ["Ingredient", "New ingredients"],
+  steps: ["Step", "New steps"],
+};
 const ONE = { ingredients: "an ingredient", steps: "a step" };
 
 /** The words of a line, with the amount of an ingredient in bold. */
@@ -122,7 +127,6 @@ function LineBox({
   const { draft, change, changeWithUndo, unread } = ways.review;
   const { document: doc } = draft!;
   const box = draft!.box!;
-  const area = useRef<HTMLTextAreaElement>(null);
   const back = line ? lineId(line.id!) : addId(field);
   const at = line ? doc[field].findIndex(({ id }) => id === line.id) : 0;
   const type = (next: Partial<typeof box>) =>
@@ -135,6 +139,7 @@ function LineBox({
   const alone = (step: 1 | -1) => !doc[field][at + step];
   return (
     <form
+      id={"box " + box.at}
       className="grid gap-3 rounded-xl border border-edge bg-card p-3"
       onSubmit={(e) => {
         e.preventDefault();
@@ -144,29 +149,13 @@ function LineBox({
         onDone(!line || lineOf(done.document, line.id) ? back : undefined);
       }}
     >
-      <div className="grid gap-1">
-        <label htmlFor={"box " + box.at} className="font-semibold">
-          {line
-            ? field === "ingredients"
-              ? "Ingredient"
-              : "Step"
-            : field === "ingredients"
-              ? "New ingredients"
-              : "New steps"}
-        </label>
-        <textarea
-          ref={area}
-          id={"box " + box.at}
-          rows={Math.max(2, Math.min(8, box.text.split("\n").length + 1))}
-          className="w-full rounded-lg border border-edge bg-card px-3 py-2 text-base font-normal text-ink"
-          aria-describedby="box-help"
-          value={box.text}
-          onChange={(e) => type({ text: e.target.value })}
-        />
-        <p id="box-help" className="text-sm text-quiet">
-          Each row becomes a line of its own.
-        </p>
-      </div>
+      <TextArea
+        label={LABELS[field][line ? 0 : 1]}
+        hint="Each row becomes a line of its own."
+        rows={Math.max(2, Math.min(8, box.text.split("\n").length + 1))}
+        value={box.text}
+        onChange={(e) => type({ text: e.target.value })}
+      />
       <Input
         label="Section (optional)"
         maxLength={300}

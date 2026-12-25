@@ -435,7 +435,7 @@ def test_a_request_during_the_choice(bench):
 
 def test_a_request_at_the_same_moment_as_the_choice(bench):
     recipe, own = bench.imported(), bench.open()
-    bench.clock.advance(1)
+    bench.clock.value = time.time() + 1  # Setup can take longer than a second, and the work is due at the real time.
     race_writes(bench.engine, bench.worker().tick, lambda: bench.ask(own))
     bench.clock.advance(1)
     bench.worker().tick()
@@ -447,7 +447,7 @@ def test_a_request_at_the_same_moment_as_the_choice(bench):
 def test_two_workers_send_one(bench):
     for number in range(3):
         bench.imported(f"Sauce {number}")
-    bench.clock.advance(1)
+    bench.clock.value = time.time() + 1  # Setup can take longer than a second, and the work is due at the real time.
     race_writes(bench.engine, bench.worker().tick, bench.worker().tick)
     bench.clock.advance(1)
     with ThreadPoolExecutor(2) as pool:

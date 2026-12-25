@@ -6,7 +6,7 @@ import { Card, CardButton, CardLink, type Tone } from "../parts/Card";
 import { Checkbox } from "../parts/Checkbox";
 import { Chip, Chips } from "../parts/Chip";
 import { Close, Dialog, Sheet } from "../parts/Dialog";
-import { AmountInput, Input, Select } from "../parts/Field";
+import { AmountInput, Input, Select, TextArea } from "../parts/Field";
 import { Menu, MenuItem } from "../parts/Menu";
 import { More } from "../parts/More";
 import { Radio } from "../parts/Radio";
@@ -115,6 +115,9 @@ export function AllParts() {
           <Input label="Name" hint="As you would say it" />
           <Input label="Link" defaultValue="soup" error="Start with https://" />
           <Input label="Closed" disabled value="Nothing to change" readOnly />
+        </Part>
+        <Part name="Text area">
+          <TextArea label="What you saw" defaultValue="It ran over." />
         </Part>
         <Part name="Amount input">
           <AmountInput
