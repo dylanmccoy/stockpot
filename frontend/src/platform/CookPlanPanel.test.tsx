@@ -896,7 +896,11 @@ test("the shown choices go on the shopping list without a save", async () => {
           recipe_id: "recipe",
           scale: "3/2",
           selections: {
-            herb: { ...selection, explicit: true, inclusion_explicit: true },
+            herb: {
+              ...selection,
+              inclusion_explicit: true,
+              stock_food_id: null,
+            },
           },
           component_choices: [],
         },

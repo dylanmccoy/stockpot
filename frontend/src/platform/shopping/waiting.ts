@@ -114,11 +114,16 @@ export function requestOf(
   const bare = ({ id, version }: Item) => ({ id, version });
   switch (ask.kind) {
     case "add":
-      return ["/shopping-list/items", { items: ask.items }];
+      return [
+        "/shopping-list/items",
+        {
+          items: ask.items,
+        } satisfies Body<"platform_app__shopping__Add">,
+      ];
     case "tick":
       return [
         "/shopping-list/" + (ask.on ? "tick" : "untick"),
-        { items: ask.items.map(bare) },
+        { items: ask.items.map(bare) } satisfies Body<"Tick">,
       ];
     case "receive":
       return [
@@ -128,17 +133,24 @@ export function requestOf(
             ...bare(item),
             ...ask.bought[item.id],
           })),
-        },
+        } satisfies Body<"platform_app__shopping_purchases__Receive">,
       ];
     case "return":
       return [`/shopping-list/received-purchases/${ask.purchase}/undo`, {}];
     case "recipes":
       return [
         "/shopping-list/recipes",
-        { recipes: ask.dishes.map((dish) => dish.sent) },
+        {
+          recipes: ask.dishes.map((dish) => dish.sent),
+        } satisfies Body<"AddRecipes">,
       ];
     case "undoRecipes":
-      return ["/shopping-list/recipes/undo", { add_operation_id: ask.add }];
+      return [
+        "/shopping-list/recipes/undo",
+        {
+          add_operation_id: ask.add,
+        } satisfies Body<"platform_app__shopping_recipes__Undo">,
+      ];
   }
 }
 

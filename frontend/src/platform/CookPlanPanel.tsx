@@ -30,13 +30,27 @@ import { recorded, statusWord } from "./stockLevels";
 import { usePanelRequest, whyRefused } from "./usePanelRequest";
 import { useRecoverableDraft } from "./useRecoverableDraft";
 
-/** The choices as the screen shows them. Without this the server refuses those the app made. */
-const asShown = (selections: Record<string, Selection>) =>
+/**
+ * The choices for the shopping list: what the cook chose, and what is in or left out as shown.
+ *
+ * A food that the app picked by itself is no choice. The list picks it again from the same stock,
+ * and keeps the one that it has already, so that nobody buys two foods for one line. The server
+ * takes such a line only with the first food of the recipe.
+ */
+const forList = ({ requirements }: Plan, all: Record<string, Selection>) =>
   Object.fromEntries(
-    Object.entries(selections).map(([id, selection]) => [
-      id,
-      { ...selection, explicit: true, inclusion_explicit: true },
-    ]),
+    Object.entries(all).map(([id, selection]) => {
+      const first = requirements.find((each) => each.id === id)?.choices[0];
+      return [
+        id,
+        {
+          ...selection,
+          ...(!selection.explicit &&
+            first && { choice_id: first.id, stock_food_id: null }),
+          inclusion_explicit: true,
+        },
+      ];
+    }),
   );
 
 function mergeSelection(
@@ -953,7 +967,7 @@ export function CookPlanPanel({
                     sent: {
                       recipe_id: recipe.id,
                       scale: scaleOf(work.scale),
-                      selections: asShown(work.selections),
+                      selections: forList(plan, work.selections),
                       component_choices: work.choices,
                     },
                   },

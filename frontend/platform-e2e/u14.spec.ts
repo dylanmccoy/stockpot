@@ -1,5 +1,6 @@
 import { mkdirSync } from "node:fs";
 import { expect, type Locator, type Page } from "@playwright/test";
+import { cook, open } from "./cooking";
 import {
   BUTTER,
   button,
@@ -271,9 +272,7 @@ test("bought things and taking them back", async ({ page }) => {
   await tick(page, "3 lemons").click();
   await inStock(page).click();
   await expect(said(page, "Bought 1 thing")).toBeVisible();
-  await button(page, /^Take back what was bought/)
-    .first()
-    .click();
+  await button(page, /^Take back 3 lemons, bought on /).click();
   await expect(tick(page, "3 lemons")).toBeVisible();
   // The other device has not heard of it, and asks again.
   await undo(page, "Bought 1 thing").click();
@@ -297,6 +296,20 @@ test("the number in the menu", async ({ page }) => {
   await expect(link).toHaveAccessibleName("Shopping, 3 to buy");
   await undo(page, "Added 2 things").click();
   await expect(link).toHaveAccessibleName("Shopping, 1 to buy");
+
+  // Done in cooking puts what ran out on the list. No screen asks that yet, so it is added on the way.
+  await count(page, BUTTER[1]!, "30");
+  await cook(page, [recipe("Toast", butter("30"))]);
+  await open(page, "Toast");
+  await page.route("**/api/cook-sessions/*/complete", (route) =>
+    route.continue({
+      postData: { ...route.request().postDataJSON(), ran_out: [BUTTER[1]] },
+    }),
+  );
+  await button(page, "Review and record this meal").click();
+  await button(page, "Record this meal").click();
+  await expect(page.getByText(/^The meal is recorded/)).toBeVisible();
+  await expect(link).toHaveAccessibleName("Shopping, 2 to buy");
 });
 
 test("a meal is added at its amounts", async ({ page }) => {
@@ -411,6 +424,21 @@ test("the details of a line", async ({ page }) => {
   );
   await page.keyboard.press("Escape");
   await expect(tick(page, "2 × 500 g wheat flour")).toBeVisible();
+
+  // Stock gets what the details say now, not the packages from before.
+  const [{ id, version }] = await typed(page, "700 g rice");
+  await call(page, "PATCH", "/shopping-list/items/" + id, {
+    ...{ version, amount: null, package_size: "500", packages: 2, unit: "g" },
+  });
+  await details(page, "2 × 500 g rice").click();
+  await page.getByRole("radio", { name: "An amount" }).check();
+  await page.getByRole("textbox", { name: "Amount" }).fill("700");
+  await page.getByLabel("Unit").fill("g");
+  await button(page, "Save").click();
+  await tick(page, "700 g rice").click();
+  await inStock(page).click();
+  await expect(said(page, "Bought 1 thing")).toBeVisible();
+  expect(await inStockNow(page, "food:rice")).toBe("700");
 });
 
 test("an open edit meets a change", async ({ browser, page }) => {

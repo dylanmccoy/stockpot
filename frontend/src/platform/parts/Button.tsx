@@ -21,6 +21,10 @@ const button = cva(
       },
       shape: {
         text: "inline-flex min-h-11 min-w-11 gap-2 rounded-lg px-5 py-2",
+        /** As high as the box beside it. */
+        field: "inline-flex min-h-12 min-w-11 gap-2 rounded-lg px-5 py-2",
+        /** The one press that a page is for. */
+        big: "inline-flex min-h-14 min-w-11 gap-2 rounded-lg px-5 py-2 text-lg",
         icon: "inline-flex size-11 flex-none rounded-lg text-xl",
         inline: "inline-flex min-h-7",
       },
@@ -36,6 +40,8 @@ const button = cva(
 
 type Props = Omit<BaseButton.Props, "className"> & {
   look?: VariantProps<typeof button>["look"];
+  /** `field` is as high as the box beside it. `big` is for the one press that a page is for. */
+  size?: "field" | "big";
   /** One sign instead of words. Give it an `aria-label`. */
   icon?: boolean;
   /** What it is doing, such as "Saving…". It replaces the words, keeps the focus and takes no press. */
@@ -58,6 +64,7 @@ export const buttonLook = ({
 
 export function Button({
   look = "plain",
+  size,
   icon,
   busy,
   disabled,
@@ -74,7 +81,7 @@ export function Button({
       focusableWhenDisabled={!!busy || props.focusableWhenDisabled}
       className={button({
         look: off ? null : look,
-        shape: look === "inline" ? "inline" : icon ? "icon" : "text",
+        shape: look === "inline" ? "inline" : icon ? "icon" : (size ?? "text"),
         off: off && look === "bar" ? "bar" : off,
         className,
       })}

@@ -148,6 +148,23 @@ describe("a tick that meets a change", () => {
     expect(sent(calls, "POST /shopping-list/tick")).toHaveLength(1);
   });
 
+  test("asks for nothing when the line already is as the last press wants it", async () => {
+    const first = held();
+    const now = { ...eggs, amount: "6", version: 4 };
+    const { user } = await open({
+      [LIST]: inTurn(list([eggs]), list([now])),
+      "POST /shopping-list/tick": first.route,
+      "POST /shopping-list/untick": changed(),
+    });
+    const line = await box("2 eggs");
+    await user.click(line);
+    await user.click(line);
+    await first.answer(changed());
+    expect(await box("6 eggs")).not.toBeChecked();
+    await says("The list now says “6 eggs”");
+    expect(screen.queryByText(/again/)).toBeNull();
+  });
+
   test("stops when someone else ticked it", async () => {
     const { user, calls } = await open({
       [LIST]: inTurn(list([eggs]), list([ticked(eggs)])),
@@ -258,6 +275,26 @@ describe("partly ticked, unsaved and late replies", () => {
     expect(await screen.findByText("Put 1 thing in stock")).toBeVisible();
   });
 
+  test("a read that began before a save does not take it back", async () => {
+    const late = held();
+    const flour = item("Flour", { amount: "1", unit: "kg" });
+    const now = { ...flour, amount: "2", version: 2 };
+    const { user } = await open({
+      [LIST]: inTurn(list([flour]), late.route, list([now])),
+      ["PATCH /shopping-list/items/" + flour.id]: now,
+    });
+    await box("1 kg flour");
+    await user.click(screen.getByRole("link", { name: /^Shopping/ }));
+    await user.click(button("Details of 1 kg flour"));
+    const amount = await screen.findByRole("textbox", { name: "Amount" });
+    await user.clear(amount);
+    await user.type(amount, "2");
+    await user.click(button("Save"));
+    expect(await box("2 kg flour")).toBeVisible();
+    await late.answer(list([flour]));
+    expect(await box("2 kg flour")).toBeVisible();
+  });
+
   test("the focus goes to the section, or to the title when that is gone", async () => {
     const basil = item("Basil");
     await open({
@@ -322,6 +359,20 @@ describe("typing a thing", () => {
     expect(input()).toHaveValue("tea");
   });
 
+  test("a refusal on another page names the words and keeps them for the box", async () => {
+    const saving = held();
+    const { user } = await open({ [LIST]: list([]), [ADD]: saving.route });
+    await screen.findByText("Nothing to buy");
+    await user.type(input(), "smoked tea{Enter}");
+    await user.click(screen.getByRole("link", { name: "Stock" }));
+    await saving.answer(refuse(422, "Say it shorter."));
+    await says("“smoked tea” was not added. Say it shorter.");
+    await user.click(screen.getByRole("link", { name: "Shopping" }));
+    expect(await screen.findByLabelText("Add something")).toHaveValue(
+      "smoked tea",
+    );
+  });
+
   test("words without an answer stay and are sent again with their key", async () => {
     const { user, calls } = await open({
       [LIST]: list([]),
@@ -334,6 +385,27 @@ describe("typing a thing", () => {
     await connect(true);
     await says("Added 3 lemons");
     const keys = sent(calls, ADD).map(({ body }) => body.operation_id);
+    expect(keys).toHaveLength(2);
+    expect(keys[0]).toBe(keys[1]);
+  });
+
+  test("Undo without an answer is sent again with its key", async () => {
+    const { user, calls } = await open({
+      [LIST]: inTurn(list([]), list([lemons]), list([lemons]), list([])),
+      [ADD]: { items: [lemons] },
+      ["DELETE /shopping-list/items/" + lemons.id]: inTurn(lost, {
+        id: lemons.id,
+      }),
+    });
+    await screen.findByText("Nothing to buy");
+    await user.type(input(), "3 lemons{Enter}");
+    await says("Added 3 lemons");
+    await user.click(button("Undo"));
+    await comeBack();
+    await says("Taken off the list: 3 lemons.");
+    const keys = sent(calls, "DELETE /shopping-list/items/" + lemons.id).map(
+      ({ body }) => body.operation_id,
+    );
     expect(keys).toHaveLength(2);
     expect(keys[0]).toBe(keys[1]);
   });
@@ -516,6 +588,115 @@ describe("what stays on the list", () => {
     expect(last.body.operation_id).not.toBe(first.body.operation_id);
   });
 
+  test("the word about a food to count stays while another thing gets its amount", async () => {
+    const { user } = await open({
+      [LIST]: list([ticked(salt), ticked(eggs)]),
+      [buy]: inTurn(
+        purchase(
+          [],
+          [
+            { id: salt.id, problem: "needs_amount", reason: "" },
+            { id: eggs.id, problem: "needs_count", reason: "" },
+          ],
+        ),
+        purchase([ticked(salt)]),
+      ),
+    });
+    await box("salt");
+    await user.click(button("Put 2 things in stock"));
+    await user.type(await screen.findByLabelText("Amount of salt"), "500");
+    await user.click(button("Put in stock"));
+    await says("Bought 1 thing");
+    expect(screen.getByText(/Still on the list: eggs/)).toBeVisible();
+    await user.click(button("Not now"));
+    expect(screen.getByRole("heading", { name: "Shopping" })).toHaveFocus();
+  });
+
+  test("an amount without an answer says so in its sheet, also of packages", async () => {
+    const eggBox = item("Egg", { ...{ packages: 2, package_size: null } });
+    const { user } = await open({
+      [LIST]: list([ticked(eggBox)]),
+      [buy]: inTurn(
+        purchase([], [{ id: eggBox.id, problem: "needs_amount", reason: "" }]),
+        lost,
+      ),
+    });
+    await user.click(await screen.findByText("Put 1 thing in stock"));
+    await user.type(await screen.findByLabelText(/^Amount of/), "12");
+    await user.click(button("Put in stock"));
+    const sheet = screen.getByRole("dialog", { name: "How much did you buy?" });
+    expect(
+      await within(sheet).findByText(
+        "This is not saved yet. It is sent again by itself.",
+      ),
+    ).toBeVisible();
+  });
+
+  test("a purchase is named in words, and Take back leaves the focus on the next", async () => {
+    const bought = (one: Item, id: string): Item => ({
+      ...ticked(one),
+      ...{ received_purchase_id: id, received_by: "alice" },
+      received_at: "2026-12-25T10:00:00Z",
+    });
+    const dozen = bought(
+      { ...more, received_amount: "1", received_unit: "dozen" },
+      "p",
+    );
+    const tape = bought(
+      {
+        ...item("Tape", { of: null }),
+        ...{ received_amount: "2", received_unit: "unit" },
+      },
+      "p",
+    );
+    const lemon = bought(
+      { ...lemons, received_amount: "3", received_unit: "unit" },
+      "q",
+    );
+    let now = list([], [dozen, tape, { ...lemon, received_by: "bob" }], true);
+    const { user, calls } = await open({
+      [LIST]: () => now,
+      "POST /shopping-list/received-purchases/p/undo": inTurn(lost, () => {
+        now = list([more], [lemon]);
+        return { items: [more] };
+      }),
+      "POST /shopping-list/received-purchases/q/undo": () => {
+        now = list([more, lemons]);
+        return { items: [lemons] };
+      },
+    });
+    await user.click(await screen.findByText("Bought lately"));
+    expect(
+      screen.getByText("These are the 3 things that were bought last."),
+    ).toBeVisible();
+    expect(screen.getByText(/ · you$/)).toBeVisible();
+    expect(screen.getByText(/ · bob$/)).toBeVisible();
+    await user.click(
+      button(/^Take back 1 dozen eggs and Tape, 2, bought on .*25/),
+    );
+    await screen.findAllByText(/^Not saved yet|^Taking back/);
+    await comeBack();
+    const other = await screen.findByRole("button", {
+      name: /^Take back 3 lemons, bought on/,
+    });
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("button", { name: /dozen eggs and/ }),
+      ).toBeNull(),
+    );
+    const keys = sent(
+      calls,
+      "POST /shopping-list/received-purchases/p/undo",
+    ).map(({ body }) => body.operation_id);
+    expect(keys.length).toBe(2);
+    expect(new Set(keys).size).toBe(1);
+    expect(other).toHaveFocus();
+    await user.click(other);
+    await waitFor(() =>
+      expect(screen.getByRole("heading", { name: "Shopping" })).toHaveFocus(),
+    );
+  });
+
   test("a refusal buys nothing and says why", async () => {
     const { user } = await open({
       [LIST]: inTurn(
@@ -627,6 +808,106 @@ describe("what somebody else did meanwhile", () => {
     expect(
       screen.queryByRole("group", { name: "Someone else changed this" }),
     ).toBeNull();
+  });
+});
+
+describe("a change that is typed", () => {
+  const flour = item("Flour", { amount: "500", unit: "g" });
+  const PATCH = "PATCH /shopping-list/items/" + flour.id;
+  const field = (name: string) => screen.findByRole("textbox", { name });
+  const type = async (
+    user: ReturnType<typeof userEvent.setup>,
+    name: string,
+    words: string,
+  ) => {
+    const box = await field(name);
+    await user.clear(box);
+    await user.type(box, words);
+  };
+  const bodies = (calls: Parameters<typeof sent>[0]) =>
+    sent(calls, PATCH).map(
+      ({ body: { operation_id: _, ...changes } }) => changes,
+    );
+  const start = async (routes: Record<string, unknown>) => {
+    const opened = await open(routes);
+    await box("500 g flour");
+    await opened.user.click(button("Details of 500 g flour"));
+    return opened;
+  };
+
+  test("keeps what someone else changed next to it", async () => {
+    const theirs = { ...flour, amount: "750", version: 2 };
+    const { user, calls } = await start({
+      [LIST]: inTurn(list([flour]), list([theirs])),
+      [PATCH]: { ...theirs, name: "Rye", version: 3 },
+    });
+    await type(user, "Name", "Rye");
+    await comeBack();
+    const card = await screen.findByRole("group", {
+      name: "Someone else changed this",
+    });
+    expect(card).toHaveTextContent("Yours: 750 g");
+    await user.click(button("Keep mine"));
+    expect(screen.getByRole("heading", { level: 3 })).toHaveFocus();
+    expect(await field("Amount")).toHaveValue("750");
+    await user.click(button("Save"));
+    await waitFor(() => expect(bodies(calls)).toHaveLength(1));
+    expect(bodies(calls)[0]).toEqual({ version: 2, name: "Rye" });
+  });
+
+  test("goes back to the list's words with “Use theirs”", async () => {
+    const theirs = { ...flour, amount: "750", version: 2 };
+    const { user } = await start({
+      [LIST]: inTurn(list([flour]), list([theirs])),
+    });
+    await type(user, "Amount", "600");
+    await comeBack();
+    await user.click(await screen.findByRole("button", { name: "Use theirs" }));
+    expect(screen.getByRole("heading", { level: 3 })).toHaveFocus();
+    expect(await field("Amount")).toHaveValue("750");
+  });
+
+  test("is not dropped when it is typed back while a save has no answer", async () => {
+    const saved = { ...flour, amount: "700", version: 2 };
+    const { user, calls } = await start({
+      [LIST]: inTurn(list([flour]), list([saved])),
+      [PATCH]: inTurn(lost, { ...flour, version: 3 }),
+    });
+    await type(user, "Amount", "700");
+    await user.click(button("Save"));
+    await waitFor(() => expect(bodies(calls)).toHaveLength(1));
+    await type(user, "Amount", "500");
+    await comeBack();
+    await screen.findByRole("dialog", { name: "700 g flour" });
+    expect(await field("Amount")).toHaveValue("500");
+    await user.click(button("Save"));
+    await waitFor(() => expect(bodies(calls)).toHaveLength(2));
+    expect(bodies(calls)[1]).toEqual({ version: 2, amount: "500" });
+  });
+
+  test("is sent after the save that lost its answer, and not instead of it", async () => {
+    const saved = { ...flour, amount: "700", version: 2 };
+    const { user, calls } = await start({
+      [LIST]: list([flour]),
+      [PATCH]: inTurn(lost, saved, { ...saved, amount: "800", version: 3 }),
+    });
+    await type(user, "Amount", "700");
+    await user.click(button("Save"));
+    await waitFor(() => expect(bodies(calls)).toHaveLength(1));
+    await type(user, "Amount", "800");
+    await user.click(button("Save"));
+    await says("Saved 800 g flour");
+    const [first, again, last] = sent(calls, PATCH);
+    expect(again.body).toEqual(first.body);
+    expect(last.body).toMatchObject({ version: 2, amount: "800" });
+    expect(last.body.operation_id).not.toBe(first.body.operation_id);
+    expect(screen.queryByText("Someone else changed this.")).toBeNull();
+  });
+
+  test("“No food” leaves the focus on the button that chooses one", async () => {
+    const { user } = await start({ [LIST]: list([flour]) });
+    await user.click(button("No food"));
+    expect(button("Choose a food")).toHaveFocus();
   });
 });
 

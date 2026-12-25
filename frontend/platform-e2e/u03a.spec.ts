@@ -411,7 +411,9 @@ test("Shopping shows what a recipe lacks and opens it", async ({
   });
   await place(page, "Shopping").click();
   await expect(line(page)).toHaveAccessibleDescription("Soup");
-  expect(await page.getByRole("main").innerText()).not.toContain(soup.id);
+  await expect(page.getByRole("main")).not.toContainText(soup.id, {
+    useInnerText: true,
+  });
   await details(page, BOUGHT).click();
   await expect(list(page)).toBeVisible();
   expect(at(page)).toBe("/shopping");
@@ -796,15 +798,31 @@ test("a lost connection says so and is tried again", async ({
   await household(page);
   await openLibrary(page);
   await expect(button(page, "Soup")).toBeVisible();
+  // The list was read for the menu already.
+  await expect(
+    page.getByRole("link", { name: "Shopping, 1 to buy" }),
+  ).toBeVisible();
   await context.setOffline(true);
   await expect(page.getByText(/^Connection interrupted/)).toBeVisible();
   await place(page, "Shopping").click();
-  // The list was read for the menu already.
   await expect(line(page)).toBeVisible();
   await expect(page.getByText(/^This may not be the latest/)).toBeVisible();
+  // The server stays out of reach. Shopping asks it again by itself, Recipes does not.
+  await page.route("**/api/**", (route) => route.abort());
+  const unanswered = ["cook-sessions", "recipe-summaries", "shopping-list"].map(
+    (name) =>
+      page.waitForEvent("requestfailed", (asked) =>
+        asked.url().endsWith("/api/" + name),
+      ),
+  );
   await context.setOffline(false);
+  await place(page, "Recipes").click();
+  await Promise.all(unanswered);
+  await page.unroute("**/api/**");
   await button(page, "Retry connection").click();
-  await expect(page.getByText(/^This may not be the latest/)).toHaveCount(0);
   await expect(page.getByText(/^Connection interrupted/)).toHaveCount(0);
+  await place(page, "Shopping").click();
+  await expect(line(page)).toBeVisible();
+  await expect(page.getByText(/^This may not be the latest/)).toHaveCount(0);
   await shot(page, "shopping-1280");
 });

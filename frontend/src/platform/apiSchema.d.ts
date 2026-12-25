@@ -4698,11 +4698,6 @@ export interface components {
              */
             version?: number;
         };
-        /** Doubt */
-        Doubt: {
-            /** Text */
-            text: string;
-        };
         /** DownloadRequest */
         DownloadRequest: {
             /** Case Ids */
@@ -6267,7 +6262,7 @@ export interface components {
             /** Title */
             title: string;
             /** Unsure */
-            unsure: components["schemas"]["Doubt"][];
+            unsure: components["schemas"]["platform_app__buy_soon__UnsureLine"][];
             /** Unsure Count */
             unsure_count: number | null;
         };
@@ -7706,7 +7701,7 @@ export interface components {
             /** Total Minutes */
             total_minutes: number | null;
             /** Unsure */
-            unsure: components["schemas"]["UnsureLine"][];
+            unsure: components["schemas"]["platform_app__recipe_summaries__UnsureLine"][];
             /** Unsure Count */
             unsure_count: number;
         };
@@ -8081,7 +8076,7 @@ export interface components {
             /** Total Minutes */
             total_minutes: number | null;
             /** Unsure */
-            unsure: components["schemas"]["UnsureLine"][];
+            unsure: components["schemas"]["platform_app__recipe_summaries__UnsureLine"][];
             /** Unsure Count */
             unsure_count: number;
         };
@@ -8232,18 +8227,6 @@ export interface components {
             source_family: string;
             /** Split */
             split: string;
-        };
-        /** UnsureLine */
-        UnsureLine: {
-            /** Lines */
-            lines: components["schemas"]["LinePlace"][];
-            /**
-             * Remarks
-             * @description Words of the line that nobody could read. Adding leaves them off the list.
-             */
-            remarks: string[];
-            /** Text */
-            text: string;
         };
         /** Usual */
         Usual: {
@@ -8419,6 +8402,11 @@ export interface components {
             source_family?: string | null;
             /** State */
             state: string;
+        };
+        /** UnsureLine */
+        platform_app__buy_soon__UnsureLine: {
+            /** Text */
+            text: string;
         };
         /** ExportRequest */
         platform_app__challenges__ExportRequest: {
@@ -9106,6 +9094,18 @@ export interface components {
             /** Instruction Group Ids */
             instruction_group_ids: string[];
             output: components["schemas"]["platform_app__promotion__Output"];
+        };
+        /** UnsureLine */
+        platform_app__recipe_summaries__UnsureLine: {
+            /** Lines */
+            lines: components["schemas"]["LinePlace"][];
+            /**
+             * Remarks
+             * @description Words of the line that nobody could read. Adding leaves them off the list.
+             */
+            remarks: string[];
+            /** Text */
+            text: string;
         };
         /** Replace */
         platform_app__recipes__Replace: {

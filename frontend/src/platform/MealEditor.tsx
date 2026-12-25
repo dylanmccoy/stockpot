@@ -1056,7 +1056,7 @@ export function MealEditor({
             <div hidden={kitchen}>
               <AddToList
                 key={openKey}
-                about={"meal:" + openKey}
+                about={"meal:" + (work.base?.id ?? openKey)}
                 blocked={notForList}
                 dishes={() =>
                   draft.dishes

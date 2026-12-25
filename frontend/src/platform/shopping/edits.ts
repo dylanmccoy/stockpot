@@ -1,5 +1,7 @@
+import type { Body } from "../api";
+import { sameValue } from "../draftMerge";
 import { exact, same } from "../recipe/exact";
-import { AMOUNT, type Item } from "./lines";
+import { AMOUNT, sameToBuy, type Item } from "./lines";
 import type { NewItem } from "./waiting";
 
 /** What a cook can change of an item, as the boxes hold it. */
@@ -14,12 +16,18 @@ export type Fields = {
   size: string;
   usual: boolean;
 };
-/** An edit that this tab keeps, with the item as it was when it began. */
+export type ItemChange = Body<"platform_app__shopping__Change">;
+/**
+ * An edit that this tab keeps, with the item as it was when it began.
+ *
+ * It follows the rules of `useRecoverableDraft`, which keeps one record that is open. Here the
+ * page marks every line with an edit, and an edit outlives its item, so they are kept together.
+ */
 export type Edit = {
   base: Item;
   fields: Fields;
-  /** The last save, with its key, until it is answered. */
-  sent?: { key: string; body: object };
+  /** A save without an answer. It is asked again as it was before anything typed since is sent. */
+  sent?: { key: string; body: ItemChange; fields: Fields };
 };
 export type Edits = Record<string, Edit>;
 
@@ -42,20 +50,19 @@ const alike = (a: string, b: string) =>
     same(exact(a.trim()), exact(b.trim())));
 
 /** What of these boxes is not the same as on the item. Empty when nothing is. */
-export function changesOf(item: Item, fields: Fields) {
+export function changesOf(
+  item: Item,
+  fields: Fields,
+): Omit<ItemChange, "version"> {
   const before = fieldsOf(item);
   const unit = fields.unit.trim();
   const said = (value: string) => value.trim() || null;
-  const boxes =
-    fields.how === "packages"
-      ? (["how", "packages", "size", "unit"] as const)
-      : (["how", "amount", "unit"] as const);
   const wanted =
     fields.how === "packages"
       ? {
           amount: null,
           package_size: said(fields.size),
-          packages: said(fields.packages) && Number(fields.packages),
+          packages: said(fields.packages) ? Number(fields.packages) : null,
           unit: said(fields.size) && (unit || "unit"),
         }
       : {
@@ -64,14 +71,13 @@ export function changesOf(item: Item, fields: Fields) {
           packages: null,
           unit: said(fields.amount) && (unit || "unit"),
         };
-  const moved = boxes.some((name) => !alike(before[name], fields[name]));
   return {
     ...(fields.name.trim() !== item.name && { name: fields.name.trim() }),
     ...(fields.food?.id !== item.food?.id && {
       food_id: fields.food?.id ?? null,
     }),
-    ...(moved &&
-      Object.fromEntries(
+    ...(!sameAmount(before, fields) &&
+      (Object.fromEntries(
         Object.entries(wanted).filter(
           ([name, value]) =>
             !alike(
@@ -79,9 +85,51 @@ export function changesOf(item: Item, fields: Fields) {
               String(value ?? ""),
             ),
         ),
-      )),
+      ) as Partial<typeof wanted>)),
   };
 }
+const sameAmount = (before: Fields, now: Fields) =>
+  (now.how === "packages"
+    ? (["how", "packages", "size", "unit"] as const)
+    : (["how", "amount", "unit"] as const)
+  ).every((name) => alike(before[name], now[name]));
+
+const isEmpty = (changes: object) => !Object.keys(changes).length;
+/** Whether the item asks for just what these boxes say. */
+export const says = (item: Item, fields: Fields) =>
+  isEmpty(changesOf(item, fields));
+/** Whether nothing is wrong with a box. */
+export const fits = (fields: Fields) => isEmpty(problemsOf(fields));
+
+/** Whether what is there now is only the save of this edit whose answer got lost. */
+const isOwn = (item: Item, { sent }: Edit) => !!sent && says(item, sent.fields);
+
+/** The edit moved onto a newer state of its item. What the cook did not touch is as it is there. */
+export function movedOnto(item: Item, edit: Edit): Edit {
+  const { base, fields, sent } = edit;
+  const before = sent && isOwn(item, edit) ? sent.fields : fieldsOf(base);
+  const { how, amount, unit, packages, size } = fields;
+  return {
+    base: item,
+    fields: {
+      ...fieldsOf(item),
+      ...(fields.name.trim() !== before.name.trim() && { name: fields.name }),
+      ...(fields.food?.id !== before.food?.id && { food: fields.food }),
+      ...(!sameAmount(before, fields) && {
+        ...{ how, amount, unit, packages, size },
+      }),
+      usual: fields.usual,
+    },
+  };
+}
+/** Whether a newer state of the item leaves the cook nothing to choose. */
+export const isSettled = (item: Item, edit: Edit) =>
+  sameToBuy(item, edit.base) ||
+  isOwn(item, edit) ||
+  says(item, movedOnto(item, edit).fields);
+/** The edit, or null when it changes nothing. */
+export const unlessDone = (edit: Edit): Edit | null =>
+  !edit.sent && sameValue(edit.fields, fieldsOf(edit.base)) ? null : edit;
 
 /** What is wrong with a box, by its name. */
 export function problemsOf(fields: Fields) {

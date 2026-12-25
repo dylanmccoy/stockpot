@@ -25,14 +25,11 @@ export function AddBox() {
     setError("");
     change(() => "");
     add([{ name }], (why) => {
+      const free = !latest().trim();
+      if (free) change(() => name);
       if (!here.current) return false;
       // What was typed since stays, and the message says both.
-      if (latest().trim()) {
-        setError(`“${name}” was not added. ${why}`);
-        return;
-      }
-      change(() => name);
-      setError(why);
+      setError(free ? why : `“${name}” was not added. ${why}`);
     });
   }
   return (
@@ -59,7 +56,7 @@ export function AddBox() {
           setError("");
         }}
       />
-      <Button look="main" type="submit" className="min-h-12">
+      <Button look="main" type="submit" size="field">
         Add
       </Button>
     </form>

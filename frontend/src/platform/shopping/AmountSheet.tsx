@@ -70,7 +70,7 @@ export function AmountSheet({
     const amount = of(item).amount.trim();
     return !!amount && (!AMOUNT.test(amount) || !Number(amount.split("/")[0]));
   };
-  const buying = waiting.some(({ kind }) => kind === "receive");
+  const buying = waiting.find(({ kind }) => kind === "receive");
   function submit() {
     const ready = asked.filter((item) => of(item).amount.trim());
     setTried(true);
@@ -123,6 +123,11 @@ export function AmountSheet({
           />
         ))}
         {problem && <Problem>{problem}</Problem>}
+        {buying?.state === "unanswered" && (
+          <p role="status">
+            This is not saved yet. It is sent again by itself.
+          </p>
+        )}
         <Button
           look="main"
           type="submit"

@@ -67,9 +67,9 @@ export function Shopping() {
       <div ref={room} />
       <div className="mx-auto grid max-w-list gap-5 px-4 py-4 md:py-5">
         <OnTheirWay />
-        <NeedsCount />
-        {!opened?.open && <LostEdits kept={kept} me={me} />}
-        <Offers offers={offers} />
+        <NeedsCount title={title} />
+        {!opened?.open && <LostEdits kept={kept} me={me} title={title} />}
+        <Offers offers={offers} title={title} />
         {!items && !problem && <Loading words="Loading your shopping list…" />}
         {!items && problem && (
           <Failed
@@ -99,9 +99,9 @@ export function Shopping() {
             onOpen={(line) => setOpened({ line, open: true })}
           />
         ))}
-        <BoughtLately me={me} />
+        <BoughtLately me={me} title={title} />
       </div>
-      <PutInStock lines={lines} />
+      <PutInStock lines={lines} title={title} />
       <LineSheet
         line={line}
         open={!!opened?.open}
