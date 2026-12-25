@@ -148,8 +148,9 @@ test("a cooking plan saved without a reply reopens as saved", async ({
     section.getByText("Your choices were changed on another device"),
   ).toHaveCount(0);
 
-  expect(operations).toHaveLength(2);
-  expect(operations[1]).toBe(operations[0]);
+  // The page asks as soon as it opens, so leaving it at once can lose an answer and ask again.
+  expect(operations.length).toBeGreaterThan(1);
+  expect(new Set(operations).size).toBe(1);
 
   // What is worked out while a save is unconfirmed is no later edit to review.
   await page.unrouteAll();

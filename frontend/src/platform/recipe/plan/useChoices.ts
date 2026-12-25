@@ -1,4 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import type { Recipe, Reply } from "../../api";
 import { sameValue } from "../../draftMerge";
 import { useKept } from "../../recipes/useKept";
@@ -121,6 +127,16 @@ export function useChoices(recipe: Recipe, onReload: () => void) {
   const known = state?.of === revision ? state : null;
   const saved = known?.plan ?? null;
   const { value: work, latest, record } = draft;
+  /** No answer came again, but what is saved now says that the save had arrived. */
+  const arrived =
+    !!latest &&
+    !!work &&
+    draft.unconfirmed &&
+    sameFoods(work, chosen(latest)) &&
+    sameValue(work.checked, latest.checked);
+  useLayoutEffect(() => {
+    if (arrived) latestDraft.current.start(latest!);
+  }, [arrived, latest]);
   /** Reads again after a refusal that says the page is out of date. */
   async function settle(e: unknown) {
     const why = whyRefused(e);

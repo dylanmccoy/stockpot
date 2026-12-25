@@ -235,6 +235,30 @@ test("a save without an answer is sent again as it was, also after a reload", as
   again.unmount();
 });
 
+test("a save whose second answer is lost too is known by what is saved", async () => {
+  const server = planServer({
+    routes: {
+      ["PUT " + PLAN]: (body) => {
+        server.now = planOfWork(body as never, { version: 1 }) as never;
+        return lost();
+      },
+    },
+  });
+  const { user, unmount } = await openSection();
+  await user.click(row(/^olive oil/));
+  await user.click(radio(/^butter/));
+  await user.click(save());
+  expect(await screen.findByText(/may not be saved/)).toBeVisible();
+  unmount();
+  await openSection();
+  await waitFor(() => expect(saves(server.calls)).toHaveLength(2));
+  expect(saves(server.calls)[1]).toEqual(saves(server.calls)[0]);
+  expect(await screen.findByRole("button", { name: "Save" })).toBeVisible();
+  expect(row(/^butter/)).toHaveTextContent("Missing");
+  expect(screen.queryByText(/changed on another device/)).toBeNull();
+  expect(screen.queryByText(/may not be saved/)).toBeNull();
+});
+
 test("offline, Save says so and sends nothing", async () => {
   const { calls } = planServer();
   const { user } = await openSection();
