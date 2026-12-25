@@ -73,7 +73,12 @@ const shot = async (page: Page, name: string) => {
   mkdirSync("shots/u14/after", { recursive: true });
   await page.screenshot({ path: `shots/u14/after/${name}.png` });
 };
-/** Loses the reply to each write there that `lost` names, else to the first. The server still does it. */
+/**
+ * Loses the reply to each write there that `lost` names, else to the first. The server still does it.
+ *
+ * Later replies get through, so leave the route in place. `unroute` can leave a read of the list
+ * without an end, and then the page never asks again.
+ */
 async function loseReplies(
   page: Page,
   path: RegExp,
@@ -489,7 +494,6 @@ test("lost replies and a reload", async ({ page }) => {
     await press();
     await expect.poll(() => keys.length).toBeGreaterThan(1);
     expect(new Set(keys).size).toBe(1);
-    await page.unrouteAll({ behavior: "wait" });
   };
   await again(/shopping-list\/tick$/, () => tick(page, "500 g rice").click());
   await expect(tick(page, "500 g rice")).toBeChecked();
@@ -522,7 +526,6 @@ test("lost replies and a reload", async ({ page }) => {
   await expect(said(page, "Bought 1 thing")).toBeVisible();
   expect(buying.length).toBeGreaterThan(before);
   expect(new Set(buying).size).toBe(1);
-  await page.unrouteAll({ behavior: "wait" });
   expect(await inStockNow(page, "food:rice")).toBe("90");
   expect((await listed(page)).bought_items).toHaveLength(1);
 
