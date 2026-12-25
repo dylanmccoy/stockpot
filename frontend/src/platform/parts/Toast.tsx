@@ -85,8 +85,9 @@ export function Toaster() {
       <BaseToast.Portal>
         <BaseToast.Viewport
           data-ui
-          // Above a dialog or sheet, which can say something too.
-          className="fixed inset-x-3 bottom-20 z-60 mx-auto flex max-w-dialog flex-col-reverse gap-2 md:bottom-6"
+          // Above a dialog or sheet, which can say something too, and above what stays at the bottom.
+          // A sheet on a phone is at the bottom too, so then it goes to the top and covers no box.
+          className="fixed inset-x-3 bottom-[calc(var(--below,0px)+1.5rem)] z-60 max-md:in-[body:has([data-sheet])]:top-3 max-md:in-[body:has([data-sheet])]:bottom-auto mx-auto flex max-w-dialog flex-col-reverse gap-2"
         >
           <Messages />
         </BaseToast.Viewport>

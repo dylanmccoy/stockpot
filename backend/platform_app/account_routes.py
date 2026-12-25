@@ -1,5 +1,6 @@
 """Sign-in, registration and the account of the person signed in."""
 import secrets
+from typing import TypedDict
 
 from fastapi import Depends, Header, HTTPException
 
@@ -7,6 +8,12 @@ from platform_app import accounts
 from platform_app.database import read_transaction
 
 BEARER = "Bearer "
+
+
+class Account(TypedDict):
+    """The account of the person signed in."""
+
+    username: str
 
 
 def install(app, engine, registration_code, clock):
@@ -40,7 +47,7 @@ def install(app, engine, registration_code, clock):
     def logout(actor=Depends(authenticate), token=Depends(bearer)):
         return accounts.sign_out(engine, actor, token)
 
-    @app.get("/api/account")
+    @app.get("/api/account", responses={200: {"model": Account}})
     def read_account(actor=Depends(authenticate)):
         return {"username": actor["username"]}
 

@@ -1476,42 +1476,6 @@ async function openDinner(routes: Record<string, unknown> = {}) {
       incompatible_components: [],
     })),
   });
-  const list = {
-    id: "list",
-    recipe_id: null,
-    revision_id: null,
-    plan_version: null,
-    version: 1,
-    created_at: "2026-12-23T10:00:00Z",
-    meal: {
-      id: "dinner",
-      version: 1,
-      name: "Steak dinner",
-      multiplier: "1",
-      dishes: [{ ...saved, position: 1 }],
-      recipes: [{ recipe_id: "steak", ...revision }],
-    },
-    lines: [
-      {
-        id: "butter",
-        food_id: "food:butter",
-        food: "Butter",
-        original: "10 g butter",
-        unit: "g",
-        shortfall: "30",
-        package_size: null,
-        packages: null,
-        purchase_amount: "30",
-        default_version: 0,
-        tracking: "quantity",
-        selected: false,
-        optional: false,
-        estimated: false,
-        uncertain: false,
-        contributions: [],
-      },
-    ],
-  };
   const calls = serve({
     "GET /recipes": { recipes: [] },
     "GET /meals": {
@@ -1519,8 +1483,6 @@ async function openDinner(routes: Record<string, unknown> = {}) {
         { id: "dinner", version: 1, name: "Steak dinner", dish_count: 1 },
       ],
     },
-    "GET /groceries?kind=meal": { grocery_lists: [] },
-    "POST /meals/groceries": list,
     "GET /meals/dinner": {
       ...review({}),
       id: "dinner",
@@ -1636,25 +1598,16 @@ test("kitchen view for a meal needs it open to read, names it and hides its cont
   expect(screen.getByRole("button", { name: "Save meal" })).toBeVisible();
 });
 
-test("leaving kitchen view keeps portion and grocery edits", async () => {
+test("leaving kitchen view keeps portion edits", async () => {
   const { user, click } = await openDinner();
-  await user.type(
-    screen.getByLabelText("Factor for dish 1: Steak"),
-    "{Backspace}6",
-  );
-  await click("Show totals");
-  const create = screen.getByRole("button", { name: "Create grocery list" });
-  await waitFor(() => expect(create).toBeEnabled());
-  await user.click(create);
-  const bought = await screen.findByLabelText(/^Purchase amount/);
-  await user.type(bought, "5");
+  const factor = screen.getByLabelText("Factor for dish 1: Steak");
+  await user.type(factor, "{Backspace}6");
   await read(click);
   await click("Kitchen view");
-  expect(bought).not.toBeVisible();
+  expect(factor).not.toBeVisible();
   await click("Exit kitchen view");
-  expect(screen.getByLabelText("Factor for dish 1: Steak")).toHaveValue("6");
-  expect(screen.getByLabelText(/^Purchase amount/)).toBe(bought);
-  expect(bought).toHaveValue("305");
+  expect(screen.getByLabelText("Factor for dish 1: Steak")).toBe(factor);
+  expect(factor).toHaveValue("6");
 });
 
 test.each([

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { expect, type Locator, type Page } from "@playwright/test";
 import { onEachDevice, register, test, place, signOut, tap } from "./fixtures";
+import { listed } from "./shopping";
 
 type Seeded = {
   id: string;
@@ -250,12 +251,7 @@ const byKeyboard = async ({ signedInPage: page }: { signedInPage: Page }) => {
   await press(page, page.getByRole("button", { name: "Save meal" }));
   await expect(page.getByText("Meal saved.")).toBeVisible();
   expect(await stockValues(page)).toEqual(['"value":"100"']);
-  const lists = await call<{ grocery_lists: unknown[] }>(
-    page,
-    "GET",
-    "/groceries",
-  );
-  expect(lists.grocery_lists).toEqual([]);
+  expect((await listed(page)).items).toEqual([]);
 };
 
 test("a dish's sauce is bought instead by keyboard", async ({

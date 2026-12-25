@@ -177,6 +177,8 @@ test("each technical address in chef mode", async ({ page }) => {
   const everyPage = [
     "/api/cook-sessions",
     "/api/preferences/interface",
+    // The number in the menu.
+    "/api/shopping-list",
     // What every page inside a recipe reads.
     "/api/recipes/" + soup.id,
   ];

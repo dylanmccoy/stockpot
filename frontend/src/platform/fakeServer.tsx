@@ -4,6 +4,7 @@ import { useState, type ReactElement } from "react";
 import { afterEach, beforeEach, vi } from "vitest";
 import { RequestError, type Job } from "./api";
 import { ModeContext, type Mode } from "./mode";
+import { ShoppingContext, type Shopping } from "./shopping/ShoppingList";
 import { SignOutContext } from "./usePanelRequest";
 
 type Body = Record<string, unknown>;
@@ -88,6 +89,11 @@ export function held() {
 export const ALWAYS: Record<string, unknown> = {
   "GET /cook-sessions": { cook_sessions: [] },
   "GET /preferences/interface": { version: 1, mode: "dev" },
+  "GET /shopping-list": {
+    items: [],
+    bought_items: [],
+    bought_items_truncated: false,
+  },
   // Recipes, where the app starts.
   "GET /recipes?include_archived=true": { recipes: [] },
   "GET /imports": { imports: [] },
@@ -189,21 +195,48 @@ export function scripted(fixed: Record<string, unknown> = {}) {
 export const sent = (calls: Call[], route: string) =>
   calls.filter((call) => call.method + " " + call.path === route);
 
-/** Renders a panel for a signed-in cook, in dev mode unless told otherwise. */
+/** An empty shopping list that asks the server nothing. */
+const quietList = (): Shopping => ({
+  items: [],
+  bought: [],
+  boughtTruncated: false,
+  problem: "",
+  waiting: [],
+  left: [],
+  forgetLeft: vi.fn(),
+  look: vi.fn(async () => undefined),
+  follow: vi.fn(() => () => undefined),
+  add: vi.fn(),
+  addRecipes: vi.fn(),
+  tick: vi.fn(),
+  putInStock: vi.fn(),
+  giveBack: vi.fn(),
+});
+
+/**
+ * Renders a panel for a signed-in cook, in dev mode unless told otherwise. `shopping` records what
+ * it asked of the household's list.
+ */
 export function renderPanel(
   panel: ReactElement,
   signOut = vi.fn(),
   mode: Mode = "dev",
 ) {
+  const shopping = quietList();
   const known = { dev: mode === "dev", waiting: false };
   const wrap = (child: ReactElement) => (
     <SignOutContext.Provider value={signOut}>
-      <ModeContext.Provider value={known}>{child}</ModeContext.Provider>
+      <ModeContext.Provider value={known}>
+        <ShoppingContext.Provider value={shopping}>
+          {child}
+        </ShoppingContext.Provider>
+      </ModeContext.Provider>
     </SignOutContext.Provider>
   );
   const view = render(wrap(panel));
   return {
     ...view,
+    shopping,
     signOut,
     rerender: (next: ReactElement) => view.rerender(wrap(next)),
   };

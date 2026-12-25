@@ -7,9 +7,9 @@ type Read = ReturnType<typeof usePanelRequest>["read"];
 type Shown<T> = { data: T | null; problem: string };
 export type SteadyLoad<T> = Shown<T> & {
   /** Asks once more, without a press. */
-  again: () => void;
+  again: () => Promise<void>;
   /** Asks once more for the cook, so the problem goes at once. */
-  retry: () => void;
+  retry: () => Promise<void>;
 };
 
 /**
@@ -28,7 +28,7 @@ export function useSteadyLoad<T>(
   const [shown, setShown] = useState<Shown<T>>({ data: initial, problem: "" });
   const latest = useRef(shown);
   const turn = useRef(0);
-  const { again: ask } = useLoad(
+  const { again } = useLoad(
     async (read) => {
       const mine = ++turn.current;
       const draw = (next: Shown<T>) => {
@@ -50,11 +50,10 @@ export function useSteadyLoad<T>(
     },
     { key },
   );
-  const again = useCallback(() => void ask(), [ask]);
   const retry = useCallback(() => {
     latest.current = { ...latest.current, problem: "" };
     setShown(latest.current);
-    again();
+    return again();
   }, [again]);
   return { ...shown, again, retry };
 }
