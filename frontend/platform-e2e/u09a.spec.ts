@@ -529,6 +529,45 @@ test("on a desktop the steps are read and reached in order too", async ({
   expect(cell.y + cell.height).toBeCloseTo(last.y + last.height, 0);
 });
 
+test("the cook's own page draws it like the recipe page", async ({ page }) => {
+  await register(page, { chef: true });
+  const { id } = await seed(page, curry());
+  const cook = await call<{ id: string }>(page, "POST", "/cook-sessions", {
+    ...{ recipe_id: id, scale: "1" },
+  });
+  await page.goto("/cooking/" + cook.id);
+  await button(page, "Engineering").click();
+  await expect(button(page, "Engineering")).toBeFocused();
+  for (const viewport of [SCREENS.phone, SCREENS.desktop]) {
+    await page.setViewportSize(viewport);
+    await expect(page.getByRole("table")).toHaveCount(
+      viewport === SCREENS.desktop ? 1 : 0,
+    );
+    // The old look of the checks around it would give lists bullets and headings a margin.
+    await expect
+      .poll(() =>
+        step(page, "Combine and simmer").evaluate((all) => [
+          ...new Set(
+            [...all.querySelectorAll("ul, h4")].map((each) => {
+              const { listStyleType, marginTop } = getComputedStyle(each);
+              return each.tagName === "UL" ? listStyleType : marginTop;
+            }),
+          ),
+        ]),
+      )
+      .toEqual(['""', "0px"]);
+    await expectNoSideways(page);
+    await expectReadable(page);
+    await page.screenshot({
+      path: `shots/u09a/after/cook-page-${viewport.width}.png`,
+      fullPage: true,
+    });
+  }
+  await expect(
+    page.getByRole("checkbox", { name: /1 lb chicken/ }),
+  ).toBeVisible();
+});
+
 test("servings against the real server", async ({ page }) => {
   await page.setViewportSize(SCREENS.phone);
   await register(page, { chef: true });

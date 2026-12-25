@@ -606,6 +606,10 @@ test("one dish shows at a time, and a trace stays inside it", async () => {
   await user.click(screen.getByRole("button", { name: "Engineering" }));
   expect(screen.getAllByText(/Small pan/).length).toBeGreaterThan(0);
   expect(box(melt)).toBeChecked();
+  // The diagram is made of parts, which lose their look inside an old panel. The checks are old.
+  for (const each of screen.getAllByRole("article"))
+    expect(each.closest("[data-old]")).toBeNull();
+  expect(box(melt).closest("[data-old]")).not.toBeNull();
   const diagram = document.querySelectorAll("[data-ingredient-control]");
   expect(diagram).toHaveLength(1);
   await user.click(diagram[0]);
