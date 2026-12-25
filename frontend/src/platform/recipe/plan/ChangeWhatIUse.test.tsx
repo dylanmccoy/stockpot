@@ -1,7 +1,7 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
 import { clearPrivateDrafts } from "../../draftStorage";
-import { lost, refuse, sent } from "../../fakeServer";
+import { held, lost, refuse, sent } from "../../fakeServer";
 import {
   answer,
   openSection,
@@ -485,6 +485,40 @@ test("choices that could not load can be tried again, and signing out clears the
   expect(kept()).toEqual([]);
   expect(server.calls.length).toBeGreaterThan(1);
 });
+
+test.each(["another recipe", "the next person"])(
+  "a late reply to Save changes nothing for %s",
+  async (next) => {
+    const slow = held();
+    const server = planServer({
+      routes: {
+        ["PUT " + PLAN]: slow.route,
+        "GET /recipes/soup/cooking-plan": () => planOfWork(),
+      },
+    });
+    sessionStorage.setItem("platform-token", "alice");
+    const { user, unmount } = await openSection();
+    await user.click(row(/^olive oil/));
+    await user.click(radio(/^butter/));
+    await user.click(save());
+    expect(saves(server.calls)).toHaveLength(1);
+    unmount();
+    if (next === "the next person") {
+      clearPrivateDrafts();
+      sessionStorage.setItem("platform-token", "bob");
+      await openSection();
+    } else await openSection({ recipe: { ...pasta, id: "soup" } });
+    await act(async () =>
+      slow.answer(chose({ choice_id: "butter", explicit: true })),
+    );
+    expect(row(/^olive oil 100 g/)).toHaveTextContent("On hand");
+    expect(screen.queryByText(SAVED)).toBeNull();
+    expect(
+      screen.getByText("Nothing is saved, so Cook follows the recipe."),
+    ).toBeVisible();
+    sessionStorage.removeItem("platform-token");
+  },
+);
 
 test("dev mode adds how it is worked out", async () => {
   planServer({

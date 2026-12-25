@@ -326,6 +326,118 @@ test("Cook starts with the plan on the page, and the cook keeps it", async () =>
   expect(page()).toHaveTextContent(words);
 });
 
+const saved = (version: number) => ({
+  ...{ version, revision_id: "rev1", scale: "1" },
+});
+const plans = (calls: Array<{ body: Record<string, unknown> }>) =>
+  calls.map(({ body }) => body.plan);
+
+test.each([
+  ["still loading", () => new Promise(() => {})],
+  ["not to be had", refuse(503, "Too busy.")],
+])("choices %s", async (_, route) => {
+  const { sent } = await kitchen({
+    routes: { "GET /recipes/r1/cooking-plan": route },
+  });
+  await pass(3);
+  await press("Cook");
+  // The server takes what this cook has saved.
+  expect(plans(sent())).toEqual([{ version: null }]);
+  expect(panel()).toHaveTextContent("Step 1 of 8");
+});
+
+test("choices that another device changed", async () => {
+  const { sent, world } = await kitchen({
+    plan: saved(1),
+    routes: {
+      "POST /cook-sessions": (body: { plan: { version: number } }) =>
+        body.plan.version === 2
+          ? starts({ world }, at(1))
+          : refuse(409, { code: "cooking_plan_changed", version: 2 }),
+    },
+  });
+  world.plan = saved(2);
+  await press("Cook");
+  expect(page()).toHaveTextContent(
+    "Nothing started. Your choices were changed on another device. This page shows them as they are now, so press Cook again.",
+  );
+  expect(panel()).toBeNull();
+  await press("Cook");
+  expect(plans(sent())).toEqual([
+    { version: 1, base_revision: "rev1" },
+    { version: 2, base_revision: "rev1" },
+  ]);
+  expect(panel()).toHaveTextContent("Step 1 of 8");
+});
+
+test("a recipe that was edited since the page showed it", async () => {
+  const onReload = vi.fn();
+  const { sent } = await kitchen(
+    {
+      plan: saved(1),
+      routes: {
+        "POST /cook-sessions": refuse(409, { code: "recipe_changed" }),
+      },
+    },
+    { onReload },
+  );
+  await press("Cook");
+  expect(page()).toHaveTextContent(
+    "Nothing started. Someone changed the recipe.",
+  );
+  expect(onReload).toHaveBeenCalledOnce();
+  expect(sent()).toHaveLength(1);
+});
+
+test("a Cook without an answer goes out as it was, beside newer choices too", async () => {
+  let arrived = false;
+  const { sent, world } = await kitchen({
+    plan: saved(1),
+    routes: {
+      "POST /cook-sessions": () =>
+        arrived ? starts({ world }, at(1)) : lost(),
+    },
+  });
+  await press("Cook");
+  expect(page()).toHaveTextContent("No answer came");
+  world.plan = saved(2);
+  cleanup();
+  await openPage();
+  arrived = true;
+  await press("Cook");
+  expect(sent()).toHaveLength(2);
+  expect(sent()[1].body).toEqual(sent()[0].body);
+  expect(panel()).toHaveTextContent("Step 1 of 8");
+});
+
+test("a Cook that never arrived starts with the choices on the page now", async () => {
+  let there = false;
+  const { sent, world } = await kitchen({
+    plan: saved(1),
+    routes: {
+      "POST /cook-sessions": (body: { plan: { version: number } }) => {
+        if (!there) return lost();
+        return body.plan.version === 2
+          ? starts({ world }, at(1))
+          : refuse(409, { code: "cooking_plan_changed", version: 2 });
+      },
+    },
+  });
+  await press("Cook");
+  world.plan = saved(2);
+  cleanup();
+  await openPage();
+  there = true;
+  await press("Cook");
+  expect(
+    plans(sent()).map((plan) => (plan as { version: number }).version),
+  ).toEqual([1, 1, 2]);
+  const keys = sent().map(({ body }) => body.operation_id);
+  expect(keys[1]).toBe(keys[0]);
+  expect(keys[2]).not.toBe(keys[0]);
+  expect(panel()).toHaveTextContent("Step 1 of 8");
+});
+
 test("the servings of the cook, and one press back to them", async () => {
   const { calls } = await kitchen({ cooks: [at(4, {}, "1")] });
   expect(page()).not.toHaveTextContent("You are cooking for");

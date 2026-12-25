@@ -391,3 +391,12 @@ def test_only_deliberate_choices_are_learned(kitchen, alice):
     revisions = rows(kitchen, "SELECT id FROM revisions")
     pressed(alice, recipe_id=made["id"], plan=with_plan(chosen_plan))
     assert learned() == ["cook.choice"] and rows(kitchen, "SELECT id FROM revisions") == revisions
+
+
+def test_the_section_has_the_amounts_of_the_stock_page(kitchen, alice):
+    made = pasta(alice, either("100"))
+    count(alice, OIL, "80")
+    [balance] = next(food for food in ok(alice.get("/api/stock"))["foods"] if food["id"] == OIL)["balances"]
+    [row] = save(alice, made, picked(made, 0, 1))["stock_check"]["rows"]
+    [on_hand] = row["stock_detail"]
+    assert (on_hand["value"], on_hand["unit"]) == (balance["value"], balance["unit"]) == ("80", "g")
