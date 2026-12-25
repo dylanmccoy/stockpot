@@ -52,8 +52,8 @@ class ShownRecipe(TypedDict):
     step_details: list[step_details.StepDetails]
 
 
-# What a save replies. An edit that changes nothing replies the same.
-class SavedRecipe(TypedDict):
+# What any write of a recipe replies.
+class RevisedRecipe(TypedDict):
     id: str
     revision_id: str
     number: int
@@ -62,6 +62,10 @@ class SavedRecipe(TypedDict):
     source_revision_id: NotRequired[str]
     source_import_id: NotRequired[str]
     source_image_id: NotRequired[str]
+
+
+# What a save replies. An edit that changes nothing replies the same.
+class SavedRecipe(RevisedRecipe):
     unmatched_food_count: int
 
 
@@ -158,7 +162,7 @@ def install(app, authenticate, engine):
     def unarchive_recipe(recipe_id: str, payload: lifecycle.Action, actor=Depends(authenticate)):
         return lifecycle.operation(engine, actor, recipe_id, "unarchive", payload)
 
-    @app.post("/api/recipes/{recipe_id}/restore")
+    @app.post("/api/recipes/{recipe_id}/restore", responses={200: {"model": RevisedRecipe}})
     def restore_revision(recipe_id: str, payload: lifecycle.Restore, actor=Depends(authenticate)):
         return lifecycle.operation(engine, actor, recipe_id, "restore", payload)
 

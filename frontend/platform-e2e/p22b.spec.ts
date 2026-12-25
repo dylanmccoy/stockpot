@@ -38,9 +38,13 @@ async function reopen(page: Page, line: string) {
 }
 
 const panelFor = (page: Page, line: string) =>
-  page.getByRole("region", { name: "Measurement of " + line });
+  page.getByRole("group", { name: "Measurement of " + line });
+/** “More” in the sheet, which holds the check of the wording. */
 const toggle = (page: Page, line: string) =>
-  page.getByRole("button", { name: "Review measurement: " + line });
+  page
+    .getByRole("dialog", { name: line })
+    .locator("summary")
+    .filter({ hasText: /More$/ });
 
 /** Opens the panel, asks for a review and waits for its answer. */
 async function review(page: Page, line: string) {
@@ -135,9 +139,7 @@ test("edit by hand", async ({ signedInPage: page }) => {
   await expect(
     panel.getByText("Kept on this computer as an unverified example."),
   ).toBeVisible();
-  await panel
-    .getByRole("button", { name: "Edit in the ingredient editor: " + line })
-    .click();
+  await page.getByRole("button", { name: "Review ingredient" }).click();
   await page
     .getByRole("textbox", { name: "Ingredient 1", exact: true })
     .fill("2 cups milk");
@@ -165,15 +167,10 @@ test("two devices", async ({ signedInPage: page }) => {
   await panel
     .getByRole("button", { name: "Approve selected parts of " + LEMON })
     .click();
-  await expect(panel.getByRole("alert")).toContainText("This recipe changed.");
   await expect(
-    panel.getByRole("checkbox", { name: "Food “flour”" }),
-  ).toBeChecked();
-  await panel
-    .getByRole("button", { name: "Load the latest recipe for " + LEMON })
-    .click();
+    panel.getByText("Someone else changed this recipe, so nothing was saved."),
+  ).toBeVisible();
   await expect(page.getByText("Revision 2")).toBeVisible();
-  await toggle(page, LEMON).click();
   await expect(
     panel.getByText("The recipe changed since this review."),
   ).toBeVisible();
