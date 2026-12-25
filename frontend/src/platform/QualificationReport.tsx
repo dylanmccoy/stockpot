@@ -1,107 +1,26 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import {
-  consistencyWords,
-  seconds,
-  workflowNames,
-  type Reason,
-  type Spread,
-} from "./QueuedRun";
+import type { Reply } from "./api";
+import { CaseRow, consistencyWords, seconds, workflowNames } from "./QueuedRun";
+import { Button } from "./parts/Button";
+import { Card, CardButton } from "./parts/Card";
+import { Select, TextArea } from "./parts/Field";
+import { More } from "./parts/More";
+import { Problem, Section } from "./parts/Section";
+import { Empty, Failed, Loading } from "./parts/States";
 import { errorText, isFinal, usePanelRequest } from "./usePanelRequest";
-import "./QualificationReport.css";
 
 type SideName = "baseline" | "candidate";
-type Verdict =
-  | "insufficient_evidence"
-  | "blocked"
-  | "needs_rationale"
-  | "eligible_for_review";
-type Link = { run_id: string; repetition: number; attempt_id: string };
-type Finding = { kind: string; reason: string };
-type Count = { hits: number; total: number };
+export type Report = Reply<"QualificationReport">;
+type Verdict = Report["verdict"];
+type Link = Reply<"AnswerLink">;
+type Finding = Reply<"RecordedFinding">;
+type Count = Reply<"PassedCount">;
 /** One reason. It is about a run, a case or neither, and links to the answers behind it. */
-type Item = Reason &
-  Partial<Link> & {
-    side?: SideName | null;
-    run_id?: string | null;
-    case_id?: string;
-    split?: string;
-    line?: string;
-    reason?: string;
-    reasons?: Reason[];
-    evidence?: Link[];
-  };
-type Scores = Record<"passed" | (typeof metrics)[number][0], Count>;
-type Scored = { case_count: number; baseline: Scores; candidate: Scores };
-type CaseSide = {
-  passed: Count;
-  consistency: keyof typeof consistencyWords;
-  evidence: Array<Link & { passed: boolean }>;
-};
-type RunSet = {
-  model: { alias: string; revision: string; sha256: string } | null;
-  runtime_builds: string[];
-  runs: Array<{
-    run_id: string;
-    state: string;
-    requested_model: string | null;
-    verified: boolean;
-    reasons: Reason[];
-  }>;
-  measurements: {
-    independent_pass_count: number;
-    independent_answer_count: number;
-    saved_answer_count: number;
-    call_count: number;
-    failures: { rejected: number; no_answer: number; not_sent: number };
-    active: Spread;
-    queue: Spread;
-    correction_effort: number | null;
-  };
-};
-export type Report = Record<SideName, RunSet> & {
-  verdict: Verdict;
-  rules: string;
-  dataset: {
-    manifest_id: string;
-    dataset_version: string;
-    manifest_sha256: string;
-  } | null;
-  workflow: string | null;
-  versions: Record<string, string> | null;
-  failed_prerequisites: Item[];
-  blockers: Item[];
-  drops: Item[];
-  findings: Finding[];
-  cautions: Reason[];
-  not_measured: Array<{ code: string; label: string }>;
-  not_sent: Array<{ case_id: string; split: string; reason: string }>;
-  cases: Array<
-    { id: string; split: string; changed: boolean } & Record<SideName, CaseSide>
-  >;
-  splits: Record<
-    string,
-    Scored & {
-      sources: Array<
-        Scored & { source_family: string; changed_cases: string[] }
-      >;
-    }
-  > | null;
-};
-type Saved = {
-  qualification_id: string;
-  verdict: Verdict;
-  created_at: string;
-  baseline_run_ids: string[];
-  candidate_run_ids: string[];
-};
-type Qualification = {
-  qualification_id: string;
-  created_at: string;
-  created_by: string;
-  rationale: string | null;
-  saved: { verdict: Verdict; rules: string };
-  report: Report;
-};
+type Item = Reply<"ReportReason">;
+type Scored = Reply<"SplitReport"> | Reply<"SourceScores">;
+type RunSet = Reply<"JudgedSet">;
+type Saved = Reply<"ListedQualification">;
+type Qualification = Reply<"OpenedQualification">;
 type RunChoice = { run_id: string; name: string; state: string };
 
 const sides = ["baseline", "candidate"] as const;
@@ -147,9 +66,12 @@ function OpenAnswer({
   onOpenRun: OpenRun;
 }) {
   return (
-    <button type="button" onClick={() => onOpenRun(link.run_id)}>
+    <Button
+      className="justify-self-start"
+      onClick={() => onOpenRun(link.run_id)}
+    >
       Open run {short(link.run_id)}, pass {link.repetition}, for {about}
-    </button>
+    </Button>
   );
 }
 
@@ -164,9 +86,9 @@ function Reasons({
 }) {
   if (!items.length) return null;
   return (
-    <section aria-label={title}>
-      <h5>{title}</h5>
-      <ul>
+    <section aria-label={title} className="grid gap-2">
+      <h4 className="text-lg font-bold">{title}</h4>
+      <ul className="grid gap-3">
         {items.map((item, index) => {
           const { run_id, repetition, attempt_id, case_id } = item;
           const own =
@@ -174,17 +96,24 @@ function Reasons({
               ? [{ run_id, repetition, attempt_id }]
               : [];
           return (
-            <li key={index}>
-              {case_id && (
-                <>
-                  <strong>{case_id}</strong> · {item.split} ·{" "}
-                </>
+            <li key={index} className="grid gap-2 border-t border-line pt-3">
+              <p>
+                {case_id && (
+                  <>
+                    <strong className="font-bold">{case_id}</strong> ·{" "}
+                    {item.split} ·{" "}
+                  </>
+                )}
+                {item.message}
+                {item.reason && ` ${item.reason}`}
+              </p>
+              {item.line && (
+                <blockquote className="border-l-4 border-edge pl-3">
+                  {item.line}
+                </blockquote>
               )}
-              {item.message}
-              {item.reason && ` ${item.reason}`}
-              {item.line && <blockquote>{item.line}</blockquote>}
               {!!item.reasons?.length && (
-                <ul>
+                <ul className="grid gap-1">
                   {item.reasons.map((reason) => (
                     <li key={reason.code}>{reason.message}</li>
                   ))}
@@ -200,9 +129,12 @@ function Reasons({
                   />
                 ))}
               {!case_id && run_id && (
-                <button type="button" onClick={() => onOpenRun(run_id)}>
+                <Button
+                  className="justify-self-start"
+                  onClick={() => onOpenRun(run_id)}
+                >
                   Open run {short(run_id)}
-                </button>
+                </Button>
               )}
             </li>
           );
@@ -224,9 +156,12 @@ function SetDetails({
   const { measurements, model } = set;
   const { failures } = measurements;
   return (
-    <section aria-label={sideNames[name] + " set"}>
-      <h5>{sideNames[name]}</h5>
-      <ul>
+    <section
+      aria-label={sideNames[name] + " set"}
+      className="grid content-start gap-2"
+    >
+      <h4 className="text-lg font-bold">{sideNames[name]}</h4>
+      <ul className="grid gap-1">
         <li>
           Model:{" "}
           {model
@@ -249,15 +184,15 @@ function SetDetails({
         </li>
       </ul>
       {set.runs.map((run) => (
-        <button
-          type="button"
+        <Button
           key={run.run_id}
+          className="justify-self-start"
           onClick={() => onOpenRun(run.run_id)}
         >
           Open {name} run {short(run.run_id)},{" "}
           {run.requested_model ?? "no exact model"},{" "}
           {run.verified ? "verified" : "not verified"}
-        </button>
+        </Button>
       ))}
     </section>
   );
@@ -265,7 +200,7 @@ function SetDetails({
 
 function ScoreChanges({ scored }: { scored: Scored }) {
   return (
-    <ul>
+    <ul className="grid gap-1">
       <li>
         Passed: {count(scored.baseline.passed)} →{" "}
         {count(scored.candidate.passed)}
@@ -309,16 +244,16 @@ function ReportView({
       {report.cautions.map((caution) => (
         <p key={caution.code}>Caution: {caution.message}</p>
       ))}
-      <h5>Not measured</h5>
-      <ul aria-label="Not measured">
+      <h4 className="text-lg font-bold">Not measured</h4>
+      <ul aria-label="Not measured" className="grid gap-1">
         {report.not_measured.map((item) => (
           <li key={item.code}>{item.label}: Not measured</li>
         ))}
       </ul>
       {report.findings.length > 0 && (
         <>
-          <h5>Recorded findings</h5>
-          <ul>
+          <h4 className="text-lg font-bold">Recorded findings</h4>
+          <ul className="grid gap-1">
             {report.findings.map((finding, index) => (
               <li key={index}>
                 {findingName(finding.kind)}: {finding.reason}
@@ -329,8 +264,8 @@ function ReportView({
       )}
       {report.not_sent.length > 0 && (
         <>
-          <h5>Cases that were not sent</h5>
-          <ul>
+          <h4 className="text-lg font-bold">Cases that were not sent</h4>
+          <ul className="grid gap-1">
             {report.not_sent.map((item) => (
               <li key={item.case_id}>
                 {item.case_id} · {item.split} · {item.reason}
@@ -339,41 +274,46 @@ function ReportView({
           </ul>
         </>
       )}
-      {sides.map((name) => (
-        <SetDetails
-          key={name}
-          name={name}
-          set={report[name]}
-          onOpenRun={onOpenRun}
-        />
-      ))}
+      <div className="grid gap-4 md:grid-cols-2">
+        {sides.map((name) => (
+          <SetDetails
+            key={name}
+            name={name}
+            set={report[name]}
+            onOpenRun={onOpenRun}
+          />
+        ))}
+      </div>
       {splits && (
         <>
-          <h5>By split and source</h5>
+          <h4 className="text-lg font-bold">By split and source</h4>
           <p>
             Baseline → candidate. Each count covers every answer in the set, so
             two passes count a line twice.
           </p>
           {Object.entries(splits).map(([split, scored]) => (
-            <section key={split} aria-label={"Split " + split}>
-              <h6>
+            <section
+              key={split}
+              aria-label={"Split " + split}
+              className="grid gap-2 border-t border-line pt-3"
+            >
+              <h5 className="text-base font-semibold">
                 {split} ({scored.case_count}{" "}
                 {scored.case_count === 1 ? "case" : "cases"})
-              </h6>
+              </h5>
               <ScoreChanges scored={scored} />
               {scored.sources.map((source) => (
-                <details key={source.source_family}>
-                  <summary>
-                    {source.source_family}, {source.changed_cases.length} of{" "}
-                    {source.case_count} changed or blocking
-                  </summary>
+                <More
+                  key={source.source_family}
+                  title={`${source.source_family}, ${source.changed_cases.length} of ${source.case_count} changed or blocking`}
+                >
                   <ScoreChanges scored={source} />
                   {source.changed_cases.length > 0 && (
                     <p>
                       Changed or blocking: {source.changed_cases.join(", ")}
                     </p>
                   )}
-                </details>
+                </More>
               ))}
             </section>
           ))}
@@ -381,33 +321,42 @@ function ReportView({
       )}
       {report.cases.length > 0 && (
         <>
-          <h5>Cases</h5>
-          <ul>
+          <h4 className="text-lg font-bold">Cases</h4>
+          <ul className="grid gap-3">
             {report.cases.map((item) => (
-              <li
+              <CaseRow
                 key={item.id}
-                aria-label={"Compared case " + item.id}
-                className={item.changed ? "evaluation-changed" : undefined}
+                name={"Compared case " + item.id}
+                changed={item.changed}
+                title={
+                  <>
+                    <strong className="font-bold">{item.id}</strong> ·{" "}
+                    {item.split} ·{" "}
+                    {report.blockers.some(
+                      (blocker) => blocker.case_id === item.id,
+                    )
+                      ? "Blocks the verdict"
+                      : item.changed
+                        ? "Differs between the sets"
+                        : "Same in both sets"}
+                  </>
+                }
               >
-                <strong>{item.id}</strong> · {item.split} ·{" "}
-                {report.blockers.some((blocker) => blocker.case_id === item.id)
-                  ? "Blocks the verdict"
-                  : item.changed
-                    ? "Differs between the sets"
-                    : "Same in both sets"}
                 {sides.map((name) => {
                   const answers = item[name];
                   const open = answers.consistency === "changed";
                   return (
-                    <details key={name} open={open}>
-                      <summary>
-                        {sideNames[name]} answers for {item.id}: passed{" "}
-                        {answers.passed.hits} of {answers.passed.total}.{" "}
-                        {consistencyWords[answers.consistency]}
-                      </summary>
-                      <ul>
+                    <More
+                      key={name}
+                      open={open}
+                      title={`${sideNames[name]} answers for ${item.id}: passed ${answers.passed.hits} of ${answers.passed.total}. ${consistencyWords[answers.consistency]}`}
+                    >
+                      <ul className="grid gap-2">
                         {answers.evidence.map((link) => (
-                          <li key={link.attempt_id}>
+                          <li
+                            key={link.attempt_id}
+                            className="flex flex-wrap items-center gap-2"
+                          >
                             {link.passed ? "Passed" : "Not passed"}{" "}
                             <OpenAnswer
                               link={link}
@@ -417,17 +366,16 @@ function ReportView({
                           </li>
                         ))}
                       </ul>
-                    </details>
+                    </More>
                   );
                 })}
-              </li>
+              </CaseRow>
             ))}
           </ul>
         </>
       )}
-      <details>
-        <summary>Dataset, workflow and versions</summary>
-        <ul>
+      <More title="Dataset, workflow and versions">
+        <ul className="grid gap-1">
           <li>
             Dataset:{" "}
             {dataset
@@ -452,36 +400,40 @@ function ReportView({
           )}
           <li>Rules: {report.rules}</li>
         </ul>
-      </details>
+      </More>
     </>
   );
 }
 
 function VerdictBox({ verdict }: { verdict: Verdict }) {
   return (
-    <div
-      className="qualification-verdict"
-      data-verdict={verdict}
+    <Card
+      // Only “Blocked” looks like a failure. The verdict is always written out.
+      tone={verdict === "blocked" ? "bad" : "notice"}
       role="status"
       aria-label="Verdict"
+      className="grid gap-2 p-4"
     >
-      <h4>{verdictWords[verdict]}</h4>
+      <h3 className="text-xl font-bold">{verdictWords[verdict]}</h3>
       {verdict === "eligible_for_review" && (
         <p>
           No worse than the baseline on these fixtures. A person still decides.
         </p>
       )}
       <p>Advice from synthetic fixtures. Nothing here changes a model.</p>
-    </div>
+    </Card>
   );
 }
 
 /** Chooses two sets of saved runs, shows the server's advice about them and keeps it. */
 export function QualificationReport({
+  title = "Compare two models",
   runs,
   onOpenRun,
 }: {
-  runs: RunChoice[];
+  title?: string;
+  /** Undefined until they are known. The saved qualifications do not wait for them. */
+  runs: RunChoice[] | undefined;
   onOpenRun: OpenRun;
 }) {
   const [chosen, setChosen] = useState<
@@ -519,10 +471,9 @@ export function QualificationReport({
   const load = useCallback(async () => {
     const ticket = ++latestList.current;
     try {
-      const reply = await read<{
-        qualifications: Saved[];
-        qualifications_truncated: boolean;
-      }>("/evaluation-qualifications");
+      const reply = await read<Reply<"QualificationList">>(
+        "/evaluation-qualifications",
+      );
       if (!reply || ticket !== latestList.current) return;
       setSaved(reply.qualifications);
       setTruncated(reply.qualifications_truncated);
@@ -544,9 +495,9 @@ export function QualificationReport({
   }, [opened]);
 
   // A chosen run stays listed when newer runs push it off the panel's list.
-  const listed = new Set(runs.map((run) => run.run_id));
+  const listed = new Set(runs?.map((run) => run.run_id));
   const choices = [
-    ...runs,
+    ...(runs ?? []),
     ...Object.values(chosen)
       .map(({ run }) => run)
       .filter((run) => !listed.has(run.run_id)),
@@ -626,7 +577,7 @@ export function QualificationReport({
     saving.run(async () => {
       const ticket = choice.current;
       const result = await saving
-        .write<{ qualification_id: string }>(
+        .write<Reply<"StoredQualification">>(
           "/evaluation-qualifications",
           "POST",
           { ...body, ...(needsReason && { rationale }) },
@@ -658,203 +609,232 @@ export function QualificationReport({
       opened.saved.rules !== opened.report.rules);
 
   return (
-    <section aria-label="Compare two models" className="qualification">
-      <h3>Compare two models</h3>
+    <Section title={title}>
       <p>
         Comparing: model. Each set needs two passes of an exact run, without
         saved answers.
       </p>
-      {error && <p role="alert">{error}</p>}
-      <fieldset disabled={saving.busy}>
-        <legend>Runs</legend>
-        {choices.length === 0 && <p>There is no live run to choose.</p>}
-        {choices.map((run) => (
-          <label key={run.run_id}>
-            {run.name} · {run.state}
-            <select
-              aria-label={"Use of run " + run.name}
-              value={chosen[run.run_id]?.side ?? ""}
-              onChange={(e) => {
-                const side = e.target.value as SideName | "";
-                setChosen(({ [run.run_id]: _, ...rest }) =>
-                  side ? { ...rest, [run.run_id]: { side, run } } : rest,
-                );
-                changed();
-              }}
-            >
-              <option value="">Not used</option>
-              {sides.map((side) => (
-                <option key={side} value={side}>
-                  {sideNames[side]}
-                </option>
-              ))}
-            </select>
-          </label>
-        ))}
-      </fieldset>
-      <fieldset disabled={saving.busy}>
-        <legend>What you saw in the candidate’s answers</legend>
-        <p>
-          Runs do not measure these. With any one recorded, the candidate is
-          never eligible.
-        </p>
-        {findings.map((finding, index) => {
-          const change = (values: Partial<Finding>) => {
-            setFindings((all) =>
-              all.map((item) =>
-                item.key === finding.key ? { ...item, ...values } : item,
-              ),
-            );
-            changed();
-          };
-          return (
-            <fieldset key={finding.key} className="qualification-finding">
-              <legend>Finding {index + 1}</legend>
-              <label>
-                Kind of finding {index + 1}
-                <select
-                  value={finding.kind}
-                  onChange={(e) => change({ kind: e.target.value })}
-                >
-                  {findingKinds.map(([kind, label]) => (
-                    <option key={kind} value={kind}>
-                      {label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label>
-                What was seen for finding {index + 1}
-                <textarea
-                  value={finding.reason}
-                  maxLength={2000}
-                  onChange={(e) => change({ reason: e.target.value })}
-                />
-              </label>
-              <button
-                type="button"
-                onClick={() => {
-                  setFindings((all) =>
-                    all.filter((item) => item.key !== finding.key),
+      {error && <Problem>{error}</Problem>}
+      {runs && (
+        <>
+          <fieldset disabled={saving.busy} className="grid w-full gap-3">
+            <legend className="mb-2 text-lg font-bold">Runs</legend>
+            {choices.length === 0 && <p>There is no live run to choose.</p>}
+            {choices.map((run) => (
+              <Select
+                key={run.run_id}
+                label={`${run.name} · ${run.state}`}
+                aria-label={"Use of run " + run.name}
+                value={chosen[run.run_id]?.side ?? ""}
+                onChange={(e) => {
+                  const side = e.target.value as SideName | "";
+                  setChosen(({ [run.run_id]: _, ...rest }) =>
+                    side ? { ...rest, [run.run_id]: { side, run } } : rest,
                   );
                   changed();
                 }}
               >
-                Remove finding {index + 1}
-              </button>
-            </fieldset>
-          );
-        })}
-        <button
-          type="button"
-          disabled={findings.length >= MOST_FINDINGS}
-          onClick={() => {
-            setFindings((all) => [
-              ...all,
-              { key: nextKey.current++, kind: findingKinds[0][0], reason: "" },
-            ]);
-            changed();
-          }}
-        >
-          Add a finding
-        </button>
-        {findings.length >= MOST_FINDINGS && (
-          <p>{MOST_FINDINGS} findings is the most one comparison takes.</p>
-        )}
-      </fieldset>
-      <button
-        type="button"
-        disabled={saving.busy || comparing || blocked.length > 0}
-        onClick={() => void compare()}
-      >
-        Compare the two sets
-      </button>
-      {blocked.map((reason) => (
-        <p role="status" key={reason}>
-          {reason}
-        </p>
-      ))}
+                <option value="">Not used</option>
+                {sides.map((side) => (
+                  <option key={side} value={side}>
+                    {sideNames[side]}
+                  </option>
+                ))}
+              </Select>
+            ))}
+          </fieldset>
+          <fieldset disabled={saving.busy} className="grid w-full gap-3">
+            <legend className="mb-2 text-lg font-bold">
+              What you saw in the candidate’s answers
+            </legend>
+            <p>
+              Runs do not measure these. With any one recorded, the candidate is
+              never eligible.
+            </p>
+            {findings.map((finding, index) => {
+              const change = (values: Partial<Finding>) => {
+                setFindings((all) =>
+                  all.map((item) =>
+                    item.key === finding.key ? { ...item, ...values } : item,
+                  ),
+                );
+                changed();
+              };
+              return (
+                <fieldset
+                  key={finding.key}
+                  className="grid gap-3 rounded-lg border border-line p-3"
+                >
+                  <legend className="px-2 font-semibold">
+                    Finding {index + 1}
+                  </legend>
+                  <Select
+                    label={`Kind of finding ${index + 1}`}
+                    value={finding.kind}
+                    onChange={(e) =>
+                      change({ kind: e.target.value as Finding["kind"] })
+                    }
+                  >
+                    {findingKinds.map(([kind, label]) => (
+                      <option key={kind} value={kind}>
+                        {label}
+                      </option>
+                    ))}
+                  </Select>
+                  <TextArea
+                    label={`What was seen for finding ${index + 1}`}
+                    value={finding.reason}
+                    maxLength={2000}
+                    onChange={(e) => change({ reason: e.target.value })}
+                  />
+                  <Button
+                    className="justify-self-start"
+                    disabled={saving.busy}
+                    onClick={() => {
+                      setFindings((all) =>
+                        all.filter((item) => item.key !== finding.key),
+                      );
+                      changed();
+                    }}
+                  >
+                    Remove finding {index + 1}
+                  </Button>
+                </fieldset>
+              );
+            })}
+            <Button
+              className="justify-self-start"
+              disabled={saving.busy || findings.length >= MOST_FINDINGS}
+              onClick={() => {
+                setFindings((all) => [
+                  ...all,
+                  {
+                    key: nextKey.current++,
+                    kind: findingKinds[0][0],
+                    reason: "",
+                  },
+                ]);
+                changed();
+              }}
+            >
+              Add a finding
+            </Button>
+            {findings.length >= MOST_FINDINGS && (
+              <p>{MOST_FINDINGS} findings is the most one comparison takes.</p>
+            )}
+          </fieldset>
+          <Button
+            look="main"
+            disabled={saving.busy || comparing || blocked.length > 0}
+            onClick={() => void compare()}
+          >
+            Compare the two sets
+          </Button>
+          {blocked.map((reason) => (
+            <p role="status" key={reason}>
+              {reason}
+            </p>
+          ))}
+        </>
+      )}
       {comparing && <p role="status">Comparing the two sets.</p>}
       {report && (
-        <section aria-label="Comparison of the two sets">
+        <section
+          aria-label="Comparison of the two sets"
+          className="grid w-full gap-4"
+        >
           <VerdictBox verdict={report.verdict} />
           <ReportView report={report} onOpenRun={onOpenRun} />
           {needsReason && (
-            <label>
-              Why the lower quality is acceptable
-              <textarea
-                value={rationale}
-                maxLength={2000}
-                disabled={saving.busy}
-                onChange={(e) =>
-                  setRationales((all) => ({ ...all, [about]: e.target.value }))
-                }
-              />
-            </label>
+            <TextArea
+              label="Why the lower quality is acceptable"
+              value={rationale}
+              maxLength={2000}
+              disabled={saving.busy}
+              onChange={(e) =>
+                setRationales((all) => ({ ...all, [about]: e.target.value }))
+              }
+            />
           )}
-          <button
-            type="button"
+          <Button
+            look="main"
+            className="justify-self-start"
             disabled={saving.busy || saveBlocked !== ""}
             onClick={() => void save()}
           >
             Save this qualification
-          </button>
+          </Button>
           {saveBlocked && <p role="status">{saveBlocked}</p>}
           {saving.busy && <p role="status">Saving the qualification.</p>}
         </section>
       )}
-      {saving.error && <p role="alert">{saving.error}</p>}
-      <h4>Saved qualifications</h4>
-      {listError && <p role="alert">{listError}</p>}
+      {saving.error && <Problem>{saving.error}</Problem>}
+      <h3 className="text-lg font-bold">Saved qualifications</h3>
       {!saved ? (
-        listError ? (
-          <button
-            type="button"
-            onClick={() => {
-              setListError("");
-              void load();
-            }}
-          >
-            Retry loading saved qualifications
-          </button>
-        ) : (
-          <p>Loading saved qualifications…</p>
-        )
+        <div className="w-full">
+          {listError ? (
+            <Failed title={listError}>
+              <Button
+                onClick={() => {
+                  setListError("");
+                  void load();
+                }}
+              >
+                Retry loading saved qualifications
+              </Button>
+            </Failed>
+          ) : (
+            <Loading words="Loading saved qualifications…" />
+          )}
+        </div>
       ) : (
         <>
-          {saved.length === 0 && <p>No qualifications saved.</p>}
+          {listError && <Problem>{listError}</Problem>}
+          {saved.length === 0 && (
+            <div className="w-full">
+              <Empty title="No qualifications saved." />
+            </div>
+          )}
           {truncated && (
             <p>Showing the latest {saved.length} qualifications.</p>
           )}
-          <ul>
+          <ul className="grid w-full gap-2 md:grid-cols-2">
             {saved.map((item) => (
-              <li key={item.qualification_id}>
-                <button
-                  type="button"
-                  aria-current={
-                    item.qualification_id === opened?.qualification_id ||
-                    undefined
-                  }
-                  onClick={() =>
-                    void open(
-                      item.qualification_id,
-                      "The qualification could not be opened.",
-                    )
-                  }
-                >
-                  Open qualification: {named(item)}
-                </button>{" "}
-                {new Date(item.created_at).toLocaleString()}
+              <li key={item.qualification_id} className="grid">
+                <Card opens className="p-3">
+                  <CardButton
+                    aria-current={
+                      item.qualification_id === opened?.qualification_id ||
+                      undefined
+                    }
+                    onClick={() =>
+                      void open(
+                        item.qualification_id,
+                        "The qualification could not be opened.",
+                      )
+                    }
+                  >
+                    Open qualification: {named(item)}
+                  </CardButton>
+                  <p>{new Date(item.created_at).toLocaleString()}</p>
+                </Card>
               </li>
             ))}
           </ul>
         </>
       )}
       {opened && (
-        <section aria-label="Saved qualification">
-          <h4 ref={openedLine} tabIndex={-1}>
+        <section
+          aria-label="Saved qualification"
+          className="grid w-full gap-4 border-t border-line pt-4"
+        >
+          <h3
+            ref={openedLine}
+            tabIndex={-1}
+            className="text-xl leading-snug font-bold"
+          >
             Saved qualification {short(opened.qualification_id)}
-          </h4>
+          </h3>
           <p>
             Saved by {opened.created_by} on{" "}
             {new Date(opened.created_at).toLocaleString()}
@@ -871,6 +851,6 @@ export function QualificationReport({
           <ReportView report={opened.report} onOpenRun={onOpenRun} />
         </section>
       )}
-    </section>
+    </Section>
   );
 }

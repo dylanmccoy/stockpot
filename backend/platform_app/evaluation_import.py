@@ -8,7 +8,7 @@ import hashlib
 import json
 from pathlib import Path
 import re
-from typing import Any
+from typing import Any, TypedDict
 
 from fastapi import Depends, Header, HTTPException, Request
 from starlette.concurrency import run_in_threadpool
@@ -377,6 +377,20 @@ async def _body(request: Request) -> bytes:
     return bytes(data)
 
 
+class ImportedDataset(TypedDict):
+    namespace_id: str
+    dataset_version: str
+    case_count: int
+    attachment_count: int
+    byte_size: int
+    created_at: str
+
+
+class ImportedDatasetList(TypedDict):
+    namespaces: list[ImportedDataset]
+    namespaces_truncated: bool
+
+
 def install(app, authenticate, engine):
     @app.post("/api/evaluation-bundles/import/preview")
     async def preview_bundle_import(request: Request, actor=Depends(authenticate)):
@@ -388,7 +402,7 @@ def install(app, authenticate, engine):
         operations.client_key(x_operation_key)
         return await run_in_threadpool(publish, engine, actor, x_operation_key, await _body(request))
 
-    @app.get("/api/evaluation-namespaces")
+    @app.get("/api/evaluation-namespaces", responses={200: {"model": ImportedDatasetList}})
     def evaluation_namespaces(actor=Depends(authenticate)):
         with read_transaction(engine) as connection:
             return namespaces.summaries(connection, actor)

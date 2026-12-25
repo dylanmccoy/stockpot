@@ -3795,6 +3795,22 @@ export interface components {
             /** Value */
             value?: string | null;
         };
+        /** AnswerLink */
+        AnswerLink: {
+            /** Attempt Id */
+            attempt_id: string;
+            /** Repetition */
+            repetition: number;
+            /** Run Id */
+            run_id: string;
+        };
+        /** AnswerSource */
+        AnswerSource: {
+            /** Attempt Id */
+            attempt_id: string;
+            /** Run Id */
+            run_id: string;
+        };
         /** Approve */
         Approve: {
             /** Base Revision */
@@ -3845,6 +3861,43 @@ export interface components {
             shares?: {
                 [key: string]: string;
             };
+        };
+        /** AttemptCounts */
+        AttemptCounts: {
+            /** Active */
+            active: number;
+            /** Cancelled */
+            cancelled: number;
+            /** Complete */
+            complete: number;
+            /** Failed */
+            failed: number;
+            /** Pending */
+            pending: number;
+            /** Total */
+            total: number;
+        };
+        /** AttemptJob */
+        AttemptJob: {
+            /** Calls */
+            calls: number;
+            /** Cancelling */
+            cancelling: boolean;
+            /** Done */
+            done: boolean;
+            /** Job Id */
+            job_id: string;
+            /** Problem */
+            problem: string | null;
+            /** Reason */
+            reason: string | null;
+            /** Remote Id */
+            remote_id: string | null;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "queued" | "sending" | "submitted" | "uncertain" | "needs_attention" | "complete" | "failed" | "cancelled" | "superseded";
         };
         /** Bought */
         Bought: {
@@ -3909,6 +3962,19 @@ export interface components {
             state: "review" | "approved";
             /** Unmatched Food Count */
             unmatched_food_count?: number;
+        };
+        /** CaseChange */
+        CaseChange: {
+            /** Changed */
+            changed: boolean;
+            current: components["schemas"]["ComparedCaseSide"] | null;
+            /** Id */
+            id: string;
+            prior: components["schemas"]["ComparedCaseSide"] | null;
+            /** Repetition */
+            repetition: number;
+            /** Split */
+            split: string;
         };
         /** CaseSelection */
         CaseSelection: {
@@ -3998,6 +4064,33 @@ export interface components {
             operation_id: string;
             /** Version */
             version: number;
+        };
+        /** CodedMessage */
+        CodedMessage: {
+            /** Code */
+            code: string;
+            /** Message */
+            message: string;
+        };
+        /** ComparedCaseSide */
+        ComparedCaseSide: {
+            checks: components["schemas"]["ScoreChecks"];
+            /** Elapsed Ms */
+            elapsed_ms: number | null;
+            /** Error */
+            error: string | null;
+            group_retention: components["schemas"]["PooledMetric"];
+            ingredient_precision: components["schemas"]["PooledMetric"];
+            ingredient_recall: components["schemas"]["PooledMetric"];
+            /** Passed */
+            passed: boolean | null;
+            step_precision: components["schemas"]["PooledMetric"];
+            step_recall: components["schemas"]["PooledMetric"];
+        };
+        /** ComparedProvenance */
+        ComparedProvenance: {
+            current: components["schemas"]["RunProvenance"];
+            prior: components["schemas"]["RunProvenance"];
         };
         /**
          * Comparison
@@ -4116,6 +4209,22 @@ export interface components {
             draft_id: string;
             /** Operation Id */
             operation_id: string;
+        };
+        /** CountedLines */
+        CountedLines: {
+            /** Count */
+            count: number;
+            /** Items */
+            items: string[];
+        };
+        /** CountedMistakes */
+        CountedMistakes: {
+            /** Count */
+            count: number;
+            /** Items */
+            items: {
+                [key: string]: unknown;
+            }[];
         };
         /**
          * CreateForMeal
@@ -4320,6 +4429,13 @@ export interface components {
             /** Reviewed Case Ids */
             reviewed_case_ids: string[];
         };
+        /** DraftReview */
+        DraftReview: {
+            /** Conflicts */
+            conflicts: number;
+            ingredients: components["schemas"]["LocatorSides"];
+            steps: components["schemas"]["LocatorSides"];
+        };
         /** Drawing */
         Drawing: {
             /**
@@ -4383,6 +4499,58 @@ export interface components {
              */
             use: "exclusive" | "shared";
         };
+        /** EvaluationRun */
+        EvaluationRun: {
+            /** Baseline */
+            baseline: string;
+            comparison?: components["schemas"]["RunComparison"];
+            error: components["schemas"]["CodedMessage"] | null;
+            /** Finished At */
+            finished_at: string | null;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "offline" | "queued";
+            manifest: components["schemas"]["FrozenManifest"];
+            /** Manifest Id */
+            manifest_id: string;
+            /** Model */
+            model: string | null;
+            queued?: components["schemas"]["QueuedRun"];
+            report: components["schemas"]["ReplayReport"] | null;
+            /** Run Id */
+            run_id: string;
+            /** Started At */
+            started_at: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "pending" | "running" | "complete" | "failed" | "cancelled";
+        };
+        /** EvaluationRunList */
+        EvaluationRunList: {
+            /** Baselines */
+            baselines: string[];
+            /** Configured */
+            configured: boolean;
+            /** Eligible Cases */
+            eligible_cases: {
+                [key: string]: number | null;
+            };
+            /** Manifest Ids */
+            manifest_ids: string[];
+            /** Model Policies */
+            model_policies: components["schemas"]["ModelPolicy"][];
+            /** Runs */
+            runs: components["schemas"]["ListedRun"][];
+            /** Runs Truncated */
+            runs_truncated: boolean;
+            worker: components["schemas"]["WorkerStatus"];
+            /** Workflows */
+            workflows: components["schemas"]["LiveWorkflow"][];
+        };
         /** Evidence */
         Evidence: {
             amount: components["schemas"]["Amount"];
@@ -4422,6 +4590,13 @@ export interface components {
         EvidenceList: {
             /** Evidence */
             evidence: components["schemas"]["SavedEvidence"][];
+        };
+        /** ExactVerdict */
+        ExactVerdict: {
+            /** Reasons */
+            reasons: components["schemas"]["CodedMessage"][];
+            /** Supported */
+            supported: boolean;
         };
         /** ExchangeActionRequest */
         ExchangeActionRequest: {
@@ -4474,6 +4649,15 @@ export interface components {
             /** Response */
             response: string;
         };
+        /** ExcludedCase */
+        ExcludedCase: {
+            /** Id */
+            id: string;
+            /** Reason */
+            reason: string;
+            /** Split */
+            split: string;
+        };
         /** Finding */
         Finding: {
             /**
@@ -4525,6 +4709,70 @@ export interface components {
             revision_id: string;
             /** Title */
             title?: string | null;
+        };
+        /** FrozenCase */
+        FrozenCase: {
+            /** Blocked */
+            blocked: string | null;
+            /** Candidates */
+            candidates: {
+                [key: string]: unknown;
+            }[];
+            /**
+             * Consistency
+             * @enum {string}
+             */
+            consistency: "same" | "changed" | "not_measured";
+            /** Id */
+            id: string;
+            /** Independent */
+            independent: number;
+            /** Input Sha256 */
+            input_sha256: string;
+            /** Messages */
+            messages: components["schemas"]["RequestMessage"][];
+            /** Split */
+            split: string;
+            /** Versions */
+            versions: {
+                [key: string]: string;
+            };
+        };
+        /** FrozenInput */
+        FrozenInput: {
+            /** Id */
+            id: string;
+            /** Input Sha256 */
+            input_sha256: string;
+            /** Media Type */
+            media_type: string;
+            /** Source Family */
+            source_family: string;
+            /** Split */
+            split: string;
+        };
+        /** FrozenManifest */
+        FrozenManifest: {
+            /** Dataset Version */
+            dataset_version: string;
+            /** Exclusions */
+            exclusions: components["schemas"]["ExcludedCase"][];
+            /** Frozen At */
+            frozen_at: string | null;
+            /** Inputs */
+            inputs: components["schemas"]["FrozenInput"][];
+            /** Manifest Id */
+            manifest_id: string;
+            /** Manifest Sha256 */
+            manifest_sha256: string;
+            /** Schema Version */
+            schema_version: number;
+            /** Synthetic */
+            synthetic: boolean;
+            /** Versions */
+            versions: {
+                [key: string]: string;
+            };
         };
         /** Generate */
         Generate: {
@@ -4636,6 +4884,28 @@ export interface components {
             origin: string | null;
             /** Source Id */
             source_id: string;
+        };
+        /** ImportedDataset */
+        ImportedDataset: {
+            /** Attachment Count */
+            attachment_count: number;
+            /** Byte Size */
+            byte_size: number;
+            /** Case Count */
+            case_count: number;
+            /** Created At */
+            created_at: string;
+            /** Dataset Version */
+            dataset_version: string;
+            /** Namespace Id */
+            namespace_id: string;
+        };
+        /** ImportedDatasetList */
+        ImportedDatasetList: {
+            /** Namespaces */
+            namespaces: components["schemas"]["ImportedDataset"][];
+            /** Namespaces Truncated */
+            namespaces_truncated: boolean;
         };
         /** IngredientPreview */
         IngredientPreview: {
@@ -4781,6 +5051,82 @@ export interface components {
             /** Operation Id */
             operation_id: string;
         };
+        /** JudgedAnswer */
+        JudgedAnswer: {
+            /** Attempt Id */
+            attempt_id: string;
+            /** Passed */
+            passed: boolean;
+            /** Repetition */
+            repetition: number;
+            /** Run Id */
+            run_id: string;
+        };
+        /** JudgedCase */
+        JudgedCase: {
+            baseline: components["schemas"]["JudgedCaseSide"];
+            candidate: components["schemas"]["JudgedCaseSide"];
+            /** Changed */
+            changed: boolean;
+            /** Id */
+            id: string;
+            /** Source Family */
+            source_family: string;
+            /** Split */
+            split: string;
+        };
+        /** JudgedCaseSide */
+        JudgedCaseSide: {
+            /**
+             * Consistency
+             * @enum {string}
+             */
+            consistency: "same" | "changed" | "not_measured";
+            /** Evidence */
+            evidence: components["schemas"]["JudgedAnswer"][];
+            passed: components["schemas"]["PassedCount"];
+        };
+        /** JudgedDataset */
+        JudgedDataset: {
+            /** Dataset Version */
+            dataset_version: string;
+            /** Manifest Id */
+            manifest_id: string;
+            /** Manifest Sha256 */
+            manifest_sha256: string;
+        };
+        /** JudgedRun */
+        JudgedRun: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "offline" | "queued";
+            /** Reasons */
+            reasons: components["schemas"]["CodedMessage"][];
+            /** Requested Model */
+            requested_model: string | null;
+            /** Run Id */
+            run_id: string;
+            /** Started At */
+            started_at: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "pending" | "running" | "complete" | "failed" | "cancelled";
+            /** Verified */
+            verified: boolean;
+        };
+        /** JudgedSet */
+        JudgedSet: {
+            measurements: components["schemas"]["SetMeasurements"];
+            model: components["schemas"]["VerifiedModel"] | null;
+            /** Runs */
+            runs: components["schemas"]["JudgedRun"][];
+            /** Runtime Builds */
+            runtime_builds: string[];
+        };
         /** KitchenViewWrite */
         KitchenViewWrite: {
             /**
@@ -4925,6 +5271,24 @@ export interface components {
             /** Title */
             title: string;
         };
+        /** ListedQualification */
+        ListedQualification: {
+            /** Baseline Run Ids */
+            baseline_run_ids: string[];
+            /** Candidate Run Ids */
+            candidate_run_ids: string[];
+            /** Created At */
+            created_at: string;
+            /** Qualification Id */
+            qualification_id: string;
+            /** Variable */
+            variable: string;
+            /**
+             * Verdict
+             * @enum {string}
+             */
+            verdict: "insufficient_evidence" | "blocked" | "needs_rationale" | "eligible_for_review";
+        };
         /** ListedRecipe */
         ListedRecipe: {
             /** Archived */
@@ -4948,6 +5312,31 @@ export interface components {
             source_revision_id: string | null;
             /** Title */
             title: string;
+        };
+        /** ListedRun */
+        ListedRun: {
+            /** Baseline */
+            baseline: string;
+            /** Finished At */
+            finished_at: string | null;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "offline" | "queued";
+            /** Manifest Id */
+            manifest_id: string;
+            /** Model */
+            model: string | null;
+            /** Run Id */
+            run_id: string;
+            /** Started At */
+            started_at: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "pending" | "running" | "complete" | "failed" | "cancelled";
         };
         /**
          * LiveRequest
@@ -4975,6 +5364,40 @@ export interface components {
             uncached?: boolean;
             /** Workflow */
             workflow: string;
+        };
+        /** LiveSettings */
+        LiveSettings: {
+            /**
+             * Model Policy
+             * @enum {string}
+             */
+            model_policy: "default" | "auto" | "exact";
+            /** Repetitions */
+            repetitions: number;
+            /** Uncached */
+            uncached: boolean;
+            /** Workflow */
+            workflow: string;
+        };
+        /** LiveWorkflow */
+        LiveWorkflow: {
+            /** Available */
+            available: boolean;
+            /** Id */
+            id: string;
+            /** Label */
+            label: string;
+            /** Reason */
+            reason: string | null;
+        };
+        /** LocatorSides */
+        LocatorSides: {
+            /** Agreed */
+            agreed: number[];
+            /** Baseline Only */
+            baseline_only: number[];
+            /** Model Only */
+            model_only: number[];
         };
         /** Measure */
         Measure: {
@@ -5004,6 +5427,33 @@ export interface components {
             lines: components["schemas"]["LinePlace"][];
             /** Name */
             name: string;
+        };
+        /** ModelIdentity */
+        ModelIdentity: {
+            exact: components["schemas"]["ExactVerdict"];
+            /** Executed Model */
+            executed_model: string | null;
+            /** Fingerprints */
+            fingerprints: string[];
+            /** Model Revision */
+            model_revision: string | null;
+            /** Reported Models */
+            reported_models: string[];
+            requested: components["schemas"]["RequestedModel"];
+            /** Sha256 */
+            sha256: string | null;
+        };
+        /** ModelPolicy */
+        ModelPolicy: {
+            /** Available */
+            available: boolean;
+            /**
+             * Id
+             * @enum {string}
+             */
+            id: "default" | "auto" | "exact";
+            /** Reasons */
+            reasons: components["schemas"]["CodedMessage"][];
         };
         /** Move */
         Move: {
@@ -5082,6 +5532,19 @@ export interface components {
             /** Unit Kind */
             unit_kind?: ("item" | "package") | null;
         };
+        /** OpenedQualification */
+        OpenedQualification: {
+            /** Created At */
+            created_at: string;
+            /** Created By */
+            created_by: string;
+            /** Qualification Id */
+            qualification_id: string;
+            /** Rationale */
+            rationale: string | null;
+            report: components["schemas"]["QualificationReport"];
+            saved: components["schemas"]["SavedVerdict"];
+        };
         /** Operation */
         Operation: {
             /** Operation Id */
@@ -5136,6 +5599,13 @@ export interface components {
             line_id: string;
             /** Text */
             text: string;
+        };
+        /** PassedCount */
+        PassedCount: {
+            /** Hits */
+            hits: number;
+            /** Total */
+            total: number;
         };
         /** PasswordChange */
         PasswordChange: {
@@ -5215,6 +5685,23 @@ export interface components {
             };
             /** Version */
             version: number;
+        };
+        /** PooledMetric */
+        PooledMetric: {
+            /** Hits */
+            hits: number;
+            /** Total */
+            total: number;
+            /** Value */
+            value: number | null;
+        };
+        /** PooledMetrics */
+        PooledMetrics: {
+            group_retention: components["schemas"]["PooledMetric"];
+            ingredient_precision: components["schemas"]["PooledMetric"];
+            ingredient_recall: components["schemas"]["PooledMetric"];
+            step_precision: components["schemas"]["PooledMetric"];
+            step_recall: components["schemas"]["PooledMetric"];
         };
         /** Position */
         Position: {
@@ -5308,6 +5795,72 @@ export interface components {
         PurgePreview: {
             /** Base Revision */
             base_revision: string;
+        };
+        /** QualificationList */
+        QualificationList: {
+            /** Qualifications */
+            qualifications: components["schemas"]["ListedQualification"][];
+            /** Qualifications Truncated */
+            qualifications_truncated: boolean;
+        };
+        /** QualificationReport */
+        QualificationReport: {
+            baseline: components["schemas"]["JudgedSet"];
+            /** Blockers */
+            blockers: components["schemas"]["ReportReason"][];
+            candidate: components["schemas"]["JudgedSet"];
+            /** Cases */
+            cases: components["schemas"]["JudgedCase"][];
+            /** Cautions */
+            cautions: components["schemas"]["CodedMessage"][];
+            dataset: components["schemas"]["JudgedDataset"] | null;
+            /** Drops */
+            drops: components["schemas"]["ReportReason"][];
+            /** Failed Prerequisites */
+            failed_prerequisites: components["schemas"]["ReportReason"][];
+            /** Findings */
+            findings: components["schemas"]["RecordedFinding"][];
+            /** Not Measured */
+            not_measured: components["schemas"]["UnmeasuredTopic"][];
+            /** Not Sent */
+            not_sent: components["schemas"]["UnsentCase"][];
+            /** Rules */
+            rules: string;
+            /** Splits */
+            splits: {
+                [key: string]: components["schemas"]["SplitReport"];
+            } | null;
+            /** Variable */
+            variable: string;
+            /**
+             * Verdict
+             * @enum {string}
+             */
+            verdict: "insufficient_evidence" | "blocked" | "needs_rationale" | "eligible_for_review";
+            /** Versions */
+            versions: {
+                [key: string]: string;
+            } | null;
+            /** Workflow */
+            workflow: string | null;
+        };
+        /** QueuedRun */
+        QueuedRun: {
+            /** Attempts */
+            attempts: components["schemas"]["RunAttempt"][];
+            attention: components["schemas"]["UncertainAttempt"] | null;
+            /** Cases */
+            cases: components["schemas"]["FrozenCase"][];
+            identity: components["schemas"]["ModelIdentity"];
+            measurements: components["schemas"]["RunMeasurements"];
+            progress: components["schemas"]["AttemptCounts"];
+            settings: components["schemas"]["LiveSettings"];
+            /** Splits */
+            splits: {
+                [key: string]: {
+                    [key: string]: unknown;
+                };
+            }[];
         };
         /** Rank */
         Rank: {
@@ -5413,6 +5966,29 @@ export interface components {
             /** Version */
             version: number;
         };
+        /** RecipeScore */
+        RecipeScore: {
+            denominators: components["schemas"]["ScoreDenominators"];
+            duplicate_ingredient_errors: components["schemas"]["CountedMistakes"];
+            extra_ingredients: components["schemas"]["CountedLines"];
+            extra_steps: components["schemas"]["CountedLines"];
+            /** Group Retention */
+            group_retention: number | null;
+            /** Ingredient Precision */
+            ingredient_precision: number | null;
+            /** Ingredient Recall */
+            ingredient_recall: number | null;
+            missing_ingredients: components["schemas"]["CountedLines"];
+            missing_steps: components["schemas"]["CountedLines"];
+            /** Passed */
+            passed: boolean;
+            step_order_violations: components["schemas"]["CountedMistakes"];
+            /** Step Precision */
+            step_precision: number | null;
+            /** Step Recall */
+            step_recall: number | null;
+            wrong_numbers: components["schemas"]["CountedMistakes"];
+        };
         /** RecipeViewWrite */
         RecipeViewWrite: {
             /** Format */
@@ -5432,6 +6008,16 @@ export interface components {
             operation_id: string;
             /** Version */
             version: number;
+        };
+        /** RecordedFinding */
+        RecordedFinding: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "unsafe_merge" | "privacy_failure" | "overwritten_correction";
+            /** Reason */
+            reason: string;
         };
         /** Registration */
         Registration: {
@@ -5493,6 +6079,156 @@ export interface components {
             operation_id: string;
             /** Version */
             version: number;
+        };
+        /** ReplayChange */
+        ReplayChange: {
+            /** After Baseline */
+            after_baseline: string;
+            /** Before Baseline */
+            before_baseline: string;
+            /** Changed Cases */
+            changed_cases: string[];
+            /** Dataset Version */
+            dataset_version: string;
+            /** Details */
+            details: {
+                [key: string]: unknown;
+            }[];
+            /** Deterministic */
+            deterministic: boolean;
+        };
+        /** ReplayReport */
+        ReplayReport: {
+            /** Baseline */
+            baseline: string;
+            /** Baseline Version */
+            baseline_version: string;
+            /** Cases */
+            cases: components["schemas"]["ReplayedCase"][];
+            /** Code Version */
+            code_version: string;
+            /** Dataset Version */
+            dataset_version: string;
+            /** Excluded */
+            excluded: components["schemas"]["ExcludedCase"][];
+            /** Included Splits */
+            included_splits: string[];
+            /** Manifest Sha256 */
+            manifest_sha256: string;
+            /**
+             * Offline
+             * @constant
+             */
+            offline: true;
+            /** Python Version */
+            python_version: string;
+            /** Recipe Scrapers Version */
+            recipe_scrapers_version: string;
+            /** Run Id */
+            run_id: string;
+            /**
+             * Schema Version
+             * @constant
+             */
+            schema_version: 1;
+            /** Sealed Mode */
+            sealed_mode: boolean;
+            /** Splits */
+            splits: {
+                [key: string]: {
+                    [key: string]: unknown;
+                };
+            };
+        };
+        /** ReplayedCase */
+        ReplayedCase: {
+            checks: components["schemas"]["ScoreChecks"];
+            /** Elapsed Ms */
+            elapsed_ms: number;
+            /** Error */
+            error: string | null;
+            /** Id */
+            id: string;
+            /** Input Sha256 */
+            input_sha256: string;
+            score: components["schemas"]["RecipeScore"];
+            /** Source Family */
+            source_family: string;
+            /** Split */
+            split: string;
+        };
+        /**
+         * ReportReason
+         * @description One reason of any kind. It is about a run, a case or neither, and says no more than its rule knows.
+         */
+        ReportReason: {
+            /** Attempt Id */
+            attempt_id?: string;
+            /** Baseline */
+            baseline?: components["schemas"]["PassedCount"] | number;
+            /** Candidate */
+            candidate?: components["schemas"]["PassedCount"] | number;
+            /** Case Id */
+            case_id?: string;
+            /** Code */
+            code: string;
+            /** Evidence */
+            evidence?: components["schemas"]["AnswerLink"][];
+            /** Expected Numbers */
+            expected_numbers?: string[];
+            /** Field */
+            field?: string;
+            /** In Baseline */
+            in_baseline?: boolean;
+            /** Independent Pass Count */
+            independent_pass_count?: number;
+            /** Kind */
+            kind?: string;
+            /** Line */
+            line?: string;
+            /** Lines */
+            lines?: string[];
+            /** Message */
+            message: string;
+            /** Numbers */
+            numbers?: string[];
+            /** Reason */
+            reason?: string;
+            /** Reasons */
+            reasons?: components["schemas"]["CodedMessage"][];
+            /** Repetition */
+            repetition?: number;
+            /** Run Id */
+            run_id?: string | null;
+            /** Saved Answer Count */
+            saved_answer_count?: number;
+            /** Side */
+            side?: ("baseline" | "candidate") | null;
+            /** Source Family */
+            source_family?: string;
+            /** Split */
+            split?: string;
+            /** Versions */
+            versions?: string[];
+        };
+        /** RequestMessage */
+        RequestMessage: {
+            /** Content */
+            content: string;
+            /** Role */
+            role: string;
+        };
+        /** RequestedModel */
+        RequestedModel: {
+            /** Model */
+            model?: string;
+            /**
+             * Model Policy
+             * @enum {string}
+             */
+            model_policy: "default" | "auto" | "exact";
+            /** Priority */
+            priority: number;
         };
         /** Requirement */
         Requirement: {
@@ -5577,6 +6313,89 @@ export interface components {
             /** Operation Id */
             operation_id: string;
             rule: components["schemas"]["Rule"];
+        };
+        /** RunAttempt */
+        RunAttempt: {
+            /** Active Seconds */
+            active_seconds: number | null;
+            cached_from: components["schemas"]["AnswerSource"] | null;
+            /** Case Id */
+            case_id: string;
+            error: components["schemas"]["CodedMessage"] | null;
+            /** Id */
+            id: string;
+            /** Identity */
+            identity: {
+                [key: string]: unknown;
+            } | null;
+            job: components["schemas"]["AttemptJob"] | null;
+            /** Outcome */
+            outcome: ("answered" | "abstained" | "rejected") | null;
+            /** Output */
+            output: {
+                [key: string]: unknown;
+            } | null;
+            /** Queue Seconds */
+            queue_seconds: number | null;
+            /** Raw */
+            raw: string | null;
+            /** Repetition */
+            repetition: number;
+            review: components["schemas"]["DraftReview"] | null;
+            score: components["schemas"]["RecipeScore"] | null;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "pending" | "active" | "complete" | "failed" | "cancelled";
+        };
+        /** RunComparison */
+        RunComparison: {
+            /** Cases */
+            cases: components["schemas"]["CaseChange"][];
+            /** Passes Compared */
+            passes_compared?: number;
+            /** Prior Run Id */
+            prior_run_id: string;
+            provenance?: components["schemas"]["ComparedProvenance"];
+            /** Reason */
+            reason: string | null;
+            result: components["schemas"]["ReplayChange"] | null;
+            /** Splits */
+            splits: {
+                [key: string]: components["schemas"]["SplitChange"];
+            };
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "compared" | "manifest_mismatch" | "unavailable";
+        };
+        /** RunMeasurements */
+        RunMeasurements: {
+            active: components["schemas"]["TimeSpread"];
+            /** Calls */
+            calls: number;
+            /** Failures */
+            failures: number;
+            /** Independent */
+            independent: number;
+            queue: components["schemas"]["TimeSpread"];
+        };
+        /** RunProvenance */
+        RunProvenance: {
+            identity: components["schemas"]["ModelIdentity"] | null;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "offline" | "queued";
+            /** Versions */
+            versions: {
+                [key: string]: string;
+            };
+            /** Workflow */
+            workflow: string;
         };
         /**
          * RunRequest
@@ -5715,6 +6534,16 @@ export interface components {
             /** Version */
             version: string;
         };
+        /** SavedVerdict */
+        SavedVerdict: {
+            /** Rules */
+            rules: string;
+            /**
+             * Verdict
+             * @enum {string}
+             */
+            verdict: "insufficient_evidence" | "blocked" | "needs_rationale" | "eligible_for_review";
+        };
         /**
          * Schedule
          * @description When to cook. It replaces any earlier schedule, so every field is required.
@@ -5752,12 +6581,71 @@ export interface components {
             /** Step Id */
             step_id: string;
         };
+        /** ScoreCheck */
+        ScoreCheck: {
+            /** Reason */
+            reason: string;
+            /** Status */
+            status: string;
+        };
+        /** ScoreChecks */
+        ScoreChecks: {
+            dom_location: components["schemas"]["ScoreCheck"];
+            units: components["schemas"]["ScoreCheck"];
+        };
+        /** ScoreDenominators */
+        ScoreDenominators: {
+            /** Actual Ingredients */
+            actual_ingredients: number;
+            /** Actual Steps */
+            actual_steps: number;
+            /** Expected Groups */
+            expected_groups: number;
+            /** Expected Ingredients */
+            expected_ingredients: number;
+            /** Expected Steps */
+            expected_steps: number;
+        };
         /** SelectionEvidence */
         SelectionEvidence: {
             /** Alternatives */
             alternatives?: string[] | null;
             /** Suggestion */
             suggestion?: string | null;
+        };
+        /** SetFailures */
+        SetFailures: {
+            /** No Answer */
+            no_answer: number;
+            /** Not Sent */
+            not_sent: number;
+            /** Rejected */
+            rejected: number;
+        };
+        /** SetMeasurements */
+        SetMeasurements: {
+            active: components["schemas"]["TimeSpread"];
+            /** Call Count */
+            call_count: number;
+            /** Correction Effort */
+            correction_effort: null;
+            failures: components["schemas"]["SetFailures"];
+            /** Independent Answer Count */
+            independent_answer_count: number;
+            /** Independent Pass Count */
+            independent_pass_count: number;
+            queue: components["schemas"]["TimeSpread"];
+            /** Saved Answer Count */
+            saved_answer_count: number;
+        };
+        /** SetScores */
+        SetScores: {
+            group_retention: components["schemas"]["PooledMetric"];
+            ingredient_precision: components["schemas"]["PooledMetric"];
+            ingredient_recall: components["schemas"]["PooledMetric"];
+            passed: components["schemas"]["PassedCount"];
+            step_precision: components["schemas"]["PooledMetric"];
+            step_recall: components["schemas"]["PooledMetric"];
         };
         /** SettingChange */
         SettingChange: {
@@ -5774,6 +6662,31 @@ export interface components {
             scope: "food" | "category";
             /** Target */
             target: string;
+        };
+        /** SourceScores */
+        SourceScores: {
+            baseline: components["schemas"]["SetScores"];
+            candidate: components["schemas"]["SetScores"];
+            /** Case Count */
+            case_count: number;
+            /** Changed Cases */
+            changed_cases: string[];
+            /** Source Family */
+            source_family: string;
+        };
+        /** SplitChange */
+        SplitChange: {
+            current: components["schemas"]["PooledMetrics"];
+            prior: components["schemas"]["PooledMetrics"];
+        };
+        /** SplitReport */
+        SplitReport: {
+            baseline: components["schemas"]["SetScores"];
+            candidate: components["schemas"]["SetScores"];
+            /** Case Count */
+            case_count: number;
+            /** Sources */
+            sources: components["schemas"]["SourceScores"][];
         };
         /**
          * Start
@@ -5813,6 +6726,11 @@ export interface components {
             /** Version */
             version: number;
         };
+        /** StartedRun */
+        StartedRun: {
+            /** Run Id */
+            run_id: string;
+        };
         /**
          * StillCooking
          * @description It names no version, so two people who answer at once are both right.
@@ -5820,6 +6738,16 @@ export interface components {
         StillCooking: {
             /** Operation Id */
             operation_id: string;
+        };
+        /** StoredQualification */
+        StoredQualification: {
+            /** Qualification Id */
+            qualification_id: string;
+            /**
+             * Verdict
+             * @enum {string}
+             */
+            verdict: "insufficient_evidence" | "blocked" | "needs_rationale" | "eligible_for_review";
         };
         /** Subject */
         Subject: {
@@ -5926,6 +6854,17 @@ export interface components {
             /** Value */
             value: string;
         };
+        /** TimeSpread */
+        TimeSpread: {
+            /** Known */
+            known: number;
+            /** Median */
+            median: number | null;
+            /** P95 */
+            p95: number | null;
+            /** Unknown */
+            unknown: number;
+        };
         /** Total */
         Total: {
             /** Ingredient Id */
@@ -5974,6 +6913,17 @@ export interface components {
             /** Url */
             url: string;
         };
+        /** UncertainAttempt */
+        UncertainAttempt: {
+            /** Attempt Id */
+            attempt_id: string;
+            /** Case Id */
+            case_id: string;
+            /** Message */
+            message: string;
+            /** Repetition */
+            repetition: number;
+        };
         /**
          * UndoneImport
          * @description What undo replies. It only documents, as in measurement_evidence.py.
@@ -5985,6 +6935,24 @@ export interface components {
             removed_recipe_id: string;
             /** Source Deleted */
             source_deleted: boolean;
+        };
+        /** UnmeasuredTopic */
+        UnmeasuredTopic: {
+            /** Code */
+            code: string;
+            /** Label */
+            label: string;
+        };
+        /** UnsentCase */
+        UnsentCase: {
+            /** Case Id */
+            case_id: string;
+            /** Reason */
+            reason: string;
+            /** Source Family */
+            source_family: string;
+            /** Split */
+            split: string;
         };
         /** UnsureLine */
         UnsureLine: {
@@ -6005,6 +6973,15 @@ export interface components {
             msg: string;
             /** Error Type */
             type: string;
+        };
+        /** VerifiedModel */
+        VerifiedModel: {
+            /** Alias */
+            alias: string;
+            /** Revision */
+            revision: string;
+            /** Sha256 */
+            sha256: string;
         };
         /** Verify */
         Verify: {
@@ -6085,6 +7062,11 @@ export interface components {
              * @default 1
              */
             version: number;
+        };
+        /** WorkerStatus */
+        WorkerStatus: {
+            /** Alive */
+            alive: boolean;
         };
         /** Write */
         Write: {
@@ -9311,7 +10293,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ImportedDatasetList"];
                 };
             };
             /** @description Validation Error */
@@ -9375,7 +10357,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["QualificationList"];
                 };
             };
             /** @description Validation Error */
@@ -9410,7 +10392,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["StoredQualification"];
                 };
             };
             /** @description Validation Error */
@@ -9443,7 +10425,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["OpenedQualification"];
                 };
             };
             /** @description Validation Error */
@@ -9474,7 +10456,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["EvaluationRunList"];
                 };
             };
             /** @description Validation Error */
@@ -9509,7 +10491,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["StartedRun"];
                 };
             };
             /** @description Validation Error */
@@ -9544,7 +10526,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["QualificationReport"];
                 };
             };
             /** @description Validation Error */
@@ -9579,7 +10561,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["StartedRun"];
                 };
             };
             /** @description Validation Error */
@@ -9614,7 +10596,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["EvaluationRun"];
                 };
             };
             /** @description Validation Error */
