@@ -1,0 +1,1515 @@
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { App } from "./App";
+import { readPrivateDraft, writePrivateDraft } from "./draftStorage";
+import { held, inTurn, lost, refuse, sent, serve } from "./fakeServer";
+import type { Doubt, Import } from "./review/draft";
+import {
+  dal,
+  doubt,
+  FLOUR,
+  HEAT,
+  imported,
+  lines,
+  MILK,
+  SALT,
+} from "./review.fixture";
+
+const ONE = "GET /imports/i";
+const CHECK = "GET /imports/i/check";
+const REASONS = "POST /imports/i/reasons";
+const SAVE = "POST /imports/i/approve";
+const QUIET = { check: null, notes: null, configured: false };
+const STILL = (item: Import) => ({
+  review_reasons: item.review_reasons,
+  reason_lines: item.reason_lines,
+  doubt_ids: item.doubts.map(({ id }) => id),
+});
+const saved = (item: Import, changes: Partial<Import> = {}): Import => ({
+  ...item,
+  state: "approved",
+  recipe_id: "r",
+  doubts: [],
+  review_reasons: [],
+  ...changes,
+});
+const recipe = { id: "r", revision_id: "r1", number: 1, document: dal };
+
+beforeEach(() => {
+  // jsdom has neither.
+  Element.prototype.scrollIntoView = vi.fn();
+  vi.stubGlobal("matchMedia", (query: string) => ({
+    matches: query.includes("min-width"),
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
+  }));
+});
+afterEach(() => vi.useRealTimers());
+
+/** Opens an import in the app, in chef mode unless told otherwise. */
+function visit(
+  item: Import,
+  routes: Record<string, unknown> = {},
+  mode = "chef",
+) {
+  window.history.replaceState(null, "", "/imports/i");
+  const calls = serve({
+    [ONE]: item,
+    [CHECK]: QUIET,
+    [REASONS]: STILL(item),
+    [SAVE]: saved(item),
+    "GET /preferences/interface": { version: 1, mode },
+    "GET /preferences/recipe-view": { version: 0, format: "traditional" },
+    "GET /recipe-summaries": { recipes: [] },
+    "GET /recipes/r": recipe,
+    ...routes,
+  });
+  return { calls, user: userEvent.setup(), ...render(<App />) };
+}
+const button = (name: string | RegExp) => screen.getByRole("button", { name });
+const press = (name: string | RegExp) => userEvent.click(button(name));
+/** The button stands beside Save and after the steps. */
+const showOriginal = () =>
+  userEvent.click(screen.getAllByRole("button", { name: "Show original" })[0]);
+const ready = () => screen.findByRole("button", { name: "Save recipe" });
+const group = (name: string | RegExp) => screen.getByRole("group", { name });
+const names = (box: HTMLElement) =>
+  within(box)
+    .getAllByRole("button")
+    .map((each) => each.textContent);
+const count = (words: string) =>
+  screen.getByRole("button", { name: words + " to check" });
+
+test("loading, missing and not loaded", async () => {
+  const load = held();
+  const first = visit(imported(), { [ONE]: load.route });
+  expect(await screen.findByText("Loading the import…")).toBeVisible();
+  await load.answer(refuse(503, "The database is busy."));
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "This import could not load.The database is busy.",
+  );
+  await press("Try again");
+  await load.answer(imported());
+  expect(
+    await screen.findByRole("heading", { name: "Coconut dal", level: 1 }),
+  ).toBeVisible();
+  first.unmount();
+  visit(imported(), { [ONE]: refuse(404, "Not found") });
+  expect(
+    await screen.findByRole("heading", { name: "Page not found" }),
+  ).toBeVisible();
+});
+
+test.each([
+  [{ origin: "https://www.example.com/dal" }, "New recipe from example.com"],
+  [
+    { origin: null, method: "paste", media_type: "text/plain" },
+    "New recipe from a pasted text",
+  ],
+  [
+    { origin: null, method: "paste", media_type: "text/html" },
+    "New recipe from a pasted page",
+  ],
+  [{ origin: null, method: "upload" }, "New recipe from a saved page"],
+  [
+    { origin: "javascript:alert(1)", method: "paste", media_type: "text/html" },
+    "New recipe from a pasted page",
+  ],
+])("where it comes from · %o", async (source, words) => {
+  visit(imported({ source: source as Import["source"] }));
+  await ready();
+  expect(screen.getByText(words)).toBeVisible();
+  expect(screen.getByText("Serves 4 · 45 min")).toBeVisible();
+  await showOriginal();
+  const link = screen.queryByRole("link", { name: "Open the page" });
+  if (words.endsWith(".com"))
+    expect(link).toHaveAttribute("href", "https://www.example.com/dal");
+  else expect(link).toBeNull();
+});
+
+test("words of a page are only text", async () => {
+  const bad = "<img src=x onerror=alert(1)>";
+  const document = {
+    ...dal,
+    title: bad,
+    ingredients: lines("i", bad, "salt"),
+  };
+  visit(
+    imported({
+      document,
+      doubts: [FLOUR, { ...HEAT, page_text: bad, data_text: "<b>b</b>" }],
+    }),
+  );
+  await ready();
+  await showOriginal();
+  expect(screen.getAllByText(bad).length).toBeGreaterThanOrEqual(4);
+  expect(window.document.querySelectorAll("img, q b")).toHaveLength(0);
+});
+
+test("the number is that of the card", async () => {
+  visit(imported({ doubts: [FLOUR], review_reasons: ["no_amounts"] }));
+  await ready();
+  expect(count("2 things")).toBeVisible();
+  await press("Keep it: 2 cups flour");
+  expect(count("1 thing")).toBeVisible();
+  await press(/^It is fine/);
+  expect(screen.getByText("Nothing left to check")).toBeVisible();
+  expect(screen.queryByRole("button", { name: /to check/ })).toBeNull();
+});
+
+const three = doubt({ ...SALT, id: "three", line_id: "i2" });
+const CASES: Array<[Doubt, string, string[], string?]> = [
+  [FLOUR, "No step uses it.", ["Remove it", "Keep it"]],
+  [SALT, "Two ingredients on one line.", ["Split them", "Keep as one"]],
+  [
+    three,
+    "Several ingredients on one line.",
+    ["Split them", "Keep as one"],
+    "Salt and pepper and oil",
+  ],
+  [HEAT, "The page gives this line in two ways.", ["Use this", "Use this"]],
+  [
+    { ...FLOUR, rule: "texts_differ", page_text: "2 cups flour" },
+    "Only one part of the page has this line.",
+    ["Remove it", "Keep it"],
+  ],
+  [
+    MILK,
+    "Only one part of the page has this line.",
+    ["Add it", "Leave it out"],
+  ],
+  [
+    { ...MILK, page_text: null, data_text: "3 cups milk" },
+    "The page does not show this line.",
+    ["Add it", "Leave it out"],
+  ],
+  [
+    { ...FLOUR, rule: "local_check", page_text: "2 cups flour" },
+    "A second look did not find this line.",
+    ["Remove it", "Keep it"],
+  ],
+  [
+    { ...MILK, rule: "local_check" },
+    "A second look found this line.",
+    ["Add it", "Leave it out"],
+  ],
+];
+test.each(CASES)(
+  "each doubt has its words, place and buttons · %#",
+  async (asked, words, answers, text) => {
+    const document = text
+      ? { ...dal, ingredients: lines("i", "2 cups flour", text) }
+      : dal;
+    visit(imported({ document, doubts: [asked] }));
+    await ready();
+    const place = group(new RegExp("^" + words.replace(/\./g, "\\.")));
+    expect(names(place).map((name) => name!.split(":")[0])).toEqual(answers);
+    const row = place.closest("li")!;
+    if (asked.line_id)
+      expect(
+        within(row).getByRole("button", { name: /^Edit/ }),
+      ).toHaveTextContent(
+        [...document.ingredients, ...document.steps].find(
+          ({ id }) => id === asked.line_id,
+        )!.text,
+      );
+    else {
+      expect(within(row).getByText("Not in the recipe yet")).toBeVisible();
+      expect(row.previousElementSibling).toHaveTextContent("2 cups flour");
+    }
+  },
+);
+
+test("both texts of a doubt show, and every line it is about", async () => {
+  const document = { ...dal, steps: lines("s", "Mix.", "Bake", "at 375.") };
+  const asked = { ...HEAT, more_line_ids: ["s3"] };
+  visit(imported({ document, doubts: [asked] }));
+  await ready();
+  expect(button("Use this: Bake at 350 degrees.")).toBeVisible();
+  expect(button("Use this: Bake at 375 degrees.")).toBeVisible();
+  expect(button(/^Edit step 3/).closest("li")).toHaveTextContent(
+    "This line belongs to the question above.",
+  );
+});
+
+const TITLES = [{ title: "Dal" }, { title: "Rice" }];
+const reasonCases: Array<
+  [code: string, words: string, offers: string[], place: string]
+> = [
+  [
+    "several_recipes",
+    "This page holds 2 recipes. Save each one you want.",
+    [],
+    "Recipes on this page",
+  ],
+  ["title_missing", "This recipe has no name yet.", ["Write a name"], "banner"],
+  ["ingredients_missing", "No ingredients were found.", ["Add"], "Ingredients"],
+  ["steps_missing", "No steps were found.", ["Add"], "Steps"],
+  [
+    "refresh",
+    "This is a new reading of a recipe you have. Saving it makes a second recipe.",
+    ["Open the recipe"],
+    "",
+  ],
+  [
+    "regeneration",
+    "This is a new reading of a recipe you have. Saving it makes a second recipe.",
+    ["Open the recipe"],
+    "",
+  ],
+  [
+    "recheck",
+    "You imported this page before. Saving it makes a second recipe.",
+    ["Show the earlier one"],
+    "",
+  ],
+  [
+    "imported_before",
+    "You imported this text before. Saving it makes a second recipe.",
+    [],
+    "",
+  ],
+  ["lines_cut", "Only the first 500 lines were read.", ["Show original"], ""],
+  [
+    "lines_left_out",
+    "Something on the page is not in this recipe.",
+    ["Show original"],
+    "",
+  ],
+  [
+    "no_page_data",
+    "Nothing else on the page confirms these lines. Compare them with the original.",
+    ["Show original"],
+    "",
+  ],
+  ["no_amounts", "No ingredient has an amount.", [], "Ingredients"],
+  [
+    "line_without_words",
+    "Part of this line seems to be missing.",
+    ["Edit it", "Remove it"],
+    "i2",
+  ],
+  [
+    "heading_as_line",
+    "This looks like a heading or a note.",
+    ["Make it a section name", "Remove it"],
+    "i2",
+  ],
+  [
+    "tools_among_ingredients",
+    "This may be a kitchen tool.",
+    ["Remove it"],
+    "i2",
+  ],
+  [
+    "repeated_lines",
+    "These lines are here twice.",
+    ["Remove the repeats"],
+    "i2",
+  ],
+  [
+    "numbers_before_steps",
+    "These numbers may count the steps, or be amounts.",
+    ["Remove the numbers"],
+    "s1",
+  ],
+  [
+    "steps_run_together",
+    "Several steps may stand in one.",
+    ["Divide it"],
+    "s1",
+  ],
+  [
+    "something_new",
+    "Something else needs a look. Compare the recipe with the original.",
+    ["Show original"],
+    "",
+  ],
+];
+test.each(reasonCases)(
+  "each reason has its words and place · %s",
+  async (code, words, offers, place) => {
+    const evidence = {
+      ...(code === "several_recipes" && { candidates: TITLES }),
+      refresh_of: "r",
+      recheck_of: "earlier",
+    } as unknown as Import["evidence"];
+    const line = /^[is]\d$/.test(place);
+    visit(
+      imported({
+        review_reasons: [code],
+        reason_lines: line ? { [code]: [place] } : {},
+        evidence,
+      }),
+    );
+    await ready();
+    expect(count("1 thing")).toBeVisible();
+    const box = group(new RegExp("^" + words.replace(/\./g, "\\.")));
+    expect(names(box).map((name) => name!.split(":")[0])).toEqual([
+      ...offers,
+      "It is fine",
+    ]);
+    if (line)
+      expect(box.closest("li")).toHaveTextContent(
+        [...dal.ingredients, ...dal.steps].find(({ id }) => id === place)!.text,
+      );
+    else if (place)
+      expect(
+        place === "banner"
+          ? screen.getByRole("heading", { level: 1 }).closest("header")
+          : screen.getByRole("region", { name: place }),
+      ).toContainElement(box);
+    else
+      expect(
+        box.compareDocumentPosition(
+          screen.getByRole("heading", { name: "Ingredients" }),
+        ) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+    await userEvent.click(within(box).getByRole("button", { name: /^It is/ }));
+    expect(screen.getByText("Nothing left to check")).toBeVisible();
+  },
+);
+
+test("two recipes in one, where the page names only one", async () => {
+  visit(imported({ review_reasons: ["several_recipes"] }));
+  await ready();
+  expect(
+    screen.getByText("This may be two recipes in one. Keep the lines of one."),
+  ).toBeVisible();
+});
+
+const shown = (list: string) =>
+  within(screen.getByRole("region", { name: list }))
+    .getAllByRole("button", { name: /^Edit/ })
+    .map((each) => each.textContent!.replace(/^Edit (step \d\d)?/, ""));
+
+test("what a reason offers", async () => {
+  const document = {
+    ...dal,
+    ingredient_groups: [{ id: "g", title: "Icing" }],
+    ingredients: lines("i", "For the dough:", "2 cups flour", "1 egg", [
+      "1 cup sugar",
+      "g",
+    ]),
+    steps: lines("s", "Mix.", "Bake.", "Mix.", "Bake.", "Eat."),
+  };
+  const item = imported({
+    document,
+    review_reasons: ["heading_as_line", "repeated_lines"],
+    reason_lines: { heading_as_line: ["i1"], repeated_lines: ["s3", "s4"] },
+  });
+  visit(item);
+  await ready();
+  expect(
+    screen.getAllByText("This line belongs to the question above."),
+  ).toHaveLength(1);
+  await press(/^Make it a section name/);
+  expect(screen.getByRole("heading", { name: "For the dough" })).toBeVisible();
+  expect(shown("Ingredients")).toEqual([
+    "2 cups flour",
+    "1 egg",
+    "1 cup sugar",
+  ]);
+  await press(/^Remove the repeats/);
+  expect(shown("Steps")).toEqual(["Mix.", "Bake.", "Eat."]);
+  expect(screen.getByText("Nothing left to check")).toBeVisible();
+});
+
+test("numbers go, and a step is divided", async () => {
+  const steps = lines("s", "1 Mix it", "2 Bake it", "Salt it.Eat it.");
+  const { user } = visit(
+    imported({
+      document: { ...dal, steps },
+      review_reasons: ["numbers_before_steps", "steps_run_together"],
+      reason_lines: {
+        numbers_before_steps: ["s1", "s2"],
+        steps_run_together: ["s3"],
+      },
+    }),
+  );
+  await ready();
+  await press(/^Remove the numbers/);
+  expect(shown("Steps").slice(0, 2)).toEqual(["Mix it", "Bake it"]);
+  await press(/^Divide it/);
+  expect(screen.getByLabelText("Step")).toHaveValue("Salt it.\nEat it.");
+  await press("Cancel");
+  expect(shown("Steps")[2]).toBe("Salt it.Eat it.");
+  await press(/^Divide it/);
+  await user.click(button("Done"));
+  expect(shown("Steps").slice(2)).toEqual(["Salt it.", "Eat it."]);
+});
+
+/** Opens a line, types in it and presses Done. */
+async function edit(line: RegExp, text: string) {
+  await press(line);
+  const box = screen.getByLabelText(/^(Ingredient|Step)$/);
+  fireEvent.change(box, { target: { value: text } });
+  await press("Done");
+}
+
+test("a reason goes with its cause", async () => {
+  const item = imported({
+    review_reasons: ["no_amounts", "lines_left_out"],
+    doubts: [FLOUR],
+  });
+  const { calls } = visit(item, {
+    // It names a new one too, which the page does not show.
+    [REASONS]: {
+      review_reasons: ["lines_left_out", "heading_as_line"],
+      reason_lines: { heading_as_line: ["i2"] },
+      doubt_ids: [],
+    },
+  });
+  await ready();
+  expect(count("3 things")).toBeVisible();
+  await edit(/^Edit step 1/, "Mix in the flour.");
+  await waitFor(() => expect(count("1 thing")).toBeVisible());
+  expect(screen.getByText(/^Something on the page/)).toBeVisible();
+  const [asked] = sent(calls, REASONS);
+  expect(asked.body.document).toMatchObject({
+    steps: [{ id: "s1", text: "Mix in the flour." }, { id: "s2" }],
+  });
+  await press("Save recipe");
+  await waitFor(() => expect(sent(calls, SAVE)).toHaveLength(1));
+  expect(sent(calls, SAVE)[0].body.doubts).toEqual([
+    { id: "flour", answer: "keep" },
+  ]);
+});
+
+test("a late answer, or none, changes nothing", async () => {
+  const item = imported({ review_reasons: ["no_amounts"] });
+  const asked = held();
+  visit(item, {
+    [REASONS]: inTurn(asked.route, refuse(503, "The database is busy."), lost),
+  });
+  await ready();
+  await edit(/^Edit 2 cups flour/, "flour");
+  await edit(/^Edit flour/, "rye flour");
+  // The answer about "flour".
+  await asked.answer({ review_reasons: [], reason_lines: {}, doubt_ids: [] });
+  expect(count("1 thing")).toBeVisible();
+  await edit(/^Edit rye flour/, "oats");
+  expect(count("1 thing")).toBeVisible();
+  // Without a change nothing has to be asked, and all is as it came.
+  await edit(/^Edit oats/, "2 cups flour");
+  expect(count("1 thing")).toBeVisible();
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+test("splitting by hand", async () => {
+  const { calls, user } = visit(
+    imported({ doubts: [SALT], split_lines: { salt: null } }),
+    { [REASONS]: { review_reasons: [], reason_lines: {}, doubt_ids: [] } },
+  );
+  await ready();
+  await press(/^Split them/);
+  const box = screen.getByLabelText("Ingredient");
+  expect(box).toHaveValue("Salt and pepper, to taste");
+  expect(box).toHaveFocus();
+  expect(count("1 thing")).toBeVisible();
+  await user.clear(box);
+  await user.type(box, "Salt, to taste{enter}Pepper, to taste");
+  await press("Done");
+  expect(screen.getByText("Nothing left to check")).toBeVisible();
+  await press("Save recipe");
+  await waitFor(() => expect(sent(calls, SAVE)).toHaveLength(1));
+  const { document, doubts } = sent(calls, SAVE)[0].body as {
+    document: typeof dal;
+    doubts: unknown;
+  };
+  expect(document.ingredients.map(({ text }) => text)).toEqual([
+    "2 cups flour",
+    "Salt, to taste",
+    "Pepper, to taste",
+  ]);
+  expect(doubts).toEqual([{ id: "salt", answer: "keep" }]);
+});
+
+test("a recipe needs a name", async () => {
+  const { calls, user } = visit(imported());
+  await ready();
+  await press("Change the name");
+  const name = screen.getByLabelText("Name of the recipe");
+  expect(name).toHaveFocus();
+  await user.clear(name);
+  await press("Save recipe");
+  expect(
+    screen.getByText("Give the recipe a name, then save it."),
+  ).toBeVisible();
+  expect(sent(calls, SAVE)).toEqual([]);
+  await user.type(screen.getByLabelText("Name of the recipe"), "Red dal");
+  // What is in an open box is saved too.
+  await press("Save recipe");
+  await waitFor(() => expect(sent(calls, SAVE)).toHaveLength(1));
+  expect(sent(calls, SAVE)[0].body.document).toMatchObject({
+    title: "Red dal",
+  });
+});
+
+test("one request holds the document and every doubt", async () => {
+  const { calls, user } = visit(
+    imported({
+      doubts: [FLOUR, MILK, SALT, HEAT],
+      split_lines: { salt: ["Salt, to taste", "Pepper, to taste"] },
+    }),
+  );
+  await ready();
+  await press("Add it: 3 cups milk");
+  await press("Use this: Bake at 350 degrees.");
+  await press(/^Edit step 1/);
+  await user.type(screen.getByLabelText("Step"), " Twice.");
+  await press("Save recipe");
+  await waitFor(() => expect(window.location.pathname).toBe("/recipes/r"));
+  expect(calls.filter(({ method }) => method === "PUT")).toEqual([]);
+  const [save, ...others] = sent(calls, SAVE);
+  expect(others).toEqual([]);
+  expect(save.body).toEqual({
+    operation_id: expect.any(String),
+    draft_id: "one",
+    document: {
+      ...dal,
+      ingredients: [
+        dal.ingredients[0],
+        { id: "temp:milk", text: "3 cups milk", group: null },
+        dal.ingredients[1],
+      ],
+      steps: [
+        {
+          ...dal.steps[0],
+          text: "Rinse the lentils. Twice.",
+          unresolved: false,
+        },
+        { ...dal.steps[1], text: "Bake at 350 degrees.", unresolved: false },
+      ],
+    },
+    doubts: [
+      { id: "flour", answer: null },
+      { id: "milk", answer: "add" },
+      { id: "salt", answer: null },
+      { id: "heat", answer: "page" },
+    ],
+  });
+});
+
+test("what saving does with open doubts", async () => {
+  const only = { page_text: null, data_text: "Serve it." };
+  visit(
+    imported({
+      doubts: [
+        FLOUR,
+        SALT,
+        MILK,
+        HEAT,
+        { ...MILK, id: "a", field: "steps", after_line_id: "s1" },
+        { ...MILK, id: "b", field: "steps", after_line_id: "s2", ...only },
+      ],
+    }),
+  );
+  await ready();
+  const header = screen.getByRole("heading", { level: 1 }).closest("header")!;
+  const said = () =>
+    within(header)
+      .queryAllByRole("listitem")
+      .map((each) => each.textContent);
+  expect(said()).toEqual([
+    "2 ingredients you leave open are saved as not sure.",
+    "1 line you leave open goes in as not sure.",
+    "1 step you leave open gets the page’s words.",
+    "1 step you leave open goes in.",
+    "1 step that the page does not show stays out.",
+  ]);
+  await press("Keep it: 2 cups flour");
+  await userEvent.click(
+    screen.getAllByRole("button", { name: "Leave it out: 3 cups milk" })[0],
+  );
+  expect(said()[0]).toBe("1 ingredient you leave open is saved as not sure.");
+}, 20_000);
+
+test("lines left open are counted once each", async () => {
+  visit(
+    imported({
+      doubts: [
+        { ...SALT, id: "one" },
+        { ...FLOUR, id: "two", line_id: "i2" },
+      ],
+    }),
+  );
+  await ready();
+  const [said] = within(
+    screen.getByRole("list", { name: "If you save now" }),
+  ).getAllByRole("listitem");
+  expect(said).toHaveTextContent(
+    "1 ingredient you leave open is saved as not sure.",
+  );
+});
+
+test("no Undo after a refresh", async () => {
+  const evidence = { refresh_of: "old" } as Import["evidence"];
+  const item = imported({ evidence });
+  const first = visit(item);
+  await ready();
+  await press("Save recipe");
+  expect(await screen.findByText("Coconut dal is saved")).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+  first.unmount();
+  visit(imported());
+  await ready();
+  await press("Save recipe");
+  expect(await screen.findByRole("button", { name: "Undo" })).toBeVisible();
+});
+
+test("new doubts keep the edits", async () => {
+  const item = imported({ doubts: [FLOUR] });
+  const newer = { ...item, doubts: [FLOUR, SALT] };
+  const { calls } = visit(item, {
+    [ONE]: inTurn(item, newer),
+    [REASONS]: inTurn(STILL(item), STILL(newer)),
+    [SAVE]: inTurn(
+      refuse(409, {
+        code: "doubts_changed",
+        message: "Doubts changed",
+        doubts: newer.doubts,
+      }),
+      saved(item),
+    ),
+  });
+  await ready();
+  await press("Keep it: 2 cups flour");
+  await edit(/^Edit step 1/, "Rinse them.");
+  await press("Save recipe");
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    /^Something new to check came up/,
+  );
+  expect(count("1 thing")).toBeVisible();
+  expect(shown("Steps")[0]).toBe("Rinse them.");
+  await press("Save recipe");
+  await waitFor(() => expect(sent(calls, SAVE)).toHaveLength(2));
+  const [first, second] = sent(calls, SAVE);
+  expect(second.body.draft_id).toBe(first.body.draft_id);
+  expect(second.body.operation_id).not.toBe(first.body.operation_id);
+  expect(second.body.doubts).toEqual([
+    { id: "flour", answer: "keep" },
+    { id: "salt", answer: null },
+  ]);
+});
+
+test("a newer version shows beside the edits", async () => {
+  const item = imported({ doubts: [FLOUR, SALT] });
+  const newer = {
+    ...item,
+    draft_id: "two",
+    doubts: [FLOUR],
+    document: { ...dal, title: "Red dal" },
+  };
+  const { calls } = visit(item, {
+    [ONE]: inTurn(item, newer),
+    [SAVE]: inTurn(
+      refuse(409, { code: "import_changed", message: "Import changed" }),
+      saved(newer),
+    ),
+  });
+  await ready();
+  await press("Keep it: 2 cups flour");
+  await edit(/^Edit step 1/, "Rinse them.");
+  await press("Save recipe");
+  const mine = await screen.findByRole("region", { name: "Your edits" });
+  expect(mine).toHaveTextContent("Rinse them.");
+  expect(
+    screen.getByRole("region", { name: "The newer version" }),
+  ).toHaveTextContent("Red dal");
+  expect(screen.queryByRole("button", { name: "Save recipe" })).toBeNull();
+  await press("Keep my edits");
+  expect(screen.getByText("Nothing left to check")).toBeVisible();
+  await press("Save recipe");
+  await waitFor(() => expect(sent(calls, SAVE)).toHaveLength(2));
+  expect(sent(calls, SAVE)[1].body).toMatchObject({
+    draft_id: "two",
+    // Nobody changed the title here, so it follows.
+    document: { title: "Red dal", steps: [{ text: "Rinse them." }, {}] },
+    doubts: [{ id: "flour", answer: "keep" }],
+  });
+});
+
+test("a refused save keeps the edits", async () => {
+  const { calls } = visit(imported(), {
+    [SAVE]: refuse(422, "The recipe has too many steps."),
+  });
+  await ready();
+  await edit(/^Edit step 1/, "Rinse them.");
+  await press("Save recipe");
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "The recipe has too many steps.",
+  );
+  expect(shown("Steps")[0]).toBe("Rinse them.");
+  expect(button("Save recipe")).toBeEnabled();
+  await press("Save recipe");
+  await waitFor(() => expect(sent(calls, SAVE)).toHaveLength(2));
+});
+
+test("a save that never arrived is not sent again without the later edits", async () => {
+  const { calls } = visit(imported(), {
+    [SAVE]: inTurn(lost, saved(imported())),
+  });
+  await ready();
+  await press("Save recipe");
+  await screen.findByRole("alert");
+  await edit(/^Edit step 1/, "Rinse them.");
+  await press("Save recipe");
+  await waitFor(() => expect(window.location.pathname).toBe("/recipes/r"));
+  const [first, second, ...others] = sent(calls, SAVE);
+  expect(others).toEqual([]);
+  expect(second.body.operation_id).not.toBe(first.body.operation_id);
+  expect(second.body.document).toMatchObject({
+    steps: [{ text: "Rinse them." }, {}],
+  });
+});
+
+test("a save whose reply was lost says how it went", async () => {
+  const item = imported();
+  const done = saved(item);
+  const first = visit(item, { [SAVE]: lost });
+  await ready();
+  await edit(/^Edit step 1/, "Rinse them.");
+  await press("Save recipe");
+  await screen.findByRole("alert");
+  const again = first.calls;
+  first.unmount();
+  // The page loads again, and the recipe exists by now.
+  const document = {
+    ...dal,
+    steps: [{ ...dal.steps[0], text: "Rinse them." }, dal.steps[1]],
+  };
+  const { calls } = visit(
+    { ...done, document },
+    {
+      [SAVE]: { ...done, document },
+    },
+  );
+  expect(await screen.findByText(/^This was saved before/)).toBeVisible();
+  await waitFor(() => expect(sent(calls, SAVE)).toHaveLength(1));
+  expect(sent(calls, SAVE)[0].body).toEqual(sent(again, SAVE)[0].body);
+  await waitFor(() =>
+    expect(screen.queryByText("Your edits that were not saved")).toBeNull(),
+  );
+});
+
+test("a late reply cannot clear the next person's edits", async () => {
+  const save = held();
+  visit(imported(), { [SAVE]: save.route });
+  await ready();
+  await edit(/^Edit step 1/, "Alice’s step");
+  await press("Save recipe");
+  sessionStorage.setItem("platform-token", "bob");
+  writePrivateDraft("import-review:i", "one", "bob", { value: "Bob’s" });
+  await save.answer(saved(imported()));
+  expect(readPrivateDraft("import-review:i", "one", "bob")?.value).toEqual({
+    value: "Bob’s",
+  });
+  expect(window.location.pathname).toBe("/imports/i");
+});
+
+const RUNNING = { ...QUIET, check: { done: false } };
+const DONE = { ...QUIET, check: { done: true } };
+test("a check that finishes later", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const item = imported({ doubts: [FLOUR] });
+  const checked = held();
+  const { calls } = visit(item, {
+    [ONE]: inTurn(item, { ...item, doubts: [FLOUR, SALT] }),
+    [CHECK]: inTurn(RUNNING, RUNNING, checked.route, DONE),
+  });
+  await ready();
+  const later = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+  await later(100);
+  expect(sent(calls, CHECK)).toHaveLength(1);
+  await later(2900);
+  expect(sent(calls, CHECK)).toHaveLength(2);
+  const hidden = vi
+    .spyOn(document, "visibilityState", "get")
+    .mockReturnValue("hidden");
+  act(() => void document.dispatchEvent(new Event("visibilitychange")));
+  await later(9000);
+  expect(sent(calls, CHECK)).toHaveLength(2);
+  hidden.mockReturnValue("visible");
+  act(() => void document.dispatchEvent(new Event("visibilitychange")));
+  await later(10);
+  expect(sent(calls, CHECK)).toHaveLength(3);
+  // Meanwhile the cook answers one and types in a step.
+  fireEvent.click(button("Keep it: 2 cups flour"));
+  fireEvent.click(button(/^Edit step 1/));
+  fireEvent.change(screen.getByLabelText("Step"), {
+    target: { value: "Rinse" },
+  });
+  expect(screen.queryByText(/second look|local AI/i)).toBeNull();
+  await checked.answer(DONE);
+  await later(10);
+  expect(count("1 thing")).toBeVisible();
+  expect(button(/^Split them/)).toBeVisible();
+  expect(screen.getByLabelText("Step")).toHaveValue("Rinse");
+  await later(9000);
+  expect(sent(calls, CHECK)).toHaveLength(3);
+});
+
+test("a check that ended before anyone looked", async () => {
+  const item = imported();
+  visit(item, {
+    [ONE]: inTurn(item, { ...item, doubts: [FLOUR] }),
+    [CHECK]: DONE,
+  });
+  await ready();
+  await waitFor(() => expect(count("1 thing")).toBeVisible());
+});
+
+test("without local AI", async () => {
+  visit(imported({ doubts: [FLOUR] }), {
+    [CHECK]: refuse(503, "Not available"),
+  });
+  await ready();
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(screen.queryByText(/AI|check failed/)).toBeNull();
+  expect(count("1 thing")).toBeVisible();
+});
+
+test("told in words, once", async () => {
+  visit(
+    imported({
+      doubts: [MILK, HEAT],
+      evidence: { candidates: TITLES } as unknown as Import["evidence"],
+    }),
+  );
+  await ready();
+  const status = screen
+    .getAllByRole("status")
+    .filter((each) => each.textContent);
+  expect(status.map((each) => each.textContent)).toEqual(["2 things to check"]);
+  expect(screen.getByText("Not in the recipe yet")).toBeVisible();
+  const chosen = screen.getByText("Dal").closest("[aria-current]");
+  expect(chosen).toHaveTextContent("✓Dal, shown below");
+  await press(/^Edit step 2/);
+  await showOriginal();
+  expect(
+    screen.getByText("The line you tapped").closest("li"),
+  ).toHaveTextContent("Bake at 375 degrees.");
+});
+
+test("how an import ended", async () => {
+  const ways: Array<[Partial<Import>, RegExp, boolean]> = [
+    [{}, /^This was saved before\. Change the recipe/, true],
+    [
+      { recipe_removed: true },
+      /^This was saved before, and its recipe was removed/,
+      false,
+    ],
+    [
+      { state: "rejected", recipe_id: null },
+      /^This import was rejected/,
+      false,
+    ],
+  ];
+  for (const [changes, words, link] of ways) {
+    const { unmount } = visit(saved(imported(), changes));
+    expect(await screen.findByText(words)).toBeVisible();
+    expect(!!screen.queryByRole("link", { name: "Open the recipe" })).toBe(
+      link,
+    );
+    expect(screen.getByText("Rinse the lentils.")).toBeVisible();
+    expect(
+      screen.queryAllByRole("button", { name: /^Edit|Save|Reject/ }),
+    ).toEqual([]);
+    await showOriginal();
+    expect(
+      screen.getByRole("complementary", { name: "Original" }),
+    ).toHaveTextContent("2 cups flour");
+    unmount();
+  }
+});
+
+test("rejecting and another title repeat their key after a lost reply", async () => {
+  const evidence = { candidates: TITLES } as unknown as Import["evidence"];
+  const item = imported({ evidence });
+  const other = { ...item, id: "j" };
+  const CHOOSE = "POST /imports/i/candidate";
+  const { calls } = visit(item, {
+    [CHOOSE]: inTurn(lost, other),
+    "GET /imports/j": other,
+    "GET /imports/j/check": QUIET,
+    "POST /imports/j/reject": inTurn(lost, { ...other, state: "rejected" }),
+  });
+  await ready();
+  await press("Rice");
+  await screen.findByRole("alert");
+  await press("Rice");
+  await waitFor(() => expect(window.location.pathname).toBe("/imports/j"));
+  const [first, second] = sent(calls, CHOOSE);
+  expect(second.body).toEqual(first.body);
+  await ready();
+  await userEvent.selectOptions(
+    screen.getByLabelText("Why (optional)"),
+    "Something is missing",
+  );
+  await press("Reject");
+  await screen.findByRole("alert");
+  await press("Reject");
+  await waitFor(() => expect(window.location.pathname).toBe("/recipes"));
+  expect(await screen.findByText("Coconut dal was not saved")).toBeVisible();
+  const [no, again] = sent(calls, "POST /imports/j/reject");
+  expect(again.body).toEqual(no.body);
+  expect(no.body).toMatchObject({
+    draft_id: "one",
+    reason: "missing_content",
+  });
+});
+
+test("a session that ended signs out", async () => {
+  visit(imported(), { [ONE]: refuse(401, "Sign in again") });
+  expect(await screen.findByLabelText("Password")).toBeVisible();
+});
+
+test("Undo of an answer keeps later edits", async () => {
+  const { calls } = visit(
+    imported({
+      doubts: [SALT],
+      split_lines: { salt: ["Salt, to taste", "Pepper, to taste"] },
+    }),
+    {
+      [REASONS]: (body: { document: typeof dal }) => ({
+        review_reasons: [],
+        reason_lines: {},
+        doubt_ids: body.document.ingredients.length === 2 ? ["salt"] : [],
+      }),
+    },
+  );
+  await ready();
+  await press("Split them: Salt and pepper, to taste");
+  await edit(/^Edit step 2/, "Bake it well.");
+  await press("Undo");
+  expect(shown("Ingredients")).toEqual([
+    "2 cups flour",
+    "Salt and pepper, to taste",
+  ]);
+  expect(count("1 thing")).toBeVisible();
+  expect(shown("Steps")[1]).toBe("Bake it well.");
+  await waitFor(() =>
+    expect(sent(calls, REASONS).length).toBeGreaterThanOrEqual(2),
+  );
+  expect(count("1 thing")).toBeVisible();
+});
+
+test("a late reply about one import shows nothing on another", async () => {
+  const save = held();
+  const other = imported({
+    id: "j",
+    document: { ...dal, title: "Rice" },
+    review_reasons: ["no_amounts"],
+  });
+  visit(imported({ doubts: [FLOUR] }), {
+    [SAVE]: save.route,
+    "GET /imports/j": other,
+    "GET /imports/j/check": QUIET,
+  });
+  await ready();
+  await edit(/^Edit step 1/, "Rinse them.");
+  await waitFor(() => expect(count("1 thing")).toBeVisible());
+  await press("Save recipe");
+  act(() => {
+    window.history.pushState(null, "", "/imports/j");
+    window.dispatchEvent(new PopStateEvent("popstate"));
+  });
+  expect(
+    await screen.findByRole("heading", { name: "Rice", level: 1 }),
+  ).toBeVisible();
+  await save.answer(
+    refuse(409, { code: "import_changed", message: "Import changed" }),
+  );
+  await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+  expect(window.location.pathname).toBe("/imports/j");
+  expect(count("1 thing")).toBeVisible();
+  expect(screen.queryByText("Your edits")).toBeNull();
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+const documentOf = (calls: Parameters<typeof sent>[0], at = 0) =>
+  sent(calls, SAVE)[at].body.document as typeof dal;
+const textsOf = (all: Array<{ text: string }>) => all.map(({ text }) => text);
+
+test("edits made while Save waits are saved with it", async () => {
+  const item = imported();
+  const reasons = held();
+  const { calls } = visit(item, {
+    // The page asks by itself, and so does Save.
+    [REASONS]: inTurn(reasons.route, reasons.route, STILL(item)),
+  });
+  await ready();
+  await edit(/^Edit step 1/, "Rinse them.");
+  await press("Save recipe");
+  await edit(/^Edit step 2/, "Bake it well.");
+  await reasons.answer(STILL(item));
+  await waitFor(() => expect(window.location.pathname).toBe("/recipes/r"));
+  expect(sent(calls, SAVE)).toHaveLength(1);
+  expect(textsOf(documentOf(calls).steps)).toEqual([
+    "Rinse them.",
+    "Bake it well.",
+  ]);
+});
+
+test("a line opened while Save is on its way is no edit", async () => {
+  const save = held();
+  visit(imported(), { [SAVE]: save.route });
+  await ready();
+  await press("Save recipe");
+  await press(/^Edit step 1/);
+  await save.answer(saved(imported()));
+  await waitFor(() => expect(window.location.pathname).toBe("/recipes/r"));
+  expect(await screen.findByText("Coconut dal is saved")).toBeVisible();
+});
+
+test("a repeated save that is refused is not replaced by corrections", async () => {
+  const save = held();
+  const { calls } = visit(imported(), { [SAVE]: inTurn(lost, save.route) });
+  await ready();
+  await press("Save recipe");
+  await screen.findByRole("alert");
+  await press("Save recipe");
+  await edit(/^Edit step 1/, "Rinse them.");
+  await save.answer(refuse(422, "Something is not valid"));
+  expect(await screen.findByText(/Something is not valid/)).toBeVisible();
+  expect(sent(calls, SAVE)).toHaveLength(2);
+  expect(calls.filter(({ method }) => method === "PUT")).toEqual([]);
+  expect(screen.queryByText("Coconut dal is saved")).toBeNull();
+  expect(shown("Steps")[0]).toBe("Rinse them.");
+});
+
+test("corrections after a lost save say what became of the recipe", async () => {
+  const item = imported();
+  const { calls } = visit(
+    item,
+    { [SAVE]: inTurn(lost, saved(item)), [ONE]: inTurn(item, saved(item)) },
+    "dev",
+  );
+  await ready();
+  await press("Save recipe");
+  await screen.findByRole("alert");
+  await userEvent.click(screen.getByText("Tools"));
+  await press("Save corrections");
+  await waitFor(() => expect(window.location.pathname).toBe("/recipes/r"));
+  expect(sent(calls, SAVE)).toHaveLength(2);
+  expect(screen.queryByText(/There is no recipe yet/)).toBeNull();
+});
+
+test("what a reason offers takes the open line along", async () => {
+  const steps = lines("s", "1 Mix it", "2 Bake it", "3 Serve it");
+  const { calls } = visit(
+    imported({
+      document: { ...dal, steps },
+      review_reasons: ["numbers_before_steps"],
+      reason_lines: { numbers_before_steps: ["s1", "s2", "s3"] },
+    }),
+  );
+  await ready();
+  await press(/^Edit step 2/);
+  await press(/^Remove the numbers/);
+  await press("Save recipe");
+  await waitFor(() => expect(sent(calls, SAVE)).toHaveLength(1));
+  expect(textsOf(documentOf(calls).steps)).toEqual([
+    "Mix it",
+    "Bake it",
+    "Serve it",
+  ]);
+});
+
+test("Divide it keeps what was just typed", async () => {
+  visit(
+    imported({
+      document: { ...dal, steps: lines("s", "Add the salt.Bake the bun.") },
+      review_reasons: ["steps_run_together"],
+      reason_lines: { steps_run_together: ["s1"] },
+    }),
+  );
+  await ready();
+  await press(/^Edit step 1/);
+  fireEvent.change(screen.getByLabelText("Step"), {
+    target: { value: "Add the sugar.Bake the bun." },
+  });
+  await press(/^Divide it/);
+  expect(screen.getByLabelText("Step")).toHaveValue(
+    "Add the sugar.\nBake the bun.",
+  );
+});
+
+test("Undo goes once its line was changed again", async () => {
+  visit(
+    imported({
+      doubts: [SALT],
+      split_lines: { salt: ["Salt, to taste", "Pepper, to taste"] },
+    }),
+  );
+  await ready();
+  await press("Split them: Salt and pepper, to taste");
+  expect(button("Undo")).toBeVisible();
+  await edit(/^Edit Salt, to taste/, "Sea salt");
+  await waitFor(() =>
+    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull(),
+  );
+  expect(shown("Ingredients")).toEqual([
+    "2 cups flour",
+    "Sea salt",
+    "Pepper, to taste",
+  ]);
+});
+
+test("what was typed in an open line is not lost to a button under it", async () => {
+  visit(
+    imported({
+      doubts: [FLOUR, SALT],
+      split_lines: { salt: ["Salt, to taste", "Pepper, to taste"] },
+    }),
+  );
+  await ready();
+  const type = (value: string) =>
+    fireEvent.change(screen.getByLabelText("Ingredient"), {
+      target: { value },
+    });
+  await press(/^Edit 2 cups flour/);
+  type("3 cups flour");
+  await press(/^Keep it/);
+  expect(await screen.findByText("Kept: 3 cups flour")).toBeVisible();
+  expect(shown("Ingredients")[0]).toBe("3 cups flour");
+  // The parts would be those of the old words, so the cook puts them on two rows.
+  await press(/^Edit Salt and pepper/);
+  type("Salt and cumin, to taste");
+  await press(/^Split them/);
+  expect(screen.getByLabelText("Ingredient")).toHaveValue(
+    "Salt and cumin, to taste",
+  );
+  await press("Done");
+  expect(shown("Ingredients")).toEqual([
+    "3 cups flour",
+    "Salt and cumin, to taste",
+  ]);
+});
+
+test("the original says no more than it knows", async () => {
+  const oil = "1 tbsp oil";
+  const item = imported({
+    document: { ...dal, ingredients: lines("i", "2 cups flour", oil) },
+    doubts: [
+      {
+        ...MILK,
+        id: "oil",
+        line_id: "i2",
+        page_text: null,
+        data_text: oil,
+        answers: ["keep", "remove"],
+      },
+    ],
+  });
+  item.evidence.spans = item.evidence.spans.slice(2);
+  visit(item);
+  await ready();
+  await press(/^Edit 2 cups flour/);
+  await showOriginal();
+  expect(screen.getByText(/^This line was not found/)).toBeVisible();
+  await press(/^Edit 1 tbsp oil/);
+  // The doubt says it, and now the original does too.
+  expect(screen.getAllByText("The page does not show this line.")).toHaveLength(
+    2,
+  );
+});
+
+test("the next person reads nothing of a refused Undo", async () => {
+  visit(imported(), {
+    "POST /imports/i/undo": refuse(401, "Sign in required"),
+    "POST /login": { token: "bob" },
+  });
+  await ready();
+  await press("Save recipe");
+  await userEvent.click(await screen.findByRole("button", { name: "Undo" }));
+  await userEvent.type(await screen.findByLabelText("Username"), "bob");
+  await userEvent.type(screen.getByLabelText("Password"), "password123");
+  await press("Sign in");
+  expect(await screen.findByRole("link", { name: "Settings" })).toBeVisible();
+  await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+  expect(screen.queryByText(/still be there|is saved/)).toBeNull();
+});
+
+/** An import with a reason that the server named these lines for, and its answer after an edit. */
+const reasoned = (
+  code: string,
+  ids: string[],
+  document: Partial<Import["document"]>,
+) => {
+  const item = imported({
+    document: { ...dal, ...document },
+    review_reasons: [code],
+    reason_lines: { [code]: ids },
+  });
+  const names = (now: string[]) => ({
+    ...STILL(item),
+    review_reasons: now.length ? [code] : [],
+    reason_lines: now.length ? { [code]: now } : {},
+  });
+  return { item, names };
+};
+const TWICE = {
+  ingredients: lines(
+    "i",
+    "1 tsp salt",
+    "2 cups flour",
+    "1 teaspoon salt",
+    "2 cups  flour",
+  ),
+};
+const REPEATS = /^Remove the repeats/;
+const ALL = ["1 tsp salt", "2 cups flour", "1 teaspoon salt", "2 cups flour"];
+const spaces = (all: string[]) => all.map((text) => text.replace(/ +/g, " "));
+
+test("the repeats are those that the server names", async () => {
+  const { item } = reasoned("repeated_lines", ["i3", "i4"], TWICE);
+  const { calls } = visit(item);
+  await ready();
+  await press(REPEATS);
+  expect(await screen.findByText("Removed the repeats")).toBeVisible();
+  expect(shown("Ingredients")).toEqual(["1 tsp salt", "2 cups flour"]);
+  await press("Undo");
+  expect(spaces(shown("Ingredients"))).toEqual(ALL);
+  await press(REPEATS);
+  await press("Save recipe");
+  await waitFor(() => expect(sent(calls, SAVE)).toHaveLength(1));
+  expect(textsOf(documentOf(calls).ingredients)).toEqual([
+    "1 tsp salt",
+    "2 cups flour",
+  ]);
+});
+
+test("a press waits for what the server says of the recipe as it is now", async () => {
+  const { item, names } = reasoned("repeated_lines", ["i3", "i4"], TWICE);
+  const late = held();
+  visit(item, { [REASONS]: late.route });
+  await ready();
+  // The first salt goes, so the other one is no repeat.
+  await press(/^Edit 1 tsp salt/);
+  await press("Remove");
+  await press(REPEATS);
+  await press(REPEATS);
+  expect(shown("Ingredients")).toHaveLength(3);
+  await late.answer(names([]));
+  expect(await screen.findByText(/^Nothing was changed\. This/)).toBeVisible();
+  expect(spaces(shown("Ingredients"))).toEqual(ALL.slice(1));
+});
+
+test("a press with an open box asks about what stands in it", async () => {
+  const { item, names } = reasoned("repeated_lines", ["i3", "i4"], TWICE);
+  const late = held();
+  const { calls } = visit(item, { [REASONS]: late.route });
+  await ready();
+  await press(/^Edit 1 teaspoon salt/);
+  const field = () => screen.getByLabelText("Ingredient");
+  fireEvent.change(field(), { target: { value: "1 tsp pepper" } });
+  await press(REPEATS);
+  const [asked] = sent(calls, REASONS).slice(-1);
+  expect(textsOf((asked.body.document as typeof dal).ingredients)[2]).toBe(
+    "1 tsp pepper",
+  );
+  // Nothing goes halfway, and the box stays as it is.
+  await late.answer(refuse(503, "The database is busy."));
+  expect(await screen.findByRole("alert")).toHaveTextContent("busy");
+  expect(field()).toHaveValue("1 tsp pepper");
+  await press(REPEATS);
+  fireEvent.change(field(), { target: { value: "1 tsp paprika" } });
+  await late.answer(names(["i4"]));
+  expect(
+    await screen.findByText(/because you made another change meanwhile/),
+  ).toBeVisible();
+  expect(field()).toHaveValue("1 tsp paprika");
+  await press(REPEATS);
+  await late.answer(names(["i4"]));
+  await waitFor(() =>
+    expect(shown("Ingredients")).toEqual([
+      "1 tsp salt",
+      "2 cups flour",
+      "1 tsp paprika",
+    ]),
+  );
+});
+
+test("a line that was corrected becomes no section name", async () => {
+  const { item, names } = reasoned("heading_as_line", ["i1"], {
+    ingredients: lines("i", "For the dough:", "2 cups flour"),
+  });
+  const late = held();
+  visit(item, { [REASONS]: late.route });
+  await ready();
+  const type = (value: string) =>
+    fireEvent.change(screen.getByLabelText("Ingredient"), {
+      target: { value },
+    });
+  await press(/^Edit For the dough/);
+  type("1 cup milk");
+  await press(/^Make it a section name/);
+  await late.answer(names([]));
+  await press("Done");
+  expect(shown("Ingredients")).toEqual(["1 cup milk", "2 cups flour"]);
+  await press(/^Edit 1 cup milk/);
+  type("For the pizza dough:");
+  await late.answer(names([]));
+  await press("Done");
+  await late.answer(names(["i1"]));
+  await press(/^Make it a section name/);
+  expect(
+    await screen.findByRole("heading", { name: "For the pizza dough" }),
+  ).toBeVisible();
+  expect(
+    screen.getByText("Now the name of a section: For the pizza dough:"),
+  ).toBeVisible();
+  expect(shown("Ingredients")).toEqual(["2 cups flour"]);
+});
+
+test("a press that asks as the session ends changes nothing", async () => {
+  const { item } = reasoned("repeated_lines", ["i3", "i4"], TWICE);
+  const late = held();
+  const { calls } = visit(item, { [REASONS]: late.route });
+  await ready();
+  await press(/^Edit 1 tsp salt/);
+  await press("Remove");
+  await press(REPEATS);
+  await late.answer(refuse(401, "Sign in required"));
+  expect(await screen.findByLabelText("Username")).toBeVisible();
+  expect(screen.queryByText(/Removed the repeats|Nothing was/)).toBeNull();
+  expect(sent(calls, SAVE)).toHaveLength(0);
+});
+
+test("a number that may be an amount is named", async () => {
+  const { item, names } = reasoned("numbers_before_steps", ["s1", "s2"], {
+    steps: lines("s", "1 Mix it", "2 Bake it"),
+  });
+  visit(item, { [REASONS]: names(["s1", "s2"]) });
+  await ready();
+  await press(/^Edit step 1/);
+  fireEvent.change(screen.getByLabelText("Step"), {
+    target: { value: "1 cup milk goes in" },
+  });
+  await press(/^Remove the numbers/);
+  expect(
+    await screen.findByText(
+      "Numbers that may be amounts are still there: 1 cup milk goes in",
+    ),
+  ).toBeVisible();
+  expect(shown("Steps")).toEqual(["1 cup milk goes in", "Bake it"]);
+});
+
+test("Undo of what a reason offers brings back no box over a later edit", async () => {
+  const egg = [...TWICE.ingredients, { id: "i5", text: "1 egg", group: null }];
+  const { item, names } = reasoned("repeated_lines", ["i3", "i4"], {
+    ingredients: egg,
+  });
+  const { calls } = visit(item, { [REASONS]: names(["i3", "i4"]) });
+  await ready();
+  const type = (label: string, value: string) =>
+    fireEvent.change(screen.getByLabelText(label), { target: { value } });
+  // The box closes with the press, and what was typed in it is an edit of its own.
+  await press("Change the name");
+  type("Name of the recipe", "Dal");
+  await press(REPEATS);
+  await screen.findByText("Removed the repeats");
+  await press("Change the name");
+  type("Name of the recipe", "Bread");
+  await press("Done");
+  await press("Undo");
+  expect(spaces(shown("Ingredients"))).toEqual([...ALL, "1 egg"]);
+  expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Bread");
+  expect(screen.queryByLabelText("Name of the recipe")).toBeNull();
+
+  await press("Edit 1 egg");
+  await press(REPEATS);
+  await waitFor(() => expect(shown("Ingredients")).toHaveLength(3));
+  await press("Edit 1 egg");
+  type("Ingredient", "2 eggs");
+  await press("Done");
+  await press("Undo");
+  expect(screen.queryByLabelText("Ingredient")).toBeNull();
+  await press("Save recipe");
+  await waitFor(() => expect(sent(calls, SAVE)).toHaveLength(1));
+  expect(documentOf(calls).title).toBe("Bread");
+  expect(spaces(textsOf(documentOf(calls).ingredients))).toEqual([
+    ...ALL,
+    "2 eggs",
+  ]);
+});
+
+test("a line typed in while corrections are on their way is kept", async () => {
+  const item = imported();
+  const keeps = held();
+  const { calls } = visit(item, { "PUT /imports/i": keeps.route }, "dev");
+  await ready();
+  const type = (value: string) =>
+    fireEvent.change(screen.getByRole("textbox", { name: /ingredient/i }), {
+      target: { value },
+    });
+  await userEvent.click(
+    screen.getAllByRole("button", { name: "Add an ingredient" })[0],
+  );
+  type("1 tbsp oil");
+  await press("Done");
+  await userEvent.click(screen.getByText("Tools"));
+  await press("Save corrections");
+  await press(/^Edit 1 tbsp oil/);
+  type("2 tbsp oil");
+  // The server gives the new line an ID of its own.
+  const [put] = calls.filter(({ method }) => method === "PUT");
+  const document = put.body.document as typeof dal;
+  const kept = {
+    ...document,
+    ingredients: document.ingredients.map((line, at) => ({
+      ...line,
+      id: "i" + (at + 1),
+    })),
+  };
+  await keeps.answer({ ...item, draft_id: "two", document: kept });
+  await press("Keep my edits");
+  await press("Save recipe");
+  await waitFor(() => expect(sent(calls, SAVE)).toHaveLength(1));
+  expect(textsOf(documentOf(calls).ingredients)).toEqual([
+    "2 cups flour",
+    "Salt and pepper, to taste",
+    "2 tbsp oil",
+  ]);
+});
+
+test("a name that was only opened follows a newer version", async () => {
+  const item = imported();
+  const newer = {
+    ...item,
+    draft_id: "two",
+    document: { ...dal, title: "Red dal" },
+  };
+  const saving = held();
+  const { calls } = visit(item, {
+    [ONE]: inTurn(item, newer),
+    [SAVE]: inTurn(saving.route, saved(newer)),
+  });
+  await ready();
+  await edit(/^Edit step 1/, "Rinse them.");
+  await press("Save recipe");
+  await press("Change the name");
+  await saving.answer(
+    refuse(409, { code: "import_changed", message: "Import changed" }),
+  );
+  await userEvent.click(
+    await screen.findByRole("button", { name: "Keep my edits" }),
+  );
+  expect(screen.getByLabelText("Name of the recipe")).toHaveValue("Red dal");
+  await press("Save recipe");
+  await waitFor(() => expect(sent(calls, SAVE)).toHaveLength(2));
+  expect(documentOf(calls, 1)).toMatchObject({
+    title: "Red dal",
+    steps: [{ text: "Rinse them." }, {}],
+  });
+});

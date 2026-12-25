@@ -102,6 +102,8 @@ export function dropConfirmed(scope: string, revision: string, id: string) {
  *   screen `completes` them.
  *   `edited` means the draft holds changes made after the confirmed save was sent. They
  *   need a review before they can be saved. Null means there is nothing to report.
+ * - `unsent` says that the record shows no trace of the unconfirmed save, so the next one sends
+ *   the draft as it reads now.
  * - `review` offers a newer record. Nothing can be saved until `keep` moves the draft
  *   onto it or `start` takes it. Both give up on a save that is still unconfirmed.
  * - `spent` says another request has used the draft as it read then. This tab's copy goes,
@@ -326,6 +328,7 @@ export function useRecoverableDraft<Saved, Value>(
       spent,
       change: (value: Value) => update({ value }),
       review: (record: Saved) => update({ latest: { record } }),
+      unsent: () => update({ pending: null }),
       discard: () => {
         if (now.current) drop(now.current);
         set(null);

@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { pressEnter } from "./keyboard";
 import { openRarer, devMode, openLibrary } from "./fixtures";
+import { saveImport } from "./imports";
 
 test("refresh proposal keeps a household edit and applies only the source step change", async ({
   page,
@@ -17,12 +18,8 @@ test("refresh proposal keeps a household edit and applies only the source step c
     .getByLabel("Public recipe URL")
     .fill("https://recipes.example/cake?version=1");
   await pressEnter(page.getByRole("button", { name: "Fetch URL for review" }));
-  await expect(page.getByLabel("Reviewed title")).toHaveValue("Cake");
-  await pressEnter(
-    page.getByRole("button", { name: "Approve and save recipe" }),
-  );
-  await expect(page.getByText("Status · approved")).toBeVisible();
-  await page.getByRole("button", { name: "Back to library" }).click();
+  await expect(page.getByRole("heading", { name: "Cake" })).toBeVisible();
+  await saveImport(page, pressEnter);
   await page.reload();
   await openLibrary(page, pressEnter);
   await pressEnter(page.getByRole("button", { name: "Cake", exact: true }));
@@ -78,12 +75,8 @@ test("competing ingredient edit is resolved by keyboard on a phone", async ({
     .getByLabel("Public recipe URL")
     .fill("https://recipes.example/conflict?version=1");
   await pressEnter(page.getByRole("button", { name: "Fetch URL for review" }));
-  await expect(page.getByLabel("Reviewed title")).toHaveValue("Cake");
-  await pressEnter(
-    page.getByRole("button", { name: "Approve and save recipe" }),
-  );
-  await expect(page.getByText("Status · approved")).toBeVisible();
-  await page.getByRole("button", { name: "Back to library" }).click();
+  await expect(page.getByRole("heading", { name: "Cake" })).toBeVisible();
+  await saveImport(page, pressEnter);
   await page.reload();
   await openLibrary(page, pressEnter);
   await pressEnter(page.getByRole("button", { name: "Cake", exact: true }));

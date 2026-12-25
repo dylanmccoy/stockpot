@@ -12,7 +12,10 @@ function howRead(line: Line) {
   const { interpretation: read, unresolved } = line;
   if (readBefore(line))
     return "This line changed after it was read, so its amounts may be wrong. Check it in the editor.";
-  if (unresolved || !read?.requirements.length)
+  // Such as a line that someone left open when they checked an import.
+  if (unresolved && read?.requirements.length)
+    return "Nobody was sure about this line, so it is not counted anywhere. If it is right, say so in the editor.";
+  if (!read?.requirements.length)
     return "Nobody could read an amount and a food in this line, so it is not counted anywhere.";
   if (read.unresolved.length)
     return `A part of this line is not counted: ${read.unresolved

@@ -6,6 +6,7 @@ export function Band({
   titleRef,
   picture,
   drawn = false,
+  over,
   children,
 }: {
   title: string;
@@ -15,6 +16,8 @@ export function Band({
   picture?: ReactNode;
   /** The picture is a drawing. On a phone it leaves by the corner, beside the title. */
   drawn?: boolean;
+  /** A few quiet words above the title, such as where it comes from. */
+  over?: string;
   children?: ReactNode;
 }) {
   return (
@@ -57,6 +60,17 @@ export function Band({
               : "md:grid-cols-2 md:items-center md:gap-6")
           }
         >
+          {over && (
+            <p
+              className={
+                "justify-self-start text-sm text-quiet wrap-anywhere " +
+                // Room for the drawing here too.
+                (picture && drawn ? "max-md:mr-38" : "")
+              }
+            >
+              {over}
+            </p>
+          )}
           <h1
             ref={titleRef}
             tabIndex={titleRef ? -1 : undefined}

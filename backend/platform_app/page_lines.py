@@ -756,6 +756,11 @@ def perhaps_numbered(lines, ingredients):
                for line, each in zip(lines, _counted(lines)))
 
 
+def numbered(lines):
+    """The lines with a number in front that may count them."""
+    return [line for line, each in zip(lines, _counted(lines)) if each]
+
+
 def _counted(lines):
     """What stands before each step, when that counts up from 1 to the last step or the one before it. Otherwise nothing."""
     found = [LINE_NUMBER.match(each["text"]) for each in lines]
