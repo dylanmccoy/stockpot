@@ -488,3 +488,19 @@ def test_an_import_with_a_second_food_can_be_finished(alice):
         made = recipe_of(alice, reply)
         assert [identity for line in foods(made) for need in line for identity in need] == [CHICKEN, BROTH, "food:lemon"]
         assert not any(line["unresolved"] for line in made["document"]["ingredients"])
+
+
+@pytest.mark.parametrize("line,place,food_id", [(SUM, 0, "food:unsalted-butter"), ("100 g butter, plus 2 cups dashi", 1, None)])
+def test_another_food_leaves_every_amount(alice, line, place, food_id):
+    """The one press of the ingredient sheet (U06A), on a sum and on a second food."""
+    food_id = food_id or food(alice, "Dashi powder")["id"]
+    made = create(alice, line)
+    item = made["document"]["ingredients"][0]
+    listed = alice.get(f"/api/recipes/{made['id']}/line-food", params={"ingredient_id": item["id"]}).json()
+    assert (listed["problem"], listed["unsure"], [each["unread_amount"] for each in listed["choices"]]) == (None, False, [None] * (place + 1))
+    changed = saved(alice.post(f"/api/recipes/{made['id']}/line-food", json={
+        "operation_id": "choose", "base_revision": made["revision_id"], "ingredient_id": item["id"], "requirement": place, "choice": 0,
+        "food_id": food_id}))
+    needs = [reading(each)["requirements"] for each in (made, changed)]
+    assert [[need["choices"][0]["amount"] for need in each] for each in needs][0] == [need["choices"][0]["amount"] for need in needs[1]]
+    assert needs[1][place]["choices"][0]["food_id"] == food_id and reading(changed)["unresolved"] == []
