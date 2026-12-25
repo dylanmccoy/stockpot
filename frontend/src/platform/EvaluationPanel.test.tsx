@@ -1734,7 +1734,7 @@ test("only a changed case is marked", async () => {
   ).toHaveLength(1);
 });
 
-test("what is not known never looks like a failure", async () => {
+test("what is not known never looks bad", async () => {
   const user = userEvent.setup();
   serveLive("cancelled", {
     attempts: [
@@ -1896,7 +1896,7 @@ test.each([
 test.each([
   ["both", mount],
   ["comparing", compareModels],
-])("each part loads, is empty and fails apart · %s", async (_, show) => {
+])("each part loads and is empty by itself · %s", async (_, show) => {
   const user = userEvent.setup();
   const h = hold(listing, { on: true });
   show();
