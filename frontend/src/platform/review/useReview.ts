@@ -34,6 +34,8 @@ import {
 const NEW_DOUBTS =
   "Something new to check came up, so nothing was saved yet. Look at it, then save again.";
 
+const UNREAD = "Apply or cancel the open ingredient review first.";
+
 /**
  * One import while someone checks it: the recipe they made of it so far, what still needs a look
  * and the ways to end it. The server applies no answer, so what is saved is only ever `draft`.
@@ -123,9 +125,16 @@ export function useReview(first: Import) {
     },
     [put],
   );
+  /** Whether a technical tool in the open line holds fields that closing the line would drop. */
+  const unread = useCallback(() => {
+    const open = !!document.querySelector("[data-ingredient-review-open]");
+    setError((now) => (open ? UNREAD : now === UNREAD ? "" : now));
+    return open;
+  }, [setError]);
   /** A change with a message that takes it back. */
   const changeWithUndo = useCallback(
     (words: string, next: Change) => {
+      if (unread()) return;
       const made = change(next);
       if (!made) return;
       messages.current.push(
@@ -134,7 +143,7 @@ export function useReview(first: Import) {
         ),
       );
     },
-    [change],
+    [change, unread],
   );
 
   // What the server says of the document as it is now.
@@ -204,6 +213,7 @@ export function useReview(first: Import) {
   /** Sends what is on the page. `onSaved` gets the import once its recipe exists. */
   const save = (onSaved: (saved: Import) => void) =>
     run(async () => {
+      if (unread()) throw new Error(UNREAD);
       const draft = latest.current && closeBox(latest.current);
       if (!draft) return;
       // Whether an edit settled a doubt has to be known now, or its line would be marked.
@@ -233,6 +243,7 @@ export function useReview(first: Import) {
   /** Keeps the corrections on the server and makes no recipe. Only a technical tool needs it. */
   const saveCorrections = () =>
     run(async () => {
+      if (unread()) throw new Error(UNREAD);
       const draft = latest.current;
       if (!draft) return;
       change((mine) => mine);
@@ -305,6 +316,7 @@ export function useReview(first: Import) {
     found,
     change,
     changeWithUndo,
+    unread,
     look,
     setFresh,
     save,

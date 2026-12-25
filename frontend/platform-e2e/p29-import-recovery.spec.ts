@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { devMode, openLibrary } from "./fixtures";
+import { correctLine, openNewest, openTools, saveImport } from "./imports";
 
 test("an import correction committed before a lost response resumes safely", async ({
   page,
@@ -18,7 +19,7 @@ test("an import correction committed before a lost response resumes safely", asy
       "<h1>Recovery soup</h1><h2>Ingredients</h2><ul><li>Salt</li></ul><h2>Directions</h2><ol><li>Simmer</li></ol>",
     );
   await page.getByRole("button", { name: "Capture for review" }).click();
-  await page.getByLabel("Ingredient 1").fill("Sea salt");
+  await correctLine(page, /^Edit Salt/, "Sea salt");
   const operations: string[] = [];
   await page.route(
     "**/api/imports/*",
@@ -34,7 +35,8 @@ test("an import correction committed before a lost response resumes safely", asy
     },
     { times: 1 },
   );
-  await page.getByRole("button", { name: "Save review corrections" }).click();
+  await openTools(page);
+  await page.getByRole("button", { name: "Save corrections" }).click();
   await expect(page.getByRole("alert")).toBeVisible();
   page.on("request", (r) => {
     if (r.url().includes("/api/imports/") && r.method() === "PUT")
@@ -43,14 +45,14 @@ test("an import correction committed before a lost response resumes safely", asy
   await page.reload();
   await openLibrary(page);
   await page.getByRole("button", { name: "Import recipe" }).click();
-  await page.getByRole("button", { name: "Load saved imports" }).click();
-  await page.getByRole("button", { name: /Import .*review/ }).click();
-  await expect(page.getByLabel("Ingredient 1")).toHaveValue("Sea salt");
-  await expect(page.getByText("Newer review available")).toHaveCount(0);
+  await openNewest(page);
+  await expect(
+    page.getByRole("button", { name: "Edit Sea salt" }),
+  ).toBeVisible();
+  await expect(page.getByText(/changed somewhere else/)).toHaveCount(0);
   expect(new Set(operations).size).toBe(1);
   expect(operations.length).toBeGreaterThanOrEqual(2);
-  await page.getByRole("button", { name: "Approve and save recipe" }).click();
-  await expect(page.getByText("Status · approved")).toBeVisible();
+  await saveImport(page);
 });
 
 test("a rejected import correction can be repaired after reload", async ({
@@ -70,16 +72,17 @@ test("a rejected import correction can be repaired after reload", async ({
       "<h1>Soup</h1><h2>Ingredients</h2><ul><li>Salt</li></ul><h2>Directions</h2><ol><li>Simmer</li></ol>",
     );
   await page.getByRole("button", { name: "Capture for review" }).click();
-  await page.getByLabel("Reviewed title").fill("");
-  await page.getByRole("button", { name: "Save review corrections" }).click();
+  const name = page.getByLabel("Name of the recipe");
+  await page.getByRole("button", { name: "Change the name" }).click();
+  await name.fill("");
+  await openTools(page);
+  await page.getByRole("button", { name: "Save corrections" }).click();
   await expect(page.getByRole("alert")).toBeVisible();
   await page.reload();
   await openLibrary(page);
   await page.getByRole("button", { name: "Import recipe" }).click();
-  await page.getByRole("button", { name: "Load saved imports" }).click();
-  await page.getByRole("button", { name: /Import .*review/ }).click();
-  await expect(page.getByLabel("Reviewed title")).toHaveValue("");
-  await page.getByLabel("Reviewed title").fill("Repaired soup");
-  await page.getByRole("button", { name: "Approve and save recipe" }).click();
-  await expect(page.getByText("Status · approved")).toBeVisible();
+  await openNewest(page);
+  await expect(name).toHaveValue("");
+  await name.fill("Repaired soup");
+  await saveImport(page);
 });

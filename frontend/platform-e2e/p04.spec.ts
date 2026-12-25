@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { pressEnter } from "./keyboard";
 import { devMode, openLibrary } from "./fixtures";
+import { correctLine, saveImport } from "./imports";
 
 test("public URL review, duplicate choices and reload without AI", async ({
   page,
@@ -22,13 +23,9 @@ test("public URL review, duplicate choices and reload without AI", async ({
     .getByLabel("Public recipe URL")
     .fill("https://recipes.example/soup");
   await pressEnter(page.getByRole("button", { name: "Fetch URL for review" }));
-  await expect(page.getByLabel("Reviewed title")).toHaveValue("Soup");
-  await page.getByLabel("Ingredient 1").fill("Sea salt");
-  await pressEnter(
-    page.getByRole("button", { name: "Approve and save recipe" }),
-  );
-  await expect(page.getByText("Status · approved")).toBeVisible();
-  await page.getByRole("button", { name: "Back to library" }).click();
+  await expect(page.getByRole("heading", { name: "Soup" })).toBeVisible();
+  await correctLine(page, /^Edit Salt/, "Sea salt");
+  await saveImport(page, pressEnter);
   await page.reload();
   await openLibrary(page, pressEnter);
   await pressEnter(page.getByRole("button", { name: "Soup", exact: true }));
@@ -44,23 +41,26 @@ test("public URL review, duplicate choices and reload without AI", async ({
     page.getByRole("region", { name: "Previously imported source" }),
   ).toBeVisible();
   await pressEnter(
-    page.getByRole("button", { name: /Open existing import Soup/ }),
+    page
+      .getByRole("region", { name: "Previously imported source" })
+      .getByRole("link", { name: "Soup" }),
   );
-  await expect(page.getByText("Status · approved")).toBeVisible();
-  await page.getByRole("button", { name: "Saved imports" }).click();
-  await page.getByRole("button", { name: "Back to library" }).click();
+  await expect(page.getByText(/^This was saved before/)).toBeVisible();
+  await openLibrary(page);
   await page.getByRole("button", { name: "Import recipe" }).click();
   await page
     .getByLabel("Public recipe URL")
     .fill("https://recipes.example/soup");
   await pressEnter(page.getByRole("button", { name: "Fetch URL for review" }));
   await pressEnter(page.getByRole("button", { name: "Recheck source" }));
-  await expect(
-    page.getByRole("region", { name: "Previous source review" }),
-  ).toContainText("Sea salt");
-  await expect(page.getByLabel("Reviewed title")).toHaveValue("Soup");
-  await pressEnter(page.getByRole("button", { name: "Reject import" }));
-  await page.getByRole("button", { name: "Back to library" }).click();
+  await pressEnter(page.getByRole("button", { name: /^Show the earlier one/ }));
+  const earlier = page.getByRole("dialog", { name: "The earlier import" });
+  await expect(earlier).toContainText("Sea salt");
+  await page.keyboard.press("Escape");
+  await expect(earlier).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Soup" })).toBeVisible();
+  await pressEnter(page.getByRole("button", { name: "Reject" }));
+  await expect(page.getByText("Soup was not saved")).toBeVisible();
   await page.getByRole("button", { name: "Import recipe" }).click();
   await page
     .getByLabel("Public recipe URL")
@@ -69,10 +69,7 @@ test("public URL review, duplicate choices and reload without AI", async ({
   await pressEnter(
     page.getByRole("button", { name: "Import intentional copy" }),
   );
-  await pressEnter(
-    page.getByRole("button", { name: "Approve and save recipe" }),
-  );
-  await expect(page.getByText("Status · approved")).toBeVisible();
+  await saveImport(page, pressEnter);
   const recipes = await page.evaluate(async () => {
     const headers = {
       Authorization: "Bearer " + sessionStorage.getItem("platform-token"),

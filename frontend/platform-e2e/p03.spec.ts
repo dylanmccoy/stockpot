@@ -1,6 +1,7 @@
 import { expect } from "@playwright/test";
 import { call } from "./cooking";
 import { devMode, SCREENS, test, openLibrary } from "./fixtures";
+import { correctLine, openTools } from "./imports";
 import { pressEnter } from "./keyboard";
 import { recipeLoaded } from "./loaded";
 
@@ -29,26 +30,21 @@ test("review independent cards and conflicting evidence on a phone", async ({
     );
   await pressEnter(page.getByRole("button", { name: "Capture for review" }));
   await expect(
-    page.getByRole("region", { name: "Conflicting source evidence" }),
+    page.getByRole("group", {
+      name: /^The page gives this line in two ways/,
+    }),
   ).toContainText("375");
-  await pressEnter(
-    page.getByRole("button", { name: "Approve and save recipe" }),
-  );
-  await expect(page.getByRole("alert")).toContainText("conflicting");
-  await page
-    .getByLabel("I reviewed the conflicting source evidence")
-    .press("Space");
-  await pressEnter(
-    page.getByRole("button", { name: "Approve and save recipe" }),
-  );
-  await expect(page.getByText("Status · approved")).toBeVisible();
+  await expect(
+    page.getByText("1 step you leave open gets the page’s words."),
+  ).toBeVisible();
+  await pressEnter(page.getByRole("button", { name: "Save recipe" }));
+  // The other recipe of the page is still to do, so the page stays.
+  await expect(page.getByText(/^This was saved before/)).toBeVisible();
   await pressEnter(page.getByRole("button", { name: "Soup", exact: true }));
-  await expect(page.getByLabel("Reviewed title")).toHaveValue("Soup");
-  await pressEnter(
-    page.getByRole("button", { name: "Approve and save recipe" }),
-  );
-  await expect(page.getByText("Status · approved")).toBeVisible();
-  await pressEnter(page.getByRole("button", { name: "Back to library" }));
+  await expect(page.getByRole("heading", { name: "Soup" })).toBeVisible();
+  await pressEnter(page.getByRole("button", { name: "Save recipe" }));
+  await expect(page.getByText(/^This was saved before/)).toBeVisible();
+  await openLibrary(page, pressEnter);
   await pressEnter(page.getByRole("button", { name: "Soup", exact: true }));
   await expect(page.getByText("Simmer")).toBeVisible();
 });
@@ -88,30 +84,35 @@ for (const [screen, viewport] of Object.entries(SCREENS))
         .getByLabel("Origin URL (optional)")
         .fill("https://example.com/soup-night");
       await press("Capture for review");
-      const cards = page.getByRole("region", { name: "Recipe candidates" });
-      await expect(cards.getByRole("button")).toHaveText([
-        "Garlic bread",
+      const cards = page.getByRole("region", { name: "Recipes on this page" });
+      await expect(cards.getByRole("listitem")).toHaveText([
+        /Garlic bread, shown below/,
         "Tomato soup",
       ]);
+      await openTools(page);
       if (process.env.PLATFORM_TEST_PROVIDER === "off")
         await expect(
           page.getByText("Local AI is not configured."),
         ).toBeVisible();
 
       await press("Tomato soup");
-      await expect(page.getByLabel("Reviewed title")).toHaveValue(
-        "Tomato soup",
-      );
-      await page
-        .getByRole("textbox", { name: "Soup · Ingredient 2" })
-        .fill("3 onions");
+      await expect(
+        page.getByRole("heading", { name: "Tomato soup" }),
+      ).toBeVisible();
+      await expect(page.getByRole("heading", { name: "Soup" })).toBeVisible();
+      await correctLine(page, /^Edit 2 onions/, "3 onions");
       // The comment follows the last card, so it is offered as a step. The cook takes it out.
-      const comment = page.getByRole("textbox", { name: "Comments · Step 5" });
-      await expect(comment).toHaveValue(/^My family loved it/);
-      await press("Remove", 7);
+      const comment = page.getByRole("button", {
+        name: /^Edit step 5 My family loved it/,
+      });
+      await expect(
+        page.getByRole("heading", { name: "Comments" }),
+      ).toBeVisible();
+      await pressEnter(comment);
+      await press("Remove");
       await expect(comment).toHaveCount(0);
-      await press("Approve and save recipe");
-      await expect(page.getByText("Status · approved")).toBeVisible();
+      await press("Save recipe");
+      await expect(page.getByText(/^This was saved before/)).toBeVisible();
 
       await page.reload();
       await openLibrary(page);
@@ -146,10 +147,11 @@ for (const [screen, viewport] of Object.entries(SCREENS))
         "Top with basil",
       ]);
       await press("View import evidence");
+      await openTools(page);
       await expect(
         page.getByText("Origin · https://example.com/soup-night"),
       ).toBeVisible();
-      await page.getByText("Initial extraction").click();
-      await expect(page.getByText("Soup · 2 onions")).toBeVisible();
+      await page.getByText("First reading").click();
+      await expect(page.getByText("2 onions")).toBeVisible();
     });
   });

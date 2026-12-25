@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { pressEnter } from "./keyboard";
 import { devMode, openLibrary } from "./fixtures";
+import { correctLine, openNewest, openTools, saveImport } from "./imports";
 
 test("capture, correct, resume and approve inert pasted HTML", async ({
   page,
@@ -22,23 +23,27 @@ test("capture, correct, resume and approve inert pasted HTML", async ({
     .getByLabel("Origin URL (optional)")
     .fill("https://example.com/寿司");
   await page.getByRole("button", { name: "Capture for review" }).click();
+  await openTools(page);
   await expect(
     page.getByText("Origin · https://example.com/%E5%AF%BF%E5%8F%B8"),
   ).toBeVisible();
-  await page.getByLabel("Ingredient 1").fill("Sea salt");
-  await page.getByRole("button", { name: "Save review corrections" }).click();
-  await expect(page.getByLabel("Ingredient 1")).toHaveValue("Sea salt");
+  await correctLine(page, /^Edit Salt/, "Sea salt");
+  await page.getByRole("button", { name: "Save corrections" }).click();
+  await expect(page.getByText(/^Your corrections are saved/)).toBeVisible();
   await page.reload();
   await openLibrary(page);
   await page.getByRole("button", { name: "Import recipe" }).click();
-  await page.getByRole("button", { name: "Load saved imports" }).click();
-  await page.getByRole("button", { name: /Import .*review/ }).click();
-  await expect(page.getByLabel("Ingredient 1")).toHaveValue("Sea salt");
-  await page.getByText("Original source text").click();
+  await openNewest(page);
+  await expect(
+    page.getByRole("button", { name: "Edit Sea salt" }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Show original" }).first().click();
+  await expect(
+    page.getByRole("complementary", { name: "Original" }),
+  ).toContainText("Simmer");
   expect(await page.evaluate(() => "evil" in window)).toBe(false);
-  await page.getByRole("button", { name: "Approve and save recipe" }).click();
-  await expect(page.getByText("Status · approved")).toBeVisible();
-  await page.getByRole("button", { name: "Back to library" }).click();
+  await saveImport(page);
+  await openLibrary(page);
   await page.getByRole("button", { name: "Soup" }).click();
   await expect(page.getByText("Sea salt")).toBeVisible();
 });
@@ -69,21 +74,17 @@ test("phone keyboard upload rejects invalid input and preserves incomplete revie
     ),
   });
   await page.getByRole("button", { name: "Capture for review" }).click();
-  await expect(page.getByText(/Steps are missing/)).toBeVisible();
+  await expect(page.getByText("No steps were found.")).toBeVisible();
   const width = await page.evaluate(() => ({
     viewport: document.documentElement.clientWidth,
     page: document.documentElement.scrollWidth,
   }));
   expect(width.page).toBeLessThanOrEqual(width.viewport);
-  await page.getByRole("button", { name: "Save incomplete recipe" }).click();
-  await expect(page.getByText("Status · approved")).toBeVisible();
-  await expect(
-    page.getByRole("region", { name: "Reviewed interpretation" }),
-  ).toBeVisible();
+  await saveImport(page);
   await expect(
     page.getByText("Incomplete recipe · Steps are missing."),
   ).toBeVisible();
-  await page.getByRole("button", { name: "Back to library" }).click();
+  await openLibrary(page);
   await page.getByRole("button", { name: "Soup" }).click();
   await expect(
     page.getByText("Incomplete recipe · Steps are missing."),

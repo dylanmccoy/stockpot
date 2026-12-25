@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { expect, type Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 import type { Reply } from "../src/platform/api";
 import { tabToken } from "./fixtures";
 
@@ -61,3 +61,31 @@ export async function imported(
   expect(reply.ok(), await reply.text()).toBeTruthy();
   return (await reply.json()) as Imported;
 }
+
+type Press = (control: Locator) => Promise<void>;
+const click: Press = (control) => control.click();
+
+/** Changes the words of one line on the check of an import, as `/^Edit Salt/`. */
+export async function correctLine(page: Page, line: RegExp, text: string) {
+  await page.getByRole("button", { name: line }).click();
+  await page.getByLabel(/^(Ingredient|Step)$/).fill(text);
+  await page.getByRole("button", { name: "Done" }).click();
+}
+
+/** Saves the import on screen and waits for the recipe that opens then. */
+export async function saveImport(page: Page, press = click) {
+  await press(page.getByRole("button", { name: "Save recipe" }));
+  await page.waitForURL(/\/recipes\/(?!new)[^/]+$/);
+}
+
+/** Opens what only dev mode shows of an import. */
+export const openTools = (page: Page, press = click) =>
+  press(page.locator("summary").filter({ hasText: "Tools" }));
+
+/** Opens the newest import of the list on `/imports`. */
+export const openNewest = (page: Page) =>
+  page
+    .getByRole("region", { name: "All imports" })
+    .getByRole("link")
+    .first()
+    .click();

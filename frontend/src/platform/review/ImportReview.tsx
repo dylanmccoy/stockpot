@@ -166,6 +166,7 @@ export function ImportReview({ item }: { item: Import }) {
   const recipe = evidence.refresh_of;
 
   function openBox(at: string, text?: string) {
+    if (review.unread()) return;
     if (draft && lineOf(draft.document, at)) setTapped(at);
     change((now) => {
       const settled = closeBox(now);

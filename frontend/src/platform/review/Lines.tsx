@@ -119,7 +119,7 @@ function LineBox({
   /** Puts the focus on the control with this ID, or on what comes next. */
   onDone: (id?: string) => void;
 }) {
-  const { draft, change, changeWithUndo } = ways.review;
+  const { draft, change, changeWithUndo, unread } = ways.review;
   const { document: doc } = draft!;
   const box = draft!.box!;
   const area = useRef<HTMLTextAreaElement>(null);
@@ -138,6 +138,7 @@ function LineBox({
       className="grid gap-3 rounded-xl border border-edge bg-card p-3"
       onSubmit={(e) => {
         e.preventDefault();
+        if (unread()) return;
         const done = closeBox(draft!);
         change(closeBox);
         onDone(!line || lineOf(done.document, line.id) ? back : undefined);
