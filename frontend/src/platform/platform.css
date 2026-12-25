@@ -204,6 +204,12 @@ label:has(input[type="radio"]) {
   text-decoration: underline;
 }
 
+.layout-switch button[aria-pressed="true"] {
+  background: var(--color-ink);
+  color: var(--color-page);
+  font-weight: 700;
+}
+
 .layout-switch {
   display: flex;
   flex-wrap: wrap;
@@ -293,6 +299,11 @@ label:has(input[type="radio"]) {
 .controls-later
   :is(a, button, input, label, select, summary, textarea, [tabindex="0"]) {
   visibility: hidden;
+}
+
+/* A line that the plan leaves out. */
+[data-omitted="true"] {
+  text-decoration: line-through;
 }
 
 /* What a plan changes, beside a line, a step or an amount. */

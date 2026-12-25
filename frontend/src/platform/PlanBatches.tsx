@@ -1,4 +1,4 @@
-import type { RecipeOutput } from "./api";
+import type { RecipeOutput, Reply } from "./api";
 import { FLAGS, yieldText } from "./ComponentLinks";
 import {
   readable,
@@ -107,7 +107,7 @@ export type PlanExpansion = {
   uses?: PlanUse[];
   batches?: PlanBatch[];
   prepared_stock?: PreparedBalance[];
-  expansion?: { complete: boolean; problem: "too_many_paths" | null };
+  expansion?: Reply<"PlanExpansion">;
 };
 
 const PROBLEMS = {

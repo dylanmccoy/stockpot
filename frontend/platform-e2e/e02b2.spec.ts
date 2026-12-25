@@ -464,12 +464,12 @@ test.describe("phone", () => {
     await page.getByRole("button", { name: "Move branch Whisk dry up" }).tap();
     await expect(page.getByText("Layout changes are not saved.")).toBeVisible();
 
-    // Auto shows vertical stages on a phone, in the same order.
-    const stage = page.getByRole("region", { name: "Phase 1" });
-    await expect(stage.getByRole("article").first()).toHaveAttribute(
-      "aria-label",
-      "Whisk dry",
-    );
+    // Auto shows the branches beside each other on a phone, in the same order.
+    const left = async (step: string) =>
+      (await page.getByRole("article", { name: step }).boundingBox())!.x;
+    await expect
+      .poll(async () => (await left("Whisk dry")) < (await left("Whisk wet")))
+      .toBe(true);
     await expect(
       page
         .getByRole("region", { name: "Ingredients", exact: true })
@@ -515,7 +515,7 @@ test.describe("phone", () => {
     await expect.poll(() => width(page, 3)).toBeLessThan(390);
     await expect(rows(page)).toHaveText(SWAPPED);
     await page
-      .getByRole("region", { name: "Scrollable engineering table" })
+      .getByRole("region", { name: "Table of the diagram" })
       .scrollIntoViewIfNeeded();
     await page.screenshot({ path: "shots/e02b2-phone-kitchen-200.png" });
     expect(await revisions()).toBe(1);

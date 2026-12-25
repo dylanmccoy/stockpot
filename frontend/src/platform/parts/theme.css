@@ -38,6 +38,8 @@
     /* A line that only divides, and the edge of something to press or fill in. */
     --color-line: light-dark(#ecd8c8, #5f4533);
     --color-edge: light-dark(#33190a55, #a88062);
+    /* The lines of a diagram, which say something. At least 3:1 on the page. */
+    --color-wire: light-dark(#c4875a, #a88062);
 
     /* The bar and the message at the bottom: dark in both. */
     --color-bar: light-dark(#33190a, #43281a);

@@ -2,6 +2,8 @@
 import { useEffect, useState, type ReactNode } from "react";
 import type { Document } from "./api";
 import { traceIngredient, type Selection } from "./diagram";
+import { Button } from "./parts/Button";
+import { Chip } from "./parts/Chip";
 import { useMedia } from "./useMedia";
 
 type LayoutChoice = "auto" | "table" | "vertical";
@@ -71,7 +73,7 @@ export function useDiagramReading(active: boolean) {
       (
         (document.querySelector(selector) as HTMLElement | null) ??
         (document.querySelector(
-          'button[aria-label^="Trace "]',
+          'button[aria-label^="Trace "], button[aria-label="Diagram options"]',
         ) as HTMLElement | null)
       )?.focus();
     },
@@ -87,16 +89,20 @@ export function LayoutSwitch({
   children?: ReactNode;
 }) {
   return (
-    <div role="group" aria-label="Layout" className="layout-switch">
+    <div
+      data-ui
+      role="group"
+      aria-label="Layout"
+      className="flex flex-wrap gap-2"
+    >
       {(Object.keys(LAYOUTS) as LayoutChoice[]).map((choice) => (
-        <button
+        <Chip
           key={choice}
-          type="button"
-          aria-pressed={reading.layoutChoice === choice}
+          chosen={reading.layoutChoice === choice}
           onClick={() => reading.setLayoutChoice(choice)}
         >
           {LAYOUTS[choice]}
-        </button>
+        </Chip>
       ))}
       {children}
     </div>
@@ -115,22 +121,26 @@ export function GroupSwitch({
 }) {
   if (!document.ingredient_groups?.length) return null;
   return (
-    <div role="group" aria-label={label} className="layout-switch">
+    <div
+      data-ui
+      role="group"
+      aria-label={label}
+      className="flex flex-wrap gap-2"
+    >
       {document.ingredient_groups.map((group) => {
         const count = document.ingredients.filter(
           (l) => l.group === group.id,
         ).length;
         return (
-          <button
+          <Button
             key={group.id}
-            type="button"
             aria-expanded={!collapsed.has(group.id!)}
             aria-label={`${group.title} (${count})`}
             onClick={() => toggleGroup(group.id!)}
           >
             {group.title} ({count})
             {collapsed.has(group.id!) ? " · collapsed" : ""}
-          </button>
+          </Button>
         );
       })}
     </div>
@@ -180,13 +190,9 @@ export function TraceStatus({
     text = `Tracing [${reference ?? "reference"}] · ${from} to ${named(use?.id, use?.label ?? "use")}`;
   }
   return (
-    <>
-      <p role="status" className="trace-status">
-        {text}
-      </p>
-      <button type="button" onClick={clearTrace}>
-        Clear trace
-      </button>
-    </>
+    <div data-ui className="flex flex-wrap items-center gap-3">
+      <p role="status">{text}</p>
+      <Button onClick={clearTrace}>Clear trace</Button>
+    </div>
   );
 }

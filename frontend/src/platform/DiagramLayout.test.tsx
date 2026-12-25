@@ -97,14 +97,14 @@ const button = (name: string) => screen.getByRole("button", { name });
 const rowText = () =>
   within(screen.getByRole("table"))
     .getAllByRole("rowheader")
-    .map((th) => th.querySelector("button")?.textContent ?? "lane");
+    .map((th) => th.querySelector("strong")!.textContent);
 const AUTOMATIC = [
   "1 egg",
   "250 ml milk",
   "125 g flour",
   "20 g sugar",
   "1 lemon",
-  "lane",
+  "No ingredients",
 ];
 const SWAPPED = [
   "125 g flour",
@@ -112,7 +112,7 @@ const SWAPPED = [
   "1 egg",
   "250 ml milk",
   "1 lemon",
-  "lane",
+  "No ingredients",
 ];
 
 test("a branch moves by keyboard, keeps focus and writes nothing until saved", async () => {
@@ -189,13 +189,13 @@ test("the saved layout survives switching format and layout", async () => {
   server({ version: 1, source_revision: "rev1", ...alice() });
   const user = userEvent.setup();
   renderPanel(view());
-  await waitFor(() => expect(rowText()[0]).toBe("lane"));
+  await waitFor(() => expect(rowText()[0]).toBe("No ingredients"));
   await user.click(button("Vertical"));
   await user.click(tab("Recipe"));
   await user.click(tab("Diagram"));
   await user.click(button("Table"));
   expect(rowText()).toEqual([
-    "lane",
+    "No ingredients",
     "125 g flour",
     "20 g sugar",
     "1 egg",
@@ -212,7 +212,7 @@ test("the saved layout survives switching format and layout", async () => {
 test("kitchen view draws the saved layout without its controls", async () => {
   server({ version: 1, source_revision: "rev1", ...alice() });
   renderPanel(view({ kitchen: true }));
-  await waitFor(() => expect(rowText()[0]).toBe("lane"));
+  await waitFor(() => expect(rowText()[0]).toBe("No ingredients"));
   expect(screen.queryByRole("button", { name: "Adjust layout" })).toBeNull();
   expect(screen.queryByRole("region", { name: "Arrange diagram" })).toBeNull();
 });

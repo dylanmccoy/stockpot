@@ -85,10 +85,9 @@ test("shows one row per occurrence with allocations, rest, pan and prose", () =>
   expect(rows[3]).toHaveTextContent("amount unknown");
   // An authored rest stays readable although the label says only "Dough".
   expect(table).toHaveTextContent("Let the dough rest.");
-  expect(table).toHaveTextContent("Rest time unknown");
   expect(table).toHaveTextContent("20 cm pan");
-  expect(table).toHaveTextContent("Wait 5 min");
-  const loose = screen.getByRole("region", { name: "Steps without actions" });
+  expect(table).toHaveTextContent("5 min waiting");
+  const loose = screen.getByRole("region", { name: "Other steps" });
   expect(loose).toHaveTextContent("Season to your liking with flour.");
 });
 
@@ -138,7 +137,7 @@ test("shows the plan's scale, substitution and omission on its rows", () => {
   expect(rows[0]).toHaveTextContent("80 g (remainder)");
   expect(rows[1]).toHaveTextContent("oat milk");
   expect(rows[3]).toHaveTextContent("Omitted");
-  expect(screen.getByRole("table")).toHaveTextContent("Wait 5 min");
+  expect(screen.getByRole("table")).toHaveTextContent("5 min waiting");
   expect(screen.getByRole("table")).toHaveTextContent("180 C");
 });
 
@@ -178,7 +177,7 @@ test("a rest with a recorded interval shows it, and a plain gap never rests", ()
   const d = doc();
   d.engineering!.actions[1].passive_minutes = "30";
   render(<EngineeringTable document={d} />);
-  expect(screen.getByRole("table")).toHaveTextContent("Rest 30 min");
+  expect(screen.getByRole("table")).toHaveTextContent("30 min waiting");
 });
 
 test("shows waiting cells, far connectors and the full step", () => {
@@ -195,15 +194,13 @@ test("shows waiting cells, far connectors and the full step", () => {
   );
   render(<EngineeringTable document={d} />);
   const table = screen.getByRole("table");
-  const idle = table.querySelectorAll(".engineering-idle");
+  const idle = table.querySelectorAll("[data-idle]");
   expect(idle.length).toBeGreaterThan(0);
   idle.forEach((cell) => {
     expect(cell).toHaveTextContent("Waiting");
     expect(cell).not.toHaveTextContent(/rest|min/i);
   });
-  expect(table.querySelector(".engineering-connector")).toHaveTextContent(
-    "Into",
-  );
+  expect(table.querySelector("[data-goes-on]")).toHaveTextContent("Into");
   expect(table.querySelector("details")).toHaveTextContent(
     "Mix the flour and milk.",
   );
@@ -258,7 +255,7 @@ test("a line whose two foods are both left out reads as omitted", () => {
     />,
   );
   const row = screen.getAllByRole("rowheader")[3];
-  expect(row.querySelector("strong")).toHaveAttribute("data-omitted");
+  expect(row.querySelector("strong [data-omitted]")).not.toBeNull();
   expect(within(row).getByRole("listitem")).toHaveTextContent(/^omitted · /);
 });
 
@@ -306,11 +303,10 @@ test("timing prerequisites alone do not label an action as combining", () => {
   ];
   recipe.steps.push({ id: "s-dough-neutral", text: "Dough." });
   render(<EngineeringTable document={recipe} />);
-  const cell = screen
-    .getByText("Dough", { selector: "h4 span" })
-    .closest("article");
+  const cell = screen.getByText("Dough", { selector: "h4" }).closest("article");
   expect(cell).not.toHaveAttribute("data-kind", "combine");
-  expect(cell).toHaveTextContent("After first and second");
+  expect(cell).toHaveTextContent("After first");
+  expect(cell).toHaveTextContent("After second");
 });
 
 function carbonara(): Document {
@@ -517,7 +513,7 @@ test("a changed plan keeps results as written and says why", () => {
   const emulsify = d.engineering!.actions.find((a) => a.id === "emulsify")!;
   const cell = (label: string) =>
     screen
-      .getByRole("heading", { name: new RegExp("^" + label) })
+      .getByRole("heading", { level: 4, name: new RegExp("^" + label) })
       .closest("article")!;
   const water = "Pasta water from Boil spaghetti";
   const shares = [
@@ -614,7 +610,7 @@ test("clicking an untraced action clears the trace", () => {
       onSelect={onSelect}
     />,
   );
-  screen.getByRole("heading", { name: /^Bake crisps/ }).click();
+  screen.getByRole("article", { name: /^Bake crisps/ }).click();
   expect(onSelect).toHaveBeenCalledWith(null);
 });
 
@@ -769,16 +765,12 @@ test("saved widths size their stage's header and cells, but never paper", () => 
     <EngineeringTable document={pancakes()} widths={widths} />,
   );
   expect(container.querySelector("table")).toHaveAttribute("data-sized");
-  const sized = [...container.querySelectorAll<HTMLElement>(".sized-stage")];
-  expect(
-    sized.map((cell) => cell.style.getPropertyValue("--stage-width")),
-  ).toContain("20rem");
-  expect(screen.getByRole("columnheader", { name: "Phase 3" })).toHaveClass(
-    "sized-stage",
-  );
-  expect(screen.getByRole("columnheader", { name: "Phase 1" })).not.toHaveClass(
-    "sized-stage",
-  );
+  const widthOf = (cell: HTMLElement) =>
+    cell.style.getPropertyValue("--stage-width");
+  expect([...container.querySelectorAll("td")].map(widthOf)).toContain("20rem");
+  const header = (name: string) => screen.getByRole("columnheader", { name });
+  expect(widthOf(header("Phase 3"))).toBe("20rem");
+  expect(widthOf(header("Phase 1"))).toBe("");
   rerender(<EngineeringTable document={pancakes()} widths={widths} print />);
-  expect(container.querySelector(".sized-stage, [data-sized]")).toBeNull();
+  expect(container.querySelector("[style], [data-sized]")).toBeNull();
 });

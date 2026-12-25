@@ -452,7 +452,7 @@ test.each([
     show({ recipe: unread() });
     await readsAs(note + " flour");
     await userEvent.click(tab("Diagram"));
-    expect(screen.getByRole("rowheader")).toHaveTextContent("Plan: " + note);
+    expect(screen.getByRole("rowheader")).toHaveTextContent(note + " flour");
   },
 );
 
@@ -503,7 +503,7 @@ test("the reader's selection stays intact until a conflicting save has refreshed
   isShown("Diagram");
 });
 
-test("the diagram keeps the plan's estimated amount cue, and the list the recipe's own amount", async () => {
+test("the diagram and the list both keep the recipe's own amount beside an estimate", async () => {
   const estimated = plan();
   estimated.requirements![0] = {
     ...estimated.requirements![0],
@@ -513,9 +513,7 @@ test("the diagram keeps the plan's estimated amount cue, and the list the recipe
   show();
   await readsAs("250 g flour");
   await userEvent.click(tab("Diagram"));
-  expect(screen.getByRole("rowheader")).toHaveTextContent(
-    "Plan: Approximately 250 g flour",
-  );
+  expect(screen.getByRole("rowheader")).toHaveTextContent("250 g flour");
 });
 
 function carbonaraRecipe(): Recipe {
@@ -689,10 +687,10 @@ test("layout switch shows vertical stages and retains the trace", async () => {
   await user.click(screen.getByRole("button", { name: /^Vertical$/ }));
   expect(screen.queryByRole("table")).toBeNull();
   expect(
-    screen.getByRole("region", { name: "Vertical phases" }),
+    screen.getByRole("region", { name: "Steps from top to bottom" }),
   ).toBeInTheDocument();
   expect(
-    screen.getByRole("heading", { name: /^Whisk sauce/ }).closest("article"),
+    screen.getByRole("article", { name: "Whisk sauce" }),
   ).toHaveTextContent("In trace");
   expect(screen.getByRole("button", { name: /^Vertical$/ })).toHaveAttribute(
     "aria-pressed",
@@ -701,7 +699,7 @@ test("layout switch shows vertical stages and retains the trace", async () => {
   await user.click(screen.getByRole("button", { name: /^Table$/ }));
   expect(screen.getByRole("table")).toBeInTheDocument();
   expect(
-    screen.getByRole("heading", { name: /^Whisk sauce/ }).closest("article"),
+    screen.getByRole("article", { name: "Whisk sauce" }),
   ).toHaveTextContent("In trace");
 });
 
@@ -730,9 +728,7 @@ test("collapsing a group keeps every action visible and Escape clears the trace"
     "Emulsify sauce",
     "Bake crisps",
   ]) {
-    expect(
-      screen.getByRole("heading", { name: new RegExp("^" + label) }),
-    ).toBeInTheDocument();
+    expect(screen.getByRole("article", { name: label })).toBeInTheDocument();
   }
 });
 
@@ -745,10 +741,10 @@ test("a stale plan leaves the reserve as written at both ends", async () => {
     await screen.findByText(/plan is for an earlier revision/),
   ).toBeInTheDocument();
   expect(
-    screen.getByRole("heading", { name: /^Boil spaghetti/ }).closest("article"),
+    screen.getByRole("article", { name: "Boil spaghetti" }),
   ).toHaveTextContent("Pasta water · 150 ml");
   expect(
-    screen.getByRole("heading", { name: /^Emulsify sauce/ }).closest("article"),
+    screen.getByRole("article", { name: "Emulsify sauce" }),
   ).toHaveTextContent("Pasta water from Boil spaghetti · 150 ml");
 });
 
@@ -766,10 +762,10 @@ test("switching formats retains the trace and layout", async () => {
   await user.click(tab("Recipe"));
   await user.click(tab("Diagram"));
   expect(
-    screen.getByRole("region", { name: "Vertical phases" }),
+    screen.getByRole("region", { name: "Steps from top to bottom" }),
   ).toBeInTheDocument();
   expect(
-    screen.getByRole("heading", { name: /^Whisk sauce/ }).closest("article"),
+    screen.getByRole("article", { name: "Whisk sauce" }),
   ).toHaveTextContent("In trace");
 });
 
@@ -869,10 +865,10 @@ test("rests and waits survive switching layouts", async () => {
   await user.click(await screen.findByRole("tab", { name: "Diagram" }));
   const table = await screen.findByRole("table");
   expect(table).toHaveTextContent("Rest batter 5 minutes.");
-  expect(table.querySelectorAll(".engineering-idle")).toHaveLength(3);
+  expect(table.querySelectorAll("[data-idle]")).toHaveLength(3);
   await user.click(screen.getByRole("button", { name: /^Vertical$/ }));
   expect(
-    screen.getByRole("region", { name: "Vertical phases" }),
+    screen.getByRole("region", { name: "Steps from top to bottom" }),
   ).toHaveTextContent("Rest batter 5 minutes.");
   await user.click(screen.getByRole("button", { name: /^Table$/ }));
   expect(await screen.findByRole("table")).toHaveTextContent(
@@ -1068,7 +1064,7 @@ test("opening a different recipe returns layout to Auto", async () => {
   await user.click(await screen.findByRole("tab", { name: "Diagram" }));
   await user.click(screen.getByRole("button", { name: /^Vertical$/ }));
   expect(
-    screen.getByRole("region", { name: "Vertical phases" }),
+    screen.getByRole("region", { name: "Steps from top to bottom" }),
   ).toBeInTheDocument();
   const other = carbonaraRecipe();
   other.id = "r2";

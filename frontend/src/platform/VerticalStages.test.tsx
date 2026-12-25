@@ -2,6 +2,7 @@ import { alice, pancakes } from "./placements.fixture";
 import { render, screen, within } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
 import type { Document, EngineeringAction } from "./api";
+import { curry, shaped } from "./lanes.fixture";
 import { VerticalStages } from "./VerticalStages";
 
 function action(
@@ -150,7 +151,9 @@ const scaled2 = [
 
 test("shows every action with inputs, prior results and full instructions", () => {
   render(<VerticalStages document={carbonara()} />);
-  const region = screen.getByRole("region", { name: "Vertical phases" });
+  const region = screen.getByRole("region", {
+    name: "Steps from top to bottom",
+  });
   for (const label of [
     "Crisp pancetta",
     "Boil spaghetti",
@@ -160,27 +163,23 @@ test("shows every action with inputs, prior results and full instructions", () =
     "Bake crisps",
   ]) {
     expect(
-      screen.getByRole("heading", { name: new RegExp("^" + label) }),
+      screen.getByRole("heading", { level: 4, name: label }),
     ).toBeInTheDocument();
   }
   expect(region).toHaveTextContent("80 g egg yolks");
   expect(region).toHaveTextContent("Pasta water from Boil spaghetti · 150 ml");
   expect(region).toHaveTextContent("Sauce from Whisk sauce");
   expect(region).toHaveTextContent("Crisp the pancetta. Reserve the fat [B].");
-  expect(
-    screen.getByRole("region", { name: "Steps without actions" }),
-  ).toHaveTextContent("Serve at once.");
+  expect(screen.getByRole("region", { name: "Other steps" })).toHaveTextContent(
+    "Serve at once.",
+  );
   expect(screen.queryByRole("table")).toBeNull();
 });
 
 test("shows a scaled reserve at both ends in vertical stages", () => {
   render(<VerticalStages document={carbonara()} scaled={scaled2} scale="2" />);
-  const boil = screen
-    .getByRole("heading", { name: /^Boil spaghetti/ })
-    .closest("article")!;
-  const emulsify = screen
-    .getByRole("heading", { name: /^Emulsify sauce/ })
-    .closest("article")!;
+  const boil = screen.getByRole("article", { name: "Boil spaghetti" });
+  const emulsify = screen.getByRole("article", { name: "Emulsify sauce" });
   expect(boil).toHaveTextContent("Pasta water · 300 ml");
   expect(emulsify).toHaveTextContent(
     "Pasta water from Boil spaghetti · 300 ml",
@@ -396,17 +395,22 @@ test("a scaled split whose allocation equals the authored amount still shows it"
   ).toHaveTextContent("100 g · 100 g flour");
 });
 
-test("vertical stages list actions and ingredients in the saved order", () => {
+test("the saved order moves the branches and the ingredients, not the steps", () => {
   render(<VerticalStages document={pancakes()} rowOrder={alice().rows} />);
-  const stage = screen.getByRole("region", { name: "Phase 1" });
-  expect(
-    within(stage)
-      .getAllByRole("article")
-      .map((a) => a.getAttribute("aria-label")),
-  ).toEqual(["Heat pan", "Whisk dry", "Whisk wet"]);
+  const steps = screen.getAllByRole("article");
+  expect(steps.map((a) => a.getAttribute("aria-label"))).toEqual(
+    pancakes().engineering!.actions.map((a) => a.label),
+  );
+  const column = (label: string) =>
+    screen
+      .getByRole("article", { name: label })
+      .closest("li")!
+      .style.getPropertyValue("--area")
+      .split(" / ")[1];
+  expect(Number(column("Whisk dry"))).toBeLessThan(Number(column("Whisk wet")));
   const list = screen.getByRole("region", { name: "Ingredients" });
   expect(
-    [...list.querySelectorAll("strong button")].map((b) => b.textContent),
+    [...list.querySelectorAll("strong")].map((b) => b.textContent),
   ).toEqual(["125 g flour", "20 g sugar", "1 egg", "250 ml milk", "1 lemon"]);
 });
 
@@ -434,4 +438,106 @@ test.each([
   const card = screen.getByRole("article", { name: "Warm" });
   expect(card).toHaveTextContent(text);
   expect(card).not.toHaveTextContent(" · " + text);
+});
+
+const step = (name: string) => screen.getByRole("article", { name });
+const words = (element: Element) =>
+  element.textContent!.replace(/\s+/g, " ").trim();
+/** What a step says apart from what a press on its name opens. */
+const closed = (name: string) => {
+  const copy = step(name).cloneNode(true) as HTMLElement;
+  copy.querySelector("summary + *")?.remove();
+  return words(copy);
+};
+/** The branches as they are named, each with the number of its first step. */
+const branches = () =>
+  screen
+    .queryAllByRole("heading", { level: 3 })
+    .map((heading) => heading.textContent);
+
+test("what a step shows", () => {
+  const recipe = shaped("Roast", [
+    { label: "Season", lines: ["1 lb chicken"], minutes: "2", waiting: "10" },
+    { label: "Roast", takes: [1], minutes: "1/2", temperature: "200 °C" },
+    { label: "Rest", takes: [2], minutes: "0", waiting: "5" },
+    { label: "Serve", takes: [3] },
+  ]);
+  recipe.engineering!.actions[0].equipment = "Large bowl";
+  recipe.engineering!.actions[0].cue = "evenly coated";
+  render(<VerticalStages document={recipe} tools={false} />);
+  expect(closed("Season")).toMatch(
+    /1 lb chicken1 Season2 min \+ 10 min waiting Full step$/,
+  );
+  expect(closed("Roast")).toMatch(/2 Roast½ min · 200 °C/);
+  expect(closed("Rest")).toMatch(/3 Rest5 min waiting/);
+  expect(closed("Serve")).toMatch(/4 Serve Full step$/);
+  const full = step("Season").querySelector("details")!;
+  expect(full.open).toBe(false);
+  expect(words(full.querySelector("summary + *")!)).toBe(
+    "Season as written.Use: Large bowlLook for: evenly coatedMakes: Result 1",
+  );
+  // Without the tools there is nothing else to press.
+  expect(screen.queryAllByRole("button")).toEqual([]);
+  expect(screen.queryByRole("region", { name: "Ingredients" })).toBeNull();
+});
+
+test("a step says what it needs from further away", () => {
+  const recipe = shaped("Dinner", [
+    { label: "Make stock", makes: "Stock" },
+    { label: "Rice", takes: [1], after: [1] },
+    { label: "Sauce", takes: [1], after: [2] },
+  ]);
+  const { rerender } = render(
+    <VerticalStages document={recipe} tools={false} />,
+  );
+  const need = (name: string, text: string) =>
+    within(step(name)).getByText(text, { selector: "li" });
+  // Whoever sees the line does not need the words.
+  expect(need("Rice", "Stock from Make stock (step 1)")).toHaveClass("sr-only");
+  expect(need("Sauce", "Stock from Make stock (step 1)")).not.toHaveClass(
+    "sr-only",
+  );
+  expect(need("Sauce", "After Rice (step 2)")).toHaveClass("sr-only");
+  rerender(<VerticalStages document={curry()} tools={false} />);
+  // In one column the browned chicken is no longer right above.
+  expect(
+    need("Combine and simmer", "Browned chicken from Brown (step 3)"),
+  ).toHaveClass("@min-[17rem]:sr-only");
+});
+
+test("what is set aside", () => {
+  render(<VerticalStages document={curry()} tools={false} />);
+  expect(branches()).toEqual(["Chicken", "Sauce", "Other steps"]);
+  const aside = screen.getAllByText("Set aside");
+  expect(aside.map((each) => each.closest("li"))).toEqual([
+    step("Brown").closest("li"),
+  ]);
+});
+
+test("a branch says its name again after another", () => {
+  render(
+    <VerticalStages
+      document={shaped("Two", [
+        { makes: "Dough" },
+        { makes: "Filling" },
+        { takes: [1], makes: "Dough" },
+        { takes: [3, 2] },
+      ])}
+      tools={false}
+    />,
+  );
+  expect(branches()).toEqual(["Dough", "Filling"]);
+  expect(words(step("Step 3").closest("li")!)).toMatch(/^Dough, continued/);
+});
+
+test("nothing is left out", () => {
+  const recipe = curry();
+  recipe.ingredients.push({ id: "naan", text: "4 naan" });
+  render(<VerticalStages document={recipe} tools={false} />);
+  expect(
+    screen.getByRole("region", { name: "Not used in a step" }),
+  ).toHaveTextContent("4 naan");
+  expect(screen.getByRole("region", { name: "Other steps" })).toHaveTextContent(
+    "Heat the oil.",
+  );
 });

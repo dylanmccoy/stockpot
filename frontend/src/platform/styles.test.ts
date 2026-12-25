@@ -85,20 +85,19 @@ const KNOWN = [
   "ChallengeAnswer challenge-row",
   "CookingPart cook-flag",
   "CookingPart cook-lines",
-  "EngineeringTable engineering-table-section",
+  "DiagramSummary repair-link",
   "Equipment cook-flag",
   "LocalConversionPanel local-request",
   "MealReference meal-flag",
   "MealTotals meal-flag",
+  "PaperTable engineering-table-scroll",
+  "PaperTable engineering-table-section",
   "PlanBatches component-revisions",
   "PlanBatches meal-flag",
-  "RecipeDiagram repair-link",
   "RecipeProse as-written",
   "RecognitionPanel local-request",
   "TaskActions cook-flag",
   "Timeline cook-flag",
-  "VerticalStages vertical-stage",
-  "VerticalStages vertical-stages",
 ];
 
 it("keeps shared classes in platform.css", () => {
@@ -210,10 +209,8 @@ const OLD_COLORS = [
   "ConversionTransfer.css 1",
   "CookSession.css 2",
   "CookTimers.css 3",
-  "DiagramLayout.css 1",
-  "EngineeringTable.css 21",
   "ImageReview.css 2",
-  "KitchenControls.css 7",
+  "KitchenControls.css 6",
   "MealCompletion.css 2",
   "MealEditor.css 2",
   "MealGroceries.css 2",
@@ -241,7 +238,10 @@ const NEW_PANELS = [
   "AccountPanel",
   "Catalog",
   "ChoicePicker",
+  "DiagramLayout",
+  "DiagramStep",
   "DinnerTime",
+  "EngineeringTable",
   "EvaluationPanel",
   "FoodMerge",
   "FoodMergeUndo",
@@ -251,14 +251,14 @@ const NEW_PANELS = [
   "QueuedRun",
   "RecipeLibrary",
   "SignIn",
+  "VerticalStages",
+  "diagramReading",
   "foodMergeEffects",
 ];
-// U09A redraws `RecipeDiagram`, which has the classes of the old diagram until then.
 const parts = Object.entries(everything).filter(
   ([path]) =>
-    /^\.\/(parts(-page)?|dish|pages|foods|recipes?)\/(?!RecipeDiagram).*\.tsx?$/.test(
-      path,
-    ) || NEW_PANELS.some((name) => path === `./${name}.tsx`),
+    /^\.\/(parts(-page)?|dish|pages|foods|recipes?)\/.*\.tsx?$/.test(path) ||
+    NEW_PANELS.some((name) => path === `./${name}.tsx`),
 );
 
 /** What is wrong with the classes and styles in a file of parts or a page. */

@@ -185,7 +185,7 @@ onEachDevice(() => {
       fullPage: true,
     });
     await button(page, "Engineering").tap();
-    await expect(page.getByText("Phase 1")).toBeVisible();
+    await expect(page.getByRole("article", { name: /^Melt/ })).toBeVisible();
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth),
     ).toBeLessThanOrEqual(page.viewportSize()!.width);

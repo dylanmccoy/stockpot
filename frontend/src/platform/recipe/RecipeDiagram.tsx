@@ -8,19 +8,24 @@ import {
   TraceStatus,
   useDiagramReading,
 } from "../diagramReading";
-import { EngineeringSummary } from "../EngineeringEditor";
+import { DiagramSummary, UnfinishedDiagram } from "../DiagramSummary";
 import { EngineeringTable } from "../EngineeringTable";
 import { MealView, useMealReading } from "../MealReference";
 import { useMode } from "../mode";
-import { inputNote, planNotes } from "../planNotes";
+import { Button } from "../parts/Button";
+import { Chip } from "../parts/Chip";
+import { Problem } from "../parts/Section";
+import { planChanges, planNotes } from "../planNotes";
 import { QuickQuantity } from "../QuickQuantity";
 import type { DiagramLayoutState } from "../useDiagramLayout";
 import { VerticalStages } from "../VerticalStages";
+import { totalOf } from "./lineTotal";
+import { lineWords } from "./lineWords";
 import { DISH } from "./planView";
 import { wellRead } from "./readLine";
+import { servingsText } from "./servings";
 import { stepSentence, stepsAt } from "./stepsAt";
 import { linksRecipes, type AmountsOnPage } from "./useAmounts";
-import "../RecipeDiagram.css";
 
 /** What the reader did to the diagram: layout, trace and closed groups. Lost with the page. */
 export function useDiagram(recipe: Recipe, active: boolean) {
@@ -29,11 +34,16 @@ export function useDiagram(recipe: Recipe, active: boolean) {
   const linked = useMealReading(active);
   const [adjusting, setAdjusting] = useState(false);
   const [withLinks, setWithLinks] = useState(true);
+  /** Whether “…” is open. Until someone presses it, it is only in dev mode. */
+  const [options, setOptions] = useState<boolean | null>(null);
   useEffect(() => {
     own.reset();
     linked.reset();
   }, [recipe.revision_id]); // eslint-disable-line react-hooks/exhaustive-deps
-  return { own, linked, adjusting, setAdjusting, withLinks, setWithLinks };
+  return {
+    ...{ own, linked, adjusting, setAdjusting, withLinks, setWithLinks },
+    ...{ options, setOptions },
+  };
 }
 
 /**
@@ -70,48 +80,36 @@ export function RecipeDiagram({
   const notes = plan ? planNotes(recipe, plan) : undefined;
   const at = stepsAt(document, shown);
   const stepText = (step: Line) => stepSentence(at(step));
-  const summary = (
-    <EngineeringSummary
-      document={document}
-      stepText={stepText}
-      planNote={(action, position) => {
-        const note =
-          plan && notes && inputNote(document, plan, notes, action, position);
-        return note && <span className="plan-note">{"Plan: " + note}</span>;
-      }}
-    />
-  );
+  const summary = <DiagramSummary {...{ recipe, plan, notes, stepText }} />;
   if (!graph.complete)
     return (
       <div data-old>
-        <p role="status">
-          {dev
-            ? "Draft graph: traditional prose is shown. "
-            : "The diagram of this recipe is not finished, so the recipe shows as text. "}
-          {!dev ? (
-            "It can be repaired in dev mode, which is in Settings."
-          ) : onRepair ? (
-            <a
-              className="repair-link"
-              href="#engineering-actions"
-              onClick={(e) => {
-                e.preventDefault();
-                onRepair();
-              }}
-            >
-              Repair the links in the editor
-            </a>
-          ) : (
-            "Unarchive the recipe to repair its links."
-          )}
-        </p>
+        <UnfinishedDiagram dev={dev} onRepair={onRepair} />
         {summary}
       </div>
     );
 
   const { own, adjusting, setAdjusting } = state;
+  const open = state.options ?? dev;
+  const changes = plan ? planChanges(plan) : undefined;
   const props = {
     document,
+    tools: open,
+    /** The words of the list on the Recipe tab. */
+    lineAt: (line: Line) => {
+      const { parts, added } = lineWords(
+        line,
+        plan?.requirements?.filter((r) => r.ingredient_id === line.id) ?? null,
+        shown.scale,
+        plan ? totalOf(document, plan, line) : undefined,
+      );
+      const servings = servingsText(shown.scale, document.servings ?? null);
+      return {
+        parts,
+        added: added.length ? [`For ${servings}: ${added.join(", ")}`] : [],
+        notes: (changes?.get(line.id!) ?? []).map(({ text }) => text),
+      };
+    },
     scaled: notes ? plan!.engineering_inputs : null,
     scale: plan?.scale,
     changedResults: plan?.changed_results,
@@ -135,26 +133,27 @@ export function RecipeDiagram({
   };
   const ownDiagram = (
     <>
-      <LayoutSwitch reading={own}>
-        {!kitchen && (
-          <button
-            type="button"
-            aria-expanded={adjusting}
-            onClick={() => setAdjusting((open) => !open)}
-          >
-            Adjust layout
-          </button>
-        )}
-      </LayoutSwitch>
+      {open && (
+        <LayoutSwitch reading={own}>
+          {!kitchen && (
+            <Button
+              aria-expanded={adjusting}
+              onClick={() => setAdjusting((before) => !before)}
+            >
+              Adjust layout
+            </Button>
+          )}
+        </LayoutSwitch>
+      )}
       <LayoutNotice layout={arrangement} />
-      {adjusting && !kitchen && (
+      {open && adjusting && !kitchen && (
         <DiagramLayout
           document={document}
           layout={arrangement}
           onRecipeRefresh={onRefresh}
         />
       )}
-      <GroupSwitch document={document} reading={own} />
+      {open && <GroupSwitch document={document} reading={own} />}
       <TraceStatus document={document} reading={own} />
       {own.layout === "table" ? (
         <EngineeringTable {...props} widths={arrangement.stageWidths} />
@@ -164,11 +163,22 @@ export function RecipeDiagram({
     </>
   );
   return (
-    <div data-old>
+    <div className="grid gap-4">
+      <Button
+        icon
+        look="bare"
+        aria-label="Diagram options"
+        aria-expanded={open}
+        onClick={() => state.setOptions(!open)}
+        className="justify-self-end"
+      >
+        …
+      </Button>
       {linksRecipes(recipe) ? (
         <WithLinks
           recipe={recipe}
           state={state}
+          options={open}
           linked={shown.linked}
           error={shown.linkedError}
           loading={loading}
@@ -179,7 +189,7 @@ export function RecipeDiagram({
       ) : (
         ownDiagram
       )}
-      {summary}
+      {open && <div data-old>{summary}</div>}
     </div>
   );
 }
@@ -188,6 +198,7 @@ export function RecipeDiagram({
 function WithLinks({
   recipe,
   state: { withLinks, setWithLinks, linked: reading },
+  options,
   linked,
   error,
   loading,
@@ -196,6 +207,8 @@ function WithLinks({
 }: {
   recipe: Recipe;
   state: ReturnType<typeof useDiagram>;
+  /** Whether the diagram's “…” is open. */
+  options: boolean;
   linked: AmountsOnPage["shown"]["linked"];
   error: string;
   loading: boolean;
@@ -215,15 +228,13 @@ function WithLinks({
     );
   return (
     <>
-      <div className="layout-switch">
-        <button
-          type="button"
-          aria-pressed={withLinks}
-          onClick={() => setWithLinks((on) => !on)}
-        >
-          Show linked recipes
-        </button>
-      </div>
+      {options && (
+        <div>
+          <Chip chosen={withLinks} onClick={() => setWithLinks((on) => !on)}>
+            Show linked recipes
+          </Chip>
+        </div>
+      )}
       {!withLinks ? (
         children
       ) : linked ? (
@@ -232,18 +243,20 @@ function WithLinks({
           names={{ [DISH]: recipe.document.title }}
           reading={reading}
           serve={false}
+          tools={options}
           format="engineering"
         />
       ) : loading || !error ? (
-        <p role="status" className="linked-waiting">
+        // The linked recipes are far taller, but this softens the jump.
+        <p role="status" className="min-h-80">
           Working out the linked recipes…
         </p>
       ) : (
         <>
-          <p role="alert">{error}</p>
-          <button type="button" onClick={onRetry}>
-            Try again
-          </button>
+          <Problem>{error}</Problem>
+          <div>
+            <Button onClick={onRetry}>Try again</Button>
+          </div>
           {children}
         </>
       )}

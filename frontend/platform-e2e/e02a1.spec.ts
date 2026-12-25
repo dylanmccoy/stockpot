@@ -132,7 +132,7 @@ async function open(page: Page, title: string) {
 }
 
 const rowNames = (table: Locator) =>
-  table.locator("tbody th > strong").allTextContents();
+  table.locator("tbody th strong").allTextContents();
 
 /** No row overlaps the next, and no action spills out of its cell. */
 async function expectAligned(table: Locator) {
@@ -184,7 +184,7 @@ for (const screen of [
       const ingredients = page.getByRole("region", { name: "Ingredients" });
       const table = page.getByRole("table");
       const region = page.getByRole("region", {
-        name: "Scrollable engineering table",
+        name: "Table of the diagram",
       });
 
       await open(page, "Pancakes");
@@ -204,10 +204,11 @@ for (const screen of [
         "No ingredients",
       ]);
       await expect(table).toContainText("Let the batter rest.");
-      await expect(table).toContainText("Rest 5 min");
-      await expect(table).toContainText("After Preheat griddle and Batter");
+      await expect(table).toContainText("5 min waiting");
+      await expect(table).toContainText("After Preheat griddle");
+      await expect(table).toContainText("from Batter");
       await expect(
-        page.getByRole("region", { name: "Steps without actions" }),
+        page.getByRole("region", { name: "Other steps" }),
       ).toContainText("Serve with more flour if you like.");
 
       await press(button("Open cooking plan"));
@@ -225,7 +226,7 @@ for (const screen of [
       await expect(table).toContainText("Plan: 400 ml oat milk (substitute)");
       await expect(table).toContainText("Plan: 250 g flour");
       await expect(table).toContainText("Plan: Omitted");
-      await expect(table).toContainText("Rest 5 min");
+      await expect(table).toContainText("5 min waiting");
       await expect(table).toContainText("180 C");
 
       await press(tab("Recipe"));
@@ -349,7 +350,7 @@ for (const screen of [
       await expect(mix).toHaveCount(1);
       await expect(mix).toContainText("Whisk milk");
       await expect(mix).toContainText("Sift flour");
-      await expect(table).toContainText("Rest 5 min");
+      await expect(table).toContainText("5 min waiting");
     });
   });
 }

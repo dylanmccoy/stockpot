@@ -213,6 +213,17 @@ def _names(document):
             **{action["id"]: action["label"] for action in graph.get("actions", [])}}
 
 
+# Documents the reply, as in measurement_evidence.py.
+class DiagramLayout(TypedDict):
+    """One person's arrangement. `labels` has the names of its lines and actions at `source_revision`."""
+    recipe_id: str
+    version: int
+    source_revision: str | None
+    rows: list[str]
+    widths: dict[str, int]
+    labels: dict[str, str]
+
+
 def read_diagram_layout(connection, actor, recipe_id):
     """The stored entries, unfiltered. The browser decides which still apply."""
     read_recipe(connection, actor, recipe_id)

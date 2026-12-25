@@ -32,6 +32,8 @@ export type Join = {
   rows: number;
   side: Side;
   depth: number;
+  /** It leads into the step below it. One that does not is joined to the next at the side. */
+  ends: boolean;
 };
 
 export type Lanes = ReturnType<typeof lanesOf>;
@@ -163,8 +165,8 @@ export function lanesOf(document: Document, rowOrder: string[] = []) {
     ends,
     laneOf,
     needs,
-    /** Whether the line above a step comes from `need`. */
-    follows: (id: string, need: string) => next.get(need) === id,
+    /** The step that the line under a step leads to. */
+    next: (id: string) => next.get(id),
     /** The result of a branch waits while other steps go on. */
     waits(lane: Lane) {
       const last = lane.steps[lane.steps.length - 1];
@@ -253,15 +255,13 @@ export function placesOf({ ends }: Pick<Lanes, "ends">) {
         rows: 1,
         side: into,
         depth,
+        ends: n === groups.length - 1,
       });
     });
     if (beside)
       joins.push({
-        kind: "side",
-        row: from,
-        rows: row - from,
-        side: into,
-        depth,
+        ...{ kind: "side", row: from, rows: row - from },
+        ...{ side: into, depth, ends: false },
       });
   }
   meet(ends, 0, null, false);
@@ -274,7 +274,7 @@ export function placesOf({ ends }: Pick<Lanes, "ends">) {
  */
 export function laneNames(
   document: Document,
-  { lanes, ends, follows }: Pick<Lanes, "lanes" | "ends" | "follows">,
+  { lanes, ends, next }: Pick<Lanes, "lanes" | "ends" | "next">,
   numberOf: (action: EngineeringAction) => number | null,
   owners?: Map<string, string>,
 ): Map<Lane, string> {
@@ -304,7 +304,7 @@ export function laneNames(
     const handed = made.find(
       (output) =>
         to &&
-        follows(to.id, last.id) &&
+        next(last.id) === to.id &&
         to.inputs.some((input) => input.source_id === output.id),
     );
     return (
