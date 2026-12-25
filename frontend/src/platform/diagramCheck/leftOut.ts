@@ -4,11 +4,36 @@ import {
   putBack,
   type Conflict,
 } from "../ConversionReview";
+import { leavesOver } from "../connections";
 import type { Review } from "./review";
 
 /** What a new version of the recipe left out and nobody settled yet. */
 export const openConflicts = ({ conflicts }: Pick<Review, "conflicts">) =>
   conflicts.filter((conflict) => !conflict.resolution);
+
+/**
+ * What the cook left out although only it took the rest of a food, or the food at all. The server
+ * then refuses the diagram, so it can still come back.
+ */
+export const missed = (review: Review) =>
+  review.conflicts.flatMap((conflict) => {
+    const { document: doc } = review;
+    const { kind, resolution, previous } = conflict;
+    const action = previous as EngineeringAction | null;
+    if (
+      kind !== "action" ||
+      resolution !== "discarded" ||
+      !action ||
+      doc.engineering?.actions.some(({ id }) => id === action.id)
+    )
+      return [];
+    const food = action.inputs.find(
+      (input) => input.source === "ingredient" && leavesOver(doc, input),
+    );
+    return food && settledWith(conflict, review, true)
+      ? [{ conflict, food: food.source_id }]
+      : [];
+  });
 
 /**
  * The document without the links to what it does not hold. A link stays while an entry of `open` can

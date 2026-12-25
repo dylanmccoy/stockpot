@@ -1029,6 +1029,58 @@ test("a conflict is put back or discarded, survives a reload and is saved with t
   ).toMatchObject([{ quantity: "60", remainder: false }, { remainder: true }]);
 });
 
+test("two actions of one step come back in their order", () => {
+  const act = (id: string, prerequisites: string[] = []) => ({
+    ...proposal.engineering!.actions[1],
+    ...{ id, label: id, step_id: saved.steps[0].id!, prerequisites },
+    inputs: [],
+    outputs: [{ id: "made by " + id, label: id }],
+  });
+  const chop = act("chop");
+  const melt = act("warm", ["chop"]);
+  const stir = {
+    ...act("whisk"),
+    inputs: [{ source: "output" as const, source_id: "made by warm" }],
+  };
+  const other = act("other");
+  const back = (missing: typeof chop, ...there: Array<typeof chop>) =>
+    putBack(
+      {
+        ...{ id: "action:" + missing.id, kind: "action", label: missing.id },
+        ...{ reason: "", current: "removed", resolution: null },
+        previous: missing,
+      },
+      {
+        ...saved,
+        engineering: { complete: false, totals: [], actions: there },
+      },
+      [],
+      saved,
+    )!.document.engineering!.actions.map(({ id }) => id);
+  // Before the first that needs it, by its order or by its result.
+  expect(back(chop, other, melt, stir)).toEqual([
+    "other",
+    "chop",
+    "warm",
+    "whisk",
+  ]);
+  expect(back(melt, chop, other, stir)).toEqual([
+    "chop",
+    "other",
+    "warm",
+    "whisk",
+  ]);
+  expect(back(stir, chop, melt, other)).toEqual([
+    "chop",
+    "warm",
+    "other",
+    "whisk",
+  ]);
+  // What a later step needs says nothing about the order in this one.
+  const later = { ...melt, step_id: saved.steps[1].id! };
+  expect(back(chop, later, other)).toEqual(["warm", "other", "chop"]);
+});
+
 test("putting back restores an action or passage only while every part still has its place", () => {
   const rest = proposal.engineering!.actions[1];
   const empty: Document = {

@@ -837,6 +837,52 @@ test("what was left out can be settled, so nothing says otherwise", async () => 
   expect(list).not.toHaveTextContent("This cannot be fixed here");
 });
 
+test("the rest that was left out can still come back", async () => {
+  const short = {
+    ...carriedWithout("stir"),
+    blockers: [
+      NEVER,
+      "Complete allocation must match its total or include a remainder",
+    ],
+    warnings: [],
+  };
+  const settledAs = (resolution: string | null, more = {}) => ({
+    ...short,
+    conflicts: short.conflicts.map((each) => ({ ...each, resolution })),
+    ...more,
+  });
+  const away = settledAs("discarded") as Review;
+  const { calls, unmount } = open(away, {
+    ["PATCH " + DRAFT]: reviewOf({ version: 3 }),
+  });
+  await loaded();
+  await press("Accept");
+  const list = screen.getByRole("region", {
+    name: "Before you can accept this",
+  });
+  expect(list).toHaveTextContent(
+    "Nothing takes the rest of 100 g butter now, because this was left out: Stir",
+  );
+  expect(list).not.toHaveTextContent("This cannot be fixed here");
+  expect(screen.queryByRole("button", { name: /^Leave it out/ })).toBeNull();
+  await press("Put it back: Stir");
+  await waitFor(() => expect(sent(calls, "PATCH " + DRAFT)).toHaveLength(1));
+  const { body } = sent(calls, "PATCH " + DRAFT)[0] as {
+    body: { resolutions: object; document: ReturnType<typeof drawnBy> };
+  };
+  expect(body.resolutions).toEqual({ "action:stir": "repaired" });
+  expect(body.document.engineering!.actions).toHaveLength(ACTIONS.length);
+  expect(
+    body.document.engineering!.actions.find(({ id }) => id === "stir")!.inputs,
+  ).toEqual(ACTIONS.find(({ id }) => id === "stir")!.inputs);
+  unmount();
+
+  // Without a refusal, a settled choice stays away.
+  open(settledAs("discarded", { blockers: [NEVER] }) as Review);
+  await loaded();
+  expect(screen.queryByRole("button", { name: /^Put it back/ })).toBeNull();
+});
+
 test("a link stays while what it points to can still be put back", async () => {
   const both = carriedWithout("melt", "stir");
   const { calls } = open(both, {

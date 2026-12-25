@@ -138,17 +138,23 @@ const uses = (doc: Document, source: Source) =>
       .map((input) => ({ action: a, input })),
   );
 
-function excess(doc: Document, source: Source): string | null {
-  const total = totalOf(doc, source);
-  if (!total) return null;
+/** What the uses of this source state that they take. */
+function assigned(doc: Document, source: Source, total: Exact): Exact {
   let sum: Exact = [0n, 1n];
   for (const { input } of uses(doc, source)) {
     const part = read(input.fraction);
     const amount = part
-      ? ([part[0] * total.amount[0], part[1] * total.amount[1]] as Exact)
+      ? ([part[0] * total[0], part[1] * total[1]] as Exact)
       : read(input.quantity);
     if (amount) sum = add(sum, amount);
   }
+  return sum;
+}
+
+function excess(doc: Document, source: Source): string | null {
+  const total = totalOf(doc, source);
+  if (!total) return null;
+  const sum = assigned(doc, source, total.amount);
   if (!more(sum, total.amount)) return null;
   const text = ([n, d]: Exact) =>
     formatAmount(n + "/" + d, total.unit || undefined);
@@ -157,6 +163,16 @@ function excess(doc: Document, source: Source): string | null {
       ? sourceName(doc, source)
       : text(total.amount) + " " + sourceName(doc, source);
   return `This assigns ${text(sum)} of ${name}. That is ${text(add(sum, [-total.amount[0], total.amount[1]]))} too much.`;
+}
+
+/** Whether the uses of this source state all they take, and that is less than there is. */
+export function leavesOver(doc: Document, source: Source): boolean {
+  const total = totalOf(doc, source);
+  const parts = uses(doc, source).map(({ input }) => input);
+  if (!total || parts.some((input) => !input.quantity && !input.fraction))
+    return false;
+  const sum = assigned(doc, source, total.amount);
+  return more(total.amount, sum);
 }
 
 /** Direct producers and prerequisites of each action. */

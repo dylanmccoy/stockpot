@@ -353,6 +353,20 @@ function savable(
   return !pending.size;
 }
 
+/** Where an action that the draft lacks belongs: before the first one of its step that needs it, or last. */
+function placeFor(action: EngineeringAction, others: EngineeringAction[]) {
+  const made = new Set(action.outputs.map((output) => output.id));
+  const at = others.findIndex(
+    (other) =>
+      other.step_id === action.step_id &&
+      (other.prerequisites.includes(action.id) ||
+        other.inputs.some(
+          (input) => input.source === "output" && made.has(input.source_id),
+        )),
+  );
+  return at < 0 ? others.length : at;
+}
+
 /**
  * The corrected value put back into the new draft. Null when any of it has no place
  * there or the draft would no longer save, so nothing moves to another step or drops
@@ -410,7 +424,7 @@ export function putBack(
       ...graph,
       actions:
         at < 0
-          ? [...others, previous]
+          ? others.toSpliced(placeFor(previous, others), 0, previous)
           : graph.actions.map((item) => (item.id === id ? previous : item)),
     });
   }
