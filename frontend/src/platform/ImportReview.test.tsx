@@ -944,3 +944,66 @@ test("a session that ended signs out", async () => {
   visit(imported(), { [ONE]: refuse(401, "Sign in again") });
   expect(await screen.findByLabelText("Password")).toBeVisible();
 });
+
+test("Undo of an answer keeps later edits", async () => {
+  const { calls } = visit(
+    imported({
+      doubts: [SALT],
+      split_lines: { salt: ["Salt, to taste", "Pepper, to taste"] },
+    }),
+    {
+      [REASONS]: (body: { document: typeof dal }) => ({
+        review_reasons: [],
+        reason_lines: {},
+        doubt_ids: body.document.ingredients.length === 2 ? ["salt"] : [],
+      }),
+    },
+  );
+  await ready();
+  await press("Split them: Salt and pepper, to taste");
+  await edit(/^Edit step 2/, "Bake it well.");
+  await press("Undo");
+  expect(shown("Ingredients")).toEqual([
+    "2 cups flour",
+    "Salt and pepper, to taste",
+  ]);
+  expect(count("1 thing")).toBeVisible();
+  expect(shown("Steps")[1]).toBe("Bake it well.");
+  await waitFor(() =>
+    expect(sent(calls, REASONS).length).toBeGreaterThanOrEqual(2),
+  );
+  expect(count("1 thing")).toBeVisible();
+});
+
+test("a late reply about one import shows nothing on another", async () => {
+  const save = held();
+  const other = imported({
+    id: "j",
+    document: { ...dal, title: "Rice" },
+    review_reasons: ["no_amounts"],
+  });
+  visit(imported({ doubts: [FLOUR] }), {
+    [SAVE]: save.route,
+    "GET /imports/j": other,
+    "GET /imports/j/check": QUIET,
+  });
+  await ready();
+  await edit(/^Edit step 1/, "Rinse them.");
+  await waitFor(() => expect(count("1 thing")).toBeVisible());
+  await press("Save recipe");
+  act(() => {
+    window.history.pushState(null, "", "/imports/j");
+    window.dispatchEvent(new PopStateEvent("popstate"));
+  });
+  expect(
+    await screen.findByRole("heading", { name: "Rice", level: 1 }),
+  ).toBeVisible();
+  await save.answer(
+    refuse(409, { code: "import_changed", message: "Import changed" }),
+  );
+  await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+  expect(window.location.pathname).toBe("/imports/j");
+  expect(count("1 thing")).toBeVisible();
+  expect(screen.queryByText("Your edits")).toBeNull();
+  expect(screen.queryByRole("alert")).toBeNull();
+});
