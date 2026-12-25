@@ -347,7 +347,7 @@ export function CookSchedule({
     ...{ ...shown, nameOf },
     fullName: (task: ScheduledTask) => {
       const { scope_id } = task;
-      // A step without a diagram is its whole text.
+      // A step that is in no diagram is its whole text.
       const label =
         task.kind === "step"
           ? `“${task.label.replace(/\.$/, "")}”`

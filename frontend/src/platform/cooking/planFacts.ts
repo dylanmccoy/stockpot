@@ -24,6 +24,13 @@ const lacksAllMinutes = (task: ScheduledTask) =>
 /** A recipe without steps is one task, called as the recipe, so the name of its dish says it all. */
 export const isWhole = (task: ScheduledTask) => task.kind === "recipe";
 
+/** The recipe of this task has no diagram. A step that a diagram leaves out stands beside its actions. */
+export const hasOnlySteps = (task: ScheduledTask, tasks: ScheduledTask[]) =>
+  !!task.scope_id &&
+  tasks.every(
+    ({ scope_id, kind }) => scope_id !== task.scope_id || kind === "step",
+  );
+
 const spanOf = (task: ScheduledTask): Span | null =>
   isSure(task)
     ? { from: Date.parse(task.start_at!), to: Date.parse(task.finish_at!) }

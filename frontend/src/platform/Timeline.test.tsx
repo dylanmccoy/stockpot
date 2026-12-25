@@ -1238,6 +1238,20 @@ test("steps without a diagram stand for their dish", () => {
   );
 });
 
+test("a step that the diagram leaves out is named itself", () => {
+  const serve = task("rice", "Serve it.", [null, null], null, null, {
+    ...{ kind: "step", reason: "no_time" },
+  });
+  const now = supper({
+    ...{ ...none, mode: "start_now", ready_by_at: null },
+    earliest_finish_at: at("18:30"),
+    tasks: [...RICE, serve, CHOP],
+  });
+  expect(saysAt("17:45", now)).toHaveTextContent(
+    "because “Serve it” for Rice has no time.",
+  );
+});
+
 test("a latest start that has passed", () => {
   const plan = supper({
     ...{ ...none, outcome: "unproven", latest_start_at: at("17:50") },
