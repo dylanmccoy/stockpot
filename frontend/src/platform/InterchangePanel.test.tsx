@@ -245,7 +245,7 @@ test("export mode supports copy, clipboard fallback, and download", async () => 
     .spyOn(HTMLAnchorElement.prototype, "click")
     .mockImplementation(() => {});
 
-  renderPanel(
+  const view = renderPanel(
     <InterchangePanel
       mode="export"
       initialFormat="json"
@@ -266,6 +266,20 @@ test("export mode supports copy, clipboard fallback, and download", async () => 
   expect(clickSpy).toHaveBeenCalledTimes(1);
   expect(createUrl).toHaveBeenCalledTimes(1);
   expect(revokeUrl).toHaveBeenCalledTimes(1);
+  view.unmount();
+  renderPanel(
+    <InterchangePanel
+      mode="export"
+      initialFormat="yaml"
+      initialContent={"version: 1\ntitle: Toast\n"}
+      recipeTitle="Toast"
+      onSaved={vi.fn()}
+      onCancel={vi.fn()}
+    />,
+  );
+  await user.click(screen.getByRole("button", { name: "Download .yaml" }));
+  await screen.findByText("Downloaded toast.yaml.");
+  expect(createUrl).toHaveBeenCalledTimes(2);
   Object.defineProperty(URL, "createObjectURL", {
     value: originalCreate,
     configurable: true,
@@ -453,4 +467,38 @@ test("a recipe archived elsewhere is not reported as changed", async () => {
   );
   // Once it is unarchived, the same save can be sent again.
   expect(screen.getByRole("button", { name: "Approve save" })).toBeEnabled();
+});
+
+test("an import preview counts the fresh IDs and the unresolved lines", async () => {
+  request.mockResolvedValueOnce({
+    valid: true,
+    errors: [],
+    mode: "import",
+    summary: {
+      title: "Soup",
+      ingredient_groups_count: 0,
+      ingredients_count: 3,
+      instruction_groups_count: 0,
+      steps_count: 1,
+      remapped_ids_count: 4,
+      unresolved_count: 2,
+    },
+  });
+  const user = userEvent.setup();
+  renderPanel(
+    <InterchangePanel
+      mode="import"
+      initialFormat="yaml"
+      initialContent={"version: 1\ntitle: Soup\n"}
+      onSaved={vi.fn()}
+      onCancel={vi.fn()}
+    />,
+  );
+  await user.click(screen.getByRole("button", { name: "Validate preview" }));
+  expect(
+    await screen.findByText("Fresh IDs to assign: 4 remapped"),
+  ).toBeVisible();
+  expect(
+    screen.getByText("Unresolved lines: 2 (excluded from calculations)"),
+  ).toBeVisible();
 });

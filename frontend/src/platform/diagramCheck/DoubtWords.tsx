@@ -22,7 +22,8 @@ export function DoubtWords({
   const names =
     conflict && isModels(conflict)
       ? ["Use it", "Keep it as it is"]
-      : ["Put it back", "Leave it out"];
+      : // It was already left out, and only the first undoes that.
+        ["Put it back", ...(conflict?.resolution ? [] : ["Leave it out"])];
   return (
     <div className="grid justify-items-start gap-1 border-l-4 border-accent pl-3">
       <p id={"doubt-" + id}>

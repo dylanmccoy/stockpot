@@ -4,10 +4,6 @@ html[data-kitchen] {
   scroll-padding-top: 7rem; /* keeps scrolled and focused content below the bar */
 }
 
-html[data-kitchen] .repair-link {
-  display: none;
-}
-
 html[data-kitchen-monochrome="true"] body {
   filter: grayscale(1);
 }

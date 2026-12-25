@@ -2,7 +2,7 @@ import type { Recipe } from "../api";
 import { InterchangePanel } from "../InterchangePanel";
 import { useGo } from "./address";
 import { DevPage } from "./mode";
-import { Old } from "./Old";
+import { ToolPage } from "./ToolPage";
 import { useVisit } from "./visit";
 
 export function ImportText() {
@@ -10,7 +10,7 @@ export function ImportText() {
   const visit = useVisit();
   return (
     <DevPage title="Import text">
-      <Old title="Import text">
+      <ToolPage title="Import text">
         <InterchangePanel<Recipe>
           mode="import"
           initialFormat="yaml"
@@ -22,7 +22,7 @@ export function ImportText() {
           }}
           onCancel={() => go("/recipes")}
         />
-      </Old>
+      </ToolPage>
     </DevPage>
   );
 }

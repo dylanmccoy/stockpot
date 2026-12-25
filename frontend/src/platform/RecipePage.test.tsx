@@ -213,7 +213,7 @@ test("the menu in chef and dev mode", async () => {
       "Make a variant",
     ],
     ...["Check the web page again", "Where it came from", "Archive"],
-    ...["Convert to engineering", "Edit YAML / JSON"],
+    ...["Convert to engineering", "Prompt exchange", "Edit YAML / JSON"],
     ...["Export YAML", "Export JSON"],
   ]);
 });
@@ -229,10 +229,7 @@ test("the tools in chef and dev mode", async () => {
   ];
   const tools = () =>
     TOOLS.flatMap((name) => screen.queryAllByRole("group", { name }));
-  const SHORTCUTS = [
-    ...["Convert to engineering", "History and lifecycle", "✎ Edit recipe"],
-    ...["Library", "Edit YAML / JSON", "Export YAML", "Export JSON"],
-  ];
+  const SHORTCUTS = [...["History and lifecycle", "✎ Edit recipe", "Library"]];
   const chef = await open();
   expect(tools()).toEqual([]);
   for (const name of SHORTCUTS)

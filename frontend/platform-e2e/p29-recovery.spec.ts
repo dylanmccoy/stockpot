@@ -1,5 +1,6 @@
 import { expect, type Page } from "@playwright/test";
 import { test, openLibrary, openMore, devMode } from "./fixtures";
+import { fromMenu } from "./loaded";
 
 test("a committed recipe with a lost response is recovered after reload", async ({
   page,
@@ -181,7 +182,7 @@ test("a conversion saved without a reply keeps later edits and reopens as saved"
   await page.getByLabel("Step 1", { exact: true }).fill("Melt the butter.");
   await page.getByRole("button", { name: "Save recipe" }).click();
   await expect(page.getByText("Revision 1")).toBeVisible();
-  await page.getByRole("button", { name: "Convert to engineering" }).click();
+  await fromMenu(page, "Convert to engineering");
   await page.getByRole("button", { name: "Start conversion draft" }).click();
   await page.getByRole("button", { name: "Add action" }).click();
   const label = page.getByLabel("label", { exact: true });

@@ -82,8 +82,6 @@ it("finds a class from another component's stylesheet", () => {
 // From before this check. Remove a line once its class moves to platform.css. Add one only for
 // a print or kitchen rule about another component's part, which has to stay in its sheet.
 const KNOWN = [
-  "DiagramSummary repair-link",
-  "LocalConversionPanel local-request",
   "MealReference meal-flag",
   "MealTotals meal-flag",
   "PaperTable engineering-table-scroll",
@@ -197,12 +195,11 @@ it("refuses a color outside the theme", () => {
 // The old screens' colors, one line per file in the order of the alphabet. A file's own ticket
 // removes its line. If you change an old sheet, correct its number. Add no line.
 const OLD_COLORS = [
-  "ConversionTransfer.css 1",
   "MealEditor.css 2",
   "MealPrintSheet.css 1",
   "MealReference.css 2",
   "MealTotals.css 2",
-  "platform.css 14",
+  "platform.css 7",
 ];
 
 it("the list of old files is exact and sorted", () => {
@@ -222,12 +219,16 @@ const NEW_PANELS = [
   "ChallengePanel",
   "ChoicePicker",
   "ComponentLinks",
+  "ConversionReview",
+  "ConversionTransfer",
   "CookSession",
   "CookTimers",
   "CookingPart",
+  "DiagramConnections",
   "DiagramLayout",
   "DiagramStep",
   "DinnerTime",
+  "EngineeringEditor",
   "EngineeringTable",
   "Equipment",
   "EstimatePolicy",
@@ -237,11 +238,18 @@ const NEW_PANELS = [
   "FoodSplit",
   "HistoryPanel",
   "IngredientReview",
+  "InterchangePanel",
   "KitchenControls",
+  "LocalConversionPanel",
+  "LocalRequest",
   "MeasurementEvidencePanel",
   "MeasurementPanel",
+  "Points",
   "PreferencesPanel",
+  "PromoteGroup",
+  "PromptExchangePanel",
   "QualificationReport",
+  "Question",
   "QueuedRun",
   "RecipeEditor",
   "RecipeLibrary",
