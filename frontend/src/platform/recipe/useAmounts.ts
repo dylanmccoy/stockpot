@@ -257,6 +257,8 @@ export function useAmounts({
       if (failed) change(failed.scale);
       setAttempt((n) => n + 1);
     },
+    /** Reads what is on the page again, for the same servings. */
+    reread: useCallback(() => setAttempt((n) => n + 1), []),
     /** The saved plan, or the open one, whatever servings are shown. */
     plan: {
       /** The one for this revision. */

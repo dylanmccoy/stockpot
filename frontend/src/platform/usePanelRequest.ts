@@ -283,9 +283,10 @@ export function usePanelRequest() {
       bytes: ArrayBuffer,
       headers?: Record<string, string>,
       onSaved?: (result: T) => void,
+      method?: "POST" | "PUT",
     ) =>
       guarded(async () => {
-        const result = await requestUpload<T>(path, bytes, headers);
+        const result = await requestUpload<T>(path, bytes, headers, method);
         if (owner === tabToken()) onSaved?.(result);
         return result;
       }),
