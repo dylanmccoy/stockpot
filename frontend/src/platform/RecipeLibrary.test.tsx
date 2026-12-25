@@ -288,7 +288,7 @@ test("a new connection sends an unanswered paste again", async () => {
   online.mockRestore();
 });
 
-test("a connection that returns before the paste has failed", async () => {
+test("a connection that returns before the paste is answered", async () => {
   const first = held();
   let tries = 0;
   const { calls } = visit({
@@ -663,7 +663,7 @@ test.each([
   );
 });
 
-test("a failed import", async () => {
+test("an import that went wrong", async () => {
   const failed = link("failed", { reason: "The page is blocked." });
   const { calls, user } = visit({
     ["GET " + LINKS]: links(failed),
@@ -805,7 +805,7 @@ test("an import that was saved elsewhere does not come back", async () => {
   );
 });
 
-test("each failed link has a text of its own", async () => {
+test("each such link has a text of its own", async () => {
   const failed = (id: string) =>
     link("failed", { link_id: id, job_id: "j" + id, site: id + ".example" });
   const { calls, user } = visit({
@@ -901,7 +901,7 @@ test("a link that is saved brings its recipe, said once", async () => {
   expect(said()).toEqual(["Coconut dal is saved. Nothing to check."]);
 });
 
-test("each part loads and fails apart", async () => {
+test("each part loads apart", async () => {
   const slow = held();
   const { calls } = visit({
     "GET /recipe-summaries": inTurn(
