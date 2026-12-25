@@ -56,6 +56,8 @@ const keepHistory = async ({ signedInPage: page }: { signedInPage: Page }) => {
   );
   await page.getByRole("button", { name: "Unarchive recipe" }).click();
   expect((await restored).ok()).toBeTruthy();
+  // The page goes back to the recipe by itself, which would stop a reload that starts at once.
+  await expect(page).not.toHaveURL(/history$/);
   await page.reload();
   await openLibrary(page);
   await page.getByRole("button", { name: "Soup variant" }).click();
