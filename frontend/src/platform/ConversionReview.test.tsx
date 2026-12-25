@@ -1326,3 +1326,49 @@ test("a comparison and its conflict show the author's decimals", async () => {
     await screen.findByRole("region", { name: "Your corrections" }),
   ).toHaveTextContent("Total 236.588 g");
 });
+
+test("a dialog asks before edits go", async () => {
+  serve({
+    "GET /recipes/r/engineering-conversions": () => ({
+      engineering_conversions: [conversion],
+    }),
+    "POST /engineering-conversions/c/reject": () => ({
+      ...conversion,
+      state: "rejected",
+    }),
+  });
+  const user = userEvent.setup();
+  show();
+  await screen.findByRole("region", { name: "Source" });
+  await user.selectOptions(
+    screen.getByLabelText("Why (optional)"),
+    "Something is missing",
+  );
+  const label = screen.getAllByLabelText("label")[0];
+  await user.clear(label);
+  await user.type(label, "Foam");
+  const box = vi.spyOn(window, "confirm");
+  for (const name of ["Cancel draft", "Reject draft"]) {
+    await user.click(screen.getByRole("button", { name }));
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveTextContent("Your unsaved edits go with it.");
+    await user.click(
+      within(dialog).getByRole("button", { name: "Keep the draft" }),
+    );
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(screen.getAllByLabelText("label")[0]).toHaveValue("Foam");
+  }
+  expect(calls("POST")).toEqual([]);
+  await user.click(screen.getByRole("button", { name: "Reject draft" }));
+  await user.click(
+    within(await screen.findByRole("dialog")).getByRole("button", {
+      name: "Reject draft",
+    }),
+  );
+  await waitFor(() => expect(calls("POST")).toHaveLength(1));
+  expect(calls("POST")[0].body).toMatchObject({
+    version: 1,
+    reason: "missing_content",
+  });
+  expect(box).not.toHaveBeenCalled();
+});
