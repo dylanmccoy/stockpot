@@ -2,6 +2,7 @@
 import { amount, idIn, type Part, type Portion } from "./mealGraph";
 import { typedAmount } from "./readableAmount";
 import { RecipeProse } from "./RecipeProse";
+import { StockLine } from "./StockLine";
 import type { StockWords } from "./stockWords";
 
 export const portionText = (portion: Portion, stock: boolean) =>
@@ -71,11 +72,9 @@ export function PartProse({
         level={level}
         lineExtra={(line) =>
           line.id &&
-          stock?.lines.get(idIn(part.key, line.id))?.map((text, i) => (
-            <span key={i} className="reading-stock">
-              {text}
-            </span>
-          ))
+          stock?.lines
+            .get(idIn(part.key, line.id))
+            ?.map((text, i) => <StockLine key={i} words={text} />)
         }
       />
     </>

@@ -119,6 +119,40 @@ class PlannedUse(TypedDict):
     supply: PlannedSupply
 
 
+class PlanExpansion(TypedDict):
+    """Whether every linked recipe is worked out, and why none of them is."""
+    complete: bool
+    problem: Literal["too_many_paths"] | None
+
+
+class BatchAmount(TypedDict):
+    """What a line of a batch comes to. In the line itself nothing is known while it is pending."""
+    amount: dict[str, Any]
+    display: str
+    estimated: bool
+    scale_factor: str
+
+
+class BatchInput(TypedDict):
+    """An ingredient line of a linked recipe, as the cook reviews it."""
+    requirement_id: str
+    ingredient_id: str
+    original: str
+    food: str
+    food_id: str | None
+    included: bool
+    optional: bool
+    selection: PlannedSelection
+    recipe_scaling: bool
+    set_by_recipe: bool
+    pending: Literal["custom_scale"] | None
+    proposed: BatchAmount | None
+    amount: dict[str, Any] | None
+    display: str | None
+    estimated: bool | None
+    scale_factor: str | None
+
+
 class PlannedBatch(TypedDict):
     batch_id: str
     recipe_id: str
@@ -136,7 +170,7 @@ class PlannedBatch(TypedDict):
     retained: list[dict[str, Any]]
     scale: str | None
     problem: Literal["incompatible", "scale_conflict", "scale_limit"] | None
-    inputs: list[dict[str, Any]]
+    inputs: list[BatchInput]
     unresolved: list[dict[str, Any]]
 
 
@@ -173,7 +207,7 @@ class PlannedRecipe(TypedDict):
     unresolved: list[dict[str, Any]]
     component_choices: list[PlannedComponent]
     uses: list[PlannedUse]
-    expansion: dict[str, Any]
+    expansion: PlanExpansion
 
 
 class CookingPlan(PlannedRecipe):
@@ -200,7 +234,7 @@ class PreviewedPlan(TypedDict):
     required: Literal["ready", "short", "uncertain"]
     optional: Literal["ready", "short", "uncertain"]
     search_limited: bool
-    expansion: dict[str, Any]
+    expansion: PlanExpansion
     dishes: list[PreviewedDish]
     rows: list[dict[str, Any]]
     needs: list[dict[str, Any]]

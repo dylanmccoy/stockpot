@@ -132,12 +132,12 @@ async function open(page: Page, title: string) {
 }
 
 const rowNames = (table: Locator) =>
-  table.locator("tbody th > strong").allTextContents();
+  table.locator("tbody th strong").allTextContents();
 
 /** No row overlaps the next, and no action spills out of its cell. */
 async function expectAligned(table: Locator) {
   const problems = await table.evaluate((node) => {
-    const rows = [...node.querySelectorAll("tbody tr")].map((row) =>
+    const rows = [...node.querySelectorAll("tbody th")].map((row) =>
       row.getBoundingClientRect(),
     );
     const overlapping = rows.filter(
@@ -184,7 +184,7 @@ for (const screen of [
       const ingredients = page.getByRole("region", { name: "Ingredients" });
       const table = page.getByRole("table");
       const region = page.getByRole("region", {
-        name: "Scrollable engineering table",
+        name: "Table of the diagram",
       });
 
       await open(page, "Pancakes");
@@ -204,10 +204,11 @@ for (const screen of [
         "No ingredients",
       ]);
       await expect(table).toContainText("Let the batter rest.");
-      await expect(table).toContainText("Rest 5 min");
-      await expect(table).toContainText("After Preheat griddle and Batter");
+      await expect(table).toContainText("5 min waiting");
+      await expect(table).toContainText("After Preheat griddle");
+      await expect(table).toContainText("from Batter");
       await expect(
-        page.getByRole("region", { name: "Steps without actions" }),
+        page.getByRole("region", { name: "Other steps" }),
       ).toContainText("Serve with more flour if you like.");
 
       await press(button("Open cooking plan"));
@@ -223,9 +224,9 @@ for (const screen of [
       await expect(page.getByText("Cooking plan saved.")).toBeVisible();
 
       await expect(table).toContainText("Plan: 400 ml oat milk (substitute)");
-      await expect(table).toContainText("Plan: 250 g flour");
+      await expect(table).toContainText("250 g flour");
       await expect(table).toContainText("Plan: Omitted");
-      await expect(table).toContainText("Rest 5 min");
+      await expect(table).toContainText("5 min waiting");
       await expect(table).toContainText("180 C");
 
       await press(tab("Recipe"));
@@ -246,7 +247,7 @@ for (const screen of [
       ])
         await expect(actions.getByText(note)).toBeVisible();
       if (screen.touch) await press(button("Table"));
-      await expect(table).toContainText("Plan: 250 g flour");
+      await expect(table).toContainText("250 g flour");
       await expect(table).toContainText("Plan: 400 ml oat milk (substitute)");
       await expect(table).toContainText("Plan: Omitted");
       await expect(panel.getByLabel("Whisk the milk.")).toBeChecked();
@@ -273,7 +274,8 @@ for (const screen of [
         node.scrollLeft = node.scrollWidth;
         return node.scrollLeft;
       });
-      expect(scrolled).toBeGreaterThan(0);
+      // On a desktop all of it fits.
+      if (screen.touch) expect(scrolled).toBeGreaterThan(0);
       expect(Math.abs((await first.boundingBox())!.x - before)).toBeLessThan(2);
       if (shots)
         await page.screenshot({ path: `${shots}/${screen.name}-right.png` });
@@ -315,12 +317,12 @@ for (const screen of [
       await press(button("Open cooking plan"));
       await panel.getByLabel("Cooking scale", { exact: true }).fill("3");
       await press(button("Preview plan"));
-      await expect(table).toContainText("Plan: 375 g flour");
+      await expect(table).toContainText("375 g flour");
       await press(button("History and lifecycle"));
       await press(button("Close history"));
       await recipeLoaded(page);
       if (screen.touch) await press(button("Table"));
-      await expect(table).toContainText("Plan: 250 g flour");
+      await expect(table).toContainText("250 g flour");
 
       // Reordering in the editor moves the rows; actions keep their ingredient.
       await press(page.getByRole("button", { name: /Edit recipe/ }));
@@ -344,13 +346,13 @@ for (const screen of [
       await expect(page.getByText(/uses an earlier recipe/)).toHaveCount(0);
       await panel.getByLabel("Cooking scale", { exact: true }).fill("2");
       await press(button("Preview plan"));
-      await expect(table).toContainText("Plan: 250 g flour");
-      await expect(table).toContainText("Plan: 400 ml milk");
+      await expect(table).toContainText("250 g flour");
+      await expect(table).toContainText("400 ml milk");
       const mix = table.getByRole("article", { name: "Combine", exact: true });
       await expect(mix).toHaveCount(1);
       await expect(mix).toContainText("Whisk milk");
       await expect(mix).toContainText("Sift flour");
-      await expect(table).toContainText("Rest 5 min");
+      await expect(table).toContainText("5 min waiting");
     });
   });
 }

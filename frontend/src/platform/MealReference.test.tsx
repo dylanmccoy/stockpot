@@ -860,7 +860,9 @@ test("a round trip keeps layout, trace, collapsed groups, grouping and availabil
   await user.keyboard("{Escape}");
   await user.click(button("Engineering"));
   expect(pressed("Vertical")).toBe("true");
-  expect(screen.getByRole("region", { name: "Vertical phases" })).toBeVisible();
+  expect(
+    screen.getByRole("region", { name: "Steps from top to bottom" }),
+  ).toBeVisible();
   expect(button("dish 1: Lasagna (5)")).toHaveAttribute(
     "aria-expanded",
     "false",
@@ -1230,9 +1232,9 @@ test("a changed recipe says that its steps are as written, and one that waits gi
   expect(stew).toHaveTextContent(said);
   expect(stew).toHaveTextContent(AS_WRITTEN);
   expect(card("Toss (dish 1: Steak)")).not.toHaveTextContent(AS_WRITTEN);
-  expect(
-    screen.getByRole("region", { name: "Steps without actions" }),
-  ).toHaveTextContent(AS_WRITTEN);
+  expect(screen.getByRole("region", { name: "Other steps" })).toHaveTextContent(
+    AS_WRITTEN,
+  );
 });
 
 test("a linked portion reads the same at both ends in Traditional", async () => {

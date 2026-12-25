@@ -1260,8 +1260,9 @@ test("signing out discards an unsaved diagram arrangement", async () => {
     await user.click(screen.getByRole("button", { name: "Sign in" }));
     await user.click(await screen.findByRole("link", { name: "Pancakes" }));
     await user.click(
-      await screen.findByRole("button", { name: "Adjust layout" }),
+      await screen.findByRole("button", { name: "Diagram options" }),
     );
+    await user.click(screen.getByRole("button", { name: "Adjust layout" }));
   }
   await open();
   await user.click(
