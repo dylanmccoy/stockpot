@@ -310,3 +310,35 @@ test("a plan that is gone stays gone after another refusal", async () => {
   ]);
   expect(world.plans).toMatchObject([{ planned_on: on(25), slot: "lunch" }]);
 });
+
+/** A plan of twice Soup for 4, in a sheet that opened before the recipes were read. */
+async function early() {
+  const { hold, writes } = kitchen({
+    plans: [planOf({ recipe_id: "soup", scale: "2" })],
+    recipes: [recipeOf("Soup", { servings: 4 })],
+  });
+  const go = hold("GET /recipe-summaries");
+  await open();
+  await choose(/^More for Soup/, "Change day, meal or amount");
+  expect(screen.getByLabelText(TIMES)).toHaveValue("2");
+  return { go, writes };
+}
+const TIMES = "How many times the recipe";
+
+test("a sheet opened before the recipes are read counts servings after it", async () => {
+  const { go, writes } = await early();
+  await go();
+  expect(screen.getByLabelText("Servings")).toHaveValue("8");
+  type("Servings", "6");
+  await pick("Save");
+  expect(writes()[0].body.scale).toBe("3/2");
+});
+
+test("an amount typed before the recipes are read keeps what it counts", async () => {
+  const { go, writes } = await early();
+  type(TIMES, "3");
+  await go();
+  expect(screen.getByLabelText(TIMES)).toHaveValue("3");
+  await pick("Save");
+  expect(writes()[0].body.scale).toBe("3");
+});

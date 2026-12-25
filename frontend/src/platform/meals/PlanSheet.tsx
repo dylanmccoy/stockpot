@@ -26,6 +26,7 @@ import {
   changesOf,
   countedIn,
   firstAmount,
+  inServings,
   sentAmount,
 } from "./amounts";
 import { addDays, dayName, isDay, onDay } from "./days";
@@ -127,6 +128,11 @@ function Form({
   useEffect(() => {
     if (isDeleted) void retryList();
   }, [isDeleted, retryList]);
+  const servings = dishes.recipe(pick?.recipe_id ?? null)?.servings;
+  // The sheet can open before the recipes are read.
+  useEffect(() => {
+    if (servings) setChoice((now) => inServings(now, servings));
+  }, [servings, setChoice]);
   const counted = countedIn(choice);
   // It only chooses the words. `mode` and `plan` say what is sent.
   const gone = problem?.code === "gone";

@@ -65,6 +65,21 @@ const sameAmount = (a: string, b: string) =>
     AMOUNT.test(b.trim()) &&
     same(exact(a.trim()), exact(b.trim())));
 
+/**
+ * A choice that was opened before its recipe was read, now that its servings are known. An amount
+ * that the cook typed meanwhile keeps what it counts.
+ */
+export function inServings(choice: Choice, servings: number): Choice {
+  const { mode, kind, plan, pick, amount } = choice;
+  if (mode !== "edit" || kind !== "recipe" || !plan || !pick) return choice;
+  if (pick.servings || amount !== typedAmount(plan, null)) return choice;
+  return {
+    ...choice,
+    pick: { ...pick, servings },
+    amount: typedAmount(plan, servings),
+  };
+}
+
 /** What is different from the plan that was opened. */
 export function changesOf(choice: Choice): Partial<NewPlan> {
   const { plan, day, slot, amount, pick } = choice;
