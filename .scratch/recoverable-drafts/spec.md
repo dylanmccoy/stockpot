@@ -70,6 +70,9 @@ const draft = useRecoverableDraft<Saved, Value>(kind);
 - A save is frozen with its idempotency key before it is sent. Every retry sends exactly that.
 - `isFinal` in `usePanelRequest` decides when it ends. Lost replies, 401, 408, 429 and 5xx keep it.
 - Edits made since are not sent in its place while its outcome is unknown. The save is confirmed first, then the cook reviews. If the retry is refused, the save was never made and the later edits are sent.
+- If the record can be read and shows no trace of the save, the screen can call `unsent`. The next save then takes the later edits under a new key. Only for a server that refuses the older one if it still arrives, as an import does ([U08A](../../docs/platform/tickets/U08A.md)).
+- A screen that `completes` each value, such as with the answers that go with a recipe, gets the refusal of a retry back instead. It asks again before it sends the later edits.
+- `kept` names what a save keeps of a value. A line that was only opened is no later edit.
 - `open` confirms it when the record has moved. If nothing was edited since and the record is that save, there is nothing to review. The screen shows no draft until this settles.
 - A copy that reads the same as the latest record needs no review, however the record got there. A plan, a grocery list and a conversion draft also name the version they started from, so theirs is still offered.
 - If it cannot be confirmed on `open`, the latest record is shown and the next `open` tries again.

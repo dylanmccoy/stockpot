@@ -1,0 +1,625 @@
+import {
+  canonicalizeDraftGroups,
+  groupTitle,
+  withFacts,
+  type Document,
+  type Line,
+  type Reply,
+} from "../api";
+import { sameValue } from "../draftMerge";
+
+export type Field = "ingredients" | "steps";
+export type Doubt = Reply<"ShownDoubt">;
+export type Answer = Doubt["answers"][number];
+/** An import as the server gives it, with the document as the app knows it. */
+export type Import = Omit<
+  Reply<"CapturedImport">,
+  "document" | "original_document"
+> & { document: Document; original_document: Document };
+export type ReasonsNow = Reply<"ReasonsNow">;
+
+/** The box in which a cook changes the title or a line, or adds lines. */
+export type Box = {
+  /** `title`, `new:<field>` or the ID of a line. */
+  at: string;
+  text: string;
+  section: string;
+};
+/** What a cook made of an import so far. This tab keeps it. */
+export type Draft = {
+  document: Document;
+  /** By the ID of the doubt. */
+  answers: Record<string, Answer>;
+  /** The reasons that the cook said are fine: a code, or a code and the ID of one of its lines. */
+  fine: string[];
+  box: Box | null;
+  /** The doubts that go with the save on its way. */
+  sent: Array<{ id: string; answer: Answer | null }> | null;
+};
+export type Change = (draft: Draft) => Draft;
+
+/** An import as it stands, before anyone changed anything. */
+export const untouched = ({ document }: Import): Draft => ({
+  document: withFacts(document),
+  answers: {},
+  fine: [],
+  box: null,
+  sent: null,
+});
+
+export const FIELDS = ["ingredients", "steps"] as const;
+const GROUPS = {
+  ingredients: "ingredient_groups",
+  steps: "instruction_groups",
+} as const;
+export const other = (field: Field): Field =>
+  field === "steps" ? "ingredients" : "steps";
+export const newLine = (field: Field) => "new:" + field;
+
+export const fieldOf = (doc: Document, id: string) =>
+  FIELDS.find((field) => doc[field].some((line) => line.id === id));
+export const lineOf = (doc: Document, id: string | null) =>
+  id === null
+    ? undefined
+    : [...doc.ingredients, ...doc.steps].find((line) => line.id === id);
+
+/** The line of the page that an ID comes from. A line made of another one names it. */
+export const sourceOf = (id: string) =>
+  id.replace(/^temp:from:(.*):[\da-f-]{36}$/, "$1");
+/** The ID of a line that is a text of the original, with the place of that text. */
+export const fromOriginal = (locator: number) =>
+  `temp:span:${locator}:${crypto.randomUUID()}`;
+const madeFrom = (id: string) =>
+  `temp:from:${sourceOf(id)}:${crypto.randomUUID()}`;
+export const addedFor = (doubt: Doubt) => "temp:" + doubt.id;
+export const wordsOf = (doubt: Doubt) =>
+  doubt.page_text ?? doubt.data_text ?? "";
+
+/** A text by its words, so that “1/2 cup” and “½ Cup.” say the same. */
+export const plain = (text: string) =>
+  text
+    // “1½” is not “11/2”.
+    .replace(/(?<=\d)(?=\p{No})/gu, " ")
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim();
+
+const rowsOf = (text: string) =>
+  text
+    .split("\n")
+    .map((row) => row.trim())
+    .filter(Boolean);
+
+/** A line with other words. What was read in the old ones, or marked, no longer holds. */
+function reworded(line: Line, text: string): Line {
+  if (line.text === text) return line;
+  const { interpretation: _read, ...rest } = line;
+  return { ...rest, text, unresolved: false };
+}
+
+/** The document with these lines, without the sections that nothing is in, in the order of the lines. */
+function withLines(doc: Document, field: Field, lines: Line[]): Document {
+  const order = lines.map((line) => line.group);
+  const groups = (doc[GROUPS[field]] ?? [])
+    .filter((group) => order.includes(group.id))
+    .sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
+  return { ...doc, [field]: lines, [GROUPS[field]]: groups };
+}
+
+/** Puts lines in the section with this name, or in none, beside the others that are in it. */
+function intoSection(
+  doc: Document,
+  field: Field,
+  ids: string[],
+  name: string,
+): Document {
+  const title = name.trim();
+  const known = doc[GROUPS[field]] ?? [];
+  const found = known.find((group) => group.title === title);
+  const group = title
+    ? (found ?? { id: "temp:" + crypto.randomUUID(), title })
+    : null;
+  const mine = (line: Line) => ids.includes(line.id!);
+  const moved = doc[field]
+    .filter(mine)
+    .map((line) => ({ ...line, group: group?.id ?? null }));
+  if (moved.every((line, i) => line.group === doc[field].filter(mine)[i].group))
+    return doc;
+  const at = doc[field].findIndex(mine);
+  const rest = doc[field].filter((line) => !mine(line));
+  const inIt = rest.flatMap((line, i) =>
+    group && line.group === group.id ? [i] : [],
+  );
+  // Where they stood, if that is in the section or beside it.
+  const near =
+    !inIt.length || (at >= inIt[0] && at <= inIt[inIt.length - 1] + 1);
+  rest.splice(near ? at : inIt[inIt.length - 1] + 1, 0, ...moved);
+  return withLines(
+    { ...doc, [GROUPS[field]]: group && !found ? [...known, group] : known },
+    field,
+    rest,
+  );
+}
+
+export const without = (doc: Document, ids: string[]) =>
+  FIELDS.reduce(
+    (all, field) =>
+      withLines(
+        all,
+        field,
+        all[field].filter((line) => !ids.includes(line.id!)),
+      ),
+    doc,
+  );
+
+export const openLine = (doc: Document, line: Line): Box => ({
+  at: line.id!,
+  text: line.text,
+  section: groupTitle(doc, fieldOf(doc, line.id!)!, line),
+});
+
+/** Takes what stands in the open box, as Done does. Each row is a line. */
+export function closeBox(draft: Draft): Draft {
+  const { box, document: doc } = draft;
+  if (!box) return draft;
+  const closed = { ...draft, box: null };
+  if (box.at === "title")
+    return { ...closed, document: { ...doc, title: box.text.trim() } };
+  const rows = rowsOf(box.text);
+  const added = FIELDS.find((field) => newLine(field) === box.at);
+  if (added) {
+    const lines = rows.map((text) => ({
+      id: "temp:" + crypto.randomUUID(),
+      text,
+      group: null,
+    }));
+    const grown = { ...doc, [added]: [...doc[added], ...lines] };
+    const ids = lines.map((line) => line.id);
+    return { ...closed, document: intoSection(grown, added, ids, box.section) };
+  }
+  const field = fieldOf(doc, box.at);
+  if (!field) return closed;
+  if (!rows.length) return { ...closed, document: without(doc, [box.at]) };
+  const before = lineOf(doc, box.at)!;
+  // Rows that say the same as before are no change, however they are spaced.
+  const same = rows.length === 1 && rows[0] === before.text.trim();
+  const lines = same ? [before] : intoLines(before, rows);
+  const text = replaced(doc, field, box.at, lines);
+  const section = groupTitle(doc, field, before);
+  return {
+    ...closed,
+    document:
+      section === box.section.trim()
+        ? text
+        : intoSection(
+            text,
+            field,
+            lines.map((line) => line.id!),
+            box.section,
+          ),
+  };
+}
+
+const intoLines = (line: Line, texts: string[]): Line[] =>
+  texts.map((text, i) =>
+    i
+      ? { id: madeFrom(line.id!), text, group: line.group ?? null }
+      : reworded(line, text),
+  );
+
+const replaced = (doc: Document, field: Field, id: string, lines: Line[]) => ({
+  ...doc,
+  [field]: doc[field].flatMap((line) => (line.id === id ? lines : [line])),
+});
+
+/** One place up or down. At the edge of a section the line first goes into the one beside it. */
+export function moved(doc: Document, id: string, step: 1 | -1): Document {
+  const field = fieldOf(doc, id);
+  if (!field) return doc;
+  const lines = [...doc[field]];
+  const at = lines.findIndex((line) => line.id === id);
+  const beside = lines[at + step];
+  if (!beside) return doc;
+  if ((beside.group ?? null) !== (lines[at].group ?? null))
+    lines[at] = { ...lines[at], group: beside.group ?? null };
+  else [lines[at], lines[at + step]] = [beside, lines[at]];
+  return withLines(doc, field, lines);
+}
+
+/** To the end of the other list. A line keeps neither its ID nor its section there. */
+export function toOtherList(draft: Draft, id: string): Draft {
+  const field = fieldOf(draft.document, id);
+  if (!field) return draft;
+  const before = new Set(draft.document[field].map((line) => line.id));
+  const { document: doc, ...rest } = closeBox(draft);
+  const mine = doc[field].filter(
+    (line) => line.id === id || !before.has(line.id),
+  );
+  const cut = without(
+    doc,
+    mine.map((line) => line.id!),
+  );
+  const lines = mine.map(({ id, text }) => ({
+    id: madeFrom(id!),
+    text,
+    group: null,
+  }));
+  return {
+    ...rest,
+    document: {
+      ...cut,
+      [other(field)]: [...cut[other(field)], ...lines],
+    },
+  };
+}
+
+/** Where a line goes that the draft lacks: behind the line it follows, and those that stand before it on the page. */
+export function placeOf(
+  doubt: Doubt,
+  doubts: Doubt[],
+  doc: Document,
+  saved: Document,
+) {
+  const lines = doc[doubt.field];
+  const ids = saved[doubt.field].map((line) => line.id);
+  const before = ids.slice(0, ids.indexOf(doubt.after_line_id) + 1).reverse();
+  const after = before.find((id) => lines.some((line) => line.id === id));
+  let at = after ? lines.findIndex((line) => line.id === after) + 1 : 0;
+  const earlier = doubts.slice(0, doubts.indexOf(doubt)).map(addedFor);
+  while (at < lines.length && earlier.includes(lines[at].id!)) at++;
+  return { at, group: (after && lineOf(doc, after)?.group) || null };
+}
+
+/** The doubts that a line has or had, also one that was added for it. */
+export function doubtsOf({ doubts }: Import, id: string) {
+  const source = sourceOf(id);
+  return doubts.filter(
+    (doubt) =>
+      doubt.line_id === source ||
+      doubt.more_line_ids.includes(source) ||
+      addedFor(doubt) === source,
+  );
+}
+
+/** Whether other words were typed in the open box of this line. */
+export const typedOver = ({ box, document }: Draft, id: string | null) =>
+  !!box &&
+  box.at === id &&
+  box.text.trim() !== lineOf(document, id)?.text.trim();
+
+/**
+ * What an answer changes. The server applies none, so the recipe has only what this puts in it.
+ * Of what was typed in the line's own box, “Keep it” takes everything and another answer the section.
+ */
+export function answered(
+  open: Draft,
+  doubt: Doubt,
+  answer: Answer,
+  view: Import,
+): Draft {
+  const { field } = doubt;
+  const ids = [doubt.line_id, ...doubt.more_line_ids].filter((id) => id) as [
+    string,
+    ...string[],
+  ];
+  const box = open.box && ids.includes(open.box.at) ? open.box : null;
+  const typed = answer === "keep" && box?.text.trim();
+  const draft = box
+    ? closeBox({
+        ...open,
+        box: { ...box, text: typed || lineOf(open.document, box.at)!.text },
+      })
+    : open;
+  const { document: doc } = draft;
+  const done = (document: Document): Draft => ({
+    ...draft,
+    document,
+    answers: { ...draft.answers, [doubt.id]: answer },
+  });
+  switch (answer) {
+    case "keep":
+    case "leave_out":
+      return done(doc);
+    case "remove":
+      return done(without(doc, ids));
+    case "add": {
+      const { at, group } = placeOf(doubt, view.doubts, doc, view.document);
+      const lines = [...doc[field]];
+      lines.splice(at, 0, { id: addedFor(doubt), text: wordsOf(doubt), group });
+      return done({ ...doc, [field]: lines });
+    }
+    case "split": {
+      const texts = view.split_lines[doubt.id];
+      const line = lineOf(doc, ids[0]);
+      return texts && line
+        ? done(replaced(doc, field, ids[0], intoLines(line, texts)))
+        : draft;
+    }
+    case "page":
+    case "data": {
+      const text = (answer === "page" ? doubt.page_text : doubt.data_text)!;
+      const mine = doc[field].filter((line) => ids.includes(line.id!));
+      if (
+        !mine.length ||
+        spaced(mine.map((line) => line.text)) === spaced([text])
+      )
+        return done(doc);
+      const [first] = mine;
+      const rest = mine.slice(1).map((line) => line.id!);
+      return done(
+        without(replaced(doc, field, first.id!, [reworded(first, text)]), rest),
+      );
+    }
+  }
+}
+const spaced = (texts: string[]) => texts.join(" ").split(/\s+/).join(" ");
+
+const NUMBER = /^[^\p{L}\p{N}]*\d{1,2}(?:\s*[.):]\s*|\s+)(?=\p{L})/u;
+/** Sentences that stand without a space between them, each on a row of its own. */
+export const divided = (text: string) =>
+  text.replace(/(?<=\p{L}{2}[.!?])(?=\p{Lu}\p{Ll})/gu, "\n");
+
+/** The lines below this one, up to the next section. */
+export function below(doc: Document, id: string): string[] {
+  const field = fieldOf(doc, id);
+  if (!field) return [];
+  const at = doc[field].findIndex((line) => line.id === id);
+  const { group = null } = doc[field][at];
+  const rest = doc[field].slice(at + 1);
+  const end = rest.findIndex((next) => (next.group ?? null) !== group);
+  return (end < 0 ? rest : rest.slice(0, end)).map((line) => line.id!);
+}
+
+/** The number and the first word of a step, if the number may count it. */
+const counted = (text: string) =>
+  NUMBER.test(text) ? /^.*?\p{L}+/su.exec(text)![0] : null;
+/** Whether the number of a step was read there. Someone who types “1 cup milk” means an amount. */
+const readNumber = (view: Import, { id, text }: Line) => {
+  const read = view.document.steps.find((line) => line.id === sourceOf(id!));
+  const doubts = doubtsOf(view, id!).filter(({ field }) => field === "steps");
+  return [
+    read?.text,
+    ...doubts.flatMap(({ page_text, data_text }) => [page_text, data_text]),
+  ].some((words) => words && counted(words) === counted(text));
+};
+/** The steps of these that still start with a number. */
+export const numbered = (doc: Document, ids: string[]) =>
+  doc.steps.filter(
+    ({ id, text }) => ids.includes(id!) && /^[^\p{L}\p{N}]*\d/u.test(text),
+  );
+
+/**
+ * What a reason offers beside “It is fine”, for the lines that the server named. `section` and
+ * `unrepeated` are right only for the document that it named them in: see `changeNamed`.
+ */
+export const EFFECTS = {
+  /** The first line names the section of those below it. */
+  section(doc: Document, [id]: string[]) {
+    const field = fieldOf(doc, id);
+    if (!field) return doc;
+    const { text } = lineOf(doc, id)!;
+    const title = text.replace(/^[\s*#–—-]+|[\s*#–—:.-]+$/g, "");
+    const mine = below(doc, id);
+    const cut = without(doc, [id]);
+    return mine.length && title
+      ? intoSection(cut, field, mine, title.slice(0, 300))
+      : cut;
+  },
+  unrepeated: (doc: Document, ids: string[]) => without(doc, ids),
+  unnumbered: (doc: Document, ids: string[], view: Import) => ({
+    ...doc,
+    steps: doc.steps.map((line) =>
+      ids.includes(line.id!) && readNumber(view, line)
+        ? reworded(line, line.text.replace(NUMBER, ""))
+        : line,
+    ),
+  }),
+};
+
+/** The names of what differs between two readings of a line. */
+const differing = (one: Line, two: Line) =>
+  [...new Set([...Object.keys(one), ...Object.keys(two)])].filter(
+    (name) => !sameValue(one[name as "text"], two[name as "text"]),
+  );
+
+/**
+ * Whether the lines that one change made, changed or removed are still as it left them. If not,
+ * taking it back would drop what was done since, or bring back a line that stands elsewhere.
+ */
+export function canTakeBack(now: Draft, before: Draft, after: Draft) {
+  const doc = closeBox(now).document;
+  return FIELDS.every((field) => {
+    const was = before.document[field];
+    const became = after.document[field];
+    const kept = became.every((line) => {
+      const old = was.find(({ id }) => id === line.id);
+      const names = old ? differing(old, line) : ["text"];
+      if (!names.length) return true;
+      const mine = doc[field].find(({ id }) => id === line.id);
+      return (
+        !!mine && !differing(mine, line).some((name) => names.includes(name))
+      );
+    });
+    const gone = was.filter((line) => !became.some(({ id }) => id === line.id));
+    return kept && !gone.some(({ id }) => lineOf(doc, id!));
+  });
+}
+
+/** Takes back what one change did, and nothing that was done since. See `canTakeBack`. */
+export function takenBack(now: Draft, before: Draft, after: Draft): Draft {
+  let doc = now.document;
+  for (const field of FIELDS) {
+    const was = before.document[field];
+    const became = after.document[field];
+    const gone = became.filter((line) => !was.some(({ id }) => id === line.id));
+    const lines = doc[field].filter(
+      (line) => !gone.some(({ id }) => id === line.id),
+    );
+    was.forEach((line, i) => {
+      const then = became.find(({ id }) => id === line.id);
+      const at = lines.findIndex(({ id }) => id === line.id);
+      if (then && at >= 0) {
+        const back = differing(line, then).map((name) => [
+          name,
+          line[name as "text"],
+        ]);
+        if (back.length)
+          lines[at] = { ...lines[at], ...Object.fromEntries(back) };
+      } else if (!then && at < 0) {
+        const above = was.slice(0, i).reverse();
+        const near = above.find(({ id }) => lines.some((l) => l.id === id));
+        lines.splice(
+          near ? lines.findIndex(({ id }) => id === near.id) + 1 : 0,
+          0,
+          line,
+        );
+      }
+    });
+    const groups = GROUPS[field];
+    const held = doc[groups] ?? [];
+    const lacking = (before.document[groups] ?? []).filter(
+      (group) => !held.some(({ id }) => id === group.id),
+    );
+    doc = withLines({ ...doc, [groups]: [...held, ...lacking] }, field, lines);
+  }
+  const same = Object.entries(now.answers).filter(
+    ([id]) => id in before.answers || !(id in after.answers),
+  );
+  // The box that the change closed, unless its line was changed since.
+  const { box } = before;
+  const mine = ({ document }: Draft) =>
+    box && (box.at === "title" ? document.title : lineOf(document, box.at));
+  const shut = !after.box && sameValue(mine(now), mine(after)) ? box : null;
+  return inStep(now, {
+    ...now,
+    document: doc,
+    answers: Object.fromEntries(same),
+    fine: now.fine.filter(
+      (code) => before.fine.includes(code) || !after.fine.includes(code),
+    ),
+    box: held(now.box, doc) ?? held(shut, doc),
+  });
+}
+/** What the box of the title or a line shows when it opens. */
+function boxAt(doc: Document, at: string): Box | null {
+  if (at === "title") return { at, text: doc.title, section: "" };
+  const line = lineOf(doc, at);
+  return line ? openLine(doc, line) : null;
+}
+/** Shows in the open box what stands there now, except for what was typed. */
+const follow = (box: Box, from: Box, to: Box): Box => ({
+  at: to.at,
+  text: box.text === from.text ? to.text : box.text,
+  section: box.section === from.section ? to.section : box.section,
+});
+/**
+ * Keeps the open box in step with a change of the recipe, or closing it would undo that change.
+ * A box that the change itself wrote in stays.
+ */
+export function inStep(before: Draft, after: Draft): Draft {
+  const { box } = after;
+  if (!box || !sameValue(box, before.box)) return after;
+  const from = boxAt(before.document, box.at);
+  const to = boxAt(after.document, box.at);
+  return from && to ? { ...after, box: follow(box, from, to) } : after;
+}
+/** The draft with the same lines as the server has them, some under another ID. The open box goes along. */
+export function carried(draft: Draft, document: Document): Draft {
+  const { box, document: old } = draft;
+  const from = box && boxAt(old, box.at);
+  if (!box || !from) return { ...draft, document };
+  const field = fieldOf(old, box.at);
+  const at = field && old[field].findIndex(({ id }) => id === box.at);
+  const id = field ? document[field][at!]?.id : box.at;
+  const to = id ? boxAt(document, id) : null;
+  return { ...draft, document, box: to && follow(box, from, to) };
+}
+const held = (box: Box | null, doc: Document) =>
+  box &&
+  (box.at === "title" || box.at.startsWith("new:") || lineOf(doc, box.at))
+    ? box
+    : null;
+
+/** Whether the cook has changed or removed a line of a doubt, so that nothing about it is open. */
+function settledByHand(doubt: Doubt, doc: Document, saved: Document) {
+  const ids = [doubt.line_id, ...doubt.more_line_ids].filter((id) => id);
+  return ids.some((id) => lineOf(doc, id)?.text !== lineOf(saved, id)?.text);
+}
+
+/** What the server said of a changed document, and which doubts it was asked about. */
+export type Now = ReasonsNow & { knew: string[] };
+
+/** What still needs a look. `now` is null for a document that nobody changed. */
+export function stillOpen(draft: Draft, view: Import, now: Now | null) {
+  const { document: doc } = draft;
+  const settled = ({ id, ...doubt }: Doubt) => {
+    if (settledByHand({ id, ...doubt }, doc, view.document)) return true;
+    if (!now?.knew.includes(id) || now.doubt_ids.includes(id)) return false;
+    // One line that was put in settles one doubt, and not another with the same words.
+    return !view.doubts.some(
+      (twin) =>
+        !doubt.line_id &&
+        draft.answers[twin.id] === "add" &&
+        wordsOf(twin) === wordsOf({ id, ...doubt }),
+    );
+  };
+  const doubts = view.doubts.filter(
+    (doubt) => !(doubt.id in draft.answers) && !settled(doubt),
+  );
+  const reasons = view.review_reasons.flatMap((code) => {
+    if (draft.fine.includes(code)) return [];
+    if (now && !now.review_reasons.includes(code)) return [];
+    const about = (now ?? view).reason_lines[code] ?? [];
+    const lines = about.filter(
+      (id) => lineOf(doc, id) && !draft.fine.includes(fineAt(code, id)),
+    );
+    // Each line it was about is gone or fine.
+    return about.length && !lines.length ? [] : [{ code, lines }];
+  });
+  return { doubts, reasons };
+}
+export type StillOpen = ReturnType<typeof stillOpen>;
+export type OpenReason = StillOpen["reasons"][number];
+export const fineAt = (code: string, id: string) => code + " " + id;
+
+/** Every doubt that was shown, with its answer. Null leaves it open. */
+export function answersToSend(
+  draft: Draft,
+  view: Import,
+  open: Doubt[],
+): NonNullable<Draft["sent"]> {
+  return view.doubts.map((doubt) => ({
+    id: doubt.id,
+    answer:
+      draft.answers[doubt.id] ??
+      // An edit settled it.
+      (!open.includes(doubt) && doubt.answers.includes("keep") ? "keep" : null),
+  }));
+}
+
+/** The edits moved onto a newer version of the import, as far as they fit it. */
+export function movedOnto(draft: Draft, latest: Import, doc: Document): Draft {
+  // A line that the newer version lacks goes in as a new one, and keeps a name to be found by.
+  const named = FIELDS.reduce(
+    (all, field) => ({
+      ...all,
+      [field]: all[field].map((line, i) => {
+        const id = draft.document[field][i]?.id;
+        return line.id || !id
+          ? line
+          : { ...line, id: id.startsWith("temp:") ? id : "temp:" + id };
+      }),
+    }),
+    doc,
+  );
+  return {
+    ...carried(draft, canonicalizeDraftGroups(named)),
+    answers: Object.fromEntries(
+      Object.entries(draft.answers).filter(([id]) =>
+        latest.doubts.some((doubt) => doubt.id === id),
+      ),
+    ),
+    sent: null,
+  };
+}

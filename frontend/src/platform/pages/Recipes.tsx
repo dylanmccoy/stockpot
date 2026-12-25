@@ -34,7 +34,7 @@ import {
 } from "../recipes/PasteRecipe";
 import { without } from "../recipes/pastes";
 import { keepEqual, useImports } from "../recipes/useImports";
-import { useSavedToast } from "../recipes/useSavedToast";
+import { useSavedToast } from "../recipes/SavedToast";
 import { useSteadyLoad } from "../recipes/useSteadyLoad";
 import { byTitle, type ImportLink, type ShownRecipe } from "../recipes/words";
 import { useFocusLost } from "../useFocusLost";

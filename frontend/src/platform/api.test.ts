@@ -2,6 +2,8 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import {
   RequestError,
   SessionChangedError,
+  canonicalizeDraftGroups,
+  originHeader,
   reconcileDraftWithLatest,
   request,
   requestImage,
@@ -272,4 +274,71 @@ test("a body leaves out what has a default on the server", () => {
   };
   // It has a default on the server. The type check fails above if the client had to send it.
   expect(body.state).toBeUndefined();
+});
+
+test("canonicalizeDraftGroups trims and merges duplicate temp group titles", () => {
+  const result = canonicalizeDraftGroups({
+    version: 1,
+    title: "Bread",
+    ingredient_groups: [
+      { id: "g1", title: "Dough" },
+      { id: "temp:dup", title: "Dough " },
+    ],
+    ingredients: [
+      { id: "i1", text: "Flour", group: "g1" },
+      { id: "i2", text: "Salt", group: "temp:dup" },
+    ],
+    instruction_groups: [],
+    steps: [],
+  });
+  expect(result.ingredient_groups).toEqual([{ id: "g1", title: "Dough" }]);
+  expect(result.ingredients.map((l) => l.group)).toEqual(["g1", "g1"]);
+});
+
+test("reconcileDraftWithLatest preserves draft-added temp groups and merges matching titles", () => {
+  const reconciled = reconcileDraftWithLatest(
+    {
+      version: 1,
+      title: "Soup",
+      ingredient_groups: [
+        { id: "temp:sauce", title: "Sauce" },
+        { id: "temp:base-dup", title: "Base " },
+      ],
+      ingredients: [
+        { id: "i1", text: "Water", group: "temp:base-dup" },
+        { id: "i2", text: "Salt", group: "temp:sauce" },
+      ],
+      instruction_groups: [],
+      steps: [],
+    },
+    {
+      version: 1,
+      title: "Soup (renamed remotely)",
+      ingredient_groups: [{ id: "g-base", title: "Base" }],
+      ingredients: [{ id: "i1", text: "Water", group: "g-base" }],
+      instruction_groups: [],
+      steps: [],
+    },
+  );
+  expect(reconciled.ingredient_groups).toEqual([
+    { id: "g-base", title: "Base" },
+    { id: "temp:sauce", title: "Sauce" },
+  ]);
+  expect(reconciled.ingredients.map((l) => l.group)).toEqual([
+    "g-base",
+    "temp:sauce",
+  ]);
+});
+
+test("an origin in any script fits in a header", () => {
+  const sent = (origin: string) =>
+    new Headers(originHeader(origin)).get("X-Source-Origin");
+  expect(sent("https://example.com/寿司")).toBe(
+    "https://example.com/%E5%AF%BF%E5%8F%B8",
+  );
+  expect(sent(" https://example.com/soup?x=1 ")).toBe(
+    "https://example.com/soup?x=1",
+  );
+  expect(sent("  ")).toBeNull();
+  expect(() => sent("example.com/soup")).toThrow("Enter the full web address");
 });

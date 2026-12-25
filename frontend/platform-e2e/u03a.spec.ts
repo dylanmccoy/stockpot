@@ -171,7 +171,7 @@ async function addresses(page: Page) {
     ],
     "imports and images": [
       ["/imports", (on) => on.getByLabel("Public recipe URL")],
-      ["/imports/" + source.id, (on) => on.getByLabel("Ingredient 1")],
+      ["/imports/" + source.id, (on) => button(on, "Edit Salt")],
       ["/images", (on) => heading(on, "Saved images")],
       ["/images/" + card.id, (on) => on.getByLabel("Transcription")],
     ],
@@ -444,10 +444,12 @@ test("leaving keeps the draft of each page that has one", async ({
     [`/recipes/${soup.id}/edit`, "Title", "Private soup"],
     ["/meals/" + meal.id, "Meal name", "Private Sunday"],
     ["/shopping", "Add something", "Private tea"],
-    ["/imports/" + source.id, "Ingredient 1", "Private salt"],
+    ["/imports/" + source.id, /^Ingredient$/, "Private salt"],
     ["/images/" + card.id, "Transcription", "Private card"],
   ] as const) {
     await page.goto(address);
+    if (address.startsWith("/imports/"))
+      await button(page, "Edit Salt").click();
     await page.getByLabel(field).fill(typed);
     await away();
     await expect(page.getByLabel(field), address).toHaveValue(typed);

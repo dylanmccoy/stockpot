@@ -3,7 +3,7 @@
 import hashlib
 import json
 from datetime import datetime, timezone
-from typing import Literal
+from typing import Any, Literal, TypedDict
 
 from fastapi import HTTPException
 from pydantic import Field
@@ -434,6 +434,69 @@ def _skip_reason(evidence, provider):
     if provider is not None and provider.verification == "uncertain" and not needs_second_opinion(evidence):
         return "confident_draft"
     return None
+
+
+# What the check routes reply. These only document, as in measurement_evidence.py.
+class CheckAttempt(TypedDict):
+    job_id: str
+    state: Literal["queued", "sending", "submitted", "uncertain", "needs_attention", "complete", "failed", "cancelled", "superseded"]
+    done: bool
+    cancelling: bool
+    problem: str | None
+    reason: str | None
+    attempt: int
+
+
+class ImportStage(CheckAttempt):
+    task: str
+    provider_status: str | None
+    input_digest: str
+    output_kind: str | None
+    external_id: str | None
+    created_at: str
+    input_draft_id: str
+    task_digest: str
+    card: int | None
+    versions: dict[str, Any]
+    requested: dict[str, Any]
+    execution: dict[str, Any]
+    result: dict[str, Any] | None
+    decisions: dict[str, Any] | None
+    comparison: dict[str, Any] | None
+    comparison_spans: list[dict[str, Any]]
+    stale: bool
+    input_changed: bool
+
+
+class StageUse(TypedDict):
+    used: int
+    limit: int
+
+
+class StageGuards(TypedDict):
+    calls: StageUse
+    attempts: StageUse
+    active_seconds: float | None
+    active_limit_seconds: int
+    measured_seconds: float
+    exhausted: list[str]
+    extension: dict[str, float]
+
+
+class QueueWorker(TypedDict):
+    alive: bool
+
+
+class ImportCheck(TypedDict):
+    check: ImportStage | None
+    attempts: list[CheckAttempt]
+    notes: ImportStage | None
+    guards: StageGuards
+    notes_guards: StageGuards
+    skip_reason: Literal["regenerated", "confident_draft"] | None
+    configured: bool
+    verification: str | None
+    worker: QueueWorker
 
 
 def read_check(connection, actor, import_id, provider=None):
