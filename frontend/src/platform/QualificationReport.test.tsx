@@ -614,7 +614,7 @@ test("only a changed case is marked", async () => {
   ]);
 });
 
-test("only a blocked verdict looks bad", async () => {
+test("the look of each verdict", async () => {
   for (const verdict of [
     "insufficient_evidence",
     "needs_rationale",
