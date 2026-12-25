@@ -23,6 +23,7 @@ BACKEND = Path(__file__).resolve().parent.parent
 ROOT = BACKEND.parent
 CODE = "operator-registration-code"
 PASSWORD = "password123"
+PRELOAD = "    ingredient_backup.load()  # Now, so that no cook waits for it.\n"
 
 FAKES = {
     # The marks show what the shell let through.
@@ -82,6 +83,12 @@ class Checkout:
         backend = path / "backend"
         for name in ("platform_app", "platform_deploy", "scripts"):
             shutil.copytree(BACKEND / name, backend / name, ignore=shutil.ignore_patterns("__pycache__"))
+        # The app loads the ingredient library as it starts, which is much of the work. These tests start it over and
+        # over and read no ingredient line. It would still load for the first line that needs it.
+        main = backend / "platform_app" / "main.py"
+        text = main.read_text()
+        assert text.count(PRELOAD) == 1
+        main.write_text(text.replace(PRELOAD, ""))
         (path / "deploy").mkdir()
         shutil.copy2(ROOT / "deploy" / "platform.sh", path / "deploy")
         (path / "frontend").mkdir()
