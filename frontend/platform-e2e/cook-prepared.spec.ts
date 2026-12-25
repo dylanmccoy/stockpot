@@ -72,7 +72,9 @@ test("a recorded cook takes its prepared sauce out of stock", async ({
   await openSauce(page);
   await fillExact(page, "Counted", "250", "Counted the sauce", pressEnter);
   await pressEnter(saveChange(page));
-  await expect(page.getByText("Red sauce was set to 250 g.")).toBeVisible();
+  await expect(
+    page.getByText("Red sauce was set to 250 g.", { exact: true }),
+  ).toBeVisible();
 
   await page.reload();
   await openLibrary(page, pressEnter);

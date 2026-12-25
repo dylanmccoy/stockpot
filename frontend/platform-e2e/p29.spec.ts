@@ -156,9 +156,13 @@ test("interrupted stock writes stay unconfirmed until a successful retry", async
   });
   await saveChange(page).tap();
   await expect(page.getByText(/^It is not certain that Butter/)).toBeVisible();
-  await expect(page.getByText("Butter was set to 100 g.")).toHaveCount(0);
+  await expect(
+    page.getByText("Butter was set to 100 g.", { exact: true }),
+  ).toHaveCount(0);
   await page.getByRole("button", { name: "Try again" }).tap();
-  await expect(page.getByText("Butter was set to 100 g.")).toBeVisible();
+  await expect(
+    page.getByText("Butter was set to 100 g.", { exact: true }),
+  ).toBeVisible();
   expect(new Set(operations).size).toBe(1);
   const history = await request.get("/api/stock/history/food:butter", {
     headers: { Authorization: "Bearer " + token },

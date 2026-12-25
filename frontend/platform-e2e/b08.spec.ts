@@ -32,7 +32,9 @@ test("set and undo a level by keyboard", async ({ signedInPage: page }) => {
     expect(await outlined(page)).toBe(true);
   }
   await pressEnter(saveChange(page));
-  await expect(page.getByText("Salt was set to Half.")).toBeVisible();
+  await expect(
+    page.getByText("Salt was set to Half.", { exact: true }),
+  ).toBeVisible();
   await expect(salt).toContainText("Half");
   await expect(level).toHaveValue("half");
   await openPart(page, "History", pressEnter);

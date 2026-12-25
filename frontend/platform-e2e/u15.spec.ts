@@ -98,7 +98,9 @@ test("two taps correct a level, and a reload shows it", async ({ page }) => {
   await expect(row(page, "Soy sauce")).toContainText("Half");
   await row(page, "Soy sauce").click();
   await setTo(page, "Full").click();
-  await expect(page.getByText("Soy sauce was set to Full.")).toBeVisible();
+  await expect(
+    page.getByText("Soy sauce was set to Full.", { exact: true }),
+  ).toBeVisible();
   await page.reload();
   await search(page).fill("soy");
   await expect(row(page, "Soy sauce")).toContainText("Full");
@@ -115,7 +117,7 @@ test("Undo of a level and of an amount", async ({ page }) => {
   await setTo(page, "Out").click();
   await page.getByRole("button", { name: "Undo", exact: true }).click();
   await expect(
-    page.getByText("The change to Soy sauce was taken back."),
+    page.getByText("The change to Soy sauce was taken back.", { exact: true }),
   ).toBeVisible();
   await row(page, "All-purpose flour").click();
   await amount(page).fill("250");
@@ -124,7 +126,9 @@ test("Undo of a level and of an amount", async ({ page }) => {
     .getByRole("button", { name: "Undo" })
     .click();
   await expect(
-    page.getByText("The change to All-purpose flour was taken back."),
+    page.getByText("The change to All-purpose flour was taken back.", {
+      exact: true,
+    }),
   ).toBeVisible();
   expect((await kept(page, SOY)).balances[0].value).toBe("half");
   expect((await kept(page, FLOUR)).balances[0].value).toBe("400");
@@ -148,7 +152,9 @@ test("a finished dinner in between", async ({ page }) => {
   await expect(opened(page, "Soy sauce")).toContainText("Out");
   expect((await kept(page, SOY)).balances[0].value).toBe("out");
   await button(page, "Set to Full").click();
-  await expect(page.getByText("Soy sauce was set to Full.")).toBeVisible();
+  await expect(
+    page.getByText("Soy sauce was set to Full.", { exact: true }),
+  ).toBeVisible();
   expect((await kept(page, SOY)).balances[0].value).toBe("full");
 });
 
@@ -170,7 +176,7 @@ test("a lost reply corrects once", async ({ page }) => {
   await page.unroute("**/api/stock/change");
   await button(page, "Try again").click();
   await expect(
-    page.getByText("All-purpose flour was set to 600 g."),
+    page.getByText("All-purpose flour was set to 600 g.", { exact: true }),
   ).toBeVisible();
   expect((await kept(page, FLOUR)).balances[0].value).toBe("600");
   expect(await history(page, FLOUR)).toEqual([
@@ -188,7 +194,9 @@ test("a lost reply and a reload correct once", async ({ page }) => {
   await expect(page.getByText(/^It is not certain/)).toBeVisible();
   await page.unroute("**/api/stock/change");
   await page.reload();
-  await expect(page.getByText("Soy sauce was set to A little.")).toBeVisible();
+  await expect(
+    page.getByText("Soy sauce was set to A little.", { exact: true }),
+  ).toBeVisible();
   await expect(page.getByText("Not saved yet")).toHaveCount(0);
   expect(await history(page, SOY)).toEqual(["recalibrate", "recalibrate"]);
 });
@@ -214,7 +222,9 @@ test("a reply that comes after a dinner is not what there is now", async ({
   await page.unroute("**/api/stock/change");
   await page.reload();
   // The server gives its first reply once more.
-  await expect(page.getByText("Soy sauce was set to Full.")).toBeVisible();
+  await expect(
+    page.getByText("Soy sauce was set to Full.", { exact: true }),
+  ).toBeVisible();
   await expect(row(page, "Soy sauce")).toContainText("Out");
 });
 
@@ -237,7 +247,7 @@ test("a typed amount survives leaving and a reload", async ({ page }) => {
   expect((await kept(page, FLOUR)).balances[0].value).toBe("350");
   await button(page, "Set to 150 g").click();
   await expect(
-    page.getByText("All-purpose flour was set to 150 g."),
+    page.getByText("All-purpose flour was set to 150 g.", { exact: true }),
   ).toBeVisible();
 });
 
@@ -342,7 +352,9 @@ test("a food that was never in stock", async ({ page }) => {
   await expect(below.getByRole("listitem")).toContainText(["Not tracked"]);
   await button(page, "By level").click();
   await setTo(page, "Plenty").click();
-  await expect(page.getByText(`${name} was set to Plenty.`)).toBeVisible();
+  await expect(
+    page.getByText(`${name} was set to Plenty.`, { exact: true }),
+  ).toBeVisible();
   await expect(
     page.getByText("The foods with a name like that are below."),
   ).toBeVisible();
@@ -367,7 +379,9 @@ test("a correction moves nothing under a finger", async ({ page }) => {
   const order = () => list(page).getByRole("listitem").allTextContents();
   const names = (await order()).length;
   await setTo(page, "Full").click();
-  await expect(page.getByText("Cumin was set to Full.")).toBeVisible();
+  await expect(
+    page.getByText("Cumin was set to Full.", { exact: true }),
+  ).toBeVisible();
   await expect(page.getByText("Checking again…")).toHaveCount(0);
   expect(Math.abs((await top()) - before)).toBeLessThanOrEqual(1);
   expect((await order()).length).toBe(names);
@@ -426,7 +440,9 @@ test("offline", async ({ page, context }) => {
   await expect(opened(page, "Soy sauce")).toContainText("Half");
   expect(reads).toEqual([]);
   await context.setOffline(false);
-  await expect(page.getByText("Soy sauce was set to Out.")).toBeVisible();
+  await expect(
+    page.getByText("Soy sauce was set to Out.", { exact: true }),
+  ).toBeVisible();
   expect((await kept(page, SOY)).balances[0].value).toBe("out");
   reads = [];
   await context.setOffline(true);
@@ -502,7 +518,9 @@ test("nothing moves with reduced motion", async ({ page }) => {
   await openStock(page, () => household(page));
   await row(page, "Soy sauce").click();
   await setTo(page, "Full").click();
-  await expect(page.getByText("Soy sauce was set to Full.")).toBeVisible();
+  await expect(
+    page.getByText("Soy sauce was set to Full.", { exact: true }),
+  ).toBeVisible();
   const moving = await page.evaluate(
     () =>
       document
@@ -524,17 +542,23 @@ async function wholeJourney(
   await expect(button(page, "Add Egg")).toBeEnabled();
   await act(row(page, "Soy sauce"));
   await act(setTo(page, "Out"));
-  await expect(page.getByText("Soy sauce was set to Out.")).toBeVisible();
+  await expect(
+    page.getByText("Soy sauce was set to Out.", { exact: true }),
+  ).toBeVisible();
   await act(row(page, "Egg"));
   await type(amount(page), "7");
   await act(button(page, "Save"));
-  await expect(page.getByText("Egg was set to 7.")).toBeVisible();
+  await expect(
+    page.getByText("Egg was set to 7.", { exact: true }),
+  ).toBeVisible();
   // “Save” takes no press any more, so the focus is on the food.
   await expect(opened(page, "Egg")).toBeFocused();
   await act(page.locator("summary").filter({ hasText: "Exact change" }));
   await type(page.getByLabel("Amount", { exact: true }), "9");
   await act(button(page, "Save change"));
-  await expect(page.getByText("Egg was set to 9.")).toBeVisible();
+  await expect(
+    page.getByText("Egg was set to 9.", { exact: true }),
+  ).toBeVisible();
   const name = "Zhoug " + randomUUID().slice(0, 6);
   await type(search(page), name);
   await act(button(page, `Add “${name}”`));
@@ -575,7 +599,9 @@ test.describe("on a phone", () => {
     ).toHaveCount(3);
     await row(page, "Soy sauce").tap();
     await setTo(page, "Full").tap();
-    await expect(page.getByText("Soy sauce was set to Full.")).toBeVisible();
+    await expect(
+      page.getByText("Soy sauce was set to Full.", { exact: true }),
+    ).toBeVisible();
     const above = async (part: Locator) => {
       const [at, bar] = [await part.boundingBox(), await cooking.boundingBox()];
       expect(at!.y + at!.height).toBeLessThanOrEqual(bar!.y + 1);

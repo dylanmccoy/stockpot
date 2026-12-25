@@ -23,7 +23,9 @@ test("physical stock checks protect later counts across reload", async ({
   await openFood(page, "Butter", pressEnter);
   await fillExact(page, "Counted", "600", "Physical count", pressEnter);
   await pressEnter(saveChange(page));
-  await expect(page.getByText("Butter was set to 600 g.")).toBeVisible();
+  await expect(
+    page.getByText("Butter was set to 600 g.", { exact: true }),
+  ).toBeVisible();
   await page.reload();
   await openLibrary(page, pressEnter);
   await expect(place(page, "Stock")).toBeEnabled();
@@ -32,7 +34,9 @@ test("physical stock checks protect later counts across reload", async ({
   await expect(historyLine(page, "Physical count")).toBeVisible();
   await fillExact(page, "Removed", "100", "Used for dinner", pressEnter);
   await pressEnter(saveChange(page));
-  await expect(page.getByText("Butter was set to 500 g.")).toBeVisible();
+  await expect(
+    page.getByText("Butter was set to 500 g.", { exact: true }),
+  ).toBeVisible();
   await fillExact(page, "Counted", "500", "Later physical check", pressEnter);
   await pressEnter(saveChange(page));
   await expect(historyLine(page, "Later physical check")).toBeVisible();
