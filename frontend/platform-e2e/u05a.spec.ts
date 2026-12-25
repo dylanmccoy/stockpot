@@ -1,4 +1,5 @@
-import { mkdirSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { mkdirSync, readFileSync } from "node:fs";
 import { expect, type Locator, type Page } from "@playwright/test";
 import { press as byKey, focusShows } from "./cooking";
 import { BUTTER, call, chain, count, line, seed, type Seeded } from "./dinners";
@@ -8,6 +9,7 @@ import {
   register,
   SCREENS,
   storedText,
+  tabToken,
   tap,
   test,
 } from "./fixtures";
@@ -116,6 +118,42 @@ for (const [device, viewport] of Object.entries(SCREENS))
     const missing = (await strip(page).boundingBox())!;
     expect(missing.y + missing.height).toBeLessThanOrEqual(list.y);
   });
+
+test("a photo fills the side of the top on a desktop", async ({ page }) => {
+  await page.setViewportSize(SCREENS.desktop);
+  await register(page, { chef: true });
+  const made = await seed(page, soup());
+  const sent = await page.request.put(`/api/recipes/${made.id}/picture/photo`, {
+    data: readFileSync("platform-e2e/images/rotated-photo.jpg"),
+    headers: {
+      Authorization: "Bearer " + (await tabToken(page)),
+      "Content-Type": "image/jpeg",
+      "X-Operation-Key": randomUUID(),
+      "X-Picture-Version": "0",
+    },
+  });
+  expect(sent.ok(), await sent.text()).toBeTruthy();
+  await open(page, made);
+  const top = page.locator("article header");
+  for (const width of [768, 1280, 1920]) {
+    await page.setViewportSize({ width, height: 844 });
+    const band = (await top.boundingBox())!;
+    const photo = (await top.locator("img").boundingBox())!;
+    expect(photo.x + photo.width).toBeCloseTo(width, 0);
+    expect(photo.x).toBeCloseTo(width * 0.56, 0);
+    expect(photo.y).toBeCloseTo(band.y, 0);
+    // The band has a line under it.
+    expect(band.height - photo.height).toBeLessThanOrEqual(1);
+    const [title, more] = await Promise.all(
+      [top.getByRole("heading"), button(page, "More actions")].map((each) =>
+        each.boundingBox(),
+      ),
+    );
+    expect(title!.x + title!.width).toBeLessThanOrEqual(photo.x);
+    expect(more!.x + more!.width).toBeLessThanOrEqual(photo.x);
+    await expectNoSideways(page);
+  }
+});
 
 test("amounts against the real server", async ({ page }) => {
   await register(page, { chef: true });

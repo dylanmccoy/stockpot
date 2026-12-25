@@ -12,7 +12,9 @@ export type StepPart = Part | { text: string; kind: "time"; time: StepTime };
 const VESSEL =
   /^\s*(?:pots?|(?:sauce|frying|baking|loaf|cake|roasting)?\s*(?:pans?|tins?)|skillets?|dish(?:es)?|bowls?|ovens?|casseroles?|mou?lds?|containers?|jugs?|ramekins?|measur\w*)\b/i;
 const IN_WORDS =
-  /\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|several|(?:a\s+)?few|half(?:\s+an?)?)\s+([a-z]+)\b/gi;
+  /\b(?:an?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|several|(?:a\s+)?few|half(?:\s+an?)?)\s+([a-z]+)\b/gi;
+/** After “a” these are amounts too. “A can” or “a box” may be anything. */
+const SOME = /^(?:handful|pinch|dash|splash|glug|knob|dollop|sprig|clove)$/i;
 /** What a cook cuts something into. */
 const PIECE = /^(?:piece|slice|block|stick|stalk|bunch|box)(?:es|s)?$/i;
 const INTO = /\bin(?:to)?\s+(?:about\s+)?$/i;
@@ -43,7 +45,10 @@ function unread(text: string): Array<[from: number, to: number]> {
   const inWords = [...text.matchAll(IN_WORDS)].flatMap((match) => {
     const [all, unit] = match;
     const to = match.index + all.length;
-    return !unitNamed(unit) ||
+    const named = /^an?\s/i.test(all)
+      ? isMeasure(unit) || SOME.test(unit)
+      : unitNamed(unit);
+    return !named ||
       /^one\s+can$/i.test(all) ||
       (PIECE.test(unit) && INTO.test(text.slice(0, match.index))) ||
       VESSEL.test(text.slice(to))

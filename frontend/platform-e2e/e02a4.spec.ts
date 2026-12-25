@@ -482,7 +482,7 @@ test("a previewed plan prints before it is saved", async ({
   ).toBeVisible();
   await page.evaluate(() => dispatchEvent(new Event("beforeprint")));
   await expect(page.locator("[data-print-sheet]")).toContainText(
-    "Amounts for scale 2.",
+    "For 2 batches",
   );
 });
 

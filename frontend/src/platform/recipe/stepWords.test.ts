@@ -79,7 +79,12 @@ test("an amount in a unit that the server does not know says that it did not sca
     "2-3 dl",
     "two glugs",
   ]);
+  expect(read("Finish with a glug of oil and a cup of stock.")).toEqual([
+    "a glug",
+    "a cup",
+  ]);
   for (const size of [
+    "Put a can on a slice of bread, in a 2-cup dish.",
     "Heat the oven to 200°C or 400 F.",
     "Use a 9 x 13 tin and a 3 quart pot.",
     "Drain a 14 oz can and a 14-ounce tin.",
