@@ -1,13 +1,86 @@
 """Authenticated catalog HTTP boundary."""
+from typing import Annotated, Literal, TypedDict
+
 from fastapi import Depends, Query
+from pydantic import Field
 
 from platform_app import catalog, food_merge_commit, food_merge_undo, food_redirects, food_split, merge_preview, open_lines, preferences, stock
 from platform_app.database import read_transaction
-from platform_app.groceries import defaults
+from platform_app.groceries import PackageSize, defaults
 from platform_app.lists import capped
-from platform_app.measurement_evidence import list_evidence
+from platform_app.measurement_evidence import AccountingUnit, SavedEvidence, list_evidence
 from platform_app.recipes import execute
 import json
+
+
+# What a route replies. These only document, as in measurement_evidence.py.
+class FoodName(TypedDict):
+    id: str
+    name: str
+
+
+class FoodRelation(TypedDict):
+    id: str
+    household_id: str | None
+    source_id: str
+    target_id: str
+    kind: Literal["satisfies", "substitute"]
+    note: str
+    quantity_factor: str | None
+    requested_unit: str | None
+    substitute_unit: str | None
+    source_name: str
+    target_name: str
+
+
+class NamedRecipe(TypedDict):
+    id: str
+    title: str
+
+
+class HeldBalance(TypedDict):
+    unit: str
+    state: str
+    basis: str
+    value: str
+    estimated: int
+    stale: int
+
+
+class HeldChange(TypedDict):
+    id: str
+    action: str
+    unit: str
+    after_value: str
+    created_at: str
+
+
+class SavedSize(PackageSize):
+    household_id: str
+
+
+class FoodKnowledge(TypedDict):
+    stock: list[HeldBalance]
+    history: list[HeldChange]
+    history_truncated: bool
+    evidence: list[SavedEvidence]
+    accounting: list[AccountingUnit]
+    purchase_defaults: Annotated[list[SavedSize], Field(description="The package sizes the household usually buys.")]
+
+
+class FoodDetail(TypedDict):
+    id: str
+    household_id: str | None
+    name: str
+    normalized: str
+    form: str
+    category_id: str | None
+    state: Literal["curated", "draft", "approved"]
+    aliases: list[FoodName]
+    relations: list[FoodRelation]
+    recipes: list[NamedRecipe]
+    merged_from: FoodName | None
+    knowledge: FoodKnowledge
 
 
 def install(app, authenticate, engine):
@@ -34,7 +107,7 @@ def install(app, authenticate, engine):
         return catalog.mutate(engine, actor, payload, "catalog.food.drafted",
                               lambda c: catalog.create_food(c, actor, payload))
 
-    @app.get("/api/catalog/foods/{identity}")
+    @app.get("/api/catalog/foods/{identity}", responses={200: {"model": FoodDetail}})
     def food_detail(identity: str, actor=Depends(authenticate)):
         with read_transaction(engine) as c:
             food = catalog.detail(c, actor["household_id"], identity)

@@ -1,4 +1,5 @@
-import { useLayoutEffect, useRef, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import {
   Link,
   NavLink,
@@ -10,6 +11,7 @@ import { Button } from "../parts/Button";
 import { Card } from "../parts/Card";
 import { Toaster } from "../parts/Toast";
 import { SavedToasts } from "../recipes/SavedToast";
+import { useLeftToBuy } from "../shopping/ShoppingList";
 import { useMedia } from "../useMedia";
 import { PageFault } from "./PageFault";
 import { useOnline } from "./useOnline";
@@ -25,30 +27,52 @@ const PLACES = [
 const MenuLink = ({
   name,
   address,
+  count,
   className = "",
 }: {
   name: string;
   address: string;
+  /** How many things there are to buy. */
+  count?: number | null;
   className?: string;
 }) => (
   <NavLink
     to={address}
+    aria-label={count ? `${name}, ${count} to buy` : undefined}
     className={
       "flex min-h-11 items-center px-1 font-medium underline-offset-8 decoration-3 hover:underline aria-[current]:font-bold aria-[current]:underline " +
       className
     }
   >
     {name}
+    {!!count && (
+      // The inner box keeps the line under the name from going on under the number. The number is
+      // drawn by the style, because the words of a link have to stand in its name as they are.
+      <span className="ml-1.5">
+        <span
+          data-count={count}
+          className="inline-flex h-6 min-w-6 items-center justify-center rounded-round bg-notice px-2 text-sm font-bold before:content-[attr(data-count)] md:bg-card"
+        />
+      </span>
+    )}
   </NavLink>
 );
 
-const Places = ({ className }: { className: string }) => (
-  <nav data-ui aria-label="Pages" className={className}>
-    {PLACES.map(([name, address]) => (
-      <MenuLink key={address} name={name} address={address} />
-    ))}
-  </nav>
-);
+function Places({ className }: { className: string }) {
+  const left = useLeftToBuy();
+  return (
+    <nav data-ui aria-label="Pages" className={className}>
+      {PLACES.map(([name, address]) => (
+        <MenuLink
+          key={address}
+          name={name}
+          address={address}
+          count={address === "/shopping" ? left : null}
+        />
+      ))}
+    </nav>
+  );
+}
 
 function CutOff() {
   const { lookAgain } = useVisit();
@@ -67,7 +91,7 @@ function CutOff() {
   );
 }
 
-/** Keeps a control that gets the focus, and a message, from hiding behind what stays at the bottom. */
+/** Keeps a control that gets the focus, and the messages, from hiding the menu at the bottom or behind it. */
 function useRoomBelow() {
   const bottom = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -76,16 +100,24 @@ function useRoomBelow() {
     const root = document.documentElement;
     const measured = new ResizeObserver(() => {
       root.style.scrollPaddingBottom = node.offsetHeight + "px";
-      root.style.setProperty("--room-below", node.offsetHeight + "px");
+      root.style.setProperty("--below", node.offsetHeight + "px");
     });
     measured.observe(node);
     return () => {
       measured.disconnect();
       root.style.scrollPaddingBottom = "";
-      root.style.removeProperty("--room-below");
+      root.style.removeProperty("--below");
     };
   }, []);
   return bottom;
+}
+
+const BELOW = "page-below";
+/** Puts what a page keeps in view above the menu and what is cooked. */
+export function Below({ children }: { children: ReactNode }) {
+  const [box, setBox] = useState<HTMLElement | null>(null);
+  useLayoutEffect(() => setBox(document.getElementById(BELOW)), []);
+  return box && createPortal(children, box);
 }
 
 /** What stays around every page: the menu, what is cooked, a lost connection and messages. */
@@ -131,6 +163,7 @@ export function Frame({ children }: { children: ReactNode }) {
         data-stays
         className="sticky bottom-0 z-10 print:hidden"
       >
+        <div id={BELOW} />
         <CookBar />
         {!kitchen && !desktop && (
           <Places className="flex flex-wrap justify-between border-t border-line bg-page px-4 py-1" />

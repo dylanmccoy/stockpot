@@ -9,12 +9,6 @@ import {
   type ScaledInput,
 } from "./EngineeringTable";
 import {
-  GroceryDraftPanel,
-  newest,
-  type GroceryDraft,
-  type GrocerySummary,
-} from "./GroceryDraftPanel";
-import {
   PlanBatches,
   pathNames,
   type ComponentChoice,
@@ -30,10 +24,34 @@ import {
   readableText,
 } from "./readableAmount";
 import { sameScale } from "./recipe/servings";
+import { AddToList, badScale, scaleOf } from "./shopping/AddToList";
 import { StartFromPlan } from "./StartCooking";
 import { recorded, statusWord } from "./stockLevels";
 import { usePanelRequest, whyRefused } from "./usePanelRequest";
 import { useRecoverableDraft } from "./useRecoverableDraft";
+
+/**
+ * The choices for the shopping list: what the cook chose, and what is in or left out as shown.
+ *
+ * A food that the app picked by itself is no choice. The list picks it again from the same stock,
+ * and keeps the one that it has already, so that nobody buys two foods for one line. The server
+ * takes such a line only with the first food of the recipe.
+ */
+const forList = ({ requirements }: Plan, all: Record<string, Selection>) =>
+  Object.fromEntries(
+    Object.entries(all).map(([id, selection]) => {
+      const first = requirements.find((each) => each.id === id)?.choices[0];
+      return [
+        id,
+        {
+          ...selection,
+          ...(!selection.explicit &&
+            first && { choice_id: first.id, stock_food_id: null }),
+          inclusion_explicit: true,
+        },
+      ];
+    }),
+  );
 
 function mergeSelection(
   base: Selection,
@@ -369,15 +387,7 @@ export function CookPlanPanel({
   const stale = refused || !!latest;
   const [message, setMessage] = useState("");
   const [confirmDiscard, setConfirmDiscard] = useState(false);
-  const [groceries, setGroceries] = useState<GroceryDraft | null>(null);
-  const [lists, setLists] = useState<GrocerySummary[] | null>(null);
 
-  /** The plan on screen changed, so what was opened from it may no longer belong. */
-  function settle() {
-    setRefused(false);
-    setGroceries(null);
-    setLists(null);
-  }
   function amend(patch: Partial<Work>) {
     draft.change({ ...work!, ...patch });
     setMessage("");
@@ -398,7 +408,7 @@ export function CookPlanPanel({
   async function load() {
     const next = await read<Plan>(url);
     if (!next) return;
-    settle();
+    setRefused(false);
     setConfirmDiscard(false);
     await draft.open(next);
   }
@@ -446,7 +456,7 @@ export function CookPlanPanel({
   async function preview(asked = work!) {
     const next = await read<Plan>(url + "/preview", payload(asked));
     if (!next) return;
-    settle();
+    setRefused(false);
     // Preview is transient until explicitly saved.
     draft.change(chosen(next));
     setMessage("Preview updated. Save to keep these choices.");
@@ -454,35 +464,12 @@ export function CookPlanPanel({
   async function save() {
     const outcome = await draft.save();
     if (!outcome) return;
-    settle();
+    setRefused(false);
     setMessage(
       outcome.edited
         ? "Your earlier save is confirmed. Compare the latest plan to keep your later edits."
         : "Cooking plan saved.",
     );
-  }
-  async function createGroceries() {
-    const next = await write<GroceryDraft>(url + "/groceries", "POST", {
-      version: plan!.version,
-    });
-    if (!next) return;
-    setGroceries((held) => newest(held, next));
-    setLists(null);
-    setMessage("Grocery list ready.");
-  }
-  async function listGroceries() {
-    const found = await read<{ grocery_lists: GrocerySummary[] }>(
-      "/groceries?recipe_id=" + encodeURIComponent(recipe.id),
-    );
-    if (!found) return;
-    setLists(found.grocery_lists);
-    setGroceries(null);
-  }
-  async function openGroceries(id: string) {
-    const next = await read<GroceryDraft>("/groceries/" + id);
-    if (!next) return;
-    setGroceries((held) => newest(held, next));
-    setLists(null);
   }
   async function discard() {
     const done = await write(
@@ -823,7 +810,7 @@ export function CookPlanPanel({
                       <button
                         onClick={() => {
                           draft.start(latest);
-                          settle();
+                          setRefused(false);
                           setMessage("Latest plan loaded.");
                         }}
                       >
@@ -879,7 +866,7 @@ export function CookPlanPanel({
                   {plan.stock_check.linked_unchecked && (
                     <p role="status">
                       Ingredients of linked recipes are not checked here or
-                      added to groceries. Check them under Linked recipes.
+                      suggested. Check them under Linked recipes.
                     </p>
                   )}
                   {plan.stock_check.search_limited && (
@@ -941,7 +928,7 @@ export function CookPlanPanel({
                         </li>
                       ))}
                   </ul>
-                  <h4>Grocery suggestions</h4>
+                  <h4>What to buy</h4>
                   {!plan.stock_check.suggestions.length && (
                     <p>
                       {plan.stock_check.linked_unchecked
@@ -963,49 +950,29 @@ export function CookPlanPanel({
                       </li>
                     ))}
                   </ul>
-                  <button
-                    disabled={busy || dirty || !plan.version}
-                    onClick={() => void perform(createGroceries)}
-                  >
-                    Create or open grocery list
-                  </button>
-                  <button
-                    disabled={busy}
-                    onClick={() => void perform(listGroceries)}
-                  >
-                    Browse grocery lists
-                  </button>
                 </section>
               )}
-              {lists && (
-                <section aria-label="Saved grocery lists">
-                  <h4>Saved grocery lists</h4>
-                  {!lists.length && <p>No saved lists.</p>}
-                  {lists.map((d) => (
-                    <button
-                      key={d.id}
-                      disabled={busy}
-                      onClick={() => void perform(() => openGroceries(d.id))}
-                    >
-                      Open list · {d.created_at}
-                    </button>
-                  ))}
-                </section>
-              )}
-              {groceries && (
-                <GroceryDraftPanel
-                  key={groceries.id}
-                  initial={groceries}
-                  onChange={(list) =>
-                    setGroceries((held) =>
-                      held?.id === groceries.id
-                        ? list && newest(held, list)
-                        : held,
-                    )
-                  }
-                  onClose={() => setGroceries(null)}
-                />
-              )}
+              <AddToList
+                about={"plan:" + recipe.id}
+                blocked={
+                  stale || work.conflicts.length
+                    ? "Settle the changes of this plan first."
+                    : plan.revision_id !== plan.current_revision
+                      ? "This plan is for an earlier version of the recipe. Update it first."
+                      : badScale(work.scale, "the cooking scale")
+                }
+                dishes={() => [
+                  {
+                    title: recipe.document.title,
+                    sent: {
+                      recipe_id: recipe.id,
+                      scale: scaleOf(work.scale),
+                      selections: forList(plan, work.selections),
+                      component_choices: work.choices,
+                    },
+                  },
+                ]}
+              />
               <section
                 aria-label="Cooking checklist"
                 className="cooking-checklist"

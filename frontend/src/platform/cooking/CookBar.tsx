@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { dinnerName } from "../GroceryMeal";
+import { dinnerName } from "../mealApi";
 import { Button, buttonLook } from "../parts/Button";
 import { Menu, MenuItem } from "../parts/Menu";
 import { errorText } from "../usePanelRequest";

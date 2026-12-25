@@ -19,6 +19,7 @@ import {
 } from "./dinners";
 import { onEachDevice, test, settings } from "./fixtures";
 import { settingsLoaded } from "./loaded";
+import { listed, said } from "./shopping";
 
 const shots = process.env.E06B_SHOTS;
 const DINNER = "Steak dinner (3 dishes)";
@@ -181,7 +182,7 @@ test("formats and kitchen view keep the reading state", async ({
   for (const name of [
     "Save meal",
     "Start cooking",
-    "Create grocery list",
+    "Add to shopping list",
     "Show totals",
     "Read the meal",
     "All meals",
@@ -328,7 +329,7 @@ test("a refused wake lock leaves the whole dinner readable", async ({
     await expect(action(page, name)).toBeVisible();
 });
 
-test("the 30 g butter shortage matches the grocery list", async ({
+test("the 30 g butter shortage matches the shopping list", async ({
   signedInPage: page,
 }) => {
   await steakDinner(page);
@@ -352,9 +353,13 @@ test("the 30 g butter shortage matches the grocery list", async ({
   await button(page, "Exit kitchen view").click();
   expect(asked).toEqual([]);
 
-  await button(page, "Show totals").click();
-  await button(page, "Create grocery list").click();
-  await expect(page.getByText("Shortfall 30 g")).toBeVisible();
+  await button(page, "Add to shopping list").click();
+  await expect(
+    said(page, /^Added 2 things .*Not sure about 225 g potatoes/),
+  ).toBeVisible();
+  expect(
+    (await listed(page)).items.map(({ amount, unit }) => amount + " " + unit),
+  ).toEqual(["1350 g", "30 g"]);
 });
 
 test("reading, kitchen view and print write nothing", async ({
@@ -373,7 +378,7 @@ test("reading, kitchen view and print write nothing", async ({
     sessions: (
       await call<{ cook_sessions: object[] }>(page, "GET", "/cook-sessions")
     ).cook_sessions,
-    lists: await call(page, "GET", "/groceries?kind=meal"),
+    list: await listed(page),
     format: await call(page, "GET", "/preferences/recipe-view"),
     learned: await call(page, "GET", "/learning"),
   });
