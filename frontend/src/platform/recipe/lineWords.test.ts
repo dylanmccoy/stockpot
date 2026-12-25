@@ -81,7 +81,7 @@ test.each([
   [EGGS, "*1½–2¼* eggs"],
   [MILK, "*¾ cup* plus *1½ tbsp* milk"],
   [EITHER, "*¾ cup* milk or *1½ cups* cream"],
-])("at 3 of 4 servings, $text", (each, words) => {
+])("at three quarters of the servings, $text", (each, words) => {
   expect(read(each, [at("3/4")], "3/4")).toBe(words);
 });
 

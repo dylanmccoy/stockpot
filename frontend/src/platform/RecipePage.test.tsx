@@ -254,7 +254,7 @@ test("each state of the page", async () => {
   ).toBeVisible();
 });
 
-test("what is missing can be asked again after a failure", async () => {
+test("what is missing can be asked again after an error", async () => {
   let down = true;
   world.answer = ({ path }) => {
     if (down && path.startsWith("/recipe-summaries/"))
