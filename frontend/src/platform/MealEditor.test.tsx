@@ -1823,7 +1823,9 @@ test("the included dishes go on the shopping list at their amounts, without tota
   await view.user.type(factor, "3/2");
   await waitFor(() => expect(button()).toBeEnabled());
   await view.user.click(button());
-  const [, dishes] = vi.mocked(view.shopping.addRecipes).mock.calls[0];
+  const [about, dishes] = vi.mocked(view.shopping.addRecipes).mock.calls[0];
+  // The same after a reload, so that an add without an answer still shows here.
+  expect(about).toBe("meal:dinner");
   expect(dishes).toEqual([
     {
       title: "Steak",
