@@ -204,7 +204,7 @@ def test_what_a_remark_becomes():
 
 @pytest.mark.parametrize("line,food,left", [
     ("1 cup pasta, plus 1 cup cooking water", ("pasta", "1", "cup"), "plus 1 cup cooking water"),
-    ("1 cup milk, plus 2 tbsp lukewarm", ("milk", "1", "cup"), "plus 2 tbsp lukewarm"),
+    ("1 cup oat milk, plus 2 tbsp lukewarm", ("oat milk", "1", "cup"), "plus 2 tbsp lukewarm"),
     ("1 lemon, plus 1 tbsp zest", ("lemon", "1", None), "plus 1 tbsp zest")])
 def test_what_is_no_food_of_its_own_stays_unread(line, food, left):
     assert said(line) == ([[food]], [left])
@@ -415,7 +415,7 @@ def test_a_step_knows_the_unit_of_its_line(line, step, scaled, takes):
 
 def test_an_informal_measure_needs_its_line():
     """"A splash of milk" beside a cup of it is no splash of the line's own."""
-    [found] = step_details.read({"ingredients": [{"id": "a", "text": "1 cup milk"}], "steps": [{"id": "s", "text": "Add a splash of milk."}]}, "2")
+    [found] = step_details.read({"ingredients": [{"id": "a", "text": "750 ml milk"}], "steps": [{"id": "s", "text": "Add a splash of milk."}]}, "2")
     assert [each["as_written"] for each in found["written_amounts"]] == [True]
 
 
@@ -445,7 +445,7 @@ def test_the_backup_decides_nothing_here(line):
 
 def test_an_import_with_a_second_food_can_be_finished(alice):
     """It waits for a cook, who splits the line or keeps it as one (B03B). No doubt is left either way."""
-    page = card([TWO, "2 carrots"], ["Brown the chicken breast, then add the chicken broth and the carrots."])
+    page = card([TWO, "5 lemons"], ["Brown the chicken breast, then add the chicken broth and the lemons."])
     for key, answer in (("keep", "keep"), ("split", "split")):
         draft = opened(alice, page, key=key)
         assert [doubt["rule"] for doubt in draft["doubts"]] == ["two_foods"]
