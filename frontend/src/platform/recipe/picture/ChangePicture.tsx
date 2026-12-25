@@ -98,6 +98,11 @@ function Body({
   useEffect(() => {
     if (open && document.activeElement === document.body) box.current?.focus();
   });
+  // What stands in the way is said on top, where a long sheet may not be by then.
+  const notice = [changed, archived, gone, !online, unread].join();
+  useEffect(() => {
+    if (box.current?.parentElement) box.current.parentElement.scrollTop = 0;
+  }, [notice]);
   const blocked = archived || gone || !online || !now;
   const own =
     choice &&
@@ -328,6 +333,11 @@ function OwnPhoto({
         </p>
         <Replaces change={change} />
       </div>
+      <div>
+        <FileButton off={busy || change.gone} change={change}>
+          Other photo
+        </FileButton>
+      </div>
       <FileWords change={change} />
       <Presses>
         {problem && <Problem>{problem}</Problem>}
@@ -335,9 +345,6 @@ function OwnPhoto({
           <Button disabled={busy} onClick={() => change.goBack()}>
             Back
           </Button>
-          <FileButton off={busy || change.gone} change={change}>
-            Other photo
-          </FileButton>
           <Button
             look="main"
             disabled={blocked || change.openingFile}

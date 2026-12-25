@@ -525,9 +525,12 @@ test("two people change one picture", async ({ page }) => {
   await openSheet(page);
   await choose(page, await photo(page));
   await elsewhere(page, id, "cake");
+  // Also from the end of a long sheet, what happened is in view.
+  await page.setViewportSize({ width: 390, height: 500 });
+  await sheet(page).evaluate((node) => (node.scrollTop = node.scrollHeight));
   await button(sheet(page), "Save photo").click();
   const notice = sheet(page).getByText(/^The picture changed meanwhile/);
-  await expect(notice).toBeVisible();
+  await expect(notice).toBeInViewport();
   await expect(
     sheet(page).locator("svg [data-word=cherry]").first(),
   ).toBeAttached();
