@@ -208,6 +208,30 @@ test("a plain recipe prints the 2× amount, a substitute and no planned amount w
   );
 });
 
+test("a further amount and a second food print once each", async () => {
+  const recipe = plain();
+  recipe.document.ingredients = [
+    { id: "butter", text: "100 g butter, plus 200 g butter" },
+    { id: "both", text: "1 lb chicken breast, plus 2 cups chicken broth" },
+  ];
+  mockServer("traditional", {
+    revision_id: "rev1",
+    scale: "2",
+    requirements: [
+      requirement("butter", "butter", "200 g + 400 g"),
+      requirement("both", "chicken breast", "2 lb"),
+      requirement("both", "chicken broth", "4 cups"),
+    ],
+  });
+  const { sheet } = await printed(recipe);
+  for (const amount of [
+    "Plan: 200 g + 400 g butter",
+    "2 lb chicken breast",
+    "4 cups chicken broth",
+  ])
+    expect(sheet.textContent!.split(amount)).toHaveLength(2);
+});
+
 test("a previewed plan prints over the saved one", async () => {
   mockServer("traditional");
   const { sheet } = await printed(plain(), {
