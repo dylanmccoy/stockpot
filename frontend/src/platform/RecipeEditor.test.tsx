@@ -5,7 +5,7 @@ import type { Document, Recipe } from "./api";
 import { writePrivateDraft } from "./draftStorage";
 import { inTurn, openRecipes, refuse, sent, serve } from "./fakeServer";
 import { App } from "./App";
-import { listed } from "./recipes.fixture";
+import { summarized } from "./recipes.fixture";
 import { tabToken } from "./signIn";
 
 const SAVE = "PUT /recipes/r";
@@ -30,7 +30,7 @@ const soup = (number: number, changes: Partial<Document> = {}): Recipe => ({
 /** Opens the library's only recipe in its editor. */
 async function edit(first: Recipe, routes: Record<string, unknown> = {}) {
   const calls = serve({
-    "GET /recipes": { recipes: [listed(first)] },
+    "GET /recipe-summaries": { recipes: [summarized(first)] },
     "GET /recipes/r": first,
     "GET /recipes/r/dependencies": {},
     [SAVE]: (body: { document: Document }) => soup(9, body.document),
@@ -39,7 +39,7 @@ async function edit(first: Recipe, routes: Record<string, unknown> = {}) {
   const user = userEvent.setup();
   render(<App />);
   await openRecipes(user);
-  await user.click(await screen.findByRole("button", { name: "Soup" }));
+  await user.click(await screen.findByRole("link", { name: "Soup" }));
   await user.click(await screen.findByRole("button", { name: "Edit recipe" }));
   return {
     user,

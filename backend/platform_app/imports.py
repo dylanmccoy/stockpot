@@ -4,7 +4,7 @@ import hashlib
 import json
 import zlib
 from datetime import datetime, timezone
-from typing import Annotated
+from typing import Annotated, Any, Literal, NotRequired, TypedDict
 from urllib.parse import urlsplit, urlunsplit
 
 from fastapi import HTTPException
@@ -396,9 +396,50 @@ def review(engine, actor, import_id, payload, kind, inference=None):
     return operation(engine, actor, payload.operation_id, "import." + kind, data, action)
 
 
+# What the routes reply. These only document, as in measurement_evidence.py.
+class ListedImport(TypedDict):
+    id: str
+    state: Literal["review", "approved", "rejected"]
+    source_id: str
+    title: str
+    refresh_of: Annotated[str | None, Field(description="The recipe that a refresh or a regeneration is about.")]
+
+
+class ImportList(TypedDict):
+    imports: list[ListedImport]
+
+
+class ImportSource(TypedDict):
+    source_id: str
+    digest: str
+    origin: str | None
+    method: str
+    encoding: str
+    media_type: str
+    captured_at: str
+
+
+class CapturedImport(TypedDict):
+    id: str
+    state: Literal["review", "approved"]
+    draft_id: str
+    recipe_id: str | None
+    recipe_removed: bool
+    document: dict[str, Any]
+    original_document: dict[str, Any]
+    original_revision: str
+    source: ImportSource
+    evidence: dict[str, Any]
+    doubts: list[dict[str, Any]]
+    review_reasons: list[str]
+    unmatched_food_count: NotRequired[int]
+
+
 def list_imports(connection, actor):
-    rows = execute(connection, "SELECT id, state, source_id FROM imports WHERE household_id = :household ORDER BY rowid DESC",
-                   household=actor["household_id"]).mappings()
+    rows = execute(connection, """SELECT i.id, i.state, i.source_id, json_extract(d.document, '$.title') AS title,
+        json_extract(r.evidence, '$.refresh_of') AS refresh_of
+        FROM imports i JOIN import_drafts d ON d.id = i.head_id JOIN import_runs r ON r.import_id = i.id
+        WHERE i.household_id = :household ORDER BY i.rowid DESC""", household=actor["household_id"]).mappings()
     return [dict(row) for row in rows]
 
 

@@ -32,7 +32,7 @@ const BASE = {
   "GET /catalog/categories": { categories: [{ id: "c", name: "Baking" }] },
   "GET /preferences/interface": { version: 0, mode: "chef" },
   "GET /catalog/foods/mint": mint,
-  "GET /recipes": { recipes: [] },
+  "GET /recipe-summaries": { recipes: [] },
 };
 /** Opens the app at an address. */
 function visit(address: string, routes: Record<string, unknown> = {}) {
@@ -256,7 +256,7 @@ test("Needs attention shows its other states", async () => {
     await screen.findByText("No ingredient is waiting for a food."),
   ).toBeVisible();
   await user.click(screen.getByRole("link", { name: "Stockpot" }));
-  await screen.findByRole("heading", { name: "Recipe library" });
+  await screen.findByRole("heading", { name: "Recipes" });
   await move(() => window.history.back());
   const words = await screen.findByRole("list", {
     name: "Words without a food",

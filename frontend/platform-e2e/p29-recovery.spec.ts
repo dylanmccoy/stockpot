@@ -1,5 +1,5 @@
 import { expect, type Page } from "@playwright/test";
-import { test, openLibrary, devMode } from "./fixtures";
+import { test, openLibrary, openMore, devMode } from "./fixtures";
 
 test("a committed recipe with a lost response is recovered after reload", async ({
   page,
@@ -240,6 +240,7 @@ test("a conversion saved without a reply keeps later edits and reopens as saved"
 test("image text saved without a reply keeps what was typed since", async ({
   signedInPage: page,
 }) => {
+  await openMore(page);
   await page.getByRole("button", { name: "Recipe from an image" }).click();
   await page
     .getByLabel(/^Photo, screenshot/)

@@ -6,6 +6,7 @@ and 300 of them take as many queries as three. `shortages` judges each line as s
 from dataclasses import dataclass, field
 from fractions import Fraction as F
 import json
+from typing import Literal, TypedDict
 
 from fastapi import HTTPException
 
@@ -19,6 +20,47 @@ from platform_app.shortages import HAD, LOW, MISSING, needs
 READY, UNSURE = "ready", "unsure"
 CLEAN_PLATES = 5  # The rating a cook gives when everything was eaten.
 NEVER = {"cooked_count": 0, "last_cooked_at": None, "last_rating": None, "clean_plates_count": 0, "last_note": None}
+
+
+# What the routes reply. These only document, as in measurement_evidence.py.
+class LinePlace(TypedDict):
+    path: list[str]
+    ingredient_id: str | None
+
+
+class MissingFood(TypedDict):
+    food_id: str
+    name: str
+    lines: list[LinePlace]
+
+
+class UnsureLine(TypedDict):
+    text: str
+    lines: list[LinePlace]
+
+
+class SummarizedRecipe(TypedDict):
+    id: str
+    revision_id: str
+    title: str
+    servings: int | None
+    total_minutes: int | None
+    picture: recipe_pictures.RecipePicture
+    drawing: recipe_pictures.DrawnDish | None
+    cooked_count: int
+    last_cooked_at: str | None
+    last_rating: int | None
+    clean_plates_count: int
+    status: Literal["ready", "missing", "unsure"]
+    food_count: int
+    missing_count: int
+    unsure_count: int
+    missing: list[MissingFood]
+    unsure: list[UnsureLine]
+
+
+class SummaryList(TypedDict):
+    recipes: list[SummarizedRecipe]
 
 
 def read_all(connection, actor):
