@@ -19,15 +19,15 @@ LIMIT = 5
 FRESH = {"category:produce", "category:dairy", "category:protein"}
 BOUGHT_DAYS = range(3, 15)
 QUICK_MINUTES = 30
-LIKED, REJECTED = 4, 2
+LIKED_RATING, REJECTED_RATING = 4, 2
 A_WHILE = 28  # days
 PLANNED_DAYS = 6
 RECENT_DAYS = 6
 WEEKDAY_DAYS = 6  # So long is a weekday enough to name the day.
-USE_IT_UP, EVERYTHING, QUICK, FAVOURITE, NEVER, NOT_LATELY, ONE_MISSING = (
+USE_IT_UP, EVERYTHING_HERE, QUICK, LIKED, NEVER_COOKED, NOT_LATELY, ONE_MISSING = (
     "use_it_up", "everything_here", "quick", "liked", "never_cooked", "not_lately", "one_missing")
-LABELS = {USE_IT_UP: "Use it up", EVERYTHING: "Everything is here", QUICK: "Quick", FAVOURITE: "House favourite",
-          NEVER: "Something new", NOT_LATELY: "Not had for a while", ONE_MISSING: "One item away"}
+LABELS = {USE_IT_UP: "Use it up", EVERYTHING_HERE: "Everything is here", QUICK: "Quick", LIKED: "House favourite",
+          NEVER_COOKED: "Something new", NOT_LATELY: "Not had for a while", ONE_MISSING: "One item away"}
 COMPLETE = "You have everything"
 
 
@@ -50,7 +50,7 @@ def read(connection, actor, planned_on, time_zone):
     bought, planned = _bought(household, calendar), _planned(connection, actor, calendar.today)
     found = []
     for recipe, taken in recipe_summaries.with_taken(household):
-        if recipe["id"] in planned or recipe["last_rating"] is not None and recipe["last_rating"] <= REJECTED:
+        if recipe["id"] in planned or recipe["last_rating"] is not None and recipe["last_rating"] <= REJECTED_RATING:
             continue
         cooked = None if recipe["last_cooked_at"] is None else calendar.days_since(recipe["last_cooked_at"])
         if cooked is not None and cooked <= RECENT_DAYS:
@@ -112,11 +112,11 @@ class _Candidate:
         return self.recipe["total_minutes"] is not None and self.recipe["total_minutes"] <= QUICK_MINUTES
 
     def is_liked(self):
-        return self.recipe["last_rating"] is not None and self.recipe["last_rating"] >= LIKED
+        return self.recipe["last_rating"] is not None and self.recipe["last_rating"] >= LIKED_RATING
 
-    def kind_of_while(self):
+    def kind_by_last_cook(self):
         """Never cooked, not for a while, or None."""
-        return NEVER if self.cooked is None else NOT_LATELY if self.cooked >= A_WHILE else None
+        return NEVER_COOKED if self.cooked is None else NOT_LATELY if self.cooked >= A_WHILE else None
 
     def is_ready(self):
         return self.recipe["status"] == recipe_summaries.READY
@@ -127,7 +127,7 @@ class _Candidate:
     def idea(self, kind):
         first, stocked = self._first(kind), self._stock()
         if first == stocked:
-            stocked = self._first(FAVOURITE) if self.is_liked() else self._first(QUICK) if self.is_quick() else None
+            stocked = self._first(LIKED) if self.is_liked() else self._first(QUICK) if self.is_quick() else None
         return {"kind": kind, "label": LABELS[kind], "reasons": [first, *([stocked] if stocked else [])], "recipe": self.recipe}
 
     def _first(self, kind):
@@ -139,12 +139,12 @@ class _Candidate:
         if kind == QUICK:
             minutes = self.recipe["total_minutes"]
             return f"Ready in {minutes} minute{'' if minutes == 1 else 's'}"
-        if kind == FAVOURITE:
+        if kind == LIKED:
             if self.recipe["last_rating"] < recipe_summaries.CLEAN_PLATES:
                 return f"Last rated {self.recipe['last_rating']} out of {recipe_summaries.CLEAN_PLATES}"
             times = self.recipe["clean_plates_count"]
             return f"Clean plates {({1: 'once', 2: 'twice'}).get(times, f'{times} times')}"
-        if kind == NEVER:
+        if kind == NEVER_COOKED:
             return "Not cooked yet"
         if kind == NOT_LATELY:
             assert self.cooked is not None
@@ -171,15 +171,15 @@ def _date(day):
 def _chosen(candidates):
     """Up to five of these, each with its kind. They come in the order that holds within every kind."""
     oldest = max((each.oldest.days for each in candidates if each.oldest), default=None)
-    kinds = [(USE_IT_UP, lambda each: each.oldest and each.oldest.days == oldest), (EVERYTHING, _Candidate.is_ready),
-             (QUICK, _Candidate.is_quick), (FAVOURITE, _Candidate.is_liked), (None, _Candidate.kind_of_while),
-             (ONE_MISSING, _Candidate.lacks_one), *[(None, _Candidate.kind_of_while)] * LIMIT]
+    kinds = [(USE_IT_UP, lambda each: each.oldest and each.oldest.days == oldest), (EVERYTHING_HERE, _Candidate.is_ready),
+             (QUICK, _Candidate.is_quick), (LIKED, _Candidate.is_liked), (None, _Candidate.kind_by_last_cook),
+             (ONE_MISSING, _Candidate.lacks_one), *[(None, _Candidate.kind_by_last_cook)] * LIMIT]
     left, chosen = [*candidates], []
     for kind, fits in kinds:
         best = next((each for each in left if fits(each)), None)
         if best and len(chosen) < LIMIT:
             left.remove(best)
-            chosen.append((best, kind or best.kind_of_while()))
+            chosen.append((best, kind or best.kind_by_last_cook()))
     return chosen
 
 

@@ -163,13 +163,6 @@ class Stocked:
             self._modes[food_id] = self.tracking.choose(food_id)["value"]
         return self._modes[food_id]
 
-    def holds(self, food_id):
-        """Whether there certainly is some of a food, by the way it is tracked now."""
-        known = [row for row in self.balances.get(food_id, ()) if not row["stale"]]
-        if self.mode(food_id) == "presence":
-            return any(row["value"] in ("low", *stock.ON_HAND) for row in known if row["unit"] == "presence")
-        return self.mode(food_id) == "quantity" and any(F(row["value"]) > 0 for row in known if row["unit"] != "presence")
-
     def less(self, taken):
         """The same stock without these amounts, by balance. None may be more than there is."""
         balances = {**self.balances}
@@ -552,6 +545,18 @@ def _left(item, option):
     return next(word for word in ("some", "unclear", "none") if word in found)
 
 
+def _relied_on(item, option, used):
+    """The food on hand that makes this line had, if it is, or None: always there, or a range from 0 with none left.
+
+    A counted food without a number is had when `_left` says "some", which any food the line accepts can cause.
+    """
+    if used or option["status"] in ("available", "low"):
+        return option["food_id"]
+    if _left(item, option) != "some":
+        return None
+    return next(each["food_id"] for each in (option, *item["offered"]) if each.get("on_hand") == "some")
+
+
 def _at_best(item):
     """One line as `allocate` sees it when everything in doubt goes the household's way.
 
@@ -656,16 +661,18 @@ def _part_items(stocked, part, reserved):
 
 def check_parts(c, actor, parts, reserved=None, purchases=()):
     """Allocate the household's stock as it is now. See `allocate_parts`."""
-    return allocate_parts(load(c, actor), parts, reserved, purchases)
+    choices, checked, _ = allocate_parts(load(c, actor), parts, reserved, purchases)
+    return choices, checked
 
 
 def allocate_parts(stocked, parts, reserved=None, purchases=()):
     """Allocate one stock snapshot to the lines of every part together. Reads no database.
 
     `reserved` is what linked uses already take from each balance, and `purchases`
-    are the prepared portions the plan buys. Returns each part's chosen alternatives and one check.
+    are the prepared portions the plan buys. Returns each part's chosen alternatives, one check, and the food
+    that each line of a part relies on. That last one is in no row, because replies and saved plans keep those.
     """
-    choices, items = [{} for _ in parts], []
+    choices, relied, items = [{} for _ in parts], [{} for _ in parts], []
     for position, part in enumerate(parts):
         items += [{**item, "part": position} for item in _part_items(stocked, part, reserved or {})]
     chosen, limited = allocate(items)
@@ -693,6 +700,7 @@ def allocate_parts(stocked, parts, reserved=None, purchases=()):
         if i in limited and status not in ("sufficient", "available", "always", "omitted"):
             status = "unknown"
         choices[item["part"]][req["id"]] = option["choice_id"]
+        relied[item["part"]][req["id"]] = _relied_on(item, option, used)
         need = option.get("need")
         available = used if need else None
         low_short = None
@@ -748,7 +756,7 @@ def allocate_parts(stocked, parts, reserved=None, purchases=()):
         if part and item["req"]["included"]:
             (optional if item["optional"] else required).append("short")
     return choices, {"required": summarize(required), "optional": summarize(optional), "rows": ordered_rows,
-                     "suggestions": suggestions, "search_limited": bool(limited)}
+                     "suggestions": suggestions, "search_limited": bool(limited)}, relied
 
 
 # A status that says something about stock. The others mean nobody has looked, or cannot tell.

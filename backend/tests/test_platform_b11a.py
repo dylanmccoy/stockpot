@@ -334,11 +334,13 @@ def test_an_unsure_line_uses_nothing(platform, buy):
     assert reasons(alice)["Bake"] == ["Butter bought on Saturday", CHECK], "The other line does"
 
 
+TASTE = line("cream, to taste", {"food": "cream", "food_id": CREAM, "amount": {"kind": "to_taste"}})
+
+
 def test_a_line_without_an_amount_uses_what_is_there(platform, buy):
     alice = platform.register()
-    taste = line("cream, to taste", {"food": "cream", "food_id": CREAM, "amount": {"kind": "to_taste"}})
     buy(alice, CREAM, before(5), unit="ml", amount="500")
-    cook(alice, "Sauce", taste)
+    cook(alice, "Sauce", TASTE)
     assert reasons(alice)["Sauce"][0] == "Cream bought on Saturday"
     change(alice, CREAM, "remove", "500", "ml")
     count(alice, HEAVY_CREAM, "500", "ml")
@@ -348,6 +350,41 @@ def test_a_line_without_an_amount_uses_what_is_there(platform, buy):
     assert reasons(alice)["Sauce"][0] == "Heavy cream bought on Sunday"
     recount(alice, HEAVY_CREAM)
     assert "use_it_up" not in dict(ideas(alice)), "Nobody knows what is left"
+
+
+def test_a_food_that_is_always_there_leaves_the_others_alone(platform, buy):
+    alice = platform.register()
+    track(alice, "food:olive-oil", "always")
+    buy(alice, BUTTER, before(5), unit="g", amount="500")
+    toast = cook(alice, "Toast", line("20 g olive oil or butter", choice("olive oil", "food:olive-oil", "20", "g"), choice("butter", BUTTER, "20", "g")))
+    assert reasons(alice) == {"Toast": [COMPLETE]}
+    archive(alice, toast)
+    track(alice, CREAM, "always")
+    buy(alice, HEAVY_CREAM, before(5), unit="ml", amount="500")
+    cook(alice, "Sauce", some("cream", CREAM, "100", "ml"))
+    cook(alice, "Soup", TASTE)
+    assert "use_it_up" not in dict(ideas(alice))
+
+
+@pytest.mark.parametrize("frozen, fresh, named", [(before(5), before(2), None), (before(2), before(5), "Heavy cream bought on Saturday")])
+def test_a_line_without_an_amount_leaves_frozen_food_alone(platform, buy, at, frozen, fresh, named):
+    alice = platform.register()
+    at(frozen)
+    change(alice, CREAM, "add", "500", "ml", state="frozen")
+    buy(alice, HEAVY_CREAM, fresh, unit="ml", amount="500")
+    made = {"label": "Sauce", "yield": {"amount": "100", "unit": "g"}, "food_id": prepared_food(alice)}
+    sauce = cook(alice, "Sauce", TASTE, outputs=[made])
+    assert reasons(alice) == {"Sauce": [*([named] if named else []), COMPLETE]}
+    cook(alice, "Pasta", components=[use(sauce, "100")])
+    planned(alice, sauce, THURSDAY)
+    assert reasons(alice) == {"Pasta": [*([named] if named else []), COMPLETE]}
+
+
+def test_a_food_that_one_line_lacks_is_not_used_by_another(platform, buy):
+    alice = platform.register()
+    buy(alice, HEAVY_CREAM, before(6), unit="ml", amount="100")
+    cook(alice, "Soup", some("cream", CREAM, "100", "ml"), some("cream", CREAM, "400", "ml"))
+    assert reasons(alice) == {"Soup": ["Not cooked yet", "Only missing: Cream"]}
 
 
 def test_a_little_is_enough(platform, at):
@@ -526,6 +563,21 @@ def test_the_words_of_each_reason(platform, buy, cooked):
     assert reasons(alice, "2026-12-20")["Dip"] == [COMPLETE]
     cooked(alice, made, "2025-12-29", 4)
     assert reasons(alice, "2026-12-20")["Dip"] == [COMPLETE, "Last rated 4 out of 5"]
+
+
+@pytest.mark.parametrize("rating, second", [(4, "Last rated 4 out of 5"), (3, "Ready in 20 minutes")])
+def test_a_liked_recipe_says_so_before_it_says_that_it_is_quick(platform, cooked, rating, second):
+    alice = platform.register()
+    count(alice, EGG, "50", "unit")
+    for name in "ABC":
+        lines = [eggs()] if name == "A" else [eggs(), butter("5")]
+        cooked(alice, cook(alice, name, *lines, total_minutes=20), before(20), rating)
+    # A has everything. B is the quick one and C, when it is liked, the favourite. One more is an item away.
+    other = cook(alice, "D", eggs(), butter("5"), total_minutes=20)
+    cooked(alice, other, before(20), rating)
+    found = {each["kind"]: each["reasons"] for each in read(alice)}
+    assert found["everything_here"] == [COMPLETE, second]
+    assert found["one_missing"] == ["Only missing: Butter", second]
 
 
 # Days and speed

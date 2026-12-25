@@ -108,7 +108,7 @@ def _summaries(household, rows, scale):
             **{name: document.get(name) for name in recipe_facts.FIELDS}, "picture": picture,
             "drawing": picture["drawing"] or recipe_drawings.draw(document, names),
             **{name: value for name, value in cooks.get(row["id"], NEVER).items() if name != "last_note"},
-            **checked.shown(names)}, checked.taken(household.stocked)))
+            **checked.shown(names)}, checked.taken()))
     return summaries
 
 
@@ -185,7 +185,7 @@ class Checked:
     # The foods that lines with a missing one asked for. Another line can have some of the same food.
     asked: set = field(default_factory=set)
     unsure: dict = field(default_factory=dict)  # The text and places of each line or link.
-    # The foods that each line which is had could take, the likeliest first. Heavy cream does for a line that asks for cream.
+    # Of each line that is had: the line, the food it asks for and the one on hand it relies on, as Heavy cream for cream.
     takes: list = field(default_factory=list)
 
     def lack(self, food_id, asked, places):
@@ -209,10 +209,10 @@ class Checked:
         for thing, entry in other.unsure.items():
             self.doubt(thing, entry["text"], entry["lines"])
 
-    def taken(self, stocked):
-        """The foods on hand that a cook takes, without those of an unsure line and those of which some is missing."""
-        lines = (foods for line, foods in self.takes if line not in self.unsure)
-        return {next(filter(stocked.holds, foods), None) for foods in lines} - {None} - self.missing.keys()
+    def taken(self):
+        """The foods on hand behind what `shown` counts as had, without those of an unsure line and those of which some is missing."""
+        return {food_id for line, asked, food_id in self.takes
+                if food_id and line not in self.unsure and asked not in self.asked} - self.missing.keys()
 
     def shown(self, names):
         had = self.had - self.asked
@@ -233,7 +233,8 @@ def check(household, inclusion, remarks, row, document, scale):
     dish = meals.Dish(id=row["id"], recipe_id=row["id"], revision_id=row["revision_id"])
     try:
         initial, explanations = cook_plan.plan_lines_for(inclusion, document, scale, recipe_id=row["id"])
-        plan = meal_plan.work_out(household, [meal_plan.OpenDish(dish, document, scale, initial, explanations)])
+        opened = meal_plan.OpenDish(dish, document, scale, initial, explanations)
+        plan = meal_plan.work_out(household, [opened])
     except HTTPException:
         # Its amounts cannot be worked out at this scale. That is one recipe's problem and never the list's.
         found = Checked()
@@ -241,7 +242,7 @@ def check(household, inclusion, remarks, row, document, scale):
             found.doubt((row["id"], line["id"]), line["text"], [_place((), line["id"])])
         _doubt_links(found, document)
         return found
-    return judge(plan, remarks)
+    return judge(plan, remarks, opened.relied)
 
 
 def _doubt_links(found, document):
@@ -249,14 +250,16 @@ def _doubt_links(found, document):
         found.doubt(link["id"], link["label"], [_place((link["id"],))])
 
 
-def judge(plan, remarks):
-    """Sort a plan of one dish into what is had, missing and unsure. An optional line counts only without a food."""
+def judge(plan, remarks, relied=None):
+    """Sort a plan of one dish into what is had, missing and unsure. An optional line counts only without a food.
+
+    `relied` is that of its `OpenDish`, for who asks what is `taken`.
+    """
     [dish] = plan["dishes"]
     found = Checked()
     sources = {None: dish, **{batch["batch_id"]: batch for batch in dish["batches"]}}
     batch_at = {tuple(path): batch["batch_id"] for batch in dish["batches"] for path in batch["paths"]}
     lines = {name: {line["id"]: line for line in source["document"]["ingredients"]} for name, source in sources.items()}
-    rows = {(row["dish_id"], row["batch_id"], row["requirement_id"]): row for row in plan["rows"]}
 
     def doubt_line(batch_id, ingredient_id):
         source = sources[batch_id]
@@ -279,10 +282,7 @@ def judge(plan, remarks):
                 found.lack(need.food_id, asked, [_place(cover["path"], need.ingredient_id) for cover in need.covers])
             else:
                 found.had.add(asked)
-                row = rows[need.checked_as]
-                # Without an amount, any food that the line accepts can be the one that is there.
-                others = [] if row["needed"] else [option["food_id"] for option in row["options"] if option["food_id"] in need.accepts]
-                found.takes.append(((sources[batch_id]["recipe_id"], need.ingredient_id), [need.food_id, *others]))
+                found.takes.append(((sources[batch_id]["recipe_id"], need.ingredient_id), asked, (relied or {}).get(need.checked_as)))
         else:
             doubt_line(batch_at.get(path), need.ingredient_id)
     for line in plan["rows"]:
