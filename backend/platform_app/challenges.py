@@ -3,7 +3,7 @@
 `challenge_cases` finds and groups them. Only a decision made here verifies one, and it is bound to the
 exact input that was shown. Nothing here changes a run, a proposal, an import, a recipe or a parser rule.
 """
-from typing import Annotated, Any, Literal, NamedTuple
+from typing import Annotated, Any, Literal, NamedTuple, NotRequired, TypedDict
 
 from fastapi import Depends, HTTPException, Response
 from pydantic import AfterValidator, Field, ValidationInfo, field_validator
@@ -371,21 +371,134 @@ def export(engine, actor, payload):
     return built.data
 
 
+# --- Replies ----------------------------------------------------------------------
+
+class ChallengeSummary(TypedDict):
+    challenge_id: str
+    task: Literal["recipe", "measurement_spans"]
+    title: str | None
+    state: State
+    reasons: list[Reason]
+    risk: Literal["high", "normal"]
+    evidence_count: int
+    call_count: int
+    source_family: str
+    source_available: bool
+    sealed: bool
+    version: str
+
+
+class ChallengeList(TypedDict):
+    challenges: list[ChallengeSummary]
+    challenges_truncated: bool
+
+
+class ChallengeInput(TypedDict):
+    media_type: str
+    origin: str | None
+    text: str | None
+
+
+class LinePart(TypedDict):
+    """A part of a line. `start` and `end` count characters."""
+    field: str
+    start: int
+    end: int
+    value: str | None
+
+
+class ReviewedParts(TypedDict):
+    """The right answer for a line, with the fields that must stay unknown."""
+    terms: list[LinePart]
+    abstain: list[str]
+
+
+class RecordedPart(LinePart):
+    kind: str
+    reason: str | None
+
+
+class RecordedParts(TypedDict):
+    terms: list[RecordedPart]
+
+
+class ChallengeEvidence(TypedDict):
+    """One place where the case was found: a recipe line, an import or an evaluation attempt."""
+    kind: Literal["food_proposal", "evaluation_attempt", "import"]
+    id: str
+    reasons: list[Reason]
+    source_family: str
+    call_count: int
+    source_available: bool
+    recipe_id: NotRequired[str | None]
+    ingredient_id: NotRequired[str | None]
+    run_id: NotRequired[str]
+    manifest_id: NotRequired[str]
+    case_id: NotRequired[str]
+
+
+class ChallengeDecision(TypedDict):
+    state: Literal["verified", "rejected"]
+    expected: bundles.ReviewedRecipe | ReviewedParts | None
+    reason: str
+    correction_origin: str | None
+    decided_by: str | None
+    decided_at: str
+    evidence_id: str
+
+
+class ChallengeCase(ChallengeSummary):
+    input: ChallengeInput | None
+    suggested_answer: bundles.ReviewedRecipe | ReviewedParts | None
+    recorded_answer: bundles.ReviewedRecipe | RecordedParts | None
+    evidence: list[ChallengeEvidence]
+    decision: ChallengeDecision | None
+    earlier_decisions: list[ChallengeDecision]
+
+
+class SavedChallenge(TypedDict):
+    """The case after a decision. It can have joined another one, with another ID."""
+    challenge_id: str
+    state: State
+    version: str
+
+
+class LineEntry(bundles.EntryFacts):
+    task: Literal["measurement_spans"]
+    expected: ReviewedParts
+    recorded_answer: RecordedParts
+
+
+class ChallengeBundle(TypedDict):
+    format: str
+    version: int
+    entries: list[bundles.BundleEntry | LineEntry]
+    attachments: list[bundles.BundleAttachment]
+
+
+class ChallengePreview(TypedDict):
+    bundle: ChallengeBundle | None
+    byte_size: int
+    preview_digest: str | None
+    removals: list[bundles.TextRemoval]
+    exclusions: list[bundles.LeftOut]
+
+
 def install(app, authenticate, engine):
     def write(action, change, challenge_id, payload, actor):
         return operations.run(engine, actor, payload.operation_id, action,
                               operations.sent(payload, challenge_id=challenge_id),
                               lambda connection: change(connection, actor, challenge_id, payload), about=[])
 
-    @app.get("/api/challenges")
+    @app.get("/api/challenges", responses={200: {"model": ChallengeList}})
     def list_challenges(reason: Reason | None = None, state: State | None = None, actor=Depends(authenticate)):
         return listing(engine, actor, reason, state)
 
-    @app.get("/api/challenges/{challenge_id}")
+    @app.get("/api/challenges/{challenge_id}", responses={200: {"model": ChallengeCase}})
     def read_challenge(challenge_id: str, actor=Depends(authenticate)):
         return read(engine, actor, challenge_id)
 
-    @app.post("/api/challenges/export/preview")
+    @app.post("/api/challenges/export/preview", responses={200: {"model": ChallengePreview}})
     def preview_challenges(payload: Selection, actor=Depends(authenticate)):
         return preview(engine, actor, payload)
 
@@ -396,14 +509,14 @@ def install(app, authenticate, engine):
             "Content-Disposition": f'attachment; filename="{FILE_NAME}"',
             "X-Content-Type-Options": "nosniff", "Cache-Control": "no-store"})
 
-    @app.post("/api/challenges/{challenge_id}/verify")
+    @app.post("/api/challenges/{challenge_id}/verify", responses={200: {"model": SavedChallenge}})
     def verify_challenge(challenge_id: str, payload: Verify, actor=Depends(authenticate)):
         return write("challenge.verify", verify, challenge_id, payload, actor)
 
-    @app.post("/api/challenges/{challenge_id}/reject")
+    @app.post("/api/challenges/{challenge_id}/reject", responses={200: {"model": SavedChallenge}})
     def reject_challenge(challenge_id: str, payload: Reject, actor=Depends(authenticate)):
         return write("challenge.reject", reject, challenge_id, payload, actor)
 
-    @app.post("/api/challenges/{challenge_id}/assign-family")
+    @app.post("/api/challenges/{challenge_id}/assign-family", responses={200: {"model": SavedChallenge}})
     def assign_challenge_family(challenge_id: str, payload: AssignFamily, actor=Depends(authenticate)):
         return write("challenge.assign_family", assign_family, challenge_id, payload, actor)

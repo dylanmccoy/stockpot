@@ -12,7 +12,7 @@ import math
 from pathlib import Path
 import re
 import sys
-from typing import Any, NamedTuple, cast
+from typing import Any, Literal, NamedTuple, TypedDict, cast
 
 from fastapi import Depends, HTTPException, Query, Response
 from pydantic import Field, ValidationInfo, field_validator
@@ -559,13 +559,142 @@ def choices(engine, actor, chosen=()):
             "case_limit": CASE_LIMIT, "import_limit": IMPORT_LIMIT, "byte_limit": BYTE_LIMIT}
 
 
+# --- Replies ----------------------------------------------------------------------
+
+class BundleCase(TypedDict):
+    """A case that can be chosen, or why it cannot."""
+    case_id: str
+    split: str
+    title: str | None
+    source_family: str
+    license: str | None
+    available: bool
+    code: str | None
+    reason: str | None
+
+
+class BundleDataset(TypedDict):
+    manifest_id: str
+    dataset_version: str
+    sealed_count: int
+    cases: list[BundleCase]
+    cases_truncated: bool
+
+
+class BundleSource(TypedDict):
+    """An import whose saved source can be attached."""
+    import_id: str
+    title: str | None
+    state: str
+    media_type: str
+    captured_at: str
+    byte_size: int
+
+
+class BundleChoices(TypedDict):
+    manifests: list[BundleDataset]
+    imports: list[BundleSource]
+    imports_truncated: bool
+    case_limit: int
+    import_limit: int
+    byte_limit: int
+
+
+class ReviewedLine(TypedDict):
+    text: str
+    group: str | None
+
+
+class ReviewedRecipe(TypedDict):
+    """The right answer for a page. An empty one says that it holds no recipe."""
+    title: str
+    ingredients: list[ReviewedLine]
+    steps: list[ReviewedLine]
+
+
+class CaseInput(TypedDict):
+    media_type: str
+    origin: str | None
+    text: str
+    sha256: str
+
+
+class CaseVerification(TypedDict):
+    review_level: str
+    correction_origin: str | None
+    verified_by: str
+    verified_at: str
+    reason: str
+
+
+class CaseVersions(TypedDict):
+    dataset: str
+    scorer: str
+    redaction: str
+
+
+class EntryFacts(TypedDict):
+    """What a file holds about one case beside its answers."""
+    case_id: str
+    split: str
+    source_family: str
+    input: CaseInput
+    verification: CaseVerification
+    provenance: str | None
+    license: str | None
+    versions: CaseVersions
+    digest: str
+
+
+class BundleEntry(EntryFacts):
+    expected: ReviewedRecipe
+
+
+class BundleAttachment(TypedDict):
+    media_type: str
+    text: str
+    sha256: str
+
+
+class EvaluationBundle(TypedDict):
+    format: str
+    version: int
+    entries: list[BundleEntry]
+    attachments: list[BundleAttachment]
+
+
+class TextRemoval(TypedDict):
+    """What was removed from one text before it leaves."""
+    kind: Literal["case", "import"]
+    id: str
+    path: str
+    categories: list[str]
+    count: int
+
+
+class LeftOut(TypedDict):
+    kind: Literal["case", "import"]
+    id: str
+    code: str
+    message: str
+
+
+class BundlePreview(TypedDict):
+    bundle: EvaluationBundle | None
+    attachment_import_ids: list[str]
+    byte_size: int
+    preview_digest: str | None
+    removals: list[TextRemoval]
+    exclusions: list[LeftOut]
+
+
 def install(app, authenticate, engine):
-    @app.get("/api/evaluation-bundles/choices")
+    @app.get("/api/evaluation-bundles/choices", responses={200: {"model": BundleChoices}})
     def bundle_choices(import_id: list[str] = Query(default=[], max_length=LISTED_IMPORTS),
                        actor=Depends(authenticate)):
         return choices(engine, actor, import_id)
 
-    @app.post("/api/evaluation-bundles/preview")
+    @app.post("/api/evaluation-bundles/preview", responses={200: {"model": BundlePreview}})
     def preview_bundle(payload: Selection, actor=Depends(authenticate)):
         return preview(engine, actor, payload)
 
