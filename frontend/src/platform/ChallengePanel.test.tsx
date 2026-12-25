@@ -1,8 +1,8 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { ChallengePanel } from "./ChallengePanel";
-import { inTurn, lost, refuse, renderPanel, sent, serve } from "./fakeServer";
+import { held, inTurn, lost, refuse, sent, serve } from "./fakeServer";
+import { NO_RUNS, renderEvaluations } from "./renderEvaluations";
 
 const LEMON = "🍋 2 cups flour, sifted twice";
 const LIST = "GET /challenges";
@@ -160,10 +160,12 @@ const button = (name: string | RegExp) => screen.getByRole("button", { name });
 const field = (name: string | RegExp) => screen.getByRole("textbox", { name });
 
 async function openList(routes: Record<string, unknown>) {
-  const calls = serve(routes);
-  const view = renderPanel(<ChallengePanel />);
+  const calls = serve({ ...NO_RUNS, ...routes });
+  const view = renderEvaluations();
   const person = user();
-  await person.click(button("Review challenge cases"));
+  await person.click(
+    await screen.findByRole("button", { name: "Review challenge cases" }),
+  );
   await waitFor(() => expect(sent(calls, LIST)).toHaveLength(1));
   return { calls, person, ...view };
 }
@@ -546,7 +548,11 @@ test("filters the list and tells equal lines apart", async () => {
     "Verified",
   );
   expect(await screen.findByRole("alert")).toHaveTextContent("Broken");
-  expect(calls.map((call) => call.path)).toEqual([
+  expect(
+    calls
+      .map((call) => call.path)
+      .filter((path) => path.startsWith("/challenges")),
+  ).toEqual([
     "/challenges",
     "/challenges?reason=disputed",
     "/challenges?reason=disputed&state=verified",
@@ -736,3 +742,125 @@ test("closing returns the focus and forgets the choice", async () => {
     await screen.findByRole("checkbox", { name: "Export Line one" }),
   ).not.toBeChecked();
 });
+
+test("each list says that it loads, is empty or failed", async () => {
+  const slow = held();
+  const { person } = await openList({
+    [LIST]: inTurn(slow.route, refuse(503, "Broken"), list()),
+  });
+  const empty =
+    "No case yet. Disputed, invalid, costly and corrected results appear here.";
+  expect(screen.getByText("Loading challenge cases…")).toBeVisible();
+  expect(screen.queryByText(empty)).not.toBeInTheDocument();
+  await slow.answer(refuse(503, "Not now."));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Not now.");
+  expect(screen.queryByText("Loading challenge cases…")).toBeNull();
+  expect(screen.queryByText(empty)).not.toBeInTheDocument();
+  await person.click(button("Refresh challenge cases"));
+  expect(await screen.findByText(/Broken/)).toBeVisible();
+  await person.click(button("Refresh challenge cases"));
+  expect(await screen.findByText(empty)).toBeVisible();
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+});
+
+test("a case that cannot be opened says so beside it", async () => {
+  const { person } = await openList({
+    [LIST]: list(summary("one"), summary("two")),
+    "GET /challenges/two": refuse(503, "Not now."),
+  });
+  await person.click(
+    await screen.findByRole("button", { name: "Review Line two" }),
+  );
+  const problem = await screen.findByRole("alert");
+  expect(problem).toHaveTextContent("Line two could not be opened. Not now.");
+  expect(problem.parentElement).toContainElement(button("Review Line two"));
+});
+
+test("the filters and the choice stay during a review", async () => {
+  const { person } = await openList({
+    [LIST]: list(verified("one"), summary("two")),
+    "GET /challenges?state=verified": list(verified("one")),
+    "GET /challenges/one": line("one", { state: "verified" }),
+  });
+  const state = () => screen.getByRole("combobox", { name: /in state/ });
+  await person.click(
+    await screen.findByRole("checkbox", { name: "Export Line one" }),
+  );
+  await person.selectOptions(state(), "Verified");
+  await waitFor(() =>
+    expect(screen.queryByRole("button", { name: /Line two/ })).toBeNull(),
+  );
+  await person.click(button("Review Line one"));
+  await screen.findByRole("heading", { name: "Review of Line one" });
+  // Closing the page now would lose what is typed, so only the way back is offered.
+  expect(
+    screen.queryByRole("button", { name: "Close challenge cases" }),
+  ).not.toBeInTheDocument();
+  await person.click(button("Back to the challenge cases"));
+  expect(button("Review Line one")).toHaveFocus();
+  expect(state()).toHaveValue("verified");
+  expect(
+    screen.getByRole("checkbox", { name: "Export Line one" }),
+  ).toBeChecked();
+  expect(button("Close challenge cases")).toBeVisible();
+});
+
+test("a lost download keeps the review", async () => {
+  const { calls, person } = await openList({
+    [LIST]: list(verified("one")),
+    [PREVIEW]: preview(["one"]),
+    [EXPORT]: inTurn(lost, () => new Response("bytes")),
+  });
+  await person.click(
+    await screen.findByRole("checkbox", { name: "Export Line one" }),
+  );
+  await person.click(button("Preview challenge file"));
+  const reviewed = await screen.findByRole("checkbox", {
+    name: "I reviewed Line one",
+  });
+  await person.click(reviewed);
+  await person.click(button("Download challenge file"));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Failed to fetch");
+  expect(reviewed).toBeChecked();
+  expect(clicked).toEqual([]);
+  await person.click(button("Download challenge file"));
+  await screen.findByText(/went to your browser’s downloads/);
+  expect(clicked).toEqual(["stockpot-challenges-v1.json"]);
+  const [first, second] = sent(calls, EXPORT);
+  expect(second.body).toEqual(first.body);
+});
+
+const MAYBE =
+  "It may have been saved. Sending it again does not save it twice.";
+test.each([
+  ["reject", "Reason for the decision about Line one", "Reject Line one"],
+  [
+    "assign-family",
+    "Source family of Line one",
+    "Assign the source family of Line one",
+  ],
+])(
+  "a decision without an answer says that it may be saved · %s",
+  async (action, typed, press) => {
+    const { calls, person } = await openCase(line("one"), {
+      ["POST /challenges/one/" + action]: inTurn(
+        lost,
+        refuse(422, "Say more."),
+        lost,
+      ),
+    });
+    await person.type(field(typed), "My words");
+    await person.click(button(press));
+    const problem = await screen.findByRole("alert");
+    expect(problem).toHaveTextContent("Failed to fetch. " + MAYBE);
+    expect(problem.parentElement).toContainElement(button(press));
+    await person.click(button(press));
+    await waitFor(() =>
+      expect(screen.getByRole("alert")).toHaveTextContent("Say more."),
+    );
+    expect(screen.getByRole("alert")).not.toHaveTextContent(MAYBE);
+    expect(field(typed)).toHaveValue("My words");
+    const [first, second] = sent(calls, "POST /challenges/one/" + action);
+    expect(second.body).toEqual(first.body);
+  },
+);

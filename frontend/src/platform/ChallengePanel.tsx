@@ -1,5 +1,12 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { Facts } from "./BundlePanel";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type RefObject,
+} from "react";
+import type { Reply } from "./api";
+import { Action, BELOW, Choice, Facts } from "./BundlePanel";
 import {
   AnswerEditor,
   answerOf,
@@ -8,14 +15,22 @@ import {
   draftProblem,
   LINE_TASK,
   Parts,
-  type Answer,
   type AnswerDraft,
-  type LineAnswer,
-  type RecordedPart,
 } from "./ChallengeAnswer";
 import { ChallengeExport, type Chosen } from "./ChallengeExport";
-import { errorText, usePanelRequest, whyRefused } from "./usePanelRequest";
-import "./ChallengePanel.css";
+import { Button } from "./parts/Button";
+import { Checkbox } from "./parts/Checkbox";
+import { Input, Select, TextArea } from "./parts/Field";
+import { More } from "./parts/More";
+import { Problem, Section } from "./parts/Section";
+import { Loading } from "./parts/States";
+import { Exact } from "./QueuedRun";
+import {
+  errorText,
+  isFinal,
+  usePanelRequest,
+  whyRefused,
+} from "./usePanelRequest";
 
 const REASONS = {
   disputed: "Disputed",
@@ -35,49 +50,10 @@ const KINDS = {
   import: "An import that was corrected",
 } as const;
 
-type Summary = {
-  challenge_id: string;
-  task: "recipe" | "measurement_spans";
-  title: string | null;
-  state: keyof typeof STATES;
-  reasons: Array<keyof typeof REASONS>;
-  risk: "high" | "normal";
-  evidence_count: number;
-  call_count: number;
-  source_family: string;
-  source_available: boolean;
-  sealed: boolean;
-  version: string;
-};
-type Decision = {
-  state: "verified" | "rejected";
-  expected: Answer | null;
-  reason: string;
-  correction_origin: string | null;
-  decided_by: string;
-  decided_at: string;
-  evidence_id: string;
-};
-type Evidence = {
-  kind: keyof typeof KINDS;
-  id: string;
-  reasons: Summary["reasons"];
-  source_family: string;
-  call_count: number;
-  source_available: boolean;
-  run_id?: string;
-  manifest_id?: string;
-  case_id?: string;
-};
-type Case = Summary & {
-  input: { media_type: string; origin: string | null; text: string } | null;
-  suggested_answer: Answer | null;
-  recorded_answer: Answer | { terms: RecordedPart[] } | null;
-  evidence: Evidence[];
-  decision: Decision | null;
-  earlier_decisions: Decision[];
-};
-type Saved = Pick<Summary, "challenge_id" | "state" | "version">;
+type Listing = Reply<"ChallengeList">;
+type Summary = Reply<"ChallengeSummary">;
+type Decision = Reply<"ChallengeDecision">;
+type Case = Reply<"ChallengeCase">;
 type Filters = { reason: string; state: string };
 
 const reasonWords = (reasons: Summary["reasons"]) =>
@@ -132,7 +108,7 @@ function DecisionView({
   text: string | null;
 }) {
   return (
-    <>
+    <div className="grid gap-2">
       <p>
         {STATES[decision.state]} by {decision.decided_by} on{" "}
         {new Date(decision.decided_at).toLocaleString()}. Reason:{" "}
@@ -143,7 +119,7 @@ function DecisionView({
       {decision.expected && (
         <AnswerView answer={decision.expected} text={text} />
       )}
-    </>
+    </div>
   );
 }
 
@@ -151,6 +127,8 @@ function startingDraft(item: Case) {
   const answer = item.decision?.expected ?? item.suggested_answer;
   return item.input && answer ? draftOf(answer, item.input.text) : null;
 }
+
+type Step = "verify" | "reject" | "assign-family";
 
 /** One case. What a person typed belongs to this view, so a refusal or a newer version keeps it. */
 function CaseReview({
@@ -175,6 +153,8 @@ function CaseReview({
   const [preference, setPreference] = useState(false);
   const [family, setFamily] = useState("");
   const [outdated, setOutdated] = useState(false);
+  // What was pressed last. A message about it stands beside its button.
+  const [about, setAbout] = useState<"case" | "decision" | "family">("case");
   const [status, setStatus] = useState("");
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => heading.current?.focus(), []);
@@ -197,17 +177,13 @@ function CaseReview({
       }
     });
 
-  const send = (
-    action: "verify" | "reject" | "assign-family",
-    body: object,
-    done: string,
-    clear: () => void,
-  ) =>
+  const send = (action: Step, body: object, done: string, clear: () => void) =>
     run(async () => {
+      setAbout(action === "assign-family" ? "family" : "decision");
       setStatus("");
-      let saved: Saved | null;
+      let saved: Reply<"SavedChallenge"> | null;
       try {
-        saved = await write<Saved>(
+        saved = await write<Reply<"SavedChallenge">>(
           `/challenges/${item.challenge_id}/${action}`,
           "POST",
           { version: item.version, ...body },
@@ -215,10 +191,15 @@ function CaseReview({
         );
       } catch (e) {
         if (whyRefused(e)?.stale) setOutdated(true);
-        throw e;
+        if (isFinal(e)) throw e;
+        throw new Error(
+          errorText(e).replace(/\.?$/, ".") +
+            " It may have been saved. Sending it again does not save it twice.",
+        );
       }
       if (!saved) return;
       clear();
+      setAbout("case");
       setItem((now) => ({ ...now, ...saved }));
       setStatus(done);
       // Now, because the reload may end after the person has moved on.
@@ -253,246 +234,256 @@ function CaseReview({
       one.source_family.toLowerCase() !== item.source_family.toLowerCase(),
   );
 
-  return (
-    <section aria-label={"Review of " + name} className="challenge-review">
-      <h4 ref={heading} tabIndex={-1}>
-        Review of {name}
-      </h4>
-      <button type="button" onClick={onClose}>
-        Back to the challenge cases
-      </button>
-      {error && <p role="alert">{error}</p>}
+  const problem = (error || outdated) && (
+    <>
+      {error && <Problem>{error}</Problem>}
       {outdated && (
-        <button
-          type="button"
-          aria-disabled={busy}
+        <Action
+          about="challenge-newest-blocked"
+          blocked={waiting}
           onClick={() => void reload()}
         >
           Load the newest version of {name}
-        </button>
+        </Action>
       )}
-      <p role="status">{status}</p>
-      <Facts
-        rows={[
-          ["State", STATES[item.state]],
-          ["Found because", reasonWords(item.reasons)],
-          ["Risk", item.risk === "high" ? "High" : "Normal"],
-          ["Source family", item.source_family],
-          ["Seen", counted(item.evidence_count, "time")],
-          ["Model calls", String(item.call_count)],
-        ]}
-      />
-      {item.sealed && (
-        <p>
-          This source also belongs to a case held back for final testing. Its
-          text and answers are hidden, and it stays out of every file. If the
-          family is wrong, take the assignment back below.
-        </p>
-      )}
-      {!item.sealed && !item.input && (
-        <p>
-          The source is gone or has changed, so its text cannot be shown.
-          Earlier decisions stay below.
-        </p>
-      )}
-      {item.input && (
-        <>
-          <h5>{item.task === LINE_TASK ? "Line" : "Page"}</h5>
-          {item.input.origin && <p>From {item.input.origin}</p>}
-          <pre
-            className="exact-text"
-            tabIndex={0}
-            role="region"
-            aria-label={"Source of " + name}
-          >
-            {item.input.text}
-          </pre>
-        </>
-      )}
-      {item.recorded_answer && (
-        <details>
-          <summary>What was first answered for {name}</summary>
-          {"terms" in item.recorded_answer ? (
-            <Parts
-              parts={(item.recorded_answer as LineAnswer).terms}
-              text={text}
-            />
-          ) : (
-            <AnswerView answer={item.recorded_answer as Answer} text={text} />
-          )}
-        </details>
-      )}
-      <h5>Decision</h5>
-      {item.decision ? (
-        <DecisionView decision={item.decision} text={text} />
-      ) : (
-        <p>Nobody has decided about this case as it is now.</p>
-      )}
-      {item.earlier_decisions.length > 0 && (
-        <details>
-          <summary>Earlier decisions about {name}</summary>
-          {item.earlier_decisions.map((decision, index) => (
-            <DecisionView
-              key={index}
-              decision={decision}
-              text={decision.evidence_id === shown?.id ? text : null}
-            />
-          ))}
-        </details>
-      )}
+    </>
+  );
 
-      <form onSubmit={(e) => e.preventDefault()}>
-        <h5>Decide about {name}</h5>
-        {!item.sealed && text !== null && answer && (
-          <fieldset>
-            <legend>The right answer for {name}</legend>
-            <p>
-              This is filled in to start from, and it may be wrong. Check it
-              against the source and correct it.
-            </p>
-            <AnswerEditor draft={answer} text={text} onChange={setAnswer} />
-          </fieldset>
+  return (
+    <section
+      aria-label={"Review of " + name}
+      className="grid gap-4 wrap-anywhere"
+    >
+      <Section title={"Review of " + name} headingRef={heading}>
+        <Button onClick={onClose}>Back to the challenge cases</Button>
+        {about === "case" && problem}
+        <p role="status">{status}</p>
+        <Facts
+          rows={[
+            ["State", STATES[item.state]],
+            ["Found because", reasonWords(item.reasons)],
+            ["Risk", item.risk === "high" ? "High" : "Normal"],
+            ["Source family", item.source_family],
+            ["Seen", counted(item.evidence_count, "time")],
+            ["Model calls", String(item.call_count)],
+          ]}
+        />
+        {item.sealed && (
+          <p className="max-w-text">
+            This source also belongs to a case held back for final testing. Its
+            text and answers are hidden, and it stays out of every file. If the
+            family is wrong, take the assignment back below.
+          </p>
         )}
-        <label>
-          Reason for the decision about {name}
-          <textarea
+        {!item.sealed && text === null && (
+          <p className="max-w-text">
+            The source is gone or has changed, so its text cannot be shown.
+            Earlier decisions stay below.
+          </p>
+        )}
+        {item.input && text !== null && (
+          <>
+            <h3 className="text-lg font-bold">
+              {item.task === LINE_TASK ? "Line" : "Page"}
+            </h3>
+            {item.input.origin && <p>From {item.input.origin}</p>}
+            <Exact label={"Source of " + name}>{text}</Exact>
+          </>
+        )}
+        {item.recorded_answer && (
+          <More title={"What was first answered for " + name}>
+            {"steps" in item.recorded_answer ? (
+              <AnswerView answer={item.recorded_answer} text={text} />
+            ) : (
+              <Parts parts={item.recorded_answer.terms} text={text} />
+            )}
+          </More>
+        )}
+        <h3 className="text-lg font-bold">Decision</h3>
+        {item.decision ? (
+          <DecisionView decision={item.decision} text={text} />
+        ) : (
+          <p>Nobody has decided about this case as it is now.</p>
+        )}
+        {item.earlier_decisions.length > 0 && (
+          <More title={"Earlier decisions about " + name}>
+            {item.earlier_decisions.map((decision, index) => (
+              <DecisionView
+                key={index}
+                decision={decision}
+                text={decision.evidence_id === shown?.id ? text : null}
+              />
+            ))}
+          </More>
+        )}
+      </Section>
+
+      <Section title={"Decide about " + name}>
+        <form
+          className="grid w-full max-w-text justify-items-start gap-4"
+          onSubmit={(e) => e.preventDefault()}
+        >
+          {!item.sealed && text !== null && answer && (
+            <fieldset className="grid w-full gap-4">
+              <legend className="mb-2 text-lg font-bold">
+                The right answer for {name}
+              </legend>
+              <p>
+                This is filled in to start from, and it may be wrong. Check it
+                against the source and correct it.
+              </p>
+              <AnswerEditor draft={answer} text={text} onChange={setAnswer} />
+            </fieldset>
+          )}
+          <TextArea
+            label={"Reason for the decision about " + name}
+            className="w-full"
             rows={2}
             maxLength={500}
             value={reason}
             onChange={(e) => setReason(e.target.value)}
           />
-        </label>
-        <label>
-          <input
-            type="checkbox"
+          <Checkbox
             checked={preference}
             onChange={() => setPreference(!preference)}
-          />
-          This is what our household prefers, not what the source says
-        </label>
-        <button
-          type="button"
-          aria-disabled={verifyBlocked !== ""}
-          aria-describedby="challenge-verify-blocked"
-          onClick={() => {
-            if (verifyBlocked || !answer || text === null) return;
-            void send(
-              "verify",
-              { reason, expected: answerOf(answer, text) },
-              "Verified.",
-              () => setReason(""),
-            );
-          }}
-        >
-          Verify {name} with this answer
-        </button>
-        <p id="challenge-verify-blocked">{verifyBlocked}</p>
-        <button
-          type="button"
-          aria-disabled={rejectBlocked !== ""}
-          aria-describedby="challenge-reject-blocked"
-          onClick={() => {
-            if (rejectBlocked) return;
-            void send(
-              "reject",
-              {
-                reason,
-                correction_origin: preference ? "household_preference" : null,
-              },
-              "Rejected.",
-              () => {
-                setReason("");
-                setPreference(false);
-              },
-            );
-          }}
-        >
-          Reject {name}
-        </button>
-        <p id="challenge-reject-blocked">{rejectBlocked}</p>
-      </form>
+          >
+            This is what our household prefers, not what the source says
+          </Checkbox>
+          {about === "decision" && problem}
+          <Action
+            look="main"
+            about="challenge-verify-blocked"
+            quiet
+            blocked={verifyBlocked}
+            onClick={() => {
+              if (!answer || text === null) return;
+              void send(
+                "verify",
+                { reason, expected: answerOf(answer, text) },
+                "Verified.",
+                () => setReason(""),
+              );
+            }}
+          >
+            Verify {name} with this answer
+          </Action>
+          <Action
+            about="challenge-reject-blocked"
+            quiet
+            blocked={rejectBlocked}
+            onClick={() =>
+              void send(
+                "reject",
+                {
+                  reason,
+                  correction_origin: preference ? "household_preference" : null,
+                },
+                "Rejected.",
+                () => {
+                  setReason("");
+                  setPreference(false);
+                },
+              )
+            }
+          >
+            Reject {name}
+          </Action>
+        </form>
+      </Section>
 
-      <h5>Where it came from</h5>
-      <ul aria-label={"Evidence for " + name}>
-        {item.evidence.map((one) => (
-          <li key={one.id}>
-            {KINDS[one.kind]}
-            {one.manifest_id && ` (${one.case_id} in ${one.manifest_id})`}:{" "}
-            {reasonWords(one.reasons)}. Source family {one.source_family}.{" "}
-            {counted(one.call_count, "call")}.
-            {!one.source_available && " Its source is gone or has changed."}
-          </li>
-        ))}
-      </ul>
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (familyBlocked) return;
-          void send(
-            "assign-family",
-            { source_family: family.trim() },
-            "The source family was assigned.",
-            () => setFamily(""),
-          );
-        }}
-      >
-        <label>
-          Source family of {name}
-          <input
+      <Section title="Where it came from">
+        <ul aria-label={"Evidence for " + name} className="list-disc pl-6">
+          {item.evidence.map((one) => (
+            <li key={one.id}>
+              {KINDS[one.kind]}
+              {one.manifest_id &&
+                ` (${one.case_id} in ${one.manifest_id})`}:{" "}
+              {reasonWords(one.reasons)}. Source family {one.source_family}.{" "}
+              {counted(one.call_count, "call")}.
+              {!one.source_available && " Its source is gone or has changed."}
+            </li>
+          ))}
+        </ul>
+        <form
+          className="grid w-full max-w-text justify-items-start gap-4"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (familyBlocked) return;
+            void send(
+              "assign-family",
+              { source_family: family.trim() },
+              "The source family was assigned.",
+              () => setFamily(""),
+            );
+          }}
+        >
+          <Input
+            label={"Source family of " + name}
+            className="w-full"
             value={family}
             maxLength={200}
             onChange={(e) => setFamily(e.target.value)}
           />
-        </label>
-        <p>
-          Give sources that copy each other the same name. Every case from this
-          source moves with it. If a case held back for final testing has that
-          name, these cases also leave evaluation bundles and training examples.
-        </p>
-        <button
-          type="submit"
-          aria-disabled={familyBlocked !== ""}
-          aria-describedby="challenge-family-blocked"
-        >
-          Assign the source family of {name}
-        </button>
-        <p id="challenge-family-blocked">{familyBlocked}</p>
-        {assigned && (
-          <button
-            type="button"
-            aria-disabled={busy}
-            onClick={() =>
-              void send(
-                "assign-family",
-                { source_family: null },
-                "The assignment was taken back.",
-                () => undefined,
-              )
-            }
+          <p>
+            Give sources that copy each other the same name. Every case from
+            this source moves with it. If a case held back for final testing has
+            that name, these cases also leave evaluation bundles and training
+            examples.
+          </p>
+          {about === "family" && problem}
+          <Action
+            type="submit"
+            about="challenge-family-blocked"
+            quiet
+            blocked={familyBlocked}
           >
-            Take back the assigned family of {name}
-          </button>
-        )}
-      </form>
+            Assign the source family of {name}
+          </Action>
+          {assigned && (
+            <Action
+              about="challenge-take-back-blocked"
+              quiet
+              blocked={waiting}
+              onClick={() =>
+                void send(
+                  "assign-family",
+                  { source_family: null },
+                  "The assignment was taken back.",
+                  () => undefined,
+                )
+              }
+            >
+              Take back the assigned family of {name}
+            </Action>
+          )}
+        </form>
+      </Section>
     </section>
   );
 }
 
-function ChallengeForm({ onClose }: { onClose: () => void }) {
+/** The cases there are, one of them under review, and the file of the chosen ones. */
+export function ChallengePanel({
+  title,
+  onReviewing,
+}: {
+  /** The heading of the page. It gets the focus if the case that was open is no longer listed. */
+  title: RefObject<HTMLHeadingElement | null>;
+  /** Told whether a case is open, because leaving the page then loses what was typed. */
+  onReviewing: (reviewing: boolean) => void;
+}) {
   const { read, error, setError } = usePanelRequest();
   const [filters, setFilters] = useState<Filters>({ reason: "", state: "" });
-  const [listing, setListing] = useState<{
-    challenges: Summary[];
-    challenges_truncated: boolean;
-  } | null>(null);
+  const [listing, setListing] = useState<Listing | null>(null);
   const [open, setOpen] = useState<{ item: Case; name: string } | null>(null);
   const [opening, setOpening] = useState("");
+  // The case that could not be opened. The message stands beside it.
+  const [failed, setFailed] = useState("");
   const [notice, setNotice] = useState("");
   const [picks, setPicks] = useState<Chosen[]>([]);
   // A reply to anything but the latest request is ignored.
   const latestList = useRef(0);
   const latestCase = useRef(0);
-  const heading = useRef<HTMLHeadingElement>(null);
   const openers = useRef(new Map<string, HTMLButtonElement>());
   const returning = useRef("");
   const picked = useRef(picks);
@@ -506,9 +497,7 @@ function ChallengeForm({ onClose }: { onClose: () => void }) {
       Object.entries(chosen.current).filter(([, value]) => value),
     ).toString();
     try {
-      const next = await read<NonNullable<typeof listing>>(
-        "/challenges" + (query && "?" + query),
-      );
+      const next = await read<Listing>("/challenges" + (query && "?" + query));
       if (!next || ticket !== latestList.current) return;
       setListing(next);
       setError("");
@@ -527,14 +516,14 @@ function ChallengeForm({ onClose }: { onClose: () => void }) {
       setError("The challenge cases could not be loaded. " + errorText(e));
     }
   }, [read, setError]);
-  useEffect(() => heading.current?.focus(), []);
   useEffect(() => void load(), [load, filters]);
   // Back in the list, the focus returns to the case that was open, or to the heading.
   useEffect(() => {
+    onReviewing(open !== null);
     if (open || !returning.current) return;
-    (openers.current.get(returning.current) ?? heading.current)?.focus();
+    (openers.current.get(returning.current) ?? title.current)?.focus();
     returning.current = "";
-  }, [open]);
+  }, [open, onReviewing, title]);
 
   async function review(item: Summary, name: string) {
     const ticket = ++latestCase.current;
@@ -545,8 +534,9 @@ function ChallengeForm({ onClose }: { onClose: () => void }) {
       if (!found || ticket !== latestCase.current) return;
       setOpen({ item: found, name });
     } catch (e) {
-      if (ticket === latestCase.current)
-        setError(`${name} could not be opened. ` + errorText(e));
+      if (ticket !== latestCase.current) return;
+      setFailed(item.challenge_id);
+      setError(`${name} could not be opened. ` + errorText(e));
     } finally {
       if (ticket === latestCase.current) setOpening("");
     }
@@ -562,82 +552,70 @@ function ChallengeForm({ onClose }: { onClose: () => void }) {
   const names = caseNames(listing?.challenges ?? []);
   if (open)
     return (
-      <section aria-label="Challenge cases" className="export-review">
-        <CaseReview
-          first={open.item}
-          name={open.name}
-          onChanged={() => void load()}
-          onClose={() => {
-            returning.current = open.item.challenge_id;
-            setOpen(null);
-          }}
-        />
-      </section>
+      <CaseReview
+        first={open.item}
+        name={open.name}
+        onChanged={() => void load()}
+        onClose={() => {
+          returning.current = open.item.challenge_id;
+          setOpen(null);
+        }}
+      />
     );
+  const problem = error && <Problem>{error}</Problem>;
   return (
-    <section aria-label="Challenge cases" className="export-review">
-      <h3 ref={heading} tabIndex={-1}>
-        Challenge cases
-      </h3>
-      <button type="button" onClick={onClose}>
-        Close challenge cases
-      </button>
-      <p>
+    <div className="grid gap-4 wrap-anywhere">
+      <p className="max-w-text">
         Results worth a second look. Check one against its source, say what the
         right answer is, and export the verified ones to replay them offline.
         Nothing here changes a recipe or how Stockpot reads one.
       </p>
-      {error && <p role="alert">{error}</p>}
+      {!names.has(failed) && problem}
       <p role="status">{notice}</p>
-      <label>
-        Show challenge cases found because
-        <select
-          value={filters.reason}
-          onChange={(e) => filter({ reason: e.target.value })}
-        >
-          <option value="">Any reason</option>
-          {Object.entries(REASONS).map(([value, words]) => (
-            <option key={value} value={value}>
-              {words}
-            </option>
-          ))}
-        </select>
-      </label>{" "}
-      <label>
-        Show challenge cases in state
-        <select
-          value={filters.state}
-          onChange={(e) => filter({ state: e.target.value })}
-        >
-          <option value="">Any state</option>
-          {Object.entries(STATES).map(([value, words]) => (
-            <option key={value} value={value}>
-              {words}
-            </option>
-          ))}
-        </select>
-      </label>{" "}
-      <button type="button" onClick={() => void load()}>
-        Refresh challenge cases
-      </button>
-      {!listing && !error && <p>Loading challenge cases…</p>}
-      {listing?.challenges.length === 0 && (
-        <p>
-          {filters.reason || filters.state
-            ? "No case matches these filters."
-            : "No case yet. Disputed, invalid, costly and corrected results appear here."}
-        </p>
-      )}
-      {listing?.challenges.map((item, index) => {
-        const id = item.challenge_id;
-        const name = names.get(id)!;
-        const blocked = exportBlocked(item);
-        const isPicked = picks.some((pick) => pick.id === id);
-        return (
-          <div key={id} className="challenge-case">
-            <label>
-              <input
-                type="checkbox"
+      <Section title="Cases to check">
+        <div className="grid w-full gap-4 md:grid-cols-2">
+          <Select
+            label="Show challenge cases found because"
+            value={filters.reason}
+            onChange={(e) => filter({ reason: e.target.value })}
+          >
+            <option value="">Any reason</option>
+            {Object.entries(REASONS).map(([value, words]) => (
+              <option key={value} value={value}>
+                {words}
+              </option>
+            ))}
+          </Select>
+          <Select
+            label="Show challenge cases in state"
+            value={filters.state}
+            onChange={(e) => filter({ state: e.target.value })}
+          >
+            <option value="">Any state</option>
+            {Object.entries(STATES).map(([value, words]) => (
+              <option key={value} value={value}>
+                {words}
+              </option>
+            ))}
+          </Select>
+        </div>
+        <Button onClick={() => void load()}>Refresh challenge cases</Button>
+        {!listing && !error && <Loading words="Loading challenge cases…" />}
+        {listing?.challenges.length === 0 && (
+          <p>
+            {filters.reason || filters.state
+              ? "No case matches these filters."
+              : "No case yet. Disputed, invalid, costly and corrected results appear here."}
+          </p>
+        )}
+        {listing?.challenges.map((item, index) => {
+          const id = item.challenge_id;
+          const name = names.get(id)!;
+          const blocked = exportBlocked(item);
+          const isPicked = picks.some((pick) => pick.id === id);
+          return (
+            <Choice key={id}>
+              <Checkbox
                 checked={isPicked}
                 disabled={blocked !== "" && !isPicked}
                 aria-describedby={"challenge-case-" + index}
@@ -649,41 +627,44 @@ function ChallengeForm({ onClose }: { onClose: () => void }) {
                       : [...now, { id, name }],
                   );
                 }}
-              />
-              Export {name}
-            </label>
-            <p id={"challenge-case-" + index}>
-              {STATES[item.state]} · {reasonWords(item.reasons)} ·{" "}
-              {item.risk === "high" ? "High risk" : "Normal risk"} · Seen{" "}
-              {counted(item.evidence_count, "time")} ·{" "}
-              {counted(item.call_count, "call")} · {item.source_family}
-              {blocked && (
-                <>
-                  <br />
-                  <strong>{blocked}</strong>
-                </>
-              )}
-            </p>
-            <button
-              type="button"
-              ref={(node) => {
-                if (node) openers.current.set(id, node);
-                else openers.current.delete(id);
-              }}
-              onClick={() => void review(item, name)}
-            >
-              Review {name}
-            </button>
-            {opening === id && <span role="status"> Opening…</span>}
-          </div>
-        );
-      })}
-      {listing?.challenges_truncated && (
-        <p>
-          Showing the first {listing.challenges.length} cases. Filter to see
-          others.
-        </p>
-      )}
+              >
+                Export {name}
+              </Checkbox>
+              <div className={"grid justify-items-start gap-2 " + BELOW}>
+                <p id={"challenge-case-" + index}>
+                  {STATES[item.state]} · {reasonWords(item.reasons)} ·{" "}
+                  {item.risk === "high" ? "High risk" : "Normal risk"} · Seen{" "}
+                  {counted(item.evidence_count, "time")} ·{" "}
+                  {counted(item.call_count, "call")} · {item.source_family}
+                  {blocked && (
+                    <>
+                      <br />
+                      <strong className="font-bold">{blocked}</strong>
+                    </>
+                  )}
+                </p>
+                <Button
+                  ref={(node) => {
+                    if (node) openers.current.set(id, node);
+                    else openers.current.delete(id);
+                  }}
+                  onClick={() => void review(item, name)}
+                >
+                  Review {name}
+                </Button>
+                {opening === id && <span role="status">Opening…</span>}
+                {failed === id && problem}
+              </div>
+            </Choice>
+          );
+        })}
+        {listing?.challenges_truncated && (
+          <p>
+            Showing the first {listing.challenges.length} cases. Filter to see
+            others.
+          </p>
+        )}
+      </Section>
       <ChallengeExport
         picks={picks}
         onRemove={(id) =>
@@ -697,24 +678,6 @@ function ChallengeForm({ onClose }: { onClose: () => void }) {
           void load();
         }}
       />
-    </section>
-  );
-}
-
-/** Closed, this is one button. Closing drops everything typed and any reply on its way. */
-export function ChallengePanel() {
-  const [open, setOpen] = useState(false);
-  const opener = useRef<HTMLButtonElement>(null);
-  const wasOpen = useRef(false);
-  useEffect(() => {
-    if (!open && wasOpen.current) opener.current?.focus();
-    wasOpen.current = open;
-  }, [open]);
-  return open ? (
-    <ChallengeForm onClose={() => setOpen(false)} />
-  ) : (
-    <button type="button" ref={opener} onClick={() => setOpen(true)}>
-      Review challenge cases
-    </button>
+    </div>
   );
 }

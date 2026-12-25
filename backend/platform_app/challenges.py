@@ -442,7 +442,7 @@ class ChallengeDecision(TypedDict):
     expected: bundles.ReviewedRecipe | ReviewedParts | None
     reason: str
     correction_origin: str | None
-    decided_by: str | None
+    decided_by: str
     decided_at: str
     evidence_id: str
 

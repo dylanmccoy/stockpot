@@ -1,8 +1,8 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { inTurn, lost, refuse, renderPanel, sent, serve } from "./fakeServer";
-import { TrainingExport } from "./TrainingExport";
+import { held, inTurn, lost, refuse, sent, serve } from "./fakeServer";
+import { NO_RUNS, renderEvaluations } from "./renderEvaluations";
 
 const PREVIEW = "POST /training-exports/preview";
 const DOWNLOAD = "POST /training-exports/download";
@@ -129,14 +129,17 @@ function deferred<T>() {
 
 async function open(routes: Record<string, unknown> = {}) {
   const calls = serve({
+    ...NO_RUNS,
     [CHOICES]: choices(),
     [PREVIEW]: echo,
     [DOWNLOAD]: file,
     ...routes,
   });
   const user = userEvent.setup();
-  const view = renderPanel(<TrainingExport />);
-  await user.click(button("Export training examples"));
+  const view = renderEvaluations();
+  await user.click(
+    await screen.findByRole("button", { name: "Export training examples" }),
+  );
   await screen.findByRole("group", { name: "Training cases" });
   return { calls, user, ...view };
 }
@@ -562,12 +565,15 @@ test("a change of dataset closes the form and its selection", async () => {
 
 test("a failed list can be read again, and a 401 signs out", async () => {
   serve({
+    ...NO_RUNS,
     [CHOICES]: inTurn(() => refuse(503, "Not now."), choices()),
     [PREVIEW]: refuse(401),
   });
   const user = userEvent.setup();
-  const { signOut } = renderPanel(<TrainingExport />);
-  await user.click(button("Export training examples"));
+  const { signOut } = renderEvaluations();
+  await user.click(
+    await screen.findByRole("button", { name: "Export training examples" }),
+  );
   expect(await screen.findByRole("alert")).toHaveTextContent("Not now.");
   await user.click(button("Refresh training cases"));
   await user.click(await screen.findByRole("checkbox", { name: /^Use one/ }));
@@ -585,4 +591,17 @@ test("closing returns to its button and keeps nothing", async () => {
     await screen.findByRole("checkbox", { name: /^Use one/ }),
   ).not.toBeChecked();
   expect(Object.keys(sessionStorage)).toEqual(["platform-token"]);
+});
+
+test("says that a decision is being saved", async () => {
+  const slow = held();
+  const { user } = await open({ [ALLOW]: slow.route });
+  await user.click(button("Allow new for training"));
+  await user.type(screen.getByRole("textbox"), "Ours");
+  await user.click(button("Save consent for new"));
+  expect(button("Save consent for new")).toHaveAccessibleDescription("Saving…");
+  await slow.answer(refuse(503, "Not now."));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Not now.");
+  expect(screen.queryByText("Saving…")).toBeNull();
+  expect(screen.getByRole("textbox")).toHaveValue("Ours");
 });

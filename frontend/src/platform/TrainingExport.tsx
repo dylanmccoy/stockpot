@@ -1,72 +1,40 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { Reply } from "./api";
 import {
+  Action,
+  BELOW,
+  Choice,
   Facts,
+  Item,
+  LeftOut,
   Lines,
+  noLicense,
+  Subhead,
   Removals,
   save,
-  type Line,
-  type Removal as BundleRemoval,
+  Titled,
+  toggled,
 } from "./BundlePanel";
+import { Button } from "./parts/Button";
+import { Checkbox } from "./parts/Checkbox";
+import { Select, TextArea } from "./parts/Field";
+import { Problem, Section } from "./parts/Section";
+import { Loading } from "./parts/States";
+import { Exact } from "./QueuedRun";
 import { errorText, isFinal, usePanelRequest } from "./usePanelRequest";
-import "./TrainingExport.css";
 
 const FILE_NAME = "stockpot-training-examples-v1.jsonl";
 
-type Reason = { code: string; message: string };
-type Consent = {
-  state: "allowed" | "revoked";
-  version: number;
-  decided_by: string;
-  decided_at: string;
-  reason: string | null;
-};
-type Case = {
-  case_id: string;
-  title: string | null;
-  split: string;
-  source_family: string;
-  license: string | null;
-  consent: Consent | null;
-  reasons: Reason[];
-};
-type Manifest = {
-  manifest_id: string;
-  dataset_version: string;
-  sealed_count: number;
-  cases: Case[];
-  cases_truncated: boolean;
-};
-type Choices = { manifests: Manifest[]; case_limit: number };
-type Example = {
-  schema: string;
-  case_id: string;
-  dataset_version: string;
-  redaction: string;
-  input: {
-    media_type: string;
-    origin: string | null;
-    text: string;
-    sha256: string;
-  };
-  target: { title: string; ingredients: Line[]; steps: Line[] } | null;
-  abstention: { reason: string } | null;
-  provenance: string | null;
-  license: string;
-};
-type Removal = Omit<BundleRemoval, "kind" | "id"> & { case_id: string };
-type Preview = {
-  lines: Example[];
-  byte_size: number;
-  preview_digest: string | null;
-  removals: Removal[];
-  exclusions: Array<{ case_id: string; reasons: Reason[] }>;
-};
+type Choices = Reply<"TrainingChoices">;
+type Case = Reply<"TrainingCase">;
+type Reason = Reply<"TrainingReason">;
+type Consent = Reply<"TrainingConsent">;
+type Preview = Reply<"TrainingPreview">;
+/** Stands for the file among the IDs of cases, which hold no line break. */
+const FILE = "\n";
 type Selection = { manifest: string; cases: string[] };
 /** The case that someone is about to allow, with the reason typed so far. */
 type Draft = { manifest: string; id: string; reason: string };
-
-const toggled = (ids: string[], id: string) =>
-  ids.includes(id) ? ids.filter((other) => other !== id) : [...ids, id];
 
 const inWords = (reasons: Reason[]) => reasons.map((r) => r.message).join(" ");
 
@@ -89,22 +57,18 @@ function ExampleView({
   reviewed,
   onReview,
 }: {
-  example: Example;
-  removals: Removal[];
+  example: Reply<"TrainingExample">;
+  removals: Preview["removals"];
   reviewed: boolean;
   onReview: () => void;
 }) {
   const { case_id, input, target, abstention } = example;
   return (
-    <article aria-label={"Example " + case_id}>
-      <h5>{case_id}</h5>
+    <Item label={"Example " + case_id} title={case_id}>
       <Removals
-        items={removals.map(({ path, categories, count }) => ({
-          kind: "case",
-          id: case_id,
-          path: path.replace(/^target\./, "expected."),
-          categories,
-          count,
+        items={removals.map((item) => ({
+          ...item,
+          path: item.path.replace(/^target\./, "expected."),
         }))}
       />
       <Facts
@@ -119,37 +83,28 @@ function ExampleView({
           ["Input hash", input.sha256],
         ]}
       />
-      <h6>Input</h6>
-      <pre
-        className="exact-text"
-        tabIndex={0}
-        role="region"
-        aria-label={"Example input of " + case_id}
-      >
-        {input.text}
-      </pre>
+      <Subhead>Input</Subhead>
+      <Exact label={"Example input of " + case_id}>{input.text}</Exact>
       {target ? (
         <>
-          <h6>Target title</h6>
-          <p>{target.title || "None"}</p>
+          <Titled name="Target title" title={target.title || "None"} />
           <Lines title="Target ingredients" lines={target.ingredients} />
           <Lines title="Target steps" lines={target.steps} />
         </>
       ) : (
-        <>
-          <h6>Abstention</h6>
-          <p>
-            {abstention?.reason === "no_recipe"
+        <Titled
+          name="Abstention"
+          title={
+            abstention?.reason === "no_recipe"
               ? "The right answer is that this page holds no recipe."
-              : abstention?.reason}
-          </p>
-        </>
+              : (abstention?.reason ?? "")
+          }
+        />
       )}
-      <label>
-        <input type="checkbox" checked={reviewed} onChange={onReview} />I
-        reviewed the example {case_id}
-      </label>
-    </article>
+      <Checkbox checked={reviewed} onChange={onReview}>
+        I reviewed the example {case_id}
+      </Checkbox>
+    </Item>
   );
 }
 
@@ -178,43 +133,40 @@ function AllowForm({
       : "";
   return (
     <form
+      className="grid w-full max-w-text justify-items-start gap-3 py-2"
       onSubmit={(e) => {
         e.preventDefault();
         if (!blocked) onSave();
       }}
     >
-      <label>
-        Why {caseId} may be used for training
-        <textarea
-          ref={field}
-          value={reason}
-          maxLength={500}
-          rows={2}
-          onChange={(e) => onReason(e.target.value)}
-        />
-      </label>
+      <TextArea
+        label={`Why ${caseId} may be used for training`}
+        className="w-full"
+        ref={field}
+        value={reason}
+        maxLength={500}
+        rows={2}
+        onChange={(e) => onReason(e.target.value)}
+      />
       <p>
         Your household sees this reason. The file does not hold it. A later
         change to the case needs a new decision.
       </p>
-      <button
+      <Action
         type="submit"
-        aria-disabled={blocked !== ""}
-        aria-describedby="training-allow-blocked"
+        look="main"
+        about="training-allow-blocked"
+        blocked={blocked}
       >
         Save consent for {caseId}
-      </button>{" "}
-      <button type="button" onClick={onCancel}>
-        Cancel allowing {caseId}
-      </button>
-      <p id="training-allow-blocked" role="status">
-        {blocked}
-      </p>
+      </Action>
+      <Button onClick={onCancel}>Cancel allowing {caseId}</Button>
     </form>
   );
 }
 
-function TrainingForm({ onClose }: { onClose: () => void }) {
+/** Allow cases for training, choose some, read the file, download it. Only decisions are kept. */
+export function TrainingExport() {
   const { read, download, error, setError } = usePanelRequest();
   // A decision may overlap a preview, so it has its own lock.
   const { write, run, busy } = usePanelRequest();
@@ -222,6 +174,8 @@ function TrainingForm({ onClose }: { onClose: () => void }) {
   const [picked, setPicked] = useState<Selection>({ manifest: "", cases: [] });
   const [notice, setNotice] = useState("");
   const [draft, setDraft] = useState<Draft | null>(null);
+  // What the message is about: a case, the file or, without a word, the list.
+  const [about, setAbout] = useState("");
   const [preview, setPreview] = useState<Preview | null>(null);
   const [reviewed, setReviewed] = useState<string[]>([]);
   const [working, setWorking] = useState<"preview" | "download" | null>(null);
@@ -236,7 +190,6 @@ function TrainingForm({ onClose }: { onClose: () => void }) {
   // A preview is on screen or on its way.
   const pending = useRef(false);
   pending.current = preview !== null || working !== null;
-  const heading = useRef<HTMLHeadingElement>(null);
   const previewHeading = useRef<HTMLHeadingElement>(null);
   const previewButton = useRef<HTMLButtonElement>(null);
   const decisions = useRef(new Map<string, HTMLParagraphElement>());
@@ -283,15 +236,16 @@ function TrainingForm({ onClose }: { onClose: () => void }) {
         }
       } catch (e) {
         // A refusal on screen says more than a list that then fails too.
-        if (ticket === latestList.current && context)
+        if (ticket === latestList.current && context) {
+          setAbout("");
           setError(context + " " + errorText(e));
+        }
       }
     },
     [read, setError, dropPreview],
   );
 
   useEffect(() => {
-    heading.current?.focus();
     void load();
   }, [load]);
 
@@ -385,6 +339,7 @@ function TrainingForm({ onClose }: { onClose: () => void }) {
         );
         await load("The decision was saved. The cases could not be reloaded.");
       } catch (e) {
+        setAbout(item.case_id);
         setError(
           `The decision about ${item.case_id} was not confirmed. ` +
             errorText(e),
@@ -419,6 +374,7 @@ function TrainingForm({ onClose }: { onClose: () => void }) {
         previewButton.current?.focus();
         void load("");
       }
+      setAbout(FILE);
       setError(context + " " + errorText(e));
     }
   }
@@ -477,128 +433,126 @@ function TrainingForm({ onClose }: { onClose: () => void }) {
         ? "Preparing the file…"
         : "";
 
+  const problem = error && <Problem>{error}</Problem>;
+  const beside =
+    about === FILE || manifest?.cases.some((item) => item.case_id === about);
+
   return (
-    <section aria-label="Training examples" className="export-review">
-      <h3 ref={heading} tabIndex={-1}>
-        Training examples
-      </h3>
-      <button type="button" onClick={onClose}>
-        Close training examples
-      </button>
-      <p>
+    <div className="grid gap-4 wrap-anywhere">
+      <p className="max-w-text">
         Every case stays out until someone in this household allows it for
         training. Then choose cases, read exactly what the file will hold and
         download it.
       </p>
-      {error && <p role="alert">{error}</p>}
-      {notice && <p role="status">{notice}</p>}
-      {!choices && !error && <p>Loading cases…</p>}
+      {!beside && problem}
+      {!choices && !error && <Loading words="Loading cases…" />}
       {(choices || error) && (
-        <button
-          type="button"
+        <Button
+          className="justify-self-start"
           onClick={() => {
             setError("");
             void load();
           }}
         >
           Refresh training cases
-        </button>
+        </Button>
       )}
       {choices && (
-        <>
-          <label>
-            Dataset for training examples
-            <select
-              value={picked.manifest}
-              onChange={(e) => {
-                setDraft(null);
-                pick({ manifest: e.target.value, cases: [] });
-              }}
-            >
-              {choices.manifests.map((m) => (
-                <option key={m.manifest_id}>{m.manifest_id}</option>
-              ))}
-            </select>
-          </label>
-          <fieldset>
-            <legend>Training cases</legend>
+        <Section title="What to use">
+          <Select
+            label="Dataset for training examples"
+            className="w-full max-w-text"
+            value={picked.manifest}
+            onChange={(e) => {
+              setDraft(null);
+              pick({ manifest: e.target.value, cases: [] });
+            }}
+          >
+            {choices.manifests.map((m) => (
+              <option key={m.manifest_id}>{m.manifest_id}</option>
+            ))}
+          </Select>
+          <fieldset className="grid w-full gap-2">
+            <legend className="mb-2 text-lg font-bold">Training cases</legend>
             {manifest?.cases.map((item, index) => {
               const id = item.case_id;
               const fixed = item.reasons.filter((r) => !lifted(r));
               return (
-                <div key={id} className="training-case">
-                  <label>
-                    <input
-                      type="checkbox"
-                      checked={picked.cases.includes(id)}
-                      disabled={
-                        item.reasons.length > 0 && !picked.cases.includes(id)
-                      }
-                      aria-describedby={"training-case-" + index}
-                      onChange={() =>
-                        pick({ ...picked, cases: toggled(picked.cases, id) })
-                      }
-                    />
+                <Choice key={id}>
+                  <Checkbox
+                    checked={picked.cases.includes(id)}
+                    disabled={
+                      item.reasons.length > 0 && !picked.cases.includes(id)
+                    }
+                    aria-describedby={"training-case-" + index}
+                    onChange={() =>
+                      pick({ ...picked, cases: toggled(picked.cases, id) })
+                    }
+                  >
                     Use {id}
                     {item.title && ` · ${item.title}`}
-                  </label>
-                  <p id={"training-case-" + index}>
-                    {item.reasons.length > 0 && (
-                      <strong>Left out. {inWords(item.reasons)} </strong>
-                    )}
-                    {item.split} · {item.source_family} ·{" "}
-                    {item.license ?? "No license recorded"}
-                  </p>
-                  <p
-                    tabIndex={-1}
-                    ref={(node) => {
-                      if (node) decisions.current.set(id, node);
-                      else decisions.current.delete(id);
-                    }}
-                  >
-                    {decided(item.consent)}
-                    {fixed.length > 0 &&
-                      ` It cannot be allowed. ${inWords(fixed)}`}
-                  </p>
-                  {draft?.id === id && draft.manifest === picked.manifest ? (
-                    <AllowForm
-                      caseId={id}
-                      reason={draft.reason}
-                      busy={busy}
-                      onReason={(reason) => setDraft({ ...draft, reason })}
-                      onSave={() => void decide(item, draft.reason)}
-                      onCancel={() => {
-                        follow.current = id;
-                        setDraft(null);
+                  </Checkbox>
+                  <div className={"grid justify-items-start gap-2 " + BELOW}>
+                    <p id={"training-case-" + index}>
+                      {item.reasons.length > 0 && (
+                        <strong className="font-bold">
+                          Left out. {inWords(item.reasons)}{" "}
+                        </strong>
+                      )}
+                      {item.split} · {item.source_family} ·{" "}
+                      {item.license ?? noLicense}
+                    </p>
+                    <p
+                      tabIndex={-1}
+                      ref={(node) => {
+                        if (node) decisions.current.set(id, node);
+                        else decisions.current.delete(id);
                       }}
-                    />
-                  ) : (
-                    fixed.length === 0 &&
-                    item.reasons.length > 0 && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setDraft({
-                            manifest: picked.manifest,
-                            id,
-                            reason: "",
-                          })
-                        }
-                      >
-                        Allow {id} for training
-                      </button>
-                    )
-                  )}
-                  {item.consent?.state === "allowed" && (
-                    <button
-                      type="button"
-                      aria-disabled={busy}
-                      onClick={() => void decide(item)}
                     >
-                      Revoke training use of {id}
-                    </button>
-                  )}
-                </div>
+                      {decided(item.consent)}
+                      {fixed.length > 0 &&
+                        ` It cannot be allowed. ${inWords(fixed)}`}
+                    </p>
+                    {draft?.id === id && draft.manifest === picked.manifest ? (
+                      <AllowForm
+                        caseId={id}
+                        reason={draft.reason}
+                        busy={busy}
+                        onReason={(reason) => setDraft({ ...draft, reason })}
+                        onSave={() => void decide(item, draft.reason)}
+                        onCancel={() => {
+                          follow.current = id;
+                          setDraft(null);
+                        }}
+                      />
+                    ) : (
+                      fixed.length === 0 &&
+                      item.reasons.length > 0 && (
+                        <Button
+                          onClick={() =>
+                            setDraft({
+                              manifest: picked.manifest,
+                              id,
+                              reason: "",
+                            })
+                          }
+                        >
+                          Allow {id} for training
+                        </Button>
+                      )
+                    )}
+                    {item.consent?.state === "allowed" && (
+                      <Action
+                        about={"training-revoke-" + index}
+                        blocked={busy ? "Saving…" : ""}
+                        onClick={() => void decide(item)}
+                      >
+                        Revoke training use of {id}
+                      </Action>
+                    )}
+                    {about === id && problem}
+                  </div>
+                </Choice>
               );
             })}
             {manifest?.cases_truncated && (
@@ -610,40 +564,27 @@ function TrainingForm({ onClose }: { onClose: () => void }) {
               </p>
             )}
           </fieldset>
-          {/* Not `disabled`, which would drop the focus when a request starts or is refused. */}
-          <button
-            type="button"
+          {about === FILE && !preview && problem}
+          {notice && <p role="status">{notice}</p>}
+          <Action
             ref={previewButton}
-            aria-disabled={previewBlocked !== ""}
-            aria-describedby="training-preview-blocked"
-            onClick={() => {
-              if (!previewBlocked) void showPreview();
-            }}
+            look="main"
+            about="training-preview-blocked"
+            blocked={previewBlocked}
+            onClick={() => void showPreview()}
           >
             Preview training examples
-          </button>
-          <p id="training-preview-blocked" role="status">
-            {previewBlocked}
-          </p>
-        </>
+          </Action>
+        </Section>
       )}
       {preview && (
-        <section aria-label="Training preview">
-          <h4 ref={previewHeading} tabIndex={-1}>
-            Training preview
-          </h4>
-          {preview.exclusions.length > 0 && (
-            <>
-              <h5>Left out</h5>
-              <ul>
-                {preview.exclusions.map((item) => (
-                  <li key={item.case_id}>
-                    {item.case_id}: {inWords(item.reasons)}
-                  </li>
-                ))}
-              </ul>
-            </>
-          )}
+        <Section title="Training preview" headingRef={previewHeading}>
+          <LeftOut
+            items={preview.exclusions.map((item) => ({
+              id: item.case_id,
+              words: `${item.case_id}: ${inWords(item.reasons)}`,
+            }))}
+          />
           {lines.length === 0 ? (
             <p>No case is left, so there is nothing to download.</p>
           ) : (
@@ -664,55 +605,33 @@ function TrainingForm({ onClose }: { onClose: () => void }) {
                   onReview={() => review(line.case_id)}
                 />
               ))}
-              <p>
+              <p className="max-w-text">
                 The file is saved to this device. Stockpot sends it nowhere and
                 trains nothing with it. Stockpot records who made the file, from
                 which cases and when, without their text.
               </p>
-              <button
-                type="button"
-                aria-disabled={downloadBlocked !== ""}
-                aria-describedby="training-download-blocked"
-                onClick={() => {
-                  if (!downloadBlocked) void saveFile(preview.preview_digest!);
-                }}
+              {about === FILE && problem}
+              <Action
+                look="main"
+                about="training-download-blocked"
+                blocked={downloadBlocked}
+                said={status}
+                onClick={() => void saveFile(preview.preview_digest!)}
               >
                 Download training examples
-              </button>
-              <p id="training-download-blocked" role="status">
-                {downloadBlocked || status}
-              </p>
+              </Action>
             </>
           )}
-          <button
-            type="button"
+          <Button
             onClick={() => {
               forget();
               previewButton.current?.focus();
             }}
           >
             Cancel training preview
-          </button>
-        </section>
+          </Button>
+        </Section>
       )}
-    </section>
-  );
-}
-
-/** Closed, this is one button. Closing drops the selection and any download on its way. */
-export function TrainingExport() {
-  const [open, setOpen] = useState(false);
-  const opener = useRef<HTMLButtonElement>(null);
-  const wasOpen = useRef(false);
-  useEffect(() => {
-    if (!open && wasOpen.current) opener.current?.focus();
-    wasOpen.current = open;
-  }, [open]);
-  return open ? (
-    <TrainingForm onClose={() => setOpen(false)} />
-  ) : (
-    <button type="button" ref={opener} onClick={() => setOpen(true)}>
-      Export training examples
-    </button>
+    </div>
   );
 }

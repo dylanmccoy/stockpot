@@ -4202,7 +4202,7 @@ export interface components {
             /** Decided At */
             decided_at: string;
             /** Decided By */
-            decided_by: string | null;
+            decided_by: string;
             /** Evidence Id */
             evidence_id: string;
             /** Expected */

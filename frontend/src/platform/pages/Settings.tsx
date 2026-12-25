@@ -10,6 +10,7 @@ import { Failed, Loading } from "../parts/States";
 import { useDeviceTheme } from "../parts/useDeviceTheme";
 import { errorText } from "../usePanelRequest";
 import { useGo, usePageTitle } from "./address";
+import { CASE_TOOLS } from "./Evaluations";
 import { useModeSetting } from "./mode";
 import { useVisit } from "./visit";
 
@@ -17,6 +18,7 @@ import { useVisit } from "./visit";
 const TOOLS = [
   ["Evaluation runs", "/evaluations"],
   ["Compare two models", "/evaluations/compare"],
+  ...CASE_TOOLS.map(({ opener, address }) => [opener, address]),
   ["Import YAML / JSON", "/recipes/import-text"],
 ];
 

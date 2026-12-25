@@ -4,10 +4,13 @@ import { Card } from "./Card";
 /** A box about one thing on a page, such as one setting, with its name as a heading. */
 export function Section({
   title,
+  label,
   headingRef,
   children,
 }: {
   title: string;
+  /** Names the box for a screen reader, if its title is the name of what is in it. */
+  label?: string;
   /** To move the focus here once the control that had it is gone. */
   headingRef?: Ref<HTMLHeadingElement>;
   children: ReactNode;
@@ -16,7 +19,8 @@ export function Section({
   return (
     <Card
       role="region"
-      aria-labelledby={id}
+      aria-label={label}
+      aria-labelledby={label ? undefined : id}
       className="grid content-start justify-items-start gap-4 p-4 md:p-5"
     >
       <h2

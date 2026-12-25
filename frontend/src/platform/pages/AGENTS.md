@@ -31,7 +31,7 @@ Chef mode hides the technical tools. That is about looks. The server answers the
 | Words in place of a hidden tool | Say what cannot be done and that dev mode is in Settings, as [RecipeFormat.tsx](../RecipeFormat.tsx) does |
 
 - `dev` is false until the server said otherwise. Never say that dev mode is off while it is unknown ([U03B-D3](../../../../docs/platform/followups.md#decisions)).
-- Settings links to a tool that no other page opens.
+- Settings links to a tool that no other page opens, and to the four tools for cases that “Evaluation runs” opens too.
 - Tools at the very end of a page move nothing when they come late, so such a page needs no `useModeOnPage()`. [Recipes.tsx](Recipes.tsx) does this.
 - In tests, `register(page)` turns dev mode on and `register(page, { chef: true })` does not. `renderPanel` shows a panel in dev mode unless its last argument is `"chef"`.
 

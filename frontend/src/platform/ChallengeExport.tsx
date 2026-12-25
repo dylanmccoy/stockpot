@@ -5,31 +5,17 @@ import {
   useRef,
   useState,
 } from "react";
-import { RequestError } from "./api";
-import { EntryView, save, type Entry, type Removal } from "./BundlePanel";
-import {
-  AnswerView,
-  Parts,
-  type Answer,
-  type RecordedPart,
-} from "./ChallengeAnswer";
+import { RequestError, type Reply } from "./api";
+import { Action, EntryView, LeftOut, save, Subhead } from "./BundlePanel";
+import { AnswerView, Parts } from "./ChallengeAnswer";
+import { Button } from "./parts/Button";
+import { Problem, Section } from "./parts/Section";
 import { errorText, isFinal, usePanelRequest } from "./usePanelRequest";
 
 const FILE_NAME = "stockpot-challenges-v1.json";
 
 export type Chosen = { id: string; name: string };
-type ChallengeEntry = Omit<Entry, "expected"> & {
-  task?: string;
-  expected: Answer;
-  recorded_answer?: { terms: RecordedPart[] };
-};
-type Preview = {
-  bundle: { entries: ChallengeEntry[] } | null;
-  byte_size: number;
-  preview_digest: string | null;
-  removals: Removal[];
-  exclusions: Array<{ id: string; message: string }>;
-};
+type Preview = Reply<"ChallengePreview">;
 
 /**
  * The file of the chosen cases: what it will hold, a review of each case, then the download.
@@ -156,62 +142,50 @@ export function ChallengeExport({
         ? "Preparing the file…"
         : "";
 
+  const problem = error && <Problem>{error}</Problem>;
+
   return (
-    <section aria-label="Challenge file">
-      <h4 ref={title} tabIndex={-1}>
-        Challenge file
-      </h4>
-      {error && <p role="alert">{error}</p>}
-      {picks.length > 0 && (
-        <ul aria-label="Chosen for the file">
-          {picks.map((pick) => (
-            <li key={pick.id}>
-              {pick.name}{" "}
-              <button
-                type="button"
-                onClick={() => {
-                  onRemove(pick.id);
-                  title.current?.focus();
-                }}
+    <>
+      <Section title="Challenge file" headingRef={title}>
+        {picks.length > 0 && (
+          <ul aria-label="Chosen for the file" className="grid w-full gap-3">
+            {picks.map((pick) => (
+              <li
+                key={pick.id}
+                className="grid justify-items-start gap-1 border-t border-line pt-3"
               >
-                Leave out {pick.name}
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-      {/* Not `disabled`, which would drop the focus when a request starts or is refused. */}
-      <button
-        type="button"
-        ref={previewButton}
-        aria-disabled={previewBlocked !== ""}
-        aria-describedby="challenge-preview-blocked"
-        onClick={() => {
-          if (!previewBlocked) void showPreview();
-        }}
-      >
-        Preview challenge file
-      </button>
-      <p id="challenge-preview-blocked" role="status">
-        {previewBlocked}
-      </p>
+                <p>{pick.name}</p>
+                <Button
+                  onClick={() => {
+                    onRemove(pick.id);
+                    title.current?.focus();
+                  }}
+                >
+                  Leave out {pick.name}
+                </Button>
+              </li>
+            ))}
+          </ul>
+        )}
+        {!preview && problem}
+        <Action
+          ref={previewButton}
+          look="main"
+          about="challenge-preview-blocked"
+          blocked={previewBlocked}
+          onClick={() => void showPreview()}
+        >
+          Preview challenge file
+        </Action>
+      </Section>
       {preview && (
-        <section aria-label="Challenge preview">
-          <h4 ref={heading} tabIndex={-1}>
-            Challenge preview
-          </h4>
-          {preview.exclusions.length > 0 && (
-            <>
-              <h5>Left out</h5>
-              <ul>
-                {preview.exclusions.map((item) => (
-                  <li key={item.id}>
-                    {nameOf(item.id)}: {item.message}
-                  </li>
-                ))}
-              </ul>
-            </>
-          )}
+        <Section title="Challenge preview" headingRef={heading}>
+          <LeftOut
+            items={preview.exclusions.map((item) => ({
+              id: item.id,
+              words: `${nameOf(item.id)}: ${item.message}`,
+            }))}
+          />
           {entries.length === 0 ? (
             <p>No case is left, so there is nothing to download.</p>
           ) : (
@@ -232,11 +206,11 @@ export function ChallengeExport({
                   reviewed={reviewed.includes(entry.case_id)}
                   onReview={() => review(entry.case_id)}
                 >
-                  <h6>Expected answer</h6>
+                  <Subhead>Expected answer</Subhead>
                   <AnswerView answer={entry.expected} text={entry.input.text} />
-                  {entry.recorded_answer && (
+                  {"recorded_answer" in entry && (
                     <>
-                      <h6>Recorded answer</h6>
+                      <Subhead>Recorded answer</Subhead>
                       <Parts
                         parts={entry.recorded_answer.terms}
                         text={entry.input.text}
@@ -248,33 +222,28 @@ export function ChallengeExport({
               <p>
                 The file is saved to this device. Stockpot sends it nowhere.
               </p>
-              <button
-                type="button"
-                aria-disabled={downloadBlocked !== ""}
-                aria-describedby="challenge-download-blocked"
-                onClick={() => {
-                  if (!downloadBlocked)
-                    void exportFile(preview.preview_digest!);
-                }}
+              {problem}
+              <Action
+                look="main"
+                about="challenge-download-blocked"
+                blocked={downloadBlocked}
+                said={status}
+                onClick={() => void exportFile(preview.preview_digest!)}
               >
                 Download challenge file
-              </button>
-              <p id="challenge-download-blocked" role="status">
-                {downloadBlocked || status}
-              </p>
+              </Action>
             </>
           )}
-          <button
-            type="button"
+          <Button
             onClick={() => {
               forget();
               previewButton.current?.focus();
             }}
           >
             Cancel challenge preview
-          </button>
-        </section>
+          </Button>
+        </Section>
       )}
-    </section>
+    </>
   );
 }
