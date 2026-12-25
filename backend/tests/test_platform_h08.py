@@ -762,7 +762,7 @@ def test_an_undo_never_takes_back_another_persons_add(platform):
     assert done(undo(mia, "hers back", add="hers"))["items"][0]["amount"] == "100"
 
 
-def test_an_item_whose_purchase_was_taken_back_takes_the_whole_need(platform):
+def test_an_item_whose_purchase_was_taken_back_shares_the_need(platform):
     alice = platform.register()
     pie = cook(alice, "Pie", butter("100"))
     [item] = add(alice, pie)
@@ -770,8 +770,8 @@ def test_an_item_whose_purchase_was_taken_back_takes_the_whole_need(platform):
     [more] = add(alice, asked(pie, "3"), key="more")
     assert (more["amount"], more["result"]) == ("200", "added")
     give_back(alice, received)
-    [again] = add(alice, asked(pie, "3"), key="again")
-    assert (again["id"], again["amount"], again["result"]) == (item["id"], "300", "changed")
+    again = add(alice, asked(pie, "3"), key="again")
+    assert [(each["id"], each["amount"], each["result"]) for each in again] == [(item["id"], "100", "kept"), (more["id"], "200", "kept")]
 
 
 @pytest.mark.parametrize("sent_back", [True, False])

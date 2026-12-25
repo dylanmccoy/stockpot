@@ -1,5 +1,7 @@
-"""U14: what the Shopping page needs of the server. Ticking a whole line at once, and models for its replies."""
+"""U14: what the Shopping page needs of the server. Ticking a whole line at once, one need on two items, and models for its replies."""
 import json
+
+import pytest
 
 from tests import platform_fixtures as fixtures
 from tests.platform_fixtures import platform
@@ -8,8 +10,8 @@ from tests.test_platform_e04c import count, prepared_food, presence
 from tests.test_platform_e05b import BUTTER, butter, choice, cook, line
 from tests.test_platform_e07a import member
 from tests.test_platform_h07 import URL, add, change, done, failing, listed, refused, remove
-from tests.test_platform_h08 import URL as RECIPES, asked
-from tests.test_platform_h09 import buy, wanted
+from tests.test_platform_h08 import URL as RECIPES, add as add_recipes, asked, undo as undo_add
+from tests.test_platform_h09 import buy, undo as take_back, wanted
 from tests.test_platform_t01 import model_of
 
 SIZES = "/api/groceries/purchase-defaults"
@@ -101,6 +103,61 @@ def test_a_failure_while_ticking_leaves_every_row(platform):
     items = add(alice, "Eggs", "Milk")
     # Each item and its event, and the saved reply.
     assert failing(platform, lambda: press(alice, *items)) == 5
+
+
+# One need on two items
+
+
+def two_items(client):
+    """A recipe with two open items for its butter, as a purchase that was taken back leaves them."""
+    pie = cook(client, "Pie", butter("100"))
+    purchase = buy(client, *add_recipes(client, pie))
+    more = add_recipes(client, asked(pie, "3"), key="more")
+    done(take_back(client, purchase, key="take back"))
+    return pie, more
+
+
+def amounts(items):
+    return [item["amount"] for item in items]
+
+
+@pytest.mark.parametrize("scale, expected, ticked", [
+    ("3", ["100", "200"], True), ("6", ["200", "400"], False), ("3/2", ["50", "100"], True), ("1", ["100/3", "200/3"], True)])
+def test_items_for_one_need_share_what_is_short(platform, scale, expected, ticked):
+    alice = platform.register()
+    pie, _ = two_items(alice)
+    before = done(press(alice, *listed(alice)["items"]))["items"]
+    assert amounts(before) == ["100", "200"]
+    found = add_recipes(alice, asked(pie, scale), key="again")
+    assert amounts(found) == expected == amounts(listed(alice)["items"])
+    assert {item["result"] for item in found} == {"kept" if scale == "3" else "changed"}
+    assert {item["ticked_by"] is not None for item in found} == {ticked}
+    assert {item["result"] for item in add_recipes(alice, asked(pie, scale), key="same")} == {"kept"}
+    done(undo_add(alice, add="again"))
+    assert [(item["amount"], item["ticked_by"]) for item in listed(alice)["items"]] == [("100", "alice"), ("200", "alice")]
+
+
+def test_an_edited_item_takes_no_share(platform):
+    alice = platform.register()
+    pie, [more] = two_items(alice)
+    done(change(alice, more, amount="250"))
+    assert [(item["amount"], item["result"]) for item in add_recipes(alice, asked(pie, "6"), key="again")] == [("250", "kept")]
+    assert amounts(listed(alice)["items"]) == ["100", "250"]
+
+
+def test_two_items_without_an_amount_stay(platform):
+    alice = platform.register()
+    pie = cook(alice, "Pie", {"text": "butter", "interpretation": {"requirements": [{"choices": [
+        {"food": "butter", "food_id": BUTTER, "amount": {"kind": "to_taste"}}]}]}})
+    [first] = add_recipes(alice, pie)
+    purchase = buy(alice, (first, {"amount": "1", "unit": "g"}))
+    count(alice, BUTTER, "0", version=1)
+    [second] = add_recipes(alice, pie, key="more")
+    assert first["amount"] is second["amount"] is None and first["id"] != second["id"]
+    with platform.app.state.engine.begin() as c:  # As a purchase that nobody counted since would leave it.
+        c.exec_driver_sql("UPDATE shopping_items SET received_at=NULL,received_by=NULL,received_purchase_id=NULL,received_amount=NULL,"
+                          "received_unit=NULL,stock_change_id=NULL WHERE received_purchase_id=?", (purchase,))
+    assert [item["result"] for item in add_recipes(alice, pie, key="same")] == ["kept", "kept"]
 
 
 # What the page reads

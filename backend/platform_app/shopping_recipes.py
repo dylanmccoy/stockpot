@@ -128,6 +128,8 @@ class _Item:
         self.recipe_id, self.food, self.row, self.needs = recipe_id, food, row or {}, []
         # Lines of the same thing that stock covers. They count towards nothing, but an edit speaks for them too.
         self.covered = []
+        # How much of its needs this item asks for. Another open item for the same need asks for the rest.
+        self.share = F(1)
         self.covers = json.loads(row["requirement_ids"]) if row else []
         self.spots = _spots(self.covers)
         self.edited = bool(row and (row["amount_edited"] or row["food_edited"]))
@@ -154,11 +156,13 @@ class _Item:
         return _substitutes(self.covers) == _substitutes(need.covers) and (
             not self.food or not need.food_id or self.food in need.accepts)
 
+    def may_hold(self, need):
+        """Whether this item is about a need, with the food and substitute that it has now."""
+        return self.holds(need) and _substitutes(self.covers) == _substitutes(need.covers) and self.food in (None, need.food_id)
+
     def take_over(self, need):
         """Count a need that this item covered before in another unit, or before it had a food. Returns whether it does."""
-        if not self.holds(need) or _substitutes(self.covers) != _substitutes(need.covers):
-            return False
-        if self.food and self.food != need.food_id:
+        if not self.may_hold(need):
             return False
         if self.needs and (not need.food_id or any(_kind_of(each) != _kind_of(need) for each in self.needs)):
             return False
@@ -178,7 +182,7 @@ class _Item:
         named = row and (row["food_id"] or row["name"] != self.covers[0].get("words"))
         name = row["name"] if named else names[first.food_id] if first.food_id else first.name
         return {"name": name, "food_id": row and row["food_id"] or first.food_id,
-                "amount": str(sum(amounts, F())) if amounts else None, "unit": first.unit,
+                "amount": str(sum(amounts, F()) * self.share) if amounts else None, "unit": first.unit,
                 **{column: row[column] if row and key(row[column]) == key(value) else value
                    for column, value in (("state", first.state), ("basis", first.basis))},
                 "uncertain": int(self.deciding.sort == UNSURE), "optional": int(self.deciding.optional or self.deciding.sort == LOW),
@@ -241,7 +245,22 @@ def _shared_out(items, wanted):
             for item in (holding or alike)[:1]:
                 if item in alike:
                     item.covered.append(need)
+    for item in [each for each in items if each.row and each.needs and not each.edited]:
+        _split(item, [each for each in own(item.recipe_id) if not each.needs and not each.edited and any(map(each.may_hold, item.needs))])
     return [item for item in items if item.needs]
+
+
+def _split(item, others):
+    """Let open items for the same needs ask for them together, each for as large a part as it has of the list now.
+
+    A purchase that was taken back leaves two: the one that came back, and what was added for the rest meanwhile.
+    """
+    alike = [item, *others]
+    amounts = [F(each.row["amount"]) for each in alike if each.row["amount"] is not None and each.row["unit"] == item.row["unit"]]
+    if len(amounts) < len(alike):
+        amounts = [F(1)] * len(alike)  # Nothing to compare, so each asks for the same.
+    for each, amount in zip(alike, amounts):
+        each.needs, each.share = item.needs, amount / sum(amounts)
 
 
 # Adding
