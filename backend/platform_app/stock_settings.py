@@ -3,7 +3,7 @@ from datetime import datetime, timezone
 import hashlib
 
 from pydantic import BaseModel, ConfigDict, Field
-from typing import Literal
+from typing import Literal, TypedDict
 
 from platform_app import food_redirects
 from platform_app.catalog import visible
@@ -24,6 +24,23 @@ class Preview(BaseModel):
     scope: Literal["food", "category"]
     target: str = Field(min_length=1, max_length=128)
     mode: Mode | None
+
+
+# What a preview replies. It only documents, as in measurement_evidence.py.
+class AffectedFood(TypedDict):
+    id: str
+    name: str
+    mode: Mode
+    next_mode: Mode
+    origin: str
+    overridden: bool
+    balance_count: int
+
+
+class TrackingPreview(TypedDict):
+    preview_digest: str
+    current: Mode | None
+    affected: list[AffectedFood]
 
 
 def preview(c, h, p):

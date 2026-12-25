@@ -2,7 +2,7 @@
 from collections import deque
 from datetime import datetime, timezone
 from fractions import Fraction as F
-from typing import Annotated, Literal, NotRequired, TypedDict
+from typing import Annotated, Any, Literal, NotRequired, TypedDict
 
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -113,6 +113,36 @@ class AccountingUnit(TypedDict):
 
 class AccountingList(TypedDict):
     preferences: list[AccountingUnit]
+
+
+class CandidateSource(TypedDict):
+    recipe_id: str
+    revision_id: str
+    choice_id: str | None
+    title: str
+    source: str
+
+
+class EvidenceCandidate(TypedDict):
+    id: str
+    family: str
+    food: str
+    food_id: str | None
+    state: str
+    form: str
+    preparation: list[str]
+    evidence_state: str
+    convention: Convention | None
+    basis: Basis
+    context: str
+    from_amount: dict[str, Any]
+    to_amount: dict[str, Any]
+    provenance: Literal["candidate"]
+    sources: list[CandidateSource]
+
+
+class CandidateList(TypedDict):
+    candidates: list[EvidenceCandidate]
 
 
 def every_entry(connection, actor):

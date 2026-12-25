@@ -60,6 +60,10 @@ function review(
   ranking: Partial<NonNullable<SpanReview["ranking"]>> = {},
 ): SpanReview {
   return {
+    ...{ recipe_id: "r", task: "measurement-spans", choice: null },
+    ...{ current_revision: "v", input_digest: "d", versions: {} },
+    ...{ unavailable: {}, unread_amount: null, decision: null },
+    ...{ applied_revision: null, configured: true, retries_left: 1 },
     id: "p",
     revision_id: "v",
     ingredient_id: "flour",
@@ -69,7 +73,7 @@ function review(
     frozen: { text: LEMON, conflict: null },
     ranking: {
       ...fake.job(ranking.state ?? "complete"),
-      attempt: 1,
+      ...{ attempt: 1, requested: null, result: null },
       ...ranking,
     },
     can_rank: false,
@@ -103,7 +107,8 @@ function show(props: Partial<Parameters<typeof SpanReviewPanel>[0]> = {}) {
       recipe={recipe}
       line={line}
       onChange={vi.fn()}
-      onEdit={vi.fn()}
+      onSaved={vi.fn()}
+      onRules={vi.fn()}
       {...props}
     />,
   );
@@ -117,9 +122,6 @@ async function open(
   serve({ [LIST]: listed(value ? [value] : []), ...extra });
   const user = userEvent.setup();
   const view = show(props);
-  await user.click(
-    screen.getByRole("button", { name: "Review measurement: " + LEMON }),
-  );
   await screen.findByRole("button", {
     name: value
       ? "Keep unresolved measurement: " + LEMON
@@ -186,6 +188,7 @@ test("each unresolved part shows its reason", async () => {
 
 test("confirms the exact parts", async () => {
   const onChange = vi.fn();
+  const onSaved = vi.fn();
   const latest = { ...recipe, revision_id: "w", number: 2 };
   const { user } = await open(
     review(),
@@ -193,7 +196,7 @@ test("confirms the exact parts", async () => {
       [APPROVE]: () => review(lemonTerms, { state: "approved" }),
       "GET /recipes/r": () => latest,
     },
-    { onChange },
+    { onChange, onSaved },
   );
   expect(screen.queryByRole("button", { name: APPROVE_BUTTON })).toBeNull();
   await tick(user, "Food “flour”", "Amount “2”", "Unit “cups”");
@@ -216,7 +219,7 @@ test("confirms the exact parts", async () => {
       }),
     ],
   ]);
-  expect(screen.getByText("Measurement saved.")).toBeTruthy();
+  expect(onSaved).toHaveBeenCalled();
 });
 
 test("a failed reload is reported apart from the save", async () => {
@@ -276,6 +279,7 @@ test("late responses are dropped", async () => {
   for (const leave of ["account", "panel"]) {
     let answer: (value: unknown) => void = () => {};
     const onChange = vi.fn();
+    const onSaved = vi.fn();
     const { user, view } = await open(
       review(),
       {
@@ -284,14 +288,14 @@ test("late responses are dropped", async () => {
             answer = resolve;
           }),
       },
-      { onChange },
+      { onChange, onSaved },
     );
     await tick(user, "Food “flour”");
     await user.click(screen.getByRole("button", { name: APPROVE_BUTTON }));
     if (leave === "account") sessionStorage.setItem("platform-token", "bob");
     else view.unmount();
     await act(async () => answer(review(lemonTerms, { state: "approved" })));
-    expect(screen.queryByText("Measurement saved.")).toBeNull();
+    expect(onSaved).not.toHaveBeenCalled();
     expect(onChange).not.toHaveBeenCalled();
     view.unmount();
     sessionStorage.setItem("platform-token", "alice");
@@ -318,17 +322,6 @@ test("conflicting units", async () => {
   expect(
     screen.getByRole("group", { name: "Confirm the measurement for " + LEMON }),
   ).toBeTruthy();
-});
-
-test("unsupported parts stay editable", async () => {
-  const onEdit = vi.fn();
-  const { user } = await open(review(), {}, { onEdit });
-  await user.click(
-    screen.getByRole("button", {
-      name: "Edit in the ingredient editor: " + LEMON,
-    }),
-  );
-  expect(onEdit).toHaveBeenCalled();
 });
 
 test("retries one part", async () => {
@@ -424,7 +417,7 @@ test("tracking needs its own confirmation", async () => {
   await user.click(
     screen.getByRole("button", { name: "Preview tracking change for Milk" }),
   );
-  await screen.findByText("Milk: quantity → presence");
+  await screen.findByText("Now by amount, then only whether you have it.");
   expect(posted().map((call) => call[0])).toEqual(["/stock/settings/preview"]);
   await user.click(
     screen.getByRole("button", { name: "Confirm tracking change for Milk" }),
@@ -443,11 +436,7 @@ test("tracking needs its own confirmation", async () => {
 
 test("explains why it cannot run", async () => {
   serve({ [LIST]: listed([], "Local AI is not configured") });
-  const user = userEvent.setup();
   show();
-  await user.click(
-    screen.getByRole("button", { name: "Review measurement: " + LEMON }),
-  );
   await screen.findByText("Local AI is not configured");
   expect(
     (
@@ -456,11 +445,6 @@ test("explains why it cannot run", async () => {
       }) as HTMLButtonElement
     ).disabled,
   ).toBe(true);
-  expect(
-    screen.getByRole("button", {
-      name: "Edit in the ingredient editor: " + LEMON,
-    }),
-  ).toBeTruthy();
 });
 
 test("states and controls are named", async () => {
@@ -477,7 +461,13 @@ test("states and controls are named", async () => {
           can_retry: true,
         }),
       ],
-      { challenge: { id: "c" } },
+      {
+        challenge: {
+          ...{ id: "c", version: 1, proposal_id: "p", ingredient_id: "flour" },
+          ...{ job_id: "j", input_digest: "d", source_family: "f" },
+          ...{ reason: "outside", parser_version: "1", state: "open" },
+        },
+      },
     ),
   );
   for (const name of ["Accepted", "Not resolved", "Rejected"])
@@ -504,7 +494,7 @@ test("states and controls are named", async () => {
   }
 });
 
-test("a line with a complete reading offers nothing", () => {
+test("a line with a complete reading asks for nothing", () => {
   const read: Line = {
     ...line,
     interpretation: {
@@ -513,30 +503,43 @@ test("a line with a complete reading offers nothing", () => {
       requirements: [{ optional: false, divided: false, choices: [] }],
     },
   };
-  const { container } = show({ line: read });
-  expect(container.textContent).toBe("");
+  serve({});
+  show({ line: read });
+  expect(
+    screen.getByText(/^This check is only for words that were left out/),
+  ).toBeTruthy();
+  expect(screen.queryByRole("button")).toBeNull();
+  expect(served.flat()).toEqual([]);
 });
 
-test("ticks do not carry into another review", async () => {
-  const { user } = await open(review());
-  await tick(user, "Food “flour”");
-  const toggle = screen.getByRole("button", {
-    name: "Review measurement: " + LEMON,
-  });
-  await user.click(toggle);
-  // Another device cancelled that review and asked for a new one.
-  serve({ [LIST]: listed([review(lemonTerms, { id: "q" })]) });
-  await user.click(toggle);
-  await waitFor(() =>
-    expect(
-      (
-        screen.getByRole("checkbox", {
-          name: "Food “flour”",
-        }) as HTMLInputElement
-      ).checked,
-    ).toBe(false),
+test("someone else saved the recipe first", async () => {
+  const onChange = vi.fn();
+  const latest = { ...recipe, revision_id: "w", number: 2 };
+  const { user } = await open(
+    review(),
+    {
+      [APPROVE]: () =>
+        refuse(409, { code: "recipe_changed", message: "It changed." }),
+      "GET /recipes/r": () => latest,
+    },
+    { onChange },
   );
-  expect(screen.queryByRole("button", { name: APPROVE_BUTTON })).toBeNull();
+  await tick(user, "Food “flour”");
+  await user.click(screen.getByRole("button", { name: APPROVE_BUTTON }));
+  await screen.findByText(/^Someone else changed this recipe/);
+  expect(onChange).toHaveBeenCalledWith(latest);
+});
+
+test("someone else saved first, and their recipe does not load", async () => {
+  const { user } = await open(review(), {
+    [APPROVE]: () =>
+      refuse(409, { code: "recipe_changed", message: "It changed." }),
+    "GET /recipes/r": fake.lost,
+  });
+  await tick(user, "Food “flour”");
+  await user.click(screen.getByRole("button", { name: APPROVE_BUTTON }));
+  await screen.findByText(/Their version could not be loaded/);
+  expect(screen.queryByText(/The page shows their version now/)).toBeNull();
 });
 
 test("a review closed somewhere else keeps the ticked parts", async () => {

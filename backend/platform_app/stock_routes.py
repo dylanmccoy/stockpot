@@ -81,7 +81,7 @@ def install(app, authenticate, engine):
         return stock.mutate(engine, actor, payload, "stock.recalibrate-package",
                             lambda c: stock_packages.package_check(c, actor, payload))
 
-    @app.post("/api/stock/settings/preview")
+    @app.post("/api/stock/settings/preview", responses={200: {"model": stock_settings.TrackingPreview}})
     def preview(payload: stock_settings.Preview, actor=Depends(authenticate)):
         with read_transaction(engine) as c:
             return stock_settings.preview(c, actor["household_id"], payload)

@@ -1,7 +1,8 @@
 import { expect, type Locator, type Page } from "@playwright/test";
+import { press } from "./dinners";
 import { test, openLibrary } from "./fixtures";
-import { pressEnter } from "./keyboard";
 import { openLine, recipeLoaded } from "./loaded";
+import { expectNoSideways } from "./looks";
 
 /** Saves a recipe holding the given ingredient line for the signed-in cook, and opens it. */
 async function openRecipe(page: Page, line: string) {
@@ -45,92 +46,84 @@ function comparisonWrites(page: Page) {
   return sent;
 }
 
+const LINE = "1 cooking onion";
+const RANKED = /^The local AI ranked these foods/;
+const rank = (sheet: Locator, line = LINE) =>
+  sheet.getByRole("button", { name: "Rank with local AI: " + line });
+const food = (sheet: Page | Locator, name: string, line = LINE) =>
+  sheet.getByRole("button", {
+    name: new RegExp(`^Choose ${name}( \\(fresh\\))? for ${line}$`),
+  });
+/** The food that the line has, once the server confirmed it. */
+const saved = (sheet: Locator, name: string) =>
+  sheet.getByRole("link", { name, exact: true });
+
 test("rank and choose", async ({ signedInPage: page }) => {
   const sent = comparisonWrites(page);
-  await openRecipe(page, "1 cooking onion");
-  await page
-    .getByRole("button", { name: "Find a food for 1 cooking onion" })
-    .click();
-  const panel = page.getByRole("region", { name: "Food for 1 cooking onion" });
-  await expect(
-    panel.getByRole("button", { name: "Rank with local AI: 1 cooking onion" }),
-  ).toBeVisible();
-  await page
-    .getByRole("button", { name: "Find a food for 1 cooking onion" })
-    .click();
-  await expect(panel).toHaveCount(0);
+  await openRecipe(page, LINE);
+  const sheet = page.getByRole("dialog", { name: LINE });
+  await expect(rank(sheet)).toBeVisible();
   expect(sent).toEqual([]);
 
-  const close = page.getByRole("button", { name: "Close" });
+  const close = sheet.getByRole("button", { name: "Close" });
   await close.click();
   await page.getByRole("button", { name: "Kitchen view" }).click();
-  await openLine(page, "1 cooking onion");
-  await expect(
-    page.getByRole("button", { name: "Find a food for 1 cooking onion" }),
-  ).toBeHidden();
+  await openLine(page, LINE);
+  await expect(sheet.getByText("No food is chosen yet.")).toBeVisible();
+  await expect(rank(sheet)).toHaveCount(0);
+  await expect(food(sheet, "Yellow onion")).toHaveCount(0);
   await close.click();
   await page.getByRole("button", { name: "Exit kitchen view" }).click();
-  await openLine(page, "1 cooking onion");
+  await openLine(page, LINE);
 
-  await page
-    .getByRole("button", { name: "Find a food for 1 cooking onion" })
-    .click();
-  await panel
-    .getByRole("button", { name: "Rank with local AI: 1 cooking onion" })
-    .click();
-  await expect(panel.getByText("Ranking complete.")).toBeVisible({
-    timeout: 15_000,
-  });
-  await reopen(page, "1 cooking onion");
-  await page
-    .getByRole("button", { name: "Find a food for 1 cooking onion" })
-    .click();
-  await expect(panel.getByText("Ranking complete.")).toBeVisible();
-  await expect(
-    panel.getByRole("list").first().getByRole("listitem"),
-  ).toHaveText(["Yellow onion", "White onion", "Red onion", "Onion"]);
-  await panel
-    .getByRole("button", {
-      name: "Choose Yellow onion (fresh) for 1 cooking onion",
-    })
-    .click();
-  await panel.getByRole("button", { name: "Approve Yellow onion" }).click();
-  await expect(page.getByText("Food: Yellow onion")).toBeVisible();
+  await rank(sheet).click();
+  await expect(sheet.getByText(RANKED)).toBeVisible({ timeout: 15_000 });
+  await reopen(page, LINE);
+  await expect(sheet.getByText(RANKED)).toBeVisible();
+  for (const [name, place] of [
+    ["Yellow onion", "Ranked 1st"],
+    ["White onion", "Ranked 2nd"],
+    ["Red onion", "Ranked 3rd"],
+    ["Onion", "Ranked 4th"],
+  ])
+    await expect(
+      sheet
+        .getByRole("listitem")
+        .filter({ has: food(page, name) })
+        .getByText(place),
+    ).toBeVisible();
+  await food(sheet, "Yellow onion").click();
+  // Nobody can read how much “1 cooking” is, so this one still asks.
+  await expect(saved(sheet, "Yellow onion")).toHaveCount(0);
+  await sheet.getByRole("button", { name: "Save Yellow onion" }).click();
+  await expect(saved(sheet, "Yellow onion")).toBeVisible();
   await expect(page.getByText("Revision 2")).toBeVisible();
-  await reopen(page, "1 cooking onion");
-  await expect(page.getByText("Food: Yellow onion")).toBeVisible();
-  await expect(
-    page.getByRole("button", { name: "Find a food for 1 cooking onion" }),
-  ).toHaveCount(0);
+  await reopen(page, LINE);
+  await expect(saved(sheet, "Yellow onion")).toBeVisible();
+  await expect(food(sheet, "Yellow onion")).toHaveCount(0);
 });
 
 test("late ranking", async ({ signedInPage: page }) => {
   const line = "1 onion, HOLD";
   const { headers, recipe } = await openRecipe(page, line);
-  await page.getByRole("button", { name: "Find a food for " + line }).click();
-  const panel = page.getByRole("region", { name: "Food for " + line });
-  await panel
-    .getByRole("button", { name: "Rank with local AI: " + line })
-    .click();
-  await expect(panel.getByText("Waiting in the local queue.")).toBeVisible({
+  const sheet = page.getByRole("dialog", { name: line });
+  await rank(sheet, line).click();
+  await expect(sheet.getByText("The local AI is looking at it.")).toBeVisible({
     timeout: 15_000,
   });
-  await panel
-    .getByRole("button", { name: "Choose Red onion (fresh) for " + line })
-    .click();
-  await panel.getByRole("button", { name: "Approve Red onion" }).click();
-  await expect(page.getByText("Food: Red onion")).toBeVisible();
+  await food(sheet, "Red onion", line).click();
+  await expect(saved(sheet, "Red onion")).toBeVisible();
   await reopen(page, line);
-  await expect(page.getByText("Food: Red onion")).toBeVisible();
+  await expect(saved(sheet, "Red onion")).toBeVisible();
   const list = await page.request.get(
     `/api/recipes/${recipe.id}/food-proposals`,
     { headers },
   );
   const [listed] = (await list.json()).proposals;
-  const saved = await page.request.get("/api/food-proposals/" + listed.id, {
+  const closed = await page.request.get("/api/food-proposals/" + listed.id, {
     headers,
   });
-  const proposal = await saved.json();
+  const proposal = await closed.json();
   expect(proposal).toMatchObject({
     state: "approved",
     decision: { food_id: "food:red-onion", origin: "manual" },
@@ -139,19 +132,9 @@ test("late ranking", async ({ signedInPage: page }) => {
 });
 
 test("two devices", async ({ signedInPage: page }) => {
-  const { headers, recipe } = await openRecipe(page, "1 cooking onion");
-  await page
-    .getByRole("button", { name: "Find a food for 1 cooking onion" })
-    .click();
-  const panel = page.getByRole("region", { name: "Food for 1 cooking onion" });
-  await panel
-    .getByRole("button", { name: "Compare without AI: 1 cooking onion" })
-    .click();
-  await panel
-    .getByRole("button", {
-      name: "Choose Yellow onion (fresh) for 1 cooking onion",
-    })
-    .click();
+  const { headers, recipe } = await openRecipe(page, LINE);
+  const sheet = page.getByRole("dialog", { name: LINE });
+  await food(sheet, "Yellow onion").click();
   const edited = await page.request.put("/api/recipes/" + recipe.id, {
     headers,
     data: {
@@ -165,108 +148,45 @@ test("two devices", async ({ signedInPage: page }) => {
     },
   });
   expect(edited.status()).toBe(200);
-  await panel.getByRole("button", { name: "Approve Yellow onion" }).click();
-  await expect(panel.getByRole("alert")).toContainText("This recipe changed.");
-  await expect(
-    panel.getByRole("group", { name: "Confirm the food for 1 cooking onion" }),
-  ).toContainText("Yellow onion");
-  await panel.getByRole("button", { name: "Load the latest recipe" }).click();
+  const save = sheet.getByRole("button", { name: "Save Yellow onion" });
+  await save.click();
+  await expect(sheet.getByRole("alert")).toContainText(
+    "Someone else changed this recipe, so nothing was saved.",
+  );
   await expect(page.getByText("Revision 2")).toBeVisible();
-  await page
-    .getByRole("button", { name: "Find a food for 1 cooking onion" })
-    .click();
-  await expect(
-    panel.getByText("The recipe changed since this comparison."),
-  ).toBeVisible();
-  await panel
-    .getByRole("button", { name: "Compare without AI: 1 cooking onion" })
-    .click();
-  await panel
-    .getByRole("button", {
-      name: "Choose Yellow onion (fresh) for 1 cooking onion",
-    })
-    .click();
-  await panel.getByRole("button", { name: "Approve Yellow onion" }).click();
+  // The food is still chosen. Their version has the same amount that nobody can read.
+  await save.click();
+  await expect(sheet.getByRole("alert")).toHaveCount(0);
+  await save.click();
+  await expect(saved(sheet, "Yellow onion")).toBeVisible();
   await expect(page.getByText("Revision 3")).toBeVisible();
 });
 
 test("by keyboard", async ({ signedInPage: page }) => {
-  await openRecipe(page, "1 cooking onion");
-  const focusVisibly = async () => {
-    const outline = await page.evaluate(
-      () => getComputedStyle(document.activeElement!).outlineStyle,
-    );
-    expect(outline).not.toBe("none");
-  };
-  const find = page.getByRole("button", {
-    name: "Find a food for 1 cooking onion",
-  });
-  await pressEnter(find);
-  const panel = page.getByRole("region", { name: "Food for 1 cooking onion" });
-  const rank = panel.getByRole("button", {
-    name: "Rank with local AI: 1 cooking onion",
-  });
-  await expect(rank).toBeEnabled();
-  await expect(find).toBeFocused();
-  /** Tab forward to a control, as a keyboard user would. */
-  const tabTo = async (target: Locator) => {
-    for (let presses = 0; presses < 60; presses++) {
-      await page.keyboard.press("Tab");
-      if (
-        await target.evaluate((element) => element === document.activeElement)
-      )
-        break;
-    }
-    await expect(target).toBeFocused();
-    await focusVisibly();
-  };
-  await tabTo(rank);
-  await pressEnter(rank);
-  await expect(panel.getByText("Ranking complete.")).toBeVisible({
-    timeout: 15_000,
-  });
-  await find.focus();
-  const choose = panel.getByRole("button", {
-    name: "Choose Red onion (fresh) for 1 cooking onion",
-  });
-  await tabTo(choose);
-  await pressEnter(choose);
-  const approve = panel.getByRole("button", { name: "Approve Red onion" });
-  await tabTo(approve);
-  await pressEnter(approve);
-  await expect(page.getByText("Food: Red onion")).toBeVisible();
+  await openRecipe(page, LINE);
+  const sheet = page.getByRole("dialog", { name: LINE });
+  await press(page, rank(sheet));
+  await expect(sheet.getByText(RANKED)).toBeVisible({ timeout: 15_000 });
+  await press(page, food(sheet, "Red onion"));
+  await press(page, sheet.getByRole("button", { name: "Save Red onion" }));
+  await expect(saved(sheet, "Red onion")).toBeVisible();
 });
 
 test.describe("on a phone", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 
   test("by touch at 390 px", async ({ signedInPage: page }) => {
-    await openRecipe(page, "1 cooking onion");
-    const fits = () =>
-      page.evaluate(
-        () => document.documentElement.scrollWidth <= window.innerWidth,
-      );
-    await page
-      .getByRole("button", { name: "Find a food for 1 cooking onion" })
-      .tap();
-    const panel = page.getByRole("region", {
-      name: "Food for 1 cooking onion",
-    });
-    await panel
-      .getByRole("button", { name: "Rank with local AI: 1 cooking onion" })
-      .tap();
-    await expect(panel.getByText("Ranking complete.")).toBeVisible({
-      timeout: 15_000,
-    });
-    expect(await fits()).toBeTruthy();
-    await panel
-      .getByRole("button", {
-        name: "Choose Yellow onion (fresh) for 1 cooking onion",
-      })
-      .tap();
-    expect(await fits()).toBeTruthy();
-    await panel.getByRole("button", { name: "Approve Yellow onion" }).tap();
-    await expect(page.getByText("Food: Yellow onion")).toBeVisible();
-    expect(await fits()).toBeTruthy();
+    await openRecipe(page, LINE);
+    const sheet = page.getByRole("dialog", { name: LINE });
+    await rank(sheet).tap();
+    await expect(sheet.getByText(RANKED)).toBeVisible({ timeout: 15_000 });
+    await expectNoSideways(page);
+    await food(sheet, "Yellow onion").tap();
+    const save = sheet.getByRole("button", { name: "Save Yellow onion" });
+    await expect(save).toBeVisible();
+    await expectNoSideways(page);
+    await save.tap();
+    await expect(saved(sheet, "Yellow onion")).toBeVisible();
+    await expectNoSideways(page);
   });
 });

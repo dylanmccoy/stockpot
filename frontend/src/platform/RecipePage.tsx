@@ -258,10 +258,12 @@ function Page({
                     recipe={recipe}
                     plan={shown.plan}
                     scale={shown.scale}
+                    waiting={amounts.waiting}
                     marks={marks}
                     opening={opening}
                     kitchen={kitchen}
                     sheet={{
+                      cooking: !!here.cook,
                       onChange,
                       onRefresh: onReload,
                       onEdit: (focus) => onEdit({ focus }),

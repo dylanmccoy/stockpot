@@ -17,7 +17,7 @@ hand for a merged food counts while the survivor has neither, and what it taught
 """
 from copy import copy
 from functools import cached_property
-from typing import NamedTuple
+from typing import Literal, NamedTuple, NotRequired, TypedDict
 
 from fastapi import HTTPException
 
@@ -27,7 +27,7 @@ from platform_app.catalog_values import default_tracking
 from platform_app.database import one
 from platform_app.persistence import execute
 from platform_app.preference_subjects import (
-    PERSONAL_UNITS, display_subjects, live, parse_subject, scope, split_subject, subject_key,
+    PERSONAL_UNITS, DisplayMode, display_subjects, live, parse_subject, scope, split_subject, subject_key,
     validate_subject, with_food,
 )
 
@@ -410,6 +410,12 @@ def accounting_units(connection, actor):
         food, state, basis = parse_subject(subject, "accounting", 3)
         rows.append({"food_key": food, "state": state, "basis": basis, "unit": entry["value"]})
     return sorted(rows, key=lambda row: (row["food_key"], row["state"], row["basis"]))
+
+
+# What the units of a person reply. It only documents, as in measurement_evidence.py.
+class PersonalDisplay(TypedDict):
+    mode: DisplayMode
+    scoped: NotRequired[Literal[True]]
 
 
 def personal_units(connection, actor):

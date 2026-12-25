@@ -3,6 +3,7 @@ import { expect, test } from "@playwright/test";
 import { apiUrl } from "./api-url";
 import { pressEnter } from "./keyboard";
 import { devMode, openLibrary } from "./fixtures";
+import { deeper, openUnits } from "./loaded";
 
 test("personal units and household estimate policy survive a phone reload", async ({
   page,
@@ -57,6 +58,7 @@ test("personal units and household estimate policy survive a phone reload", asyn
   await page.reload();
   await openLibrary(page, pressEnter);
   await pressEnter(page.getByRole("button", { name: "Flour preferences" }));
+  await openUnits(page, pressEnter);
   await page.getByLabel("Display units").selectOption("personal");
   await pressEnter(updateMeasurements);
   await page.getByLabel(/Unit for Wheat flour/).selectOption("kg");
@@ -64,20 +66,17 @@ test("personal units and household estimate policy survive a phone reload", asyn
     page.getByRole("button", { name: "Remember unit for food" }),
   );
   await expect(page.getByText("Personal food unit saved.")).toBeVisible();
-  await pressEnter(
-    page.getByRole("button", { name: "Household estimate policy" }),
-  );
+  await pressEnter(deeper(page, "Household estimate policy"));
   await page.getByLabel("Trust estimated deductions").check();
   await pressEnter(page.getByRole("button", { name: "Save estimate policy" }));
   await expect(page.getByText("Estimate policy saved.")).toBeVisible();
   await page.reload();
   await openLibrary(page, pressEnter);
   await pressEnter(page.getByRole("button", { name: "Flour preferences" }));
+  await openUnits(page, pressEnter);
   await page.getByLabel("Display units").selectOption("personal");
   await pressEnter(updateMeasurements);
-  await expect(page.getByText("1/5 kg", { exact: true })).toBeVisible();
-  await pressEnter(
-    page.getByRole("button", { name: "Household estimate policy" }),
-  );
+  await expect(page.getByText("0.2 kg", { exact: true })).toBeVisible();
+  await pressEnter(deeper(page, "Household estimate policy"));
   await expect(page.getByLabel("Trust estimated deductions")).toBeChecked();
 });
