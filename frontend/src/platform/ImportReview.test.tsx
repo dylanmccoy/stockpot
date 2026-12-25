@@ -484,7 +484,7 @@ test("a reason goes with its cause", async () => {
   ]);
 });
 
-test("a late or failed answer changes nothing", async () => {
+test("a late answer, or none, changes nothing", async () => {
   const item = imported({ review_reasons: ["no_amounts"] });
   const asked = held();
   visit(item, {
