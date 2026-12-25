@@ -3641,6 +3641,11 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** Abstention */
+        Abstention: {
+            /** Reason */
+            reason: string;
+        };
         /** Accept */
         Accept: {
             /** Decisions */
@@ -3986,6 +3991,116 @@ export interface components {
             /** Version */
             version: number;
         };
+        /** BundleAttachment */
+        BundleAttachment: {
+            /** Media Type */
+            media_type: string;
+            /** Sha256 */
+            sha256: string;
+            /** Text */
+            text: string;
+        };
+        /**
+         * BundleCase
+         * @description A case that can be chosen, or why it cannot.
+         */
+        BundleCase: {
+            /** Available */
+            available: boolean;
+            /** Case Id */
+            case_id: string;
+            /** Code */
+            code: string | null;
+            /** License */
+            license: string | null;
+            /** Reason */
+            reason: string | null;
+            /** Source Family */
+            source_family: string;
+            /** Split */
+            split: string;
+            /** Title */
+            title: string | null;
+        };
+        /** BundleChoices */
+        BundleChoices: {
+            /** Byte Limit */
+            byte_limit: number;
+            /** Case Limit */
+            case_limit: number;
+            /** Import Limit */
+            import_limit: number;
+            /** Imports */
+            imports: components["schemas"]["BundleSource"][];
+            /** Imports Truncated */
+            imports_truncated: boolean;
+            /** Manifests */
+            manifests: components["schemas"]["BundleDataset"][];
+        };
+        /** BundleDataset */
+        BundleDataset: {
+            /** Cases */
+            cases: components["schemas"]["BundleCase"][];
+            /** Cases Truncated */
+            cases_truncated: boolean;
+            /** Dataset Version */
+            dataset_version: string;
+            /** Manifest Id */
+            manifest_id: string;
+            /** Sealed Count */
+            sealed_count: number;
+        };
+        /** BundleEntry */
+        BundleEntry: {
+            /** Case Id */
+            case_id: string;
+            /** Digest */
+            digest: string;
+            expected: components["schemas"]["ReviewedRecipe"];
+            input: components["schemas"]["CaseInput"];
+            /** License */
+            license: string | null;
+            /** Provenance */
+            provenance: string | null;
+            /** Source Family */
+            source_family: string;
+            /** Split */
+            split: string;
+            verification: components["schemas"]["CaseVerification"];
+            versions: components["schemas"]["CaseVersions"];
+        };
+        /** BundlePreview */
+        BundlePreview: {
+            /** Attachment Import Ids */
+            attachment_import_ids: string[];
+            bundle: components["schemas"]["EvaluationBundle"] | null;
+            /** Byte Size */
+            byte_size: number;
+            /** Exclusions */
+            exclusions: components["schemas"]["LeftOut"][];
+            /** Preview Digest */
+            preview_digest: string | null;
+            /** Removals */
+            removals: components["schemas"]["TextRemoval"][];
+        };
+        /**
+         * BundleSource
+         * @description An import whose saved source can be attached.
+         */
+        BundleSource: {
+            /** Byte Size */
+            byte_size: number;
+            /** Captured At */
+            captured_at: string;
+            /** Import Id */
+            import_id: string;
+            /** Media Type */
+            media_type: string;
+            /** State */
+            state: string;
+            /** Title */
+            title: string | null;
+        };
         /** CancelJoinCode */
         CancelJoinCode: {
             /** Operation Id */
@@ -4052,6 +4167,17 @@ export interface components {
             /** Split */
             split: string;
         };
+        /** CaseInput */
+        CaseInput: {
+            /** Media Type */
+            media_type: string;
+            /** Origin */
+            origin: string | null;
+            /** Sha256 */
+            sha256: string;
+            /** Text */
+            text: string;
+        };
         /** CaseSelection */
         CaseSelection: {
             /** Case Ids */
@@ -4059,12 +4185,206 @@ export interface components {
             /** Manifest Id */
             manifest_id: string;
         };
+        /** CaseVerification */
+        CaseVerification: {
+            /** Correction Origin */
+            correction_origin: string | null;
+            /** Reason */
+            reason: string;
+            /** Review Level */
+            review_level: string;
+            /** Verified At */
+            verified_at: string;
+            /** Verified By */
+            verified_by: string;
+        };
+        /** CaseVersions */
+        CaseVersions: {
+            /** Dataset */
+            dataset: string;
+            /** Redaction */
+            redaction: string;
+            /** Scorer */
+            scorer: string;
+        };
         /** CategoryCreate */
         CategoryCreate: {
             /** Name */
             name: string;
             /** Operation Id */
             operation_id: string;
+        };
+        /** ChallengeBundle */
+        ChallengeBundle: {
+            /** Attachments */
+            attachments: components["schemas"]["BundleAttachment"][];
+            /** Entries */
+            entries: (components["schemas"]["BundleEntry"] | components["schemas"]["LineEntry"])[];
+            /** Format */
+            format: string;
+            /** Version */
+            version: number;
+        };
+        /** ChallengeCase */
+        ChallengeCase: {
+            /** Call Count */
+            call_count: number;
+            /** Challenge Id */
+            challenge_id: string;
+            decision: components["schemas"]["ChallengeDecision"] | null;
+            /** Earlier Decisions */
+            earlier_decisions: components["schemas"]["ChallengeDecision"][];
+            /** Evidence */
+            evidence: components["schemas"]["ChallengeEvidence"][];
+            /** Evidence Count */
+            evidence_count: number;
+            input: components["schemas"]["ChallengeInput"] | null;
+            /** Reasons */
+            reasons: ("disputed" | "invalid" | "unfamiliar" | "repeatedly_corrected" | "expensive")[];
+            /** Recorded Answer */
+            recorded_answer: components["schemas"]["ReviewedRecipe"] | components["schemas"]["RecordedParts"] | null;
+            /**
+             * Risk
+             * @enum {string}
+             */
+            risk: "high" | "normal";
+            /** Sealed */
+            sealed: boolean;
+            /** Source Available */
+            source_available: boolean;
+            /** Source Family */
+            source_family: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "unverified" | "verified" | "rejected";
+            /** Suggested Answer */
+            suggested_answer: components["schemas"]["ReviewedRecipe"] | components["schemas"]["ReviewedParts"] | null;
+            /**
+             * Task
+             * @enum {string}
+             */
+            task: "recipe" | "measurement_spans";
+            /** Title */
+            title: string | null;
+            /** Version */
+            version: string;
+        };
+        /** ChallengeDecision */
+        ChallengeDecision: {
+            /** Correction Origin */
+            correction_origin: string | null;
+            /** Decided At */
+            decided_at: string;
+            /** Decided By */
+            decided_by: string;
+            /** Evidence Id */
+            evidence_id: string;
+            /** Expected */
+            expected: components["schemas"]["ReviewedRecipe"] | components["schemas"]["ReviewedParts"] | null;
+            /** Reason */
+            reason: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "verified" | "rejected";
+        };
+        /**
+         * ChallengeEvidence
+         * @description One place where the case was found: a recipe line, an import or an evaluation attempt.
+         */
+        ChallengeEvidence: {
+            /** Call Count */
+            call_count: number;
+            /** Case Id */
+            case_id?: string;
+            /** Id */
+            id: string;
+            /** Ingredient Id */
+            ingredient_id?: string | null;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "food_proposal" | "evaluation_attempt" | "import";
+            /** Manifest Id */
+            manifest_id?: string;
+            /** Reasons */
+            reasons: ("disputed" | "invalid" | "unfamiliar" | "repeatedly_corrected" | "expensive")[];
+            /** Recipe Id */
+            recipe_id?: string | null;
+            /** Run Id */
+            run_id?: string;
+            /** Source Available */
+            source_available: boolean;
+            /** Source Family */
+            source_family: string;
+        };
+        /** ChallengeInput */
+        ChallengeInput: {
+            /** Media Type */
+            media_type: string;
+            /** Origin */
+            origin: string | null;
+            /** Text */
+            text: string | null;
+        };
+        /** ChallengeList */
+        ChallengeList: {
+            /** Challenges */
+            challenges: components["schemas"]["ChallengeSummary"][];
+            /** Challenges Truncated */
+            challenges_truncated: boolean;
+        };
+        /** ChallengePreview */
+        ChallengePreview: {
+            bundle: components["schemas"]["ChallengeBundle"] | null;
+            /** Byte Size */
+            byte_size: number;
+            /** Exclusions */
+            exclusions: components["schemas"]["LeftOut"][];
+            /** Preview Digest */
+            preview_digest: string | null;
+            /** Removals */
+            removals: components["schemas"]["TextRemoval"][];
+        };
+        /** ChallengeSummary */
+        ChallengeSummary: {
+            /** Call Count */
+            call_count: number;
+            /** Challenge Id */
+            challenge_id: string;
+            /** Evidence Count */
+            evidence_count: number;
+            /** Reasons */
+            reasons: ("disputed" | "invalid" | "unfamiliar" | "repeatedly_corrected" | "expensive")[];
+            /**
+             * Risk
+             * @enum {string}
+             */
+            risk: "high" | "normal";
+            /** Sealed */
+            sealed: boolean;
+            /** Source Available */
+            source_available: boolean;
+            /** Source Family */
+            source_family: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "unverified" | "verified" | "rejected";
+            /**
+             * Task
+             * @enum {string}
+             */
+            task: "recipe" | "measurement_spans";
+            /** Title */
+            title: string | null;
+            /** Version */
+            version: string;
         };
         /** Check */
         Check: {
@@ -4079,6 +4399,43 @@ export interface components {
             line_id: string;
             /** Scope Id */
             scope_id: string;
+        };
+        /** CheckedBundle */
+        CheckedBundle: {
+            /** Attachment Count */
+            attachment_count: number;
+            /** Byte Size */
+            byte_size: number;
+            /** Case Count */
+            case_count: number;
+            /** Cases */
+            cases: components["schemas"]["CheckedCase"][];
+            /** Dataset Version */
+            dataset_version: string;
+            /** Split Counts */
+            split_counts: {
+                [key: string]: number;
+            };
+        };
+        /**
+         * CheckedCase
+         * @description A case in a file that nobody imported yet. All of it is what the file says.
+         */
+        CheckedCase: {
+            /** Case Id */
+            case_id: string;
+            /** License */
+            license: string | null;
+            /** Source Family */
+            source_family: string;
+            /** Split */
+            split: string;
+            /** Title */
+            title: string;
+            /** Verified At */
+            verified_at: string;
+            /** Verified By */
+            verified_by: string;
         };
         /** Checks */
         Checks: {
@@ -4865,6 +5222,17 @@ export interface components {
              */
             use: "exclusive" | "shared";
         };
+        /** EvaluationBundle */
+        EvaluationBundle: {
+            /** Attachments */
+            attachments: components["schemas"]["BundleAttachment"][];
+            /** Entries */
+            entries: components["schemas"]["BundleEntry"][];
+            /** Format */
+            format: string;
+            /** Version */
+            version: number;
+        };
         /** EvaluationRun */
         EvaluationRun: {
             /** Baseline */
@@ -5514,6 +5882,20 @@ export interface components {
             /** Version */
             version: number;
         };
+        /** LeftOut */
+        LeftOut: {
+            /** Code */
+            code: string;
+            /** Id */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "case" | "import";
+            /** Message */
+            message: string;
+        };
         /**
          * Leftovers
          * @description Portions of one dish, or of the whole saved meal when `scope_id` is null.
@@ -5572,6 +5954,45 @@ export interface components {
             selected: boolean;
             /** Unit */
             unit: string | null;
+        };
+        /** LineEntry */
+        LineEntry: {
+            /** Case Id */
+            case_id: string;
+            /** Digest */
+            digest: string;
+            expected: components["schemas"]["ReviewedParts"];
+            input: components["schemas"]["CaseInput"];
+            /** License */
+            license: string | null;
+            /** Provenance */
+            provenance: string | null;
+            recorded_answer: components["schemas"]["RecordedParts"];
+            /** Source Family */
+            source_family: string;
+            /** Split */
+            split: string;
+            /**
+             * Task
+             * @constant
+             */
+            task: "measurement_spans";
+            verification: components["schemas"]["CaseVerification"];
+            versions: components["schemas"]["CaseVersions"];
+        };
+        /**
+         * LinePart
+         * @description A part of a line. `start` and `end` count characters.
+         */
+        LinePart: {
+            /** End */
+            end: number;
+            /** Field */
+            field: string;
+            /** Start */
+            start: number;
+            /** Value */
+            value: string | null;
         };
         /** LinePlace */
         LinePlace: {
@@ -6005,6 +6426,25 @@ export interface components {
             to_amount: components["schemas"]["Amount"];
             /** Unit Kind */
             unit_kind?: ("item" | "package") | null;
+        };
+        /** OpenedDataset */
+        OpenedDataset: {
+            /** Attachment Count */
+            attachment_count: number;
+            /** Attachments */
+            attachments: components["schemas"]["BundleAttachment"][];
+            /** Byte Size */
+            byte_size: number;
+            /** Case Count */
+            case_count: number;
+            /** Created At */
+            created_at: string;
+            /** Dataset Version */
+            dataset_version: string;
+            /** Entries */
+            entries: components["schemas"]["BundleEntry"][];
+            /** Namespace Id */
+            namespace_id: string;
         };
         /** OpenedQualification */
         OpenedQualification: {
@@ -6648,6 +7088,17 @@ export interface components {
             /** Preview Digest */
             preview_digest: string;
         };
+        /** PublishedDataset */
+        PublishedDataset: {
+            /** Attachment Count */
+            attachment_count: number;
+            /** Case Count */
+            case_count: number;
+            /** Dataset Version */
+            dataset_version: string;
+            /** Namespace Id */
+            namespace_id: string;
+        };
         /** Purge */
         Purge: {
             /** Base Revision */
@@ -7039,6 +7490,26 @@ export interface components {
             /** Reason */
             reason: string;
         };
+        /** RecordedPart */
+        RecordedPart: {
+            /** End */
+            end: number;
+            /** Field */
+            field: string;
+            /** Kind */
+            kind: string;
+            /** Reason */
+            reason: string | null;
+            /** Start */
+            start: number;
+            /** Value */
+            value: string | null;
+        };
+        /** RecordedParts */
+        RecordedParts: {
+            /** Terms */
+            terms: components["schemas"]["RecordedPart"][];
+        };
         /** Registration */
         Registration: {
             /** Join Code */
@@ -7325,6 +7796,35 @@ export interface components {
             /** Term */
             term: number;
         };
+        /** ReviewedLine */
+        ReviewedLine: {
+            /** Group */
+            group: string | null;
+            /** Text */
+            text: string;
+        };
+        /**
+         * ReviewedParts
+         * @description The right answer for a line, with the fields that must stay unknown.
+         */
+        ReviewedParts: {
+            /** Abstain */
+            abstain: string[];
+            /** Terms */
+            terms: components["schemas"]["LinePart"][];
+        };
+        /**
+         * ReviewedRecipe
+         * @description The right answer for a page. An empty one says that it holds no recipe.
+         */
+        ReviewedRecipe: {
+            /** Ingredients */
+            ingredients: components["schemas"]["ReviewedLine"][];
+            /** Steps */
+            steps: components["schemas"]["ReviewedLine"][];
+            /** Title */
+            title: string;
+        };
         /** RevokeRequest */
         RevokeRequest: {
             /** Case Id */
@@ -7539,6 +8039,29 @@ export interface components {
             unit: string;
             /** Value */
             value: string;
+        };
+        /**
+         * SavedChallenge
+         * @description The case after a decision. It can have joined another one, with another ID.
+         */
+        SavedChallenge: {
+            /** Challenge Id */
+            challenge_id: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "unverified" | "verified" | "rejected";
+            /** Version */
+            version: string;
+        };
+        /** SavedConsent */
+        SavedConsent: {
+            /** Case Id */
+            case_id: string;
+            consent: components["schemas"]["TrainingConsent"];
+            /** Manifest Id */
+            manifest_id: string;
         };
         /**
          * SavedCook
@@ -8146,6 +8669,25 @@ export interface components {
             /** Value */
             value: string;
         };
+        /**
+         * TextRemoval
+         * @description What was removed from one text before it leaves.
+         */
+        TextRemoval: {
+            /** Categories */
+            categories: string[];
+            /** Count */
+            count: number;
+            /** Id */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "case" | "import";
+            /** Path */
+            path: string;
+        };
         /** TimeSpread */
         TimeSpread: {
             /** Known */
@@ -8165,6 +8707,122 @@ export interface components {
             quantity: string;
             /** Unit */
             unit: string;
+        };
+        /** TrainingCase */
+        TrainingCase: {
+            /** Case Id */
+            case_id: string;
+            consent: components["schemas"]["TrainingConsent"] | null;
+            /** License */
+            license: string | null;
+            /** Reasons */
+            reasons: components["schemas"]["TrainingReason"][];
+            /** Source Family */
+            source_family: string;
+            /** Split */
+            split: string;
+            /** Title */
+            title: string | null;
+        };
+        /** TrainingChoices */
+        TrainingChoices: {
+            /** Byte Limit */
+            byte_limit: number;
+            /** Case Limit */
+            case_limit: number;
+            /** Manifests */
+            manifests: components["schemas"]["TrainingDataset"][];
+        };
+        /**
+         * TrainingConsent
+         * @description The newest decision of the household about one case.
+         */
+        TrainingConsent: {
+            /** Decided At */
+            decided_at: string;
+            /** Decided By */
+            decided_by: string;
+            /** Reason */
+            reason: string | null;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "allowed" | "revoked";
+            /** Version */
+            version: number;
+        };
+        /** TrainingDataset */
+        TrainingDataset: {
+            /** Cases */
+            cases: components["schemas"]["TrainingCase"][];
+            /** Cases Truncated */
+            cases_truncated: boolean;
+            /** Dataset Version */
+            dataset_version: string;
+            /** Manifest Id */
+            manifest_id: string;
+            /** Sealed Count */
+            sealed_count: number;
+        };
+        /**
+         * TrainingExample
+         * @description One line of the file. It has a target or an abstention.
+         */
+        TrainingExample: {
+            abstention: components["schemas"]["Abstention"] | null;
+            /** Case Id */
+            case_id: string;
+            /** Dataset Version */
+            dataset_version: string;
+            input: components["schemas"]["CaseInput"];
+            /** License */
+            license: string;
+            /** Provenance */
+            provenance: string | null;
+            /** Redaction */
+            redaction: string;
+            /** Schema */
+            schema: string;
+            target: components["schemas"]["ReviewedRecipe"] | null;
+        };
+        /** TrainingLeftOut */
+        TrainingLeftOut: {
+            /** Case Id */
+            case_id: string;
+            /** Reasons */
+            reasons: components["schemas"]["TrainingReason"][];
+        };
+        /** TrainingPreview */
+        TrainingPreview: {
+            /** Byte Size */
+            byte_size: number;
+            /** Exclusions */
+            exclusions: components["schemas"]["TrainingLeftOut"][];
+            /** Lines */
+            lines: components["schemas"]["TrainingExample"][];
+            /** Preview Digest */
+            preview_digest: string | null;
+            /** Removals */
+            removals: components["schemas"]["TrainingRemoval"][];
+        };
+        /** TrainingReason */
+        TrainingReason: {
+            /** Code */
+            code: string;
+            /** Message */
+            message: string;
+        };
+        /** TrainingRemoval */
+        TrainingRemoval: {
+            /** Case Id */
+            case_id: string;
+            /** Categories */
+            categories: string[];
+            /** Count */
+            count: number;
+            /** Path */
+            path: string;
         };
         /** Transfer */
         Transfer: {
@@ -9696,7 +10354,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ChallengeList"];
                 };
             };
             /** @description Validation Error */
@@ -9766,7 +10424,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ChallengePreview"];
                 };
             };
             /** @description Validation Error */
@@ -9799,7 +10457,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ChallengeCase"];
                 };
             };
             /** @description Validation Error */
@@ -9836,7 +10494,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["SavedChallenge"];
                 };
             };
             /** @description Validation Error */
@@ -9873,7 +10531,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["SavedChallenge"];
                 };
             };
             /** @description Validation Error */
@@ -9910,7 +10568,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["SavedChallenge"];
                 };
             };
             /** @description Validation Error */
@@ -11460,7 +12118,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["BundleChoices"];
                 };
             };
             /** @description Validation Error */
@@ -11527,7 +12185,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["PublishedDataset"];
                 };
             };
             /** @description Validation Error */
@@ -11558,7 +12216,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["CheckedBundle"];
                 };
             };
             /** @description Validation Error */
@@ -11593,7 +12251,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["BundlePreview"];
                 };
             };
             /** @description Validation Error */
@@ -11657,7 +12315,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["OpenedDataset"];
                 };
             };
             /** @description Validation Error */
@@ -18169,7 +18827,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["SavedConsent"];
                 };
             };
             /** @description Validation Error */
@@ -18204,7 +18862,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["SavedConsent"];
                 };
             };
             /** @description Validation Error */
@@ -18235,7 +18893,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["TrainingChoices"];
                 };
             };
             /** @description Validation Error */
@@ -18305,7 +18963,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["TrainingPreview"];
                 };
             };
             /** @description Validation Error */

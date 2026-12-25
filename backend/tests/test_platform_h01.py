@@ -477,6 +477,7 @@ def test_a_session_renews_once_a_day(home, clock):
     assert alice.get("/api/account").status_code == 200
 
 
+@pytest.mark.alone
 def test_a_due_renewal_never_holds_up_a_read(home, clock):
     alice = home.register()
     clock.advance(86400)
@@ -705,6 +706,7 @@ def test_an_interrupted_registration_or_password_change_rolls_back(home):
 
 # --- A busy database ------------------------------------------------------------
 
+@pytest.mark.alone
 def test_a_write_waits_five_seconds_for_the_lock(home):
     alice = home.register()
     before = dump(home.path)

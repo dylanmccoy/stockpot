@@ -574,9 +574,9 @@ for (const width of WIDTHS)
           await settingsLoaded(page);
           await frames(page);
           expect(await moved(page)).toEqual([]);
-          expect(
-            await page.locator("main").getByRole("button").count(),
-          ).toBeGreaterThan(4);
+          await expect
+            .poll(() => page.locator("main").getByRole("button").count())
+            .toBeGreaterThan(4);
         });
 
     test("kitchen view leaves no room behind", async ({ page }) => {

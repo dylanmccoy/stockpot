@@ -16,8 +16,8 @@ from starlette.concurrency import run_in_threadpool
 from platform_app import evaluation_namespaces as namespaces, operations
 from platform_app.database import read_transaction
 from platform_app.evaluation_bundle import (
-    BYTE_LIMIT, CASE_LIMIT, FAMILY, FORMAT, IMPORT_LIMIT, NAME, REASONS, VERSION, Dataset, encode_bundle, is_moment,
-    read_datasets, sealed_cases,
+    BYTE_LIMIT, CASE_LIMIT, FAMILY, FORMAT, IMPORT_LIMIT, NAME, REASONS, VERSION, BundleAttachment, BundleEntry, Dataset,
+    encode_bundle, is_moment, read_datasets, sealed_cases,
 )
 from platform_app.evaluation import LINE
 from platform_app.lists import capped
@@ -377,11 +377,34 @@ async def _body(request: Request) -> bytes:
     return bytes(data)
 
 
-class ImportedDataset(TypedDict):
+class CheckedCase(TypedDict):
+    """A case in a file that nobody imported yet. All of it is what the file says."""
+    case_id: str
+    title: str
+    split: str
+    source_family: str
+    license: str | None
+    verified_by: str
+    verified_at: str
+
+
+class CheckedBundle(TypedDict):
+    dataset_version: str
+    byte_size: int
+    case_count: int
+    attachment_count: int
+    split_counts: dict[str, int]
+    cases: list[CheckedCase]
+
+
+class PublishedDataset(TypedDict):
     namespace_id: str
     dataset_version: str
     case_count: int
     attachment_count: int
+
+
+class ImportedDataset(PublishedDataset):
     byte_size: int
     created_at: str
 
@@ -391,12 +414,17 @@ class ImportedDatasetList(TypedDict):
     namespaces_truncated: bool
 
 
+class OpenedDataset(ImportedDataset):
+    entries: list[BundleEntry]
+    attachments: list[BundleAttachment]
+
+
 def install(app, authenticate, engine):
-    @app.post("/api/evaluation-bundles/import/preview")
+    @app.post("/api/evaluation-bundles/import/preview", responses={200: {"model": CheckedBundle}})
     async def preview_bundle_import(request: Request, actor=Depends(authenticate)):
         return await run_in_threadpool(preview, await _body(request))
 
-    @app.post("/api/evaluation-bundles/import", status_code=201)
+    @app.post("/api/evaluation-bundles/import", status_code=201, responses={201: {"model": PublishedDataset}})
     async def import_bundle(request: Request, x_operation_key: str = Header(min_length=1, max_length=128),
                             actor=Depends(authenticate)):
         operations.client_key(x_operation_key)
@@ -407,7 +435,7 @@ def install(app, authenticate, engine):
         with read_transaction(engine) as connection:
             return namespaces.summaries(connection, actor)
 
-    @app.get("/api/evaluation-namespaces/{namespace_id}")
+    @app.get("/api/evaluation-namespaces/{namespace_id}", responses={200: {"model": OpenedDataset}})
     def evaluation_namespace(namespace_id: str, actor=Depends(authenticate)):
         with read_transaction(engine) as connection:
             return namespaces.read(connection, actor, namespace_id)

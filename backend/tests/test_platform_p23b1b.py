@@ -146,8 +146,10 @@ def folders(tmp_path, monkeypatch):
 
 
 @pytest.mark.long
-def test_a_replay_cannot_take_all_memory(platform, folders):
+def test_a_replay_cannot_take_all_memory(platform, folders, monkeypatch):
     """This page is far under every import limit, and its elements need several times the memory limit."""
+    # A busy machine can need over a minute to fill the memory. The time limit has tests of its own.
+    monkeypatch.setattr(evaluation_runs, "TIME_LIMIT", 600.0)
     alice = platform.register()
     created = publish(alice, bundle(entry(page="<b>" * 3_000_000)))
     assert created.status_code == 201, created.text
@@ -362,6 +364,7 @@ def test_the_case_limit(platform):
     assert publish(alice, bundle(*many[:500])).json()["case_count"] == 500
 
 
+@pytest.mark.alone
 @pytest.mark.parametrize("name", ["case_id", "source_family", "verified_at"])
 def test_hostile_text_is_read_in_one_pass(platform, name):
     alice = platform.register()
@@ -374,6 +377,7 @@ def test_hostile_text_is_read_in_one_pass(platform, name):
         assert named == ["entries[0]." + place[2:]]
 
 
+@pytest.mark.alone
 @pytest.mark.parametrize("place", ["root", "entry", "problems"])
 def test_a_crowded_file_is_refused_in_one_pass(platform, place):
     """Hundreds of thousands of fields, of which only the first hundred are named."""

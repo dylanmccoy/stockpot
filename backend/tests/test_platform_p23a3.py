@@ -8,7 +8,6 @@ from copy import deepcopy
 import hashlib
 import json
 import sqlite3
-import time
 
 from fastapi.testclient import TestClient
 import pytest
@@ -640,7 +639,6 @@ class Everything(p23b2.Challenges):
 
 @pytest.fixture
 def full(tmp_path, queue, clock, monkeypatch, unread_lines):
-    clock.value = time.time()
     monkeypatch.setattr(evaluation_queue, "now", clock)
     for name, case_id in (("squash", p23b2.SQUASH), ("toast", p23b2.TOAST)):
         manifest(tmp_path, monkeypatch, name, [case_id])
