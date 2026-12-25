@@ -204,6 +204,7 @@ export function Timeline({
         : task.started_at && "Running";
     const recipe = lacksTime(task) && recipes.get(task.scope_id ?? "");
     const late = later(task.behind_minutes);
+    const beside = around.get(task.id)!;
     return {
       key: task.id,
       // A task can be done without a start.
@@ -243,10 +244,7 @@ export function Timeline({
               {task.temperature && `, ${task.temperature}`}
             </p>
           )}
-          <Besides
-            {...{ task, time, fullName }}
-            around={around.get(task.id)!}
-          />
+          <Besides {...{ task, time, fullName }} around={beside} />
           {task.reason && (
             <p>
               {REASONS[task.reason]}
@@ -254,9 +252,10 @@ export function Timeline({
                 task.start_at &&
                 task.finish_at &&
                 ` It ends not before ${time(task.finish_at)}.`}
-              {schedule.tasks.length > 1 &&
-                " So nobody can say what goes on at the same time."}
             </p>
+          )}
+          {!beside.meanwhile && schedule.tasks.length > 1 && (
+            <p>What goes on at the same time is not known.</p>
           )}
           {recipe && (
             <Button onClick={() => onOpenRecipe(recipe)}>

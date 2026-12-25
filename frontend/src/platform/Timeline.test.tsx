@@ -125,7 +125,10 @@ const parts = ["mash", "greens", "salad"].map((id, index) => ({
   name: `Dish ${index + 1}: ${id}`,
   plan: { title: id, scale: "1", document: {} },
 })) as unknown as Part[];
-const names = { mash: "Mash", greens: "Greens", salad: "Salad" };
+const names = {
+  ...{ mash: "Mash", greens: "Greens", salad: "Salad", rice: "Rice" },
+  sauce: "Red sauce for Pasta",
+};
 
 const selfPaced = {
   guidance: "self_paced" as Guidance,
@@ -334,12 +337,12 @@ test("missing times claim nothing firm", () => {
   });
   const { container } = show(today);
   expect(container).toHaveTextContent(
-    "Not ready before 6:25 PMNo finish can be given, because Dress for Salad and Boil for Mash have no time.",
+    "Not ready before 6:25 PMNo finish can be given, because Dress for Salad has no time.",
   );
   expect(container).not.toHaveTextContent(/Start at|late\.|to spare/);
   expect(rows()).toEqual([
-    "Not before 5:40 PM | Boil · Mash | 5 minutes hands-on, then 30 minutes unattended | It comes after a step without a time. It ends not before 6:15 PM. So nobody can say what goes on at the same time.",
-    "No clock time | Dress · Salad | Hands-on time not recorded | Look for: Until it glistens | Its hands-on or unattended minutes are not recorded. So nobody can say what goes on at the same time.",
+    "Not before 5:40 PM | Boil · Mash | 5 minutes hands-on, then 30 minutes unattended | It comes after a step without a time. It ends not before 6:15 PM. | What goes on at the same time is not known.",
+    "No clock time | Dress · Salad | Hands-on time not recorded | Look for: Until it glistens | Its hands-on or unattended minutes are not recorded. | What goes on at the same time is not known.",
   ]);
 });
 
@@ -349,21 +352,23 @@ test("an untimed task leaves tomorrow only a latest start, and today a least del
     start_at: null,
     finish_at: null,
   }));
-  const { container } = show(dinner({
-        ...none,
-        outcome: "unproven",
-        ready_by_at: "2027-01-02T23:30:00Z",
-        latest_start_at: "2027-01-02T22:45:00Z",
-        dishes: [],
-        tasks: [...tasks, untimed],
-      }));
+  const { container } = show(
+    dinner({
+      ...none,
+      outcome: "unproven",
+      ready_by_at: "2027-01-02T23:30:00Z",
+      latest_start_at: "2027-01-02T22:45:00Z",
+      dishes: [],
+      tasks: [...tasks, untimed],
+    }),
+  );
   expect(container).toHaveTextContent("For Saturday, January 2, 2027");
   expect(container).toHaveTextContent(
     "Start by 5:45 PM at the latest to be ready by 6:30 PMStart earlier to fit the work without a time. No finish can be given, because Dress for Salad has no time. So no task has a clock time.",
   );
   expect(rows()).toHaveLength(6);
   expect(rows().every((row) => row.startsWith("No clock time | "))).toBe(true);
-  expect(container).not.toHaveTextContent(/ready at/);
+  expect(container).not.toHaveTextContent(/be ready at|Ready at/);
   cleanup();
   const late = show(
     dinner({
@@ -423,8 +428,6 @@ test("repair names the task and opens its recipe", async () => {
   await userEvent.click(repair[0]);
   expect(onOpenRecipe).toHaveBeenCalledWith("recipe-salad");
 });
-
-
 
 test("another zone and a clock change show the right hours", () => {
   // Neither zone is this device's, whichever it is.
@@ -570,7 +573,9 @@ test.each([
 });
 
 test("an unanswered overlap qualifies the start and finish", () => {
-  const { again } = ask({ conflicts: [overlap()] });
+  const oven = { equipment: "Oven" };
+  const tasks = [task("mash", "Bake", ["0", "20"], "17:50", "18:10", oven)];
+  const { again } = ask({ tasks, conflicts: [overlap()] });
   const holds =
     "The start and the finish hold only if the tasks that need one tool at once fit.";
   const whole = () => screen.getByRole("region", { name: "Finish together" });
@@ -932,9 +937,7 @@ test("only guided cooking offers task actions", async () => {
   expect(offered("Roast, Greens")).toEqual(["Start", "Done", "Delay"]);
   cleanup();
   show(null, [], guided);
-  expect(
-    screen.getByText(/^Save a plan first to be guided/),
-  ).toBeVisible();
+  expect(screen.getByText(/^Save a plan first to be guided/)).toBeVisible();
 });
 
 test("a task that should have started reads as late", () => {
@@ -1041,4 +1044,317 @@ test("the plan says what it follows", () => {
   expect(guided.container).toHaveTextContent(
     "Only what is marked as started or done does.",
   );
+});
+
+// What the times promise. Dinner is Rice and Salad, asked for at 17:00 to be ready by 18:30.
+
+const RICE = [
+  task("rice", "Boil", ["5", "30"], "17:50", "18:25"),
+  task("rice", "Fluff", ["5", "0"], "18:25", "18:30"),
+];
+const CHOP = task("salad", "Chop", ["10", "0"], "18:15", "18:25");
+const DRESS = task("salad", "Dress", [null, null], null, null, {
+  reason: "no_time",
+});
+const two = ["rice", "salad"].map((id) => ({
+  ...parts[0],
+  scope: { ...parts[0].scope, scope_id: id, dish_id: id, recipe_id: id },
+}));
+const supper = (over: Partial<Schedule> = {}) =>
+  dinner({
+    ...{ saved_at: at("17:00"), from_at: at("17:00"), plating_minutes: "0" },
+    ...{ start_at: at("17:50"), finish_at: at("18:30"), slack_minutes: "50" },
+    dishes: [],
+    tasks: [RICE[0], CHOP, RICE[1]],
+    ...over,
+  });
+/** What the page says of the plan at a New York time by the server's clock. */
+function saysAt(
+  time: string,
+  plan: Schedule,
+  { finished = [] as string[], paused = false, cooked = two } = {},
+) {
+  cleanup();
+  const { container } = show(plan, finished, {
+    // This device can have any clock.
+    ...{ paused, cooked, offset: Date.parse(at(time)) - Date.now() },
+  });
+  return container;
+}
+const marked = (task: ScheduledTask, start: string, done?: string) => ({
+  ...task,
+  ...{ start_at: at(start), started_at: at(start) },
+  ...(done && { finish_at: at(done), completed_at: at(done) }),
+});
+
+test("a start that has passed", () => {
+  vi.useFakeTimers({ now: new Date(at("12:00")) });
+  const page = saysAt("17:50", supper());
+  const start = "Start at 5:50 PM to be ready at 6:30 PM";
+  act(() => void vi.advanceTimersByTime(59_000));
+  expect(page).toHaveTextContent(start);
+  // It changes by itself.
+  act(() => void vi.advanceTimersByTime(1_000));
+  expect(page).toHaveTextContent(
+    "The start at 5:50 PM has passedNothing is marked as started. 6:30 PM holds only if cooking began then.",
+  );
+  expect(page).not.toHaveTextContent(/late\.|Start at 5:50/);
+  // Boil is marked, and Chop should have started too.
+  const boiling = supper({ tasks: [marked(RICE[0], "17:50"), CHOP, RICE[1]] });
+  expect(saysAt("18:15", boiling)).toHaveTextContent("Ready at 6:30 PM");
+  expect(saysAt("18:16", boiling)).toHaveTextContent("This plan may be behind");
+  vi.useRealTimers();
+});
+
+test("a finish that has passed", () => {
+  const boiled = marked(RICE[0], "17:50", "18:25");
+  const words = (tasks: ScheduledTask[]) =>
+    saysAt("18:31", supper({ tasks })).textContent;
+  for (const tasks of [supper().tasks, [boiled, CHOP, RICE[1]]]) {
+    const text = words(tasks);
+    expect(text).toContain("The time of this plan has passed");
+    expect(text).toContain("It planned to be ready at 6:30 PM");
+    expect(text).not.toMatch(/Ready at|be ready at 6:30 PM5|Start at 5/);
+  }
+  expect(saysAt("18:30", supper())).not.toHaveTextContent(
+    "The time of this plan has passed",
+  );
+  expect(
+    words([
+      boiled,
+      marked(CHOP, "18:15", "18:25"),
+      marked(RICE[1], "18:25", "18:29"),
+    ]),
+  ).toContain("Everything is doneIt was ready at 6:30 PM.");
+});
+
+test("planning again says what it leaves out", () => {
+  const page = saysAt("18:31", supper());
+  expect(page).toHaveTextContent(
+    "Plan the rest againThis leaves out only the tasks that are marked and the dishes that are finished. What is checked but not marked is planned again.",
+  );
+  // Nothing is left to plan.
+  const boiled = supper({ tasks: [marked(RICE[0], "17:50", "18:25")] });
+  expect(saysAt("18:31", boiled)).not.toHaveTextContent("Plan the rest again");
+});
+
+test("a finished dish is still in the plan", () => {
+  const page = saysAt("17:40", supper(), { finished: ["salad"] });
+  expect(page).toHaveTextContent(
+    "Salad is finished, and this plan still counts it.",
+  );
+  expect(page).toHaveTextContent("Start at 5:50 PM to be ready at 6:30 PM");
+  expect(rows()[1]).toMatch(/^6:15 PM to 6:25 PM · Finished \| Chop/);
+});
+
+test("a task without minutes", () => {
+  const now = supper({
+    ...{ ...none, mode: "start_now", ready_by_at: null },
+    earliest_finish_at: at("18:25"),
+    tasks: [...RICE, DRESS],
+  });
+  const page = saysAt("17:45", now);
+  expect(page).toHaveTextContent(
+    "Not ready before 6:25 PMNo finish can be given, because Dress for Salad has no time.",
+  );
+  expect(rows()[2]).toMatch(/^No clock time \| Dress · Salad/);
+});
+
+test("a latest start that has passed", () => {
+  const plan = supper({
+    ...{ ...none, outcome: "unproven", latest_start_at: at("17:50") },
+    tasks: [...RICE, DRESS].map((each) => ({
+      ...each,
+      ...{ start_at: null, finish_at: null },
+    })),
+  });
+  expect(saysAt("17:50", plan)).toHaveTextContent(
+    "Start by 5:50 PM at the latest to be ready by 6:30 PM",
+  );
+  expect(rows().every((row) => row.startsWith("No clock time"))).toBe(true);
+  expect(rows()[0]).toContain("What goes on at the same time is not known.");
+  const late = saysAt("17:51", plan);
+  expect(late).toHaveTextContent("The latest start, 5:50 PM, has passed");
+  expect(late).not.toHaveTextContent("Start by");
+});
+
+test("recipes without a diagram", () => {
+  const tasks = ["Boil", "Fluff"].map((label) =>
+    task("rice", label, [null, null], null, null, { reason: "no_time" }),
+  );
+  // What is started now has an earliest finish, which is now.
+  const now = { mode: "start_now" as const, earliest_finish_at: at("17:00") };
+  for (const over of [now, { latest_start_at: at("18:30") }]) {
+    const page = saysAt("17:00", supper({ ...none, ...over, tasks }));
+    expect(page).toHaveTextContent(
+      "No clock timesNo finish can be given, because the recipes do not say how long their tasks take.",
+    );
+    expect(page).not.toHaveTextContent(/before 5:00|Start by/);
+  }
+});
+
+test("what the plan counts on", () => {
+  const cooked = two.map((part, i) => ({
+    ...part,
+    plan: { ...part.plan, scale: i ? "2" : "1" },
+  }));
+  const page = saysAt("17:00", supper(), { cooked });
+  expect(page).toHaveTextContent(
+    "Hands-on work is planned for one person. Checks and timers change nothing in this plan.",
+  );
+  expect(page).toHaveTextContent(
+    "Salad is cooked at another size than its recipe. The minutes are those of the recipe as written.",
+  );
+  expect(saysAt("17:00", supper())).not.toHaveTextContent("another size");
+});
+
+test("a paused plan calls nothing late", () => {
+  for (const time of ["17:55", "18:40"]) {
+    const page = saysAt(time, supper(), { paused: true });
+    expect(page).toHaveTextContent(
+      "The times are planned again when you press “Resume cooking”.",
+    );
+    expect(page).toHaveTextContent(
+      "Before the pause it was to be ready at 6:30 PM",
+    );
+    expect(page).not.toHaveTextContent(/passed|late\.|behind/);
+  }
+});
+
+test("tasks in time order, in words", () => {
+  saysAt("17:00", supper({ tasks: [DRESS, RICE[1], CHOP, RICE[0]] }));
+  expect(rows().map((row) => row.split(" | ").slice(0, 3))).toEqual([
+    [
+      "5:50 PM to 6:25 PM",
+      "Boil · Rice",
+      "5 minutes hands-on, then 30 minutes unattended, from 5:55 PM",
+    ],
+    ["6:15 PM to 6:25 PM", "Chop · Salad", "10 minutes hands-on"],
+    ["6:25 PM to 6:30 PM", "Fluff · Rice", "5 minutes hands-on"],
+    [
+      "No clock time",
+      "Dress · Salad",
+      "Hands-on time not recorded, then unattended time not recorded",
+    ],
+  ]);
+});
+
+test("what goes on at the same time", () => {
+  saysAt("17:00", supper({ tasks: [...supper().tasks, DRESS] }));
+  const beside = rows().map((row) => row.split(" | ").slice(3).join(" | "));
+  expect(beside).toEqual([
+    "At the same time: Chop for Salad",
+    "At the same time: Boil for Rice",
+    "",
+    expect.stringMatching(/What goes on at the same time is not known\.$/),
+  ]);
+});
+
+test("two tasks that needed hands at once", () => {
+  const boil = { ...marked(RICE[0], "17:45"), finish_at: at("18:20") };
+  const chop = { ...marked(CHOP, "17:46"), finish_at: at("17:56") };
+  saysAt("17:47", supper({ tasks: [boil, chop, RICE[1]] }));
+  expect(rows()[0]).toContain(
+    "Hands are needed twice. Chop for Salad needs them at the same time, until 5:50 PM.",
+  );
+  expect(rows()[1]).toContain(
+    "Boil for Rice needs them at the same time, until 5:50 PM.",
+  );
+  expect(rows()[2]).not.toContain("Hands are");
+});
+
+// Two bakes of 20 minutes, both by 18:30.
+const PIE = task("rice", "Bake", ["0", "20"], "18:10", "18:30", {
+  ...{ equipment: "Oven", temperature: "180 °C" },
+});
+const ROAST = task("salad", "Roast", ["0", "20"], "18:10", "18:30", {
+  ...{ equipment: "oven", temperature: "220 °C" },
+});
+const both = [PIE.id, ROAST.id];
+
+test("two bakes in one oven", () => {
+  saysAt(
+    "17:00",
+    supper({ tasks: [PIE, ROAST], conflicts: [overlap({ task_ids: both })] }),
+  );
+  expect(rows()[0]).toContain(
+    "Needs “Oven” (180 °C) at the same time as Roast for Salad (220 °C), from 6:10 PM to 6:30 PM.",
+  );
+  expect(rows()[1]).toContain(
+    "Needs “oven” (220 °C) at the same time as Bake for Rice (180 °C), from 6:10 PM to 6:30 PM.",
+  );
+  expect(
+    screen.getByText(/^The start and the finish hold only if/),
+  ).toBeVisible();
+});
+
+test("room for both at two temperatures", () => {
+  const tasks = [
+    { ...PIE, start_at: at("17:50"), finish_at: at("18:10") },
+    ROAST,
+  ];
+  const plan = (use: EquipmentAnswer["use"]) =>
+    supper({
+      tasks,
+      equipment_answers: [said({ task_ids: both, use })],
+      takes_turns: [
+        {
+          task_ids: both,
+          because: use === "shared" ? "temperature" : "answer",
+        },
+      ],
+    });
+  let page = saysAt("17:00", plan("shared"));
+  expect(rows()[0]).toContain(
+    "Takes turns with Roast for Salad, because one oven cannot have both temperatures, 180 °C and 220 °C.",
+  );
+  expect(page).toHaveTextContent(
+    "Saved answer: room for all at once. Their temperatures differ, so they still take turns.",
+  );
+  expect(page).not.toHaveTextContent(/shares? the oven|at the same time as/);
+  page = saysAt("17:00", plan("exclusive"));
+  expect(rows()[1]).toContain(
+    "Takes turns with Bake for Rice for “oven” (220 °C). The saved answer is one at a time.",
+  );
+  // Room for both that they do use at once.
+  saysAt(
+    "17:00",
+    supper({
+      tasks: [PIE, ROAST],
+      equipment_answers: [said({ task_ids: both, use: "shared" })],
+    }),
+  );
+  expect(rows()[0]).toContain(
+    "from 6:10 PM to 6:30 PM. The saved answer is that there is room for both.",
+  );
+});
+
+test("one dish", () => {
+  const plan = supper({ tasks: RICE });
+  const page = saysAt("17:00", plan, { cooked: [two[0]] });
+  expect(page).toHaveTextContent("Start at 5:50 PM to be ready at 6:30 PM");
+  expect(page).not.toHaveTextContent(/[Ee]ach dish|others|every dish/i);
+});
+
+test("only a batch is left", () => {
+  const batch = {
+    ...parts[0],
+    scope: { ...parts[0].scope, scope_id: "sauce", batch_id: "sauce" },
+  };
+  const stir = task("sauce", "Stir", ["5", "0"], "18:25", "18:30");
+  saysAt(
+    "17:00",
+    supper({
+      tasks: [stir],
+      dishes: [
+        {
+          ...{ dish_id: "rice", behind_minutes: "0" },
+          ...{ ready_at: at("18:20"), hold_minutes: "10" },
+        },
+      ],
+    }),
+    { cooked: [...two, batch], finished: ["rice", "salad"] },
+  );
+  expect(rows()).toHaveLength(1);
+  expect(rows()[0]).toContain("Stir · Red sauce for Pasta");
 });

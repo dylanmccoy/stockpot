@@ -96,7 +96,7 @@ function toolsBeside(
 
 /** What goes on around one task, for the words beside it. */
 export type Around = {
-  /** What goes on at the same time, or null while its own times are not sure. */
+  /** What goes on at the same time, or null while its own times are not sure. One that is done has had its time. */
   meanwhile: Beside[] | null;
   /** What needs hands at the same moment. The plan never does this, but two tasks can be started so. */
   hands: Beside[];
@@ -108,7 +108,10 @@ export function aroundEach(schedule: Schedule): Map<string, Around> {
     tasks.map((task) => [
       task.id,
       {
-        meanwhile: task.reason ? null : beside(task, tasks, spanOf),
+        meanwhile:
+          isSure(task) || task.completed_at
+            ? beside(task, tasks, spanOf)
+            : null,
         hands: beside(task, tasks, handsOf),
         tools: toolsBeside(task, schedule),
       },
