@@ -311,8 +311,12 @@ test("an exported prompt is discarded, then its recipe is removed", async ({
     await expect(panel.getByRole("status")).toContainText("Prompt exported.");
   }
   await panel.getByLabel("Pasted response").fill("title: half an answer");
-  page.once("dialog", (dialog) => void dialog.accept());
   await pressEnter(discard);
+  await pressEnter(
+    page
+      .getByRole("dialog", { name: "Discard this exported prompt?" })
+      .getByRole("button", { name: "Discard" }),
+  );
   await expect(panel.getByRole("status")).toHaveText(
     "Exported prompt discarded. An earlier unfinished one is shown below.",
   );

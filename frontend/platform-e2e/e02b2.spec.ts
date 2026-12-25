@@ -324,10 +324,14 @@ test("surviving placements stay when an action is removed or a revision restored
   ]);
 
   await press(page, "Edit recipe");
-  page.once("dialog", (dialog) => void dialog.accept());
   await pressEnter(
     page
       .locator("fieldset:has(> legend:text-is('Heat pan'))")
+      .getByRole("button", { name: "Remove action" }),
+  );
+  await pressEnter(
+    page
+      .getByRole("dialog", { name: "Remove the action Heat pan?" })
       .getByRole("button", { name: "Remove action" }),
   );
   const preview =
