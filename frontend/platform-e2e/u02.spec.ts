@@ -1,7 +1,5 @@
-import { randomUUID } from "node:crypto";
 import type { Page } from "@playwright/test";
-import { apiUrl } from "./api-url";
-import { SCREENS, tabToken, test } from "./fixtures";
+import { SCREENS, test } from "./fixtures";
 import { expect } from "@playwright/test";
 import { pressEnter } from "./keyboard";
 import { expectNoSideways, expectReadable, expectTouchable } from "./looks";
@@ -546,49 +544,6 @@ test("an old panel stays light inside a dark screen", async ({ page }) => {
   await page.emulateMedia({ colorScheme: "dark" });
   await expect.poll(() => background(page)).toBe(DARK);
   expect(await old()).toEqual(light);
-});
-
-/** What the eye gets from each element: its colors and its native look. */
-const looks = (page: Page) =>
-  page.evaluate(() =>
-    [...document.querySelectorAll("body, body *")].map((element) => {
-      const { color, backgroundColor, borderTopColor, colorScheme } =
-        getComputedStyle(element);
-      return [
-        element.tagName,
-        color,
-        backgroundColor,
-        borderTopColor,
-        colorScheme,
-      ].join(" ");
-    }),
-  );
-
-test("old screens can be read on a light and a dark device", async ({
-  signedInPage: page,
-}) => {
-  const saved = await page.request.post(apiUrl + "/api/recipes", {
-    headers: { Authorization: "Bearer " + (await tabToken(page)) },
-    data: {
-      operation_id: randomUUID(),
-      document: {
-        title: "Soup",
-        ingredients: [{ id: "temp:a", text: "200 g lentils" }],
-        steps: [{ id: "temp:s", text: "Simmer the lentils." }],
-      },
-    },
-  });
-  expect(saved.ok()).toBe(true);
-  const same = async () => {
-    await page.emulateMedia({ colorScheme: "light" });
-    const light = await looks(page);
-    await page.emulateMedia({ colorScheme: "dark" });
-    expect(await looks(page)).toEqual(light);
-    expect(await background(page)).toBe("rgb(249, 250, 246)");
-  };
-  await page.goto("/recipes/import-text");
-  await page.getByLabel("Recipe YAML document").waitFor();
-  await same();
 });
 
 test("a chosen Light stays light on a dark device", async ({

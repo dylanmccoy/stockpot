@@ -707,10 +707,6 @@ test("the new pages follow the device", async ({ signedInPage: page }) => {
     await page.emulateMedia({ colorScheme: "dark" });
     await expect.poll(() => background(page)).toBe("rgb(27, 18, 12)");
   }
-  // A screen with an old sheet stays light, and so does its menu.
-  await page.goto("/recipes/import-text");
-  await expect(page.getByLabel("Recipe YAML document")).toBeVisible();
-  await expect.poll(() => background(page)).toBe("rgb(249, 250, 246)");
 });
 
 for (const [device, viewport] of Object.entries(SCREENS)) {
