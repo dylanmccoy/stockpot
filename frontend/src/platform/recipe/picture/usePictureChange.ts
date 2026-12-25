@@ -268,11 +268,8 @@ export function usePictureChange(props: Props) {
         } else if (page.current.open) void start();
       } catch (e) {
         if (e instanceof RequestError && e.status === 401) throw e;
-        if (e instanceof PhotoRefusal) {
-          if (inSheet()) setProblem(e.message);
-          else say(`${not} ${e.message}`);
-          return;
-        }
+        // Nothing was sent, and it fails before anybody can close the sheet.
+        if (e instanceof PhotoRefusal) return setProblem(e.message);
         const why = whyRefused(e);
         const settled = isFinal(e);
         if (settled && sent.current) sent.current.version = null;
@@ -320,7 +317,7 @@ export function usePictureChange(props: Props) {
     await send("photo", async () => {
       if (!sent.current || !sameCrop(sent.current.of, choice))
         sent.current = {
-          ...{ of: choice, bytes: await cut(choice) },
+          ...{ of: choice, bytes: cut(choice) },
           ...{ version: null, key: "" },
         };
       const crop = sent.current;

@@ -149,7 +149,7 @@ beforeEach(() => {
   files.open.mockReset().mockImplementation(async () => opened(`p${++count}`));
   files.cut
     .mockReset()
-    .mockImplementation(async () => new Uint8Array([++count]).buffer);
+    .mockImplementation(() => new Uint8Array([++count]).buffer);
   files.forget.mockReset();
 });
 
@@ -693,18 +693,18 @@ test("a kept drawing outlives a read that failed", async () => {
   expect(screen.getByLabelText("Color")).toHaveDisplayValue("Green");
 });
 
-test("a crop that fails after the sheet was closed", async () => {
-  let fail = (_: Error) => {};
-  files.cut.mockReturnValueOnce(new Promise((_, reject) => (fail = reject)));
-  const { user } = await open();
+test("a crop that this browser cannot make", async () => {
+  files.cut.mockImplementationOnce(() => {
+    throw new PhotoRefusal("This browser could not crop the photo.");
+  });
+  await open();
   await choose();
   await frame();
   await press("Save photo");
-  await user.keyboard("{Escape}");
-  await question("Close now?");
-  await press("Close anyway");
-  await act(async () => fail(new PhotoRefusal("This browser could not.")));
-  await screen.findByText("The photo was not saved. This browser could not.");
+  await screen.findByText("This browser could not crop the photo.");
+  expect(uploads()).toEqual([]);
+  await press("Save photo");
+  await screen.findByText("Photo saved");
 });
 
 test("a late reply for another recipe or person", async () => {

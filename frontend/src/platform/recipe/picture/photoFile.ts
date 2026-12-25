@@ -88,7 +88,7 @@ export function turn({ photo, turns }: Cropped): Cropped {
  * The crop as a JPEG. It is drawn anew, so nothing of the file comes along: no place, time or
  * preview. The browser draws the photo upright by itself.
  */
-export async function cut({ photo, turns, crop }: Cropped) {
+export function cut({ photo, turns, crop }: Cropped) {
   const { width, height } = sentSize(crop);
   const canvas = document.createElement("canvas");
   Object.assign(canvas, { width, height });
@@ -106,9 +106,9 @@ export async function cut({ photo, turns, crop }: Cropped) {
   pen.translate(now.width / 2, now.height / 2);
   pen.rotate((turns * Math.PI) / 2);
   pen.drawImage(photo.image, -photo.size.width / 2, -photo.size.height / 2);
-  const made = await new Promise<Blob | null>((resolve) =>
-    canvas.toBlob(resolve, "image/jpeg", 0.9),
-  );
-  if (made?.type !== "image/jpeg") throw new PhotoRefusal(NOT_CROPPED);
-  return made.arrayBuffer();
+  // Not with `toBlob`: Chromium encodes that when it is idle, which can take seven seconds.
+  const [type, data] = canvas.toDataURL("image/jpeg", 0.9).split(",");
+  if (type !== "data:image/jpeg;base64" || !data)
+    throw new PhotoRefusal(NOT_CROPPED);
+  return Uint8Array.from(atob(data), (each) => each.charCodeAt(0)).buffer;
 }
