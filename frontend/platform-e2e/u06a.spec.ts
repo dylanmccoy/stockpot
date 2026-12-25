@@ -435,7 +435,13 @@ const STATES = {
     await food(sheet, "Yellow onion").click();
     await expect(chosen(sheet, "Yellow onion")).toBeVisible();
     await expect(sheet.getByText("200 g · about 7.05 oz")).toBeVisible();
-    await expect(strip(page)).toContainText("yellow onion");
+    // The sheet hides the page behind it from a screen reader.
+    await expect(
+      page.getByRole("region", {
+        name: "What is missing",
+        includeHidden: true,
+      }),
+    ).toContainText("yellow onion");
   },
   "4-more": async (page: Page) => {
     const sheet = await openLine(page, FLOUR);
