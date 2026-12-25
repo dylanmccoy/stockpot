@@ -422,12 +422,14 @@ test("servings between two whole numbers", async () => {
   expect(shown()).toBe("−1 serving+");
   await waitFor(() => expect(scalesAsked()).toContain("1/4"));
   expect(button("Fewer servings")).toHaveAttribute("aria-disabled", "true");
+  expect(await screen.findByText("1 serving is the least.")).toBeVisible();
 });
 
 test("the limits of the servings", async () => {
   world.plan = { ...planned("1000") };
   await open();
   expect(button("More servings")).toHaveAttribute("aria-disabled", "true");
+  expect(screen.getByText("4000 servings is the most.")).toBeVisible();
 });
 
 test("a step with a food that the plan changes", async () => {

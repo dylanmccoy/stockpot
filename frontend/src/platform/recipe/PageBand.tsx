@@ -84,6 +84,14 @@ function About({
 }) {
   const { shown, waiting, failed, plan, asked, change, retry } = amounts;
   const servings = recipe.document.servings ?? null;
+  /** Why one of the two buttons cannot be pressed. An archived recipe says so itself. */
+  const limit = recipe.archived
+    ? null
+    : !nextScale(asked, servings, -1)
+      ? "is the least."
+      : !nextScale(asked, servings, 1)
+        ? "is the most."
+        : null;
   const say = (scale: string) => servingsText(scale, servings);
   if (failed)
     return (
@@ -120,6 +128,11 @@ function About({
         !!plan.cook?.version &&
         !sameScale(plan.scale, asked) &&
         `Your cooking plan is for ${say(plan.scale)}`
+      )}
+      {!waiting && limit && (
+        <span className="block text-quiet">
+          {say(asked)} {limit}
+        </span>
       )}
     </p>
   );
