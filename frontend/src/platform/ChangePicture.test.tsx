@@ -272,6 +272,8 @@ test("a refused file keeps the one before", async () => {
   files.open.mockReturnValueOnce(new Promise((resolve) => (late = resolve)));
   await choose("slow.jpg");
   expect(screen.getByText("Opening the photo…")).toBeInTheDocument();
+  // What would be saved now is not the photo that was chosen last.
+  expect(button("Save photo")).toBeDisabled();
   await choose("quick.jpg");
   const src = () =>
     document.querySelector<HTMLImageElement>("[role=application] img")!.src;
@@ -331,6 +333,9 @@ test("a lost reply sends the same bytes", async () => {
   await press("Save photo");
   const maybe = /may be saved already. Press “Save photo” again to find out/;
   await screen.findByText(maybe);
+  // An arrow at the edge, and one step there and back, change nothing.
+  (await frame()).focus();
+  await userEvent.keyboard("{ArrowLeft}{ArrowDown}{ArrowUp}");
   await press("Save photo");
   await waitFor(() => expect(uploads()).toHaveLength(2));
   const [first, second] = uploads();
@@ -651,12 +656,55 @@ test("a kept drawing keeps its version", async () => {
   await screen.findByText(/^The picture changed meanwhile/);
   expect(screen.getByText("The photo of this recipe.")).toBeInTheDocument();
   expect(sentTo("PUT", AT + "/drawing")).toEqual([]);
+  // Another choice does not settle that, so the next reload says it again.
+  await userEvent.selectOptions(screen.getByLabelText("Color"), "red");
   leave();
+  const later = await open();
+  await screen.findByText(/^The picture changed meanwhile/);
+  expect(screen.getByLabelText("Color")).toHaveDisplayValue("Red");
+  await userEvent.selectOptions(screen.getByLabelText("Color"), "green");
+  later.unmount();
   // Somebody saved the very same drawing.
   there = drawn(99, { ...CAKE, color: "green" } as never);
   await open();
   await screen.findByRole("button", { name: "Pick a drawing" });
   expect(screen.queryByText(/from before/)).toBeNull();
+});
+
+test("a kept drawing outlives a read that failed", async () => {
+  const { user, unmount } = await open();
+  await user.click(
+    await screen.findByRole("button", { name: "Pick a drawing" }),
+  );
+  await user.selectOptions(screen.getByLabelText("Color"), "green");
+  unmount();
+  const summary = () => summaryOf({ picture: there, drawing: SOUP });
+  const busy = refuse(503, { code: "busy", message: "Busy." });
+  routes["GET /recipe-summaries/r1"] = inTurn(busy, busy, summary);
+  const again = await open();
+  await screen.findByRole("button", { name: "Try again" });
+  await again.user.keyboard("{Escape}");
+  await waitFor(() => expect(sheet()).toBeNull());
+  await again.user.click(screen.getByText("Open it"));
+  await again.user.click(
+    await screen.findByRole("button", { name: "Try again" }),
+  );
+  await screen.findByText(/your drawing from before/);
+  expect(screen.getByLabelText("Color")).toHaveDisplayValue("Green");
+});
+
+test("a crop that fails after the sheet was closed", async () => {
+  let fail = (_: Error) => {};
+  files.cut.mockReturnValueOnce(new Promise((_, reject) => (fail = reject)));
+  const { user } = await open();
+  await choose();
+  await frame();
+  await press("Save photo");
+  await user.keyboard("{Escape}");
+  await question("Close now?");
+  await press("Close anyway");
+  await act(async () => fail(new PhotoRefusal("This browser could not.")));
+  await screen.findByText("The photo was not saved. This browser could not.");
 });
 
 test("a late reply for another recipe or person", async () => {

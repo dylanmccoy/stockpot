@@ -1068,11 +1068,11 @@ async function photoRemoved() {
     revokeObjectURL: vi.fn(),
   });
   world.summary = () => ({ picture: there, drawing: null });
-  const { user } = await open();
+  const { user, again } = await open();
   await openMenu(user);
   await user.click(screen.getByRole("menuitem", { name: "Change picture" }));
   return {
-    user,
+    ...{ user, again },
     /** What the server has from the next save on. */
     next: (picture: Partial<typeof there>) => {
       there = { ...none, ...picture };
@@ -1099,6 +1099,36 @@ test("a saved picture that cannot be read again", async () => {
   broken.over = true;
   await user.click(screen.getByRole("button", { name: "Try again" }));
   await screen.findByText("You have everything");
+});
+
+test("a save counts no more once the page has read a newer picture", async () => {
+  const { user, again, next } = await photoRemoved();
+  const photo = {
+    media_type: "image/jpeg",
+    ...{ width: 1600, height: 900, origin: null },
+  };
+  let broken = false;
+  world.answer = ({ path, method }) => {
+    if (path.endsWith("/picture/photo")) return "photo";
+    if (path.endsWith("/picture") && method === "DELETE") return next({});
+    if (path.startsWith("/recipe-summaries/r1?") && broken)
+      throw new RequestError("The server is busy.", 503);
+  };
+  await user.click(await screen.findByRole("button", { name: "Remove photo" }));
+  await user.click(await screen.findByRole("button", { name: "Remove" }));
+  await screen.findByText("Photo removed");
+  const band = screen.getByRole("article").querySelector("header")!;
+  await waitFor(() => expect(band.querySelector("svg")).not.toBeNull());
+  // Somebody else saves a photo, and other servings read it.
+  next({ kind: "photo", version: 97, photo });
+  await user.click(screen.getByRole("button", { name: "More servings" }));
+  await waitFor(() => expect(band.querySelector("img")).not.toBeNull());
+  // Then the recipe changes, and what it lacks cannot be read. The removal is long out of date.
+  broken = true;
+  again({ recipe: toast({ revision_id: "rev2", number: 2 }) });
+  await screen.findByText("What is missing could not be worked out.");
+  expect(band.querySelector("img")).toBeNull();
+  expect(band.querySelector("svg")).toBeNull();
 });
 
 test("a new photo that does not load", async () => {

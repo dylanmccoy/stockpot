@@ -105,7 +105,7 @@ export function usePictureChange(props: Props) {
   const photo = useRef<Cropped["photo"] | null>(null);
   /** The crop as it was sent, so that a repeat after a lost reply has the same key and bytes. */
   const sent = useRef<{
-    of: Choice;
+    of: Cropped;
     bytes: ArrayBuffer;
     version: number | null;
     key: string;
@@ -137,6 +137,20 @@ export function usePictureChange(props: Props) {
     photo.current = next;
   };
   const { latest: keptNow, change: keep } = kept;
+  /** The version that the drawing of the cook began from. */
+  const began = useRef(0);
+  /** Reads what is saved, and brings back a drawing from before a reload. */
+  const begin = useCallback(async () => {
+    const found = await load();
+    const before = keptNow();
+    if (!found || !before) return;
+    if (sameDrawing(before.words, startOf(found))) return keep(() => null);
+    began.current = before.version;
+    setChoice({ kind: "drawing", words: before.words });
+    setRestored(true);
+    // Someone changed the picture since. Nothing replaces that without a press.
+    if (before.version !== found.picture.version) setChanged("drawing");
+  }, [load, keptNow, keep]);
   /** Starts clean. What was closed stays as it was until then, while it fades. */
   const start = useCallback(async () => {
     visit.current++;
@@ -154,15 +168,8 @@ export function usePictureChange(props: Props) {
     setOpeningFile(false);
     setUnanswered(null);
     setAsking(null);
-    const found = await load();
-    const before = keptNow();
-    if (!found || !before) return;
-    if (sameDrawing(before.words, startOf(found))) return keep(() => null);
-    setChoice({ kind: "drawing", words: before.words });
-    setRestored(true);
-    // Someone changed the picture since. Nothing replaces that without a press.
-    if (before.version !== found.picture.version) setChanged("drawing");
-  }, [load, keptNow, keep]);
+    await begin();
+  }, [begin]);
   useLayoutEffect(() => {
     if (open) void start();
   }, [open, start]);
@@ -174,7 +181,8 @@ export function usePictureChange(props: Props) {
 
   /** Gives up what was not saved. */
   function discard() {
-    keep(() => null);
+    // One that is not on screen, because nothing could be read, is still wanted.
+    if (choice) keep(() => null);
     files.current++;
     if (unanswered) page.current.onChanged();
   }
@@ -229,10 +237,12 @@ export function usePictureChange(props: Props) {
 
   function pick(words: DishWords) {
     if (!now) return;
+    // After a change by somebody else it keeps the older one, so that a reload says so again.
+    if (!choice) began.current = now.picture.version;
     setChoice({ kind: "drawing", words });
     setProblem("");
     const same = sameDrawing(words, startOf(now));
-    keep(() => (same ? null : { version: now.picture.version, words }));
+    keep(() => (same ? null : { version: began.current, words }));
   }
 
   /** Does one save. What came of it shows in the sheet, or in a message once that was closed. */
@@ -258,7 +268,11 @@ export function usePictureChange(props: Props) {
         } else if (page.current.open) void start();
       } catch (e) {
         if (e instanceof RequestError && e.status === 401) throw e;
-        if (e instanceof PhotoRefusal) return setProblem(e.message);
+        if (e instanceof PhotoRefusal) {
+          if (inSheet()) setProblem(e.message);
+          else say(`${not} ${e.message}`);
+          return;
+        }
         const why = whyRefused(e);
         const settled = isFinal(e);
         if (settled && sent.current) sent.current.version = null;
@@ -304,7 +318,7 @@ export function usePictureChange(props: Props) {
       return send("drawing", () => write(path + "/drawing", "PUT", body));
     }
     await send("photo", async () => {
-      if (sent.current?.of !== choice)
+      if (!sent.current || !sameCrop(sent.current.of, choice))
         sent.current = {
           ...{ of: choice, bytes: await cut(choice) },
           ...{ version: null, key: "" },
@@ -337,7 +351,8 @@ export function usePictureChange(props: Props) {
   return {
     now,
     unread,
-    load,
+    /** Reads again what could not be read. */
+    retry: () => void (choice ? load() : begin()),
     choice,
     /** Another crop of the same photo. */
     crop: (next: Cropped) => setChoice({ kind: "photo", ...next }),
@@ -370,3 +385,9 @@ export function usePictureChange(props: Props) {
 export type PictureChange = ReturnType<typeof usePictureChange>;
 
 const sentence = (words: string) => words.replace(/[^.!?]$/, "$&.");
+const sameCrop = (one: Cropped, other: Cropped) =>
+  one.photo === other.photo &&
+  one.turns === other.turns &&
+  one.crop.left === other.crop.left &&
+  one.crop.top === other.crop.top &&
+  one.crop.width === other.crop.width;

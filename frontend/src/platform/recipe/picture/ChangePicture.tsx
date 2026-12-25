@@ -143,7 +143,7 @@ function Body({
           {unread ? (
             <Failed
               title="The picture of this recipe could not load."
-              onRetry={() => void change.load()}
+              onRetry={change.retry}
             >
               <p>
                 {unread} {own}
@@ -340,7 +340,7 @@ function OwnPhoto({
           </FileButton>
           <Button
             look="main"
-            disabled={blocked}
+            disabled={blocked || change.openingFile}
             busy={busy && "Saving…"}
             onClick={() => void change.save()}
           >

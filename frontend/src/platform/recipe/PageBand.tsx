@@ -199,7 +199,12 @@ export function PageBand({
   const { cooking } = cook;
   // While the page opens nobody can press it, so then it only finds out what it is.
   const justTurned = useTurned(cooking ? "finish" : "cook", opening);
-  const latest = saved && (!summary || summary === saved.over) ? saved : null;
+  // Once the page has read what is there, a save counts no more, also when a later read fails.
+  const [passed, setPassed] = useState<SavedPicture | null>(null);
+  const old =
+    !saved || saved === passed || (!!summary && summary !== saved.over);
+  if (old && saved !== passed) setPassed(saved);
+  const latest = old ? null : saved;
   const picture = latest?.picture ?? summary?.picture;
   // After a picked one is replaced, the page has to read what the app draws instead.
   const known =
