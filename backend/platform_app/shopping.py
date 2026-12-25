@@ -20,10 +20,10 @@ about it. `shopping_purchases` buys items and undoes that.
 """
 from datetime import datetime, timezone
 import json
-from typing import Annotated, Literal, Self, get_args
+from typing import Annotated, Literal, Self, TypedDict, get_args
 
 from fastapi import Depends, HTTPException
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 from platform_app import food_redirects, groceries, line_remarks, operations
 from platform_app.catalog import visible
@@ -92,6 +92,21 @@ class Change(Versioned, Buy):
     name: Name = ""
 
 
+class Which(Model):
+    id: str = Field(min_length=1, max_length=128)
+    version: int = Field(ge=1)
+
+
+def each_item_once(items):
+    if len({item.id for item in items}) < len(items):
+        raise ValueError("Send each item once")
+    return items
+
+
+class Tick(Operation):
+    items: Annotated[list[Which], Field(min_length=1, max_length=500), AfterValidator(each_item_once)]
+
+
 def _settled(wanted, shown=None):
     """What to buy as it is stored, or a refusal of values that do not fit together. The exact amounts `shown` can be sent back."""
     if wanted["packages"] is not None and wanted["package_size"] is None:
@@ -142,6 +157,67 @@ def read(c, actor):
     still = _rows(c, household, "i.received_at IS NULL ORDER BY i.added_at,i.rowid")
     bought = _rows(c, household, "i.received_at IS NOT NULL ORDER BY i.received_at DESC,i.rowid DESC LIMIT :limit", limit=BOUGHT_LIMIT + 1)
     return {"items": _show(c, household, still), **capped("bought_items", _show(c, household, bought), BOUGHT_LIMIT)}
+
+
+# What the routes reply. These only document, as in measurement_evidence.py.
+class FoodCategory(TypedDict):
+    id: str
+    name: str
+
+
+class ListedFood(TypedDict):
+    id: str
+    name: str
+    category: FoodCategory | None
+
+
+class ItemRecipe(TypedDict):
+    id: str
+    revision_id: str
+    title: str
+
+
+class ListedItem(TypedDict):
+    id: str
+    version: int
+    name: str
+    food: ListedFood | None
+    amount: str | None
+    unit: str | None
+    state: str
+    basis: str
+    package_size: str | None
+    packages: int | None
+    amount_edited: bool
+    food_edited: bool
+    uncertain: Annotated[bool, Field(description="Nobody knows whether there is enough, or how much is needed.")]
+    optional: Annotated[bool, Field(description="The recipe can do without it, or it is only running low.")]
+    recipe: Annotated[ItemRecipe | None, Field(description="Null for a removed recipe too. `added_from` then still says `recipe`.")]
+    added_from: Reason
+    added_by: str
+    added_at: str
+    ticked_by: str | None
+    ticked_at: str | None
+    received_purchase_id: str | None
+    received_by: str | None
+    received_at: str | None
+    received_amount: str | None
+    received_unit: str | None
+
+
+class ShoppingList(TypedDict):
+    items: list[ListedItem]
+    bought_items: list[ListedItem]
+    bought_items_truncated: bool
+
+
+class ListedItems(TypedDict):
+    items: list[ListedItem]
+
+
+class RemovedItem(TypedDict):
+    id: str
+    deleted: Literal[True]
 
 
 def listed(c, actor, redirects):
@@ -244,6 +320,23 @@ def _open(c, actor, identity, version):
     return row
 
 
+def as_read(c, actor, versions, before="put them in stock"):
+    """The stored items with these IDs in the order of the list, or one refusal for them all. `versions` has what was read of each."""
+    found = execute(c, """SELECT * FROM shopping_items WHERE household_id=:h AND id IN (SELECT value FROM json_each(:ids))
+        ORDER BY added_at,rowid""", h=actor["household_id"], ids=encode(list(versions))).mappings().all()
+    if len(found) < len(versions):
+        raise HTTPException(404, "Shopping item not found")
+    if old := _versions([row for row in found if row["version"] != versions[row["id"]]]):
+        raise stale_edit("shopping_item_changed", f"Some items changed. Reload the list before you {before}.", items=old)
+    if gone := _versions([row for row in found if row["received_at"] is not None]):
+        raise refuse(409, "already_bought", "Some of these items were already bought. Reload the list.", items=gone)
+    return found
+
+
+def _versions(rows):
+    return [{"id": row["id"], "version": row["version"]} for row in rows]
+
+
 def recipes_of(items):
     """The recipes these items name, whose removal must erase the saved reply."""
     return list(dict.fromkeys(item["recipe"]["id"] for item in items if item["recipe"]))
@@ -341,15 +434,33 @@ def update(engine, actor, identity, payload):
     return _write(engine, actor, identity, payload, "change", change)
 
 
+def _tick(c, actor, row, ticked, operation_id):
+    """Tick or untick one stored item. One that is already so keeps its version and who ticked it."""
+    if ticked != (row["ticked_at"] is not None):
+        execute(c, "UPDATE shopping_items SET ticked_by=:by,ticked_at=:at,version=version+1 WHERE id=:id", id=row["id"],
+                by=actor["id"] if ticked else None, at=datetime.now(timezone.utc).isoformat() if ticked else None)
+        _observe(c, actor, operation_id, "ticked" if ticked else "unticked", row["id"], row)
+
+
 def tick(engine, actor, identity, payload, ticked):
     def change(c, row):
-        if ticked != (row["ticked_at"] is not None):
-            execute(c, "UPDATE shopping_items SET ticked_by=:by,ticked_at=:at,version=version+1 WHERE id=:id", id=identity,
-                    by=actor["id"] if ticked else None, at=datetime.now(timezone.utc).isoformat() if ticked else None)
-            _observe(c, actor, payload.operation_id, "ticked" if ticked else "unticked", identity, row)
+        _tick(c, actor, row, ticked, payload.operation_id)
         return items(c, actor, [identity])[0]
 
     return _write(engine, actor, identity, payload, "tick" if ticked else "untick", change)
+
+
+def tick_all(engine, actor, payload, ticked):
+    """Tick or untick these items together, or refuse and change none. A screen shows several of one food as one line."""
+    def change(c):
+        rows = as_read(c, actor, {item.id: item.version for item in payload.items}, before="change them")
+        for row in rows:
+            _tick(c, actor, row, ticked, payload.operation_id)
+        shown = {item["id"]: item for item in items(c, actor, [row["id"] for row in rows])}
+        return {"items": [shown[row["id"]] for row in rows]}
+
+    return operations.run(engine, actor, payload.operation_id, "shopping.tick_all" if ticked else "shopping.untick_all",
+                          operations.sent(payload), change, about=lambda reply: recipes_of(reply["items"]))
 
 
 def remove(engine, actor, identity, payload):
@@ -410,23 +521,6 @@ def bought_since(c, household, redirects, food, moment, added=None):
 
 
 # Buying items. `shopping_purchases` decides what goes in stock
-
-
-def to_buy(c, actor, versions):
-    """The stored items with these IDs in the order of the list, or one refusal for them all. `versions` has what was read of each."""
-    found = execute(c, """SELECT * FROM shopping_items WHERE household_id=:h AND id IN (SELECT value FROM json_each(:ids))
-        ORDER BY added_at,rowid""", h=actor["household_id"], ids=encode(list(versions))).mappings().all()
-    if len(found) < len(versions):
-        raise HTTPException(404, "Shopping item not found")
-    if old := _versions([row for row in found if row["version"] != versions[row["id"]]]):
-        raise stale_edit("shopping_item_changed", "Some items changed. Reload the list before you put them in stock.", items=old)
-    if gone := _versions([row for row in found if row["received_at"] is not None]):
-        raise refuse(409, "already_bought", "Some of these items were already bought. Reload the list.", items=gone)
-    return found
-
-
-def _versions(rows):
-    return [{"id": row["id"], "version": row["version"]} for row in rows]
 
 
 def buy(c, actor, row, purchase, operation_id, *, at, amount, unit, stock_change_id, choice):
@@ -511,16 +605,16 @@ def parted(c, household, foods):
 
 
 def install(app, authenticate, engine):
-    @app.get("/api/shopping-list")
+    @app.get("/api/shopping-list", responses={200: {"model": ShoppingList}})
     def shopping_list(actor=Depends(authenticate)):
         with read_transaction(engine) as c:
             return read(c, actor)
 
-    @app.post("/api/shopping-list/items", status_code=201)
+    @app.post("/api/shopping-list/items", status_code=201, responses={201: {"model": ListedItems}})
     def add_items(payload: Add, actor=Depends(authenticate)):
         return add_sent(engine, actor, payload)
 
-    @app.patch("/api/shopping-list/items/{item_id}")
+    @app.patch("/api/shopping-list/items/{item_id}", responses={200: {"model": ListedItem}})
     def change_item(item_id: str, payload: Change, actor=Depends(authenticate)):
         return update(engine, actor, item_id, payload)
 
@@ -532,6 +626,14 @@ def install(app, authenticate, engine):
     def untick_item(item_id: str, payload: Versioned, actor=Depends(authenticate)):
         return tick(engine, actor, item_id, payload, False)
 
-    @app.delete("/api/shopping-list/items/{item_id}")
+    @app.post("/api/shopping-list/tick", responses={200: {"model": ListedItems}})
+    def tick_items(payload: Tick, actor=Depends(authenticate)):
+        return tick_all(engine, actor, payload, True)
+
+    @app.post("/api/shopping-list/untick", responses={200: {"model": ListedItems}})
+    def untick_items(payload: Tick, actor=Depends(authenticate)):
+        return tick_all(engine, actor, payload, False)
+
+    @app.delete("/api/shopping-list/items/{item_id}", responses={200: {"model": RemovedItem}})
     def remove_item(item_id: str, payload: Versioned, actor=Depends(authenticate)):
         return remove(engine, actor, item_id, payload)

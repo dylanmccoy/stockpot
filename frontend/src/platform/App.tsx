@@ -17,6 +17,7 @@ import { VisitProvider } from "./pages/visit";
 import { Band } from "./parts/Band";
 import { Problem } from "./parts/Section";
 import { useDeviceTheme } from "./parts/useDeviceTheme";
+import { ShoppingListProvider } from "./shopping/ShoppingList";
 import { SignIn, type SignInInput } from "./SignIn";
 import {
   endSignIn,
@@ -83,9 +84,11 @@ export function App() {
         <SignOutContext.Provider key={visit.number} value={expire}>
           <VisitProvider signOut={signOut}>
             <ModeProvider>
-              <Frame>
-                <Pages />
-              </Frame>
+              <ShoppingListProvider>
+                <Frame>
+                  <Pages />
+                </Frame>
+              </ShoppingListProvider>
             </ModeProvider>
           </VisitProvider>
         </SignOutContext.Provider>

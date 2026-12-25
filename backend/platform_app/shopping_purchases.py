@@ -10,10 +10,10 @@ looks at the merges themselves.
 """
 from datetime import datetime, timezone
 from fractions import Fraction
-from typing import Annotated, Literal, NamedTuple, get_args
+from typing import Annotated, Literal, NamedTuple, TypedDict, get_args
 
 from fastapi import Depends, HTTPException
-from pydantic import Field, StringConstraints, model_validator
+from pydantic import AfterValidator, Field, model_validator
 
 from platform_app import food_redirects, groceries, operations, shopping, stock
 from platform_app.observations import Observation, record
@@ -30,12 +30,7 @@ SINCE: dict[stock.Protection, str] = {
     "reversed": "A change of {} was undone since", "counted": "{} was counted or set by hand since",
     "changed": "{} was added or removed again since", "used": "Less {} is left than was bought"}
 
-Identity = Annotated[str, StringConstraints(min_length=1, max_length=128)]
-
-
-class Bought(shopping.Model):
-    id: Identity
-    version: int = Field(ge=1)
+class Bought(shopping.Which):
     amount: str | None = Field(default=None, max_length=200)
     unit: shopping.Unit | None = None
 
@@ -47,13 +42,7 @@ class Bought(shopping.Model):
 
 
 class Receive(shopping.Operation):
-    items: list[Bought] = Field(min_length=1, max_length=500)
-
-    @model_validator(mode="after")
-    def each_item_once(self):
-        if len({item.id for item in self.items}) < len(self.items):
-            raise ValueError("Send each item once")
-        return self
+    items: Annotated[list[Bought], Field(min_length=1, max_length=500), AfterValidator(shopping.each_item_once)]
 
 
 class Place(NamedTuple):
@@ -85,7 +74,7 @@ def receive(engine, actor, payload):
     """Buy the items and credit each balance once. A retry returns the first reply."""
     def change(c):
         sent = {item.id: item for item in payload.items}
-        rows = shopping.to_buy(c, actor, {item.id: item.version for item in payload.items})
+        rows = shopping.as_read(c, actor, {item.id: item.version for item in payload.items})
         tracking = stock.tracking_preferences(c, actor["household_id"])
         uncounted = {Place(*(row[name] for name in ("food_id", "unit", "state", "basis")))
                      for row in stock.balances(c, actor["household_id"], redirects=tracking.redirects) if row["stale"]}
@@ -218,11 +207,25 @@ def _shown(c, actor, rows):
     return [found[row["id"]] for row in rows]
 
 
+# What the routes reply. These only document, as in measurement_evidence.py.
+class LeftItem(TypedDict):
+    id: str
+    problem: Problem
+    reason: str
+
+
+class PutInStock(TypedDict):
+    received_purchase_id: Annotated[str | None, Field(description="Null when every item stayed on the list.")]
+    bought_items: list[shopping.ListedItem]
+    left_items: list[LeftItem]
+
+
 def install(app, authenticate, engine):
-    @app.post("/api/shopping-list/receive")
+    @app.post("/api/shopping-list/receive", responses={200: {"model": PutInStock}})
     def receive_items(payload: Receive, actor=Depends(authenticate)):
         return receive(engine, actor, payload)
 
-    @app.post("/api/shopping-list/received-purchases/{received_purchase_id}/undo")
+    @app.post("/api/shopping-list/received-purchases/{received_purchase_id}/undo",
+              responses={200: {"model": shopping.ListedItems}})
     def undo_purchase(received_purchase_id: str, payload: shopping.Operation, actor=Depends(authenticate)):
         return undo(engine, actor, received_purchase_id, payload)

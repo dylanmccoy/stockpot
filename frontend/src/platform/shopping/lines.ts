@@ -1,0 +1,382 @@
+import type { Reply } from "../api";
+import { isMeasure, unitFor, unitNamed } from "../recipe/amountWords";
+import {
+  exact,
+  mixed,
+  plus,
+  same,
+  times,
+  written,
+  type Exact,
+} from "../recipe/exact";
+import { plainName } from "../recipes/words";
+import { readable } from "../readableAmount";
+
+/** One row of the server's list. */
+export type Item = Reply<"ListedItem">;
+/** An item as the page shows it, with what still waits for an answer. */
+export type ShownItem = Item & {
+  ticked: boolean;
+  /** The last press on it got no answer yet. */
+  unsaved?: boolean;
+};
+/** What the screen shows as one thing to buy: the items of one food, or one item without a food. */
+export type Line = {
+  /** Of its food, or of its item. */
+  id: string;
+  food: Item["food"];
+  /** The oldest first. */
+  items: ShownItem[];
+};
+export type Aisle = { id: string; name: string; lines: Line[] };
+
+const ONE: Exact = [1n, 1n];
+const isMore = ([over, under]: Exact) => over > under;
+
+// Amounts that add up. The first unit of each family is the largest that a sum is shown in.
+const GRAMS = { kg: "1000", g: "1", mg: "1/1000" };
+const OUNCES = { lb: "45359237/100000", oz: "45359237/1600000" };
+const LITERS = { l: "1000", ml: "1" };
+const FAMILIES: Array<Record<string, string>> = [GRAMS, OUNCES, LITERS];
+const SAME_KIND = [[GRAMS, OUNCES], [LITERS]];
+
+type Part = {
+  value: Exact;
+  unit: string;
+  state: string;
+  basis: string;
+};
+
+const unitOf = (unit: string | null) =>
+  unitNamed(unit ?? "") ?? (unit ?? "unit").trim().toLowerCase();
+const spaced = (...words: Array<string | false>) =>
+  words.filter(Boolean).join(" ");
+const kindOf = (unit: string) =>
+  SAME_KIND.findIndex((families) => families.some((each) => unit in each));
+/** How much of the base unit one of these is. */
+const factor = (unit: string) =>
+  exact(FAMILIES.find((each) => unit in each)![unit]);
+
+/** How much of an item is wanted. What its packages hold comes first, as when it is put in stock. */
+export function wanted(
+  item: Pick<Item, "amount" | "unit" | "package_size" | "packages">,
+): { value: Exact; unit: string } | null {
+  const { amount, package_size: size, packages, unit } = item;
+  if (size && packages)
+    return {
+      value: times(exact(size), exact(String(packages))),
+      unit: unitOf(unit),
+    };
+  return amount ? { value: exact(amount), unit: unitOf(unit) } : null;
+}
+
+/** The parts that cannot be added to each other, in the order of the items. */
+function partsOf(items: Item[]): { parts: Part[]; some: boolean } {
+  const groups: Part[][] = [];
+  let some = false;
+  for (const item of items) {
+    const found = wanted(item);
+    if (!found) {
+      some = true;
+      continue;
+    }
+    const part = { ...found, state: item.state, basis: item.basis };
+    const kind = kindOf(part.unit);
+    const group = groups.find(
+      ([first]) =>
+        first.state === part.state &&
+        first.basis === part.basis &&
+        (first.unit === part.unit ||
+          (kind >= 0 && kindOf(first.unit) === kind)),
+    );
+    if (group) group.push(part);
+    else groups.push([part]);
+  }
+  return { parts: groups.map(together), some };
+}
+
+/** One amount for parts that add up, in the largest of their units, or in metric ones if they mix. */
+function together(parts: Part[]): Part {
+  const [first] = parts;
+  const alike = parts.every(({ unit }) => unit === first.unit);
+  const family = alike
+    ? FAMILIES.find((each) => first.unit in each)
+    : (FAMILIES.find((each) => parts.every(({ unit }) => unit in each)) ??
+      GRAMS);
+  if (!family)
+    return { ...first, value: parts.map(({ value }) => value).reduce(plus) };
+  const base = parts
+    .map(({ value, unit }) => times(value, factor(unit)))
+    .reduce(plus);
+  const into = (unit: string): Part => {
+    const [over, under] = factor(unit);
+    return { ...first, unit, value: times(base, [under, over]) };
+  };
+  const [large, small] = Object.keys(family);
+  // What was said stays, but nobody says 1500 g.
+  if (alike && (family === OUNCES || first.unit !== small))
+    return into(first.unit);
+  const { value } = into(large);
+  return into(
+    family === OUNCES || isMore(value) || same(value, ONE) ? large : small,
+  );
+}
+
+/** “lemons” for “lemon”. A name that is no plain English word may read a little odd, and never wrong. */
+export function plural(name: string): string {
+  const of = name.indexOf(" of ");
+  if (of > 0) return plural(name.slice(0, of)) + name.slice(of);
+  if (!/[a-z]$/i.test(name) || /s$/i.test(name)) return name;
+  if (/(?:ch|sh|x|z)$/i.test(name) || /(?:tomat|potat|mang)o$/i.test(name))
+    return name + "es";
+  if (/[^aeiou]y$/i.test(name)) return name.slice(0, -1) + "ies";
+  if (/(?:lea|loa|hal)f$/i.test(name)) return name.slice(0, -1) + "ves";
+  return name + "s";
+}
+
+const METRIC = new Set(["kg", "g", "mg", "l", "ml"]);
+/** A number as a cook reads it: “1½” cups, and “1.5” lb as a scale shows it. */
+function numberOf(value: Exact, unit: string) {
+  const scale = METRIC.has(unit) || (unit in OUNCES && isMore(value));
+  return scale || value[1] > 16n ? readable(written(value), "g") : mixed(value);
+}
+
+const TWO: Exact = [2n, 1n];
+/** The word for this many of a unit. A word that nobody knows, such as “tub”, gets its plural too. */
+function unitWord(unit: string, value: Exact) {
+  const known = isMeasure(unit) || unitFor(unit, ONE) !== unitFor(unit, TWO);
+  if (known || !isMore(value) || !/^[a-z]{3,}$/.test(unit))
+    return unitFor(unit, value);
+  return plural(unit);
+}
+
+/** “2 cups”, “1.5 kg”, or “2” for what is only counted. */
+export function amountText(value: Exact, unit: string) {
+  const number = numberOf(value, unit);
+  return unit === "unit" ? number : number + " " + unitWord(unit, value);
+}
+
+/** How much an item wants, such as “2 × 500 g” or “3 cups”. Empty when nobody said. */
+export function itemAmount(item: Item) {
+  const { package_size: size, packages, unit } = item;
+  if (size && packages)
+    return `${packages} × ${amountText(exact(size), unitOf(unit))}`;
+  return item.amount ? amountText(exact(item.amount), unitOf(unit)) : "";
+}
+
+const capital = (words: string) =>
+  words.charAt(0).toLocaleUpperCase() + words.slice(1);
+
+/** What an item is about, for the middle of a sentence. */
+export const nameOf = (food: Item["food"], { name }: Pick<Item, "name">) =>
+  food ? plainName(food.name) : name;
+
+/** The same for a whole line, such as “eggs” for one that counts them. */
+export function lineName({ food, items }: Pick<Line, "food" | "items">) {
+  const name = nameOf(food, items[0]);
+  const counted = items.some((item) =>
+    ["unit", "dozen"].includes(wanted(item)?.unit ?? ""),
+  );
+  return food && counted ? plural(name) : name;
+}
+
+/**
+ * What a line asks for, such as “3 lemons” or “500 g dry rice + 200 g cooked”. Without an amount
+ * it is a name, which `headingOf` starts with a capital.
+ */
+export function titleOf(items: Item[]): string {
+  const [first] = items;
+  const { food } = first;
+  if (!food) return [first.name, itemAmount(first)].filter(Boolean).join(", ");
+  const name = plainName(food.name);
+  const packed = items.length === 1 && !!first.packages;
+  const { parts, some } = partsOf(items);
+  if (!parts.length)
+    return spaced(
+      items.every((item) => item.state === first.state) && first.state,
+      name,
+    );
+  const words = parts.map(({ value, unit, state }, i) => {
+    const amount = packed ? itemAmount(first) : amountText(value, unit);
+    if (i) return spaced(amount, state);
+    const counted = unit === "unit" || unit === "dozen";
+    const many = counted && (unit === "dozen" || isMore(value));
+    return spaced(amount, state, many && !packed ? plural(name) : name);
+  });
+  return [...words, some && "some"].filter(Boolean).join(" + ");
+}
+
+/** The title where it stands alone. The words of a thing without a food stay as they were typed. */
+export const headingOf = (items: Item[]) =>
+  items[0].food ? capital(titleOf(items)) : titleOf(items);
+
+/** What of a partly ticked line is not ticked, such as “1 dozen not ticked yet”. */
+export function openText(line: Line): string {
+  const open = line.items.filter((item) => !item.ticked);
+  const { parts, some } = partsOf(open);
+  const words = [
+    ...parts.map(({ value, unit, state }) =>
+      spaced(amountText(value, unit), state),
+    ),
+    some && parts.length > 0 && "some",
+  ].filter(Boolean);
+  return words.length
+    ? words.join(" + ") + " not ticked yet"
+    : "Only a part of it is ticked yet";
+}
+
+const WORD = /\d+(?:[.,/]\d+)?|\p{L}+/gu;
+const SMALL = ["a", "an", "of", "the", "some"];
+const NUMBERS =
+  "zero one two three four five six seven eight nine ten eleven twelve".split(
+    " ",
+  );
+/** The words to compare: numbers in figures, and one and several alike. */
+function wordsIn(text: string) {
+  const plain = text
+    .toLowerCase()
+    .replace(/[½¼¾⅓⅔⅛]/g, (sign) => " " + sign.normalize("NFKD"))
+    .replace(/⁄/g, "/");
+  return (plain.match(WORD) ?? [])
+    .filter((word) => !SMALL.includes(word))
+    .map((word) => {
+      const number = NUMBERS.indexOf(word);
+      if (number > 0) return String(number);
+      const unit = unitNamed(word);
+      return unit ?? (word.length > 2 ? plural(word) : word);
+    });
+}
+/** Whether the title says all that was typed, apart from order and small words. */
+export function saysAll(title: string, typed: string) {
+  const said = new Set(wordsIn(title));
+  return wordsIn(typed).every((word) => said.has(word));
+}
+
+const OFFERED: Partial<Record<Item["added_from"], string>> = {
+  ran_out: "Ran out",
+  buy_soon: "To buy soon",
+  usual: "You usually buy this",
+  buy_too: "To cook more recipes",
+};
+
+/** Why an item is there. `me` is who looks, and empty while nobody knows. */
+export function reasonOf(item: Item, me: string): string {
+  if (item.recipe) {
+    const note = item.uncertain
+      ? item.food
+        ? "check if you have it"
+        : "check how much you need"
+      : item.optional
+        ? item.amount
+          ? "optional"
+          : "optional, or you have only a little"
+        : "";
+    return item.recipe.title + (note && ` (${note})`);
+  }
+  if (item.added_from === "recipe") return "From a recipe that is gone";
+  const offered = OFFERED[item.added_from];
+  if (offered) return offered;
+  const by = "Added by " + (item.added_by === me ? "you" : item.added_by);
+  return !item.food || saysAll(titleOf([item]), item.name)
+    ? by
+    : `“${item.name}” · ${by}`;
+}
+
+/** Each reason of a line once. A recipe that needs it for sure in one place is named without a doubt. */
+export function reasonsOf(items: Item[], me: string): string[] {
+  const reasons = new Map<string, string>();
+  for (const item of items) {
+    const reason = reasonOf(item, me);
+    const about = item.recipe?.id ?? reason;
+    if (!reasons.has(about) || reason === item.recipe?.title)
+      reasons.set(about, reason);
+  }
+  return [...reasons.values()];
+}
+
+/** One line for each food. The server gives the oldest item first. */
+export function linesOf(items: ShownItem[]): Line[] {
+  const lines = new Map<string, Line>();
+  for (const item of items) {
+    const id = item.food?.id ?? item.id;
+    const line = lines.get(id);
+    if (line) line.items.push(item);
+    else lines.set(id, { id, food: item.food, items: [item] });
+  }
+  return [...lines.values()];
+}
+
+export const isTicked = (line: Line) => line.items.every((item) => item.ticked);
+export const isPartly = (line: Line) =>
+  !isTicked(line) && line.items.some((item) => item.ticked);
+
+const ORDER = [
+  ...["produce", "protein", "dairy", "pantry", "baking", "oils"],
+  ...["sauces", "herbs"],
+].map((slug) => "category:" + slug);
+export const OTHER = "other";
+
+/** The lines by kind of food, in the order of the page. */
+export function aislesOf(lines: Line[]): Aisle[] {
+  const aisles = new Map<string, Aisle>();
+  for (const line of lines) {
+    const { id, name } = line.food?.category ?? {
+      id: OTHER,
+      name: "Other things",
+    };
+    const aisle = aisles.get(id);
+    if (aisle) aisle.lines.push(line);
+    else aisles.set(id, { id, name, lines: [line] });
+  }
+  const place = ({ id }: Aisle) => {
+    const at = ORDER.indexOf(id);
+    return at >= 0 ? at : ORDER.length + (id === OTHER ? 1 : 0);
+  };
+  return [...aisles.values()].sort(
+    (a, b) => place(a) - place(b) || a.name.localeCompare(b.name),
+  );
+}
+
+const WANTED = [
+  ...(["amount", "unit", "state", "basis"] as const),
+  ...(["package_size", "packages"] as const),
+];
+/** Whether two states of an item ask to buy the same, so that a tick on one is meant for the other. */
+export const sameToBuy = (a: Item, b: Item) =>
+  a.name === b.name &&
+  a.food?.id === b.food?.id &&
+  WANTED.every((name) => a[name] === b[name]);
+
+/** “1 thing”, “3 things”. */
+export const things = (count: number) =>
+  `${count} thing${count === 1 ? "" : "s"}`;
+/** “a, b and c”. */
+export const listed = (names: string[]) =>
+  names.length < 2
+    ? names.join("")
+    : names.slice(0, -1).join(", ") + " and " + names[names.length - 1];
+
+/** What stock counts it in: grams, milliliters or pieces. Null for a cup, a jar or a word. */
+export function counted(amount: string, unit: string) {
+  const name = unitOf(unit);
+  if (!AMOUNT.test(amount)) return null;
+  if (name === "unit" || name === "dozen")
+    return {
+      value: times(exact(amount), exact(name === "dozen" ? "12" : "1")),
+      unit: "unit",
+    };
+  const kind = kindOf(name);
+  if (kind < 0) return null;
+  return {
+    value: times(exact(amount), factor(name)),
+    unit: kind ? "ml" : "g",
+  };
+}
+/** A number or a fraction, as the server takes it. */
+export const AMOUNT = /^\d+(?:\.\d+)?(?:\/0*[1-9]\d*)?$/;
+
+/** How many packages of `size` hold at least `value`. */
+export function packagesFor(value: Exact, size: Exact) {
+  const [over, under] = [value[0] * size[1], value[1] * size[0]];
+  return Number((over + under - 1n) / under) || 1;
+}

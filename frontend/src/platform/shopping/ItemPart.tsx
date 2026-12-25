@@ -1,0 +1,459 @@
+import { useEffect, useId, useState } from "react";
+import type { Body, Reply } from "../api";
+import { FoodPicker } from "../Catalog";
+import { sameValue } from "../draftMerge";
+import { Button } from "../parts/Button";
+import { Card } from "../parts/Card";
+import { Checkbox } from "../parts/Checkbox";
+import { Close, Dialog } from "../parts/Dialog";
+import { AmountInput, Input } from "../parts/Field";
+import { Radio } from "../parts/Radio";
+import { Problem } from "../parts/Section";
+import { say } from "../parts/Toast";
+import { usePanelRequest, whyRefused } from "../usePanelRequest";
+import {
+  asNew,
+  changesOf,
+  fieldsOf,
+  problemsOf,
+  type Edit,
+  type Fields,
+} from "./edits";
+import {
+  counted,
+  headingOf,
+  reasonOf,
+  sameToBuy,
+  titleOf,
+  type Item,
+  type ShownItem,
+} from "./lines";
+import { useShoppingList } from "./ShoppingList";
+import { offered, sizeFor, useSizes } from "./useSizes";
+
+const isEmpty = (changes: object) => !Object.keys(changes).length;
+
+/**
+ * One item of a line, to change or remove. An edit stays in this tab until it is saved, also
+ * after a reload. `item` is what the list has now, and undefined once it is gone.
+ */
+export function ItemPart({
+  item,
+  edit,
+  me,
+  alone,
+  onEdit,
+  onDone,
+}: {
+  item: ShownItem | undefined;
+  edit: Edit | undefined;
+  me: string;
+  /** The sheet has no other part, so its title names this one. */
+  alone: boolean;
+  onEdit: (edit: Edit | null) => void;
+  /** It was saved or removed. */
+  onDone: () => void;
+}) {
+  const { bought, look, add } = useShoppingList();
+  const { write, run, busy, error, setError } = usePanelRequest();
+  const [picking, setPicking] = useState(false);
+  const [tried, setTried] = useState(false);
+  const heading = useId();
+  const choice = useId();
+  const base = edit?.base ?? item;
+  const fields = edit?.fields ?? (item && fieldsOf(item));
+  const { sizes, look: lookAtSizes } = useSizes(fields?.food?.id);
+
+  // A tick, or someone who changed it to the same, leaves nothing to choose.
+  const moved = !!edit && !!item && item.version !== edit.base.version;
+  const same = moved && sameToBuy(item, edit.base);
+  const done = moved && !same && isEmpty(changesOf(item, edit.fields));
+  useEffect(() => {
+    if (same) onEdit({ ...edit, base: item });
+    else if (done) onEdit(null);
+  }, [same, done, edit, item, onEdit]);
+  if (!base || !fields) return null;
+
+  const change = (next: Partial<Fields>) => {
+    setError("");
+    const now = { ...fields, ...next };
+    onEdit(
+      sameValue(now, fieldsOf(base)) ? null : { ...edit, base, fields: now },
+    );
+  };
+  const problems = tried ? problemsOf(fields) : {};
+  const { food, how } = fields;
+  const kind = { state: base.state, basis: base.basis };
+  const offers =
+    food && food.id === base.food?.id
+      ? offered(sizes, {
+          ...kind,
+          ...(how === "packages"
+            ? { amount: base.amount ?? "", unit: base.unit ?? "" }
+            : { amount: fields.amount.trim(), unit: fields.unit || "unit" }),
+        })
+      : [];
+
+  async function saveSize(saved: Item, now: Fields) {
+    const known = await lookAtSizes();
+    if (!known) return false;
+    const unit = now.unit.trim() || "unit";
+    const stocked = counted(now.size.trim(), unit)?.unit ?? unit;
+    const body: Body<"Default"> = {
+      ...{ food_id: saved.food!.id, unit, size: now.size.trim() },
+      ...{ state: saved.state, basis: saved.basis },
+      version: sizeFor(known, stocked, saved)?.version ?? 0,
+    };
+    return !!(await write("/groceries/purchase-defaults", "POST", body));
+  }
+  const save = () =>
+    run(async () => {
+      setTried(true);
+      if (!isEmpty(problemsOf(fields))) return;
+      const changes = changesOf(base, fields);
+      let saved: Item = base;
+      if (!isEmpty(changes)) {
+        const body = { version: base.version, ...changes };
+        // The same save keeps its key, also after a reload.
+        const key =
+          edit?.sent && sameValue(edit.sent.body, body)
+            ? edit.sent.key
+            : crypto.randomUUID();
+        onEdit({ base, fields, sent: { key, body } });
+        try {
+          const reply = await write<Reply<"ListedItem">>(
+            "/shopping-list/items/" + base.id,
+            "PATCH",
+            { operation_id: key, ...body },
+          );
+          if (!reply) return;
+          saved = reply;
+        } catch (e) {
+          const why = whyRefused(e);
+          // The list says what is there now, and this part then offers what to do.
+          if (
+            why?.stale ||
+            ["already_bought", "not_found"].includes(why?.code ?? "")
+          )
+            return void (await look());
+          throw e;
+        }
+      }
+      if (fields.usual && saved.food && how === "packages") {
+        // Only this is left if it fails.
+        onEdit({ base: saved, fields: { ...fieldsOf(saved), usual: true } });
+        if (!(await saveSize(saved, fields))) return;
+      }
+      onEdit(null);
+      await look();
+      say(`Saved ${titleOf([saved])}`);
+      onDone();
+    });
+
+  if (!item) {
+    const buyer = bought.find(({ id }) => id === base.id)?.received_by;
+    return (
+      <Card
+        tone="notice"
+        role="group"
+        aria-label={"Your change of " + titleOf([base])}
+        className="grid gap-3 p-4"
+      >
+        <p>
+          <strong className="font-bold">
+            “{titleOf([base])}”{" "}
+            {buyer
+              ? `was bought by ${buyer === me ? "you" : buyer}`
+              : "is no longer on the list"}
+            .
+          </strong>{" "}
+          Your change was not saved: {titleOf([asShown(base, fields)])}.
+        </p>
+        <div className="flex flex-wrap gap-2">
+          <Button
+            look="main"
+            onClick={() => {
+              setTried(true);
+              if (!isEmpty(problemsOf(fields))) return;
+              add([asNew(fields)]);
+              onEdit(null);
+              onDone();
+            }}
+          >
+            Add as a new thing
+          </Button>
+          <Button
+            onClick={() => {
+              onEdit(null);
+              onDone();
+            }}
+          >
+            Give up my change
+          </Button>
+        </div>
+      </Card>
+    );
+  }
+  if (moved && !same && !done)
+    return (
+      <Card
+        tone="notice"
+        role="group"
+        aria-label="Someone else changed this"
+        className="grid gap-3 p-4"
+      >
+        <p className="font-bold">Someone else changed this.</p>
+        <p>Theirs: {titleOf([item])}</p>
+        <p>Yours: {titleOf([asShown(item, fields)])}</p>
+        <div className="flex flex-wrap gap-2">
+          <Button look="main" onClick={() => onEdit({ base: item, fields })}>
+            Keep mine
+          </Button>
+          <Button onClick={() => onEdit(null)}>Use theirs</Button>
+        </div>
+      </Card>
+    );
+  const name = headingOf([item]);
+  return (
+    <section
+      aria-labelledby={heading}
+      className="grid gap-4 border-b border-line pb-5 last:border-0"
+    >
+      <div>
+        <h3
+          id={heading}
+          className={alone ? "sr-only" : "text-lg leading-snug font-bold"}
+        >
+          {name}
+        </h3>
+        <p className="text-sm text-quiet">{reasonOf(item, me)}</p>
+      </div>
+      <form
+        noValidate
+        className="grid gap-4"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void save();
+        }}
+      >
+        <Input
+          label="Name"
+          maxLength={300}
+          error={problems.name}
+          value={fields.name}
+          onChange={(e) => change({ name: e.target.value })}
+        />
+        <div className="grid justify-items-start gap-2">
+          <p>
+            <span className="font-semibold">Food: </span>
+            {food ? food.name : "none"}
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              aria-expanded={picking}
+              onClick={() => setPicking((now) => !now)}
+            >
+              {food ? "Another food" : "Choose a food"}
+            </Button>
+            {food && (
+              <Button onClick={() => change({ food: null, usual: false })}>
+                No food
+              </Button>
+            )}
+          </div>
+          {picking && (
+            <FoodPicker
+              initial={food?.name ?? fields.name}
+              onSelect={(picked) => {
+                change({ food: { id: picked.id, name: picked.name } });
+                setPicking(false);
+              }}
+            />
+          )}
+        </div>
+        <fieldset className="grid gap-2">
+          <legend className="float-left mb-1 font-semibold">How much</legend>
+          <div className="flex flex-wrap gap-x-6">
+            {(["amount", "packages"] as const).map((each) => (
+              <Radio
+                key={each}
+                name={choice}
+                checked={how === each}
+                onChange={() =>
+                  change({
+                    how: each,
+                    usual: false,
+                    ...(each === "packages" &&
+                      !fields.packages && { packages: "1" }),
+                  })
+                }
+              >
+                {each === "amount" ? "An amount" : "Packages"}
+              </Radio>
+            ))}
+          </div>
+          <div className="flex flex-wrap items-start gap-3">
+            {how === "packages" ? (
+              <>
+                <Input
+                  label="Packages"
+                  inputMode="numeric"
+                  className="grow basis-24"
+                  error={problems.packages}
+                  value={fields.packages}
+                  onChange={(e) => change({ packages: e.target.value })}
+                />
+                <AmountInput
+                  label="Size of one"
+                  className="grow basis-24"
+                  error={problems.size}
+                  value={fields.size}
+                  unit={fields.unit}
+                  onEdit={(size) => change({ size })}
+                />
+              </>
+            ) : (
+              <AmountInput
+                label="Amount"
+                className="grow basis-24"
+                error={problems.amount}
+                value={fields.amount}
+                unit={fields.unit}
+                onEdit={(amount) => change({ amount })}
+              />
+            )}
+            <Input
+              label="Unit"
+              className="grow basis-24"
+              maxLength={80}
+              autoCapitalize="none"
+              placeholder="pieces"
+              value={fields.unit}
+              onChange={(e) => change({ unit: e.target.value })}
+            />
+          </div>
+        </fieldset>
+        {offers.length > 0 && (
+          <div className="grid justify-items-start gap-2">
+            <p className="text-sm text-quiet">You usually buy this size</p>
+            <div className="flex flex-wrap gap-2">
+              {offers.map(({ words, packages, size, unit }) => (
+                <Button
+                  key={words}
+                  onClick={() =>
+                    change({
+                      ...{ how: "packages", packages: String(packages) },
+                      ...{ size, unit: unit === "unit" ? "" : unit },
+                    })
+                  }
+                >
+                  {words}
+                </Button>
+              ))}
+            </div>
+          </div>
+        )}
+        {how === "packages" && food && (
+          <Checkbox
+            checked={fields.usual}
+            onChange={(e) => change({ usual: e.target.checked })}
+          >
+            I usually buy this size
+          </Checkbox>
+        )}
+        {error && <Problem>{error}</Problem>}
+        <div className="flex flex-wrap justify-between gap-2">
+          <RemoveItem item={item} me={me} onDone={onDone} />
+          <Button
+            look="main"
+            type="submit"
+            busy={busy && "Saving…"}
+            aria-label={alone ? undefined : "Save " + titleOf([item])}
+          >
+            Save
+          </Button>
+        </div>
+      </form>
+    </section>
+  );
+}
+
+/** The item as it would be with these boxes, for its title. */
+function asShown(item: Item, fields: Fields): Item {
+  const { how, food } = fields;
+  if (!isEmpty(problemsOf(fields))) return { ...item, name: fields.name };
+  const packed = how === "packages";
+  return {
+    ...item,
+    name: fields.name,
+    food: food && { ...food, category: null },
+    unit: fields.unit.trim() || "unit",
+    amount: packed ? null : fields.amount.trim() || null,
+    package_size: packed ? fields.size.trim() : null,
+    packages: packed ? Number(fields.packages) : null,
+  };
+}
+
+function RemoveItem({
+  item,
+  me,
+  onDone,
+}: {
+  item: ShownItem;
+  me: string;
+  onDone: () => void;
+}) {
+  const { look } = useShoppingList();
+  const { write, run, busy, error, setError } = usePanelRequest();
+  const [open, setOpen] = useState(false);
+  const title = titleOf([item]);
+  const remove = () =>
+    run(async () => {
+      try {
+        const gone = await write("/shopping-list/items/" + item.id, "DELETE", {
+          version: item.version,
+        });
+        if (!gone) return;
+      } catch (e) {
+        const code = whyRefused(e)?.code;
+        await look();
+        if (code !== "not_found") throw e;
+      }
+      await look();
+      setOpen(false);
+      say(`Removed ${title}`);
+      onDone();
+    });
+  return (
+    <Dialog
+      title={`Remove ${title}?`}
+      description={`${reasonOf(item, me)}. This cannot be undone.`}
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next);
+        setError("");
+      }}
+      trigger={
+        <Button look="danger" aria-label={"Remove " + title}>
+          Remove
+        </Button>
+      }
+      actions={
+        <>
+          <Close>
+            <Button>Keep it</Button>
+          </Close>
+          <Button
+            look="danger"
+            busy={busy && "Removing…"}
+            onClick={() => void remove()}
+          >
+            Remove
+          </Button>
+        </>
+      }
+    >
+      {error && <Problem>{error}</Problem>}
+    </Dialog>
+  );
+}
