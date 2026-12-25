@@ -18,7 +18,7 @@ import {
 } from "./fixtures";
 import { correctLine, openTools, saveImport } from "./imports";
 import { expectFocusShown } from "./keyboard";
-import { recipeLoaded } from "./loaded";
+import { fromMenu, recipeLoaded } from "./loaded";
 import { expectNoSideways, expectReadable, expectTouchable } from "./looks";
 import {
   CURRY,
@@ -160,7 +160,9 @@ test("typed and saved without a model", async ({ page }) => {
 test("one main button and no checkbox", async ({ page }) => {
   await register(page, { chef: true });
   const only = async (name: string) => {
-    await expect(page.locator("main .bg-accent")).toHaveText([name]);
+    await expect(page.locator("main :is(button, a).bg-accent")).toHaveText([
+      name,
+    ]);
     await expect(page.getByRole("checkbox")).toHaveCount(0);
     await expect(page.locator("summary", { hasText: "Tools" })).toHaveCount(0);
   };
@@ -383,6 +385,7 @@ test("the original stays after corrections", async ({ page }) => {
   await page.reload();
   await expect(title(page, "Our curry")).toBeVisible();
   await recipeLoaded(page);
+  await fromMenu(page, "Where it came from");
   await button(page, "View source image").click();
   await expect(picture(page)).toBeVisible();
   expect(at(page)).toBe("/images/" + id);
@@ -418,7 +421,7 @@ for (const [name, viewport, size] of [
     await expect(button(page, "Upload image")).toBeVisible();
     await looks();
     await page.goto("/images/" + id);
-    await expect(count(page, "4 things")).toBeVisible();
+    await expect(count(page, "3 things")).toBeVisible();
     await button(page, "Type the text instead").click();
     await expect(box(page)).toBeVisible();
     await looks();
@@ -846,7 +849,9 @@ test("by keyboard", async ({ page }) => {
   await enter(button(page, "Close the original"));
   await expect(button(page, "Show original").last()).toBeFocused();
   await enter(button(page, "Reject"));
-  await expect(page.getByRole("dialog")).toBeVisible();
+  await expect(
+    page.getByRole("dialog", { name: "Reject this image?" }),
+  ).toBeVisible();
   await enter(button(page, "Keep it"));
   await expect(button(page, "Reject")).toBeFocused();
   await enter(button(page, "Save recipe"));

@@ -63,10 +63,11 @@ const UnusedText = ({ text, onAway }: { text: string; onAway: () => void }) => (
   </section>
 );
 
-/** Whether this tab holds decisions about a reading that were not sent yet. */
-const decidedBefore = (source: ImageSource) => {
+/** Whether this tab holds decisions about a reading, and no edits of the recipe that is there now. */
+const wasDeciding = (source: ImageSource) => {
   const job = unusedReading(source)?.job_id;
-  return !!job && !!readPrivateDraft("reading:" + job, "", tabToken());
+  const kept = (scope: string) => !!readPrivateDraft(scope, "", tabToken());
+  return !!job && kept("reading:" + job) && !kept("image-review:" + source.id);
 };
 
 /**
@@ -98,7 +99,7 @@ export function OneImage({ first, image }: { first: Saved; image: Blob }) {
     setAsked(
       typing
         ? "text"
-        : reading && (!hasText(saved) || decidedBefore(source))
+        : reading && (!hasText(saved) || wasDeciding(source))
           ? "reading"
           : null,
     );
