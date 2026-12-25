@@ -119,6 +119,50 @@ async function throughHistory(
   expect(await versions(page, made)).toHaveLength(3);
 }
 
+/** Removes the old list and then the recipe, in one way of pressing. */
+async function removed(
+  page: Page,
+  activate: (control: Locator) => Promise<void>,
+) {
+  await activate(page.getByRole("button", { name: /^Remove the old list/ }));
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toContainText("Shopping stays as it is");
+  await activate(dialog.getByRole("button", { name: "Remove the old list" }));
+  await expect(removal(page).getByText("In the way")).toHaveCount(0);
+  await expect(
+    page.getByRole("heading", { name: "Remove for good" }),
+  ).toBeFocused();
+  await page.getByLabel("I know that this cannot be undone").check();
+  await activate(button(page, "Remove for good"));
+  await expect(page.getByText("“Lemon cake” was removed")).toBeVisible();
+}
+
+/** A recipe from a web page that changed since. The household changed its salt as well. */
+async function salty(page: Page) {
+  const draft = await call<{ id: string; draft_id: string }>(
+    page,
+    "POST",
+    "/imports/url",
+    { url: "https://recipes.example/conflict?version=1" },
+  );
+  const { recipe_id } = await call<{ recipe_id: string }>(
+    page,
+    "POST",
+    `/imports/${draft.id}/approve`,
+    { draft_id: draft.draft_id },
+  );
+  const made = await call(page, "GET", "/recipes/" + recipe_id);
+  const [salt] = made.document.ingredients as object[];
+  await call(page, "PUT", "/recipes/" + recipe_id, {
+    ...{ base_revision: made.revision_id, reason: "Household salt" },
+    document: {
+      ...made.document,
+      ingredients: [{ ...salt, text: "Sea salt", interpretation: null }],
+    },
+  });
+  return recipe_id;
+}
+
 test("history", async ({ page }) => {
   await register(page, { chef: true });
   await throughHistory(page, (control) => control.click());
@@ -134,6 +178,36 @@ test.describe("by touch at 390 px", () => {
   test("by touch at 390 px", async ({ page }) => {
     await register(page, { chef: true });
     await throughHistory(page, tap);
+  });
+  test("removing by touch at 390 px", async ({ page }) => {
+    await register(page, { chef: true });
+    await openHistory(page, await shelved(page));
+    await removed(page, tap);
+  });
+  test("the web page by touch at 390 px", async ({ page }) => {
+    await register(page, { chef: true });
+    const id = await salty(page);
+    await page.goto("/recipes/" + id);
+    await recipeLoaded(page);
+    await fromMenu(page, "Check the web page again");
+    await tap(button(page, "Check the web page"));
+    const form = page.getByRole("form", { name: "Changes from the web page" });
+    await expect(form).toContainText("Kosher salt");
+    for (const word of [id, "{", "ingredient_", "incoming"])
+      await expect(page.locator("main")).not.toContainText(word);
+    await expectReadable(page);
+    for (const width of [1280, 768, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      await expectTouchable(page);
+      await expectNoSideways(page);
+    }
+    await tap(form.getByText("Keep yours").first());
+    await tap(button(page, "Apply the changes"));
+    await expect(
+      page.getByText("The changes are in your recipe, as a new version."),
+    ).toBeVisible();
+    await expect(page.getByRole("button", { name: "Sea salt" })).toBeVisible();
+    await expect(page.getByText("Simmer gently")).toBeVisible();
   });
 });
 
@@ -152,18 +226,7 @@ test("an old list is in the way", async ({ page, browser }) => {
   await bob.context().close();
 
   await openHistory(page, made);
-  await press(page, page.getByRole("button", { name: /^Remove the old list/ }));
-  const dialog = page.getByRole("dialog");
-  await expect(dialog).toContainText("Shopping stays as it is");
-  await press(
-    page,
-    dialog.getByRole("button", { name: "Remove the old list" }),
-  );
-  await expect(removal(page).getByText("In the way")).toHaveCount(0);
-  await expect(
-    page.getByRole("heading", { name: "Remove for good" }),
-  ).toBeFocused();
-  await expect(page.getByRole("checkbox")).toBeEnabled();
+  await removed(page, (control) => press(page, control));
 });
 
 test("removing a recipe for good", async ({ page }) => {
@@ -231,9 +294,14 @@ const BODY = {
   Dark: "rgb(27, 18, 12)",
   Light: "rgb(255, 255, 255)",
 };
-async function inKitchen(page: Page, made: Seeded) {
+async function inKitchen(page: Page, made: Seeded, { cooking = false } = {}) {
   await page.goto("/recipes/" + made.id);
   await recipeLoaded(page);
+  const now = page.getByRole("region", { name: "Now cooking" });
+  if (cooking) {
+    await button(page, "Cook").click();
+    await expect(now).toContainText("Beat the butter");
+  }
   await fromMenu(page, "Kitchen view");
   await page.getByText("Kitchen settings").click();
 }
@@ -243,8 +311,8 @@ for (const [choice, device] of [
 ] as const)
   test(`the other theme than the device: ${choice}`, async ({ page }) => {
     await register(page, { chef: true });
-    await inKitchen(page, await seed(page, cake));
-    /** The recipe, its diagram and the sheet of an ingredient. */
+    await inKitchen(page, await seed(page, cake), { cooking: true });
+    /** The recipe that is cooked now, its diagram and the sheet of an ingredient. */
     const everything = async () => {
       const found = [await colours(page)];
       await page.getByRole("tab", { name: "Diagram" }).click();
