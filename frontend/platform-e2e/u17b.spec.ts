@@ -730,6 +730,18 @@ test("every warning is on its page · challenges", async ({ page }) => {
     "Nothing matched the removal patterns.",
     "The file is saved to this device. Stockpot sends it nowhere.",
   ]);
+  const nothing: Reply<"ChallengePreview"> = {
+    bundle: null,
+    byte_size: 0,
+    preview_digest: null,
+    removals: [],
+    exclusions: [],
+  };
+  await page.route("**/api/challenges/export/preview", (route) =>
+    route.fulfill({ json: nothing }),
+  );
+  await button(page, "Preview challenge file").click();
+  await says(page, ["No case is left, so there is nothing to download."]);
 });
 
 test("every warning is on its page · review", async ({ page }) => {
