@@ -610,7 +610,6 @@ test.describe("on a phone", () => {
     await expect(() => above(button(page, "Undo"))).toPass();
     // Each control that gets the focus comes into view above it.
     const main = page.getByRole("main");
-    const controls = main.locator("button:enabled, input, select, summary");
     const seen = new Set<string>();
     await search(page).focus();
     for (let i = 0; i < 80; i++) {
@@ -623,7 +622,8 @@ test.describe("on a phone", () => {
     expect(seen.size).toBeGreaterThan(15);
     // And so does the end of the page.
     await page.evaluate(() => scrollTo(0, document.body.scrollHeight));
-    await expect(() => above(controls.last())).toPass();
+    const last = page.getByRole("link", { name: "All foods the app knows" });
+    await expect(() => above(last)).toPass();
   });
 
   test("by touch at 390 px", async ({ page }) => {
