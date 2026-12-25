@@ -1,0 +1,194 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { Document, Recipe } from "../api";
+import { partsOf, type Part, type StoredCookSession } from "../cookSessionApi";
+import type { CookPlanView } from "../recipe/planView";
+import { usePastLimit } from "../steadyPage";
+import { usePanelRequest } from "../usePanelRequest";
+import { cookOf, partOf, type Cook, type ReadCook } from "./cooks";
+import { urlOf } from "./presses";
+import { HAS_ENDED, useCooking } from "./useCooking";
+
+type Snapshot = ReadCook["snapshot"];
+/** What was pinned of one part, with the uses it is made of. */
+export type Pinned = Part;
+
+const NOTHING: Pinned[] = [];
+
+/**
+ * The recipes of a cook as they were when it started. It reads the cook again on each change, so that
+ * the next move names the newest progress. What was pinned never changes, so it stays one object.
+ */
+function usePinned(cook: Cook | null) {
+  const { read } = usePanelRequest();
+  const { learn } = useCooking();
+  const [found, setFound] = useState<{
+    id: string;
+    snapshot: Snapshot | null;
+  } | null>(null);
+  const { id, version } = cook ?? {};
+  useEffect(() => {
+    if (!id) return;
+    let current = true;
+    read<ReadCook>(urlOf(id)).then(
+      (reply) => {
+        if (!reply || !current) return;
+        learn(id, reply);
+        setFound((now) =>
+          now?.id === id && now.snapshot
+            ? now
+            : { id, snapshot: reply.snapshot },
+        );
+      },
+      // The list already says where the cook is. The next change asks again.
+      () =>
+        current &&
+        setFound((now) => (now?.id === id ? now : { id, snapshot: null })),
+    );
+    return () => {
+      current = false;
+    };
+  }, [read, learn, id, version]);
+  const known = found && found.id === id ? found : null;
+  const snapshot = known?.snapshot ?? null;
+  const parts = useMemo(
+    () =>
+      snapshot
+        ? partsOf({ snapshot } as unknown as StoredCookSession)
+        : NOTHING,
+    [snapshot],
+  );
+  return { parts, waiting: !!cook && !known };
+}
+
+/** Says once that the cook of this page has ended, when nobody ended it on this device. */
+function useEndedElsewhere(recipeId: string, cook: Cook | null) {
+  const { read } = usePanelRequest();
+  const { cooks, dropped, said, say } = useCooking();
+  const latest = useRef(said);
+  latest.current = said;
+  const last = useRef<Cook | null>(null);
+  const told = useRef(false);
+  const tell = useCallback(
+    (words: string) => {
+      // A press has found that out itself, and says what became of it.
+      if (latest.current[recipeId]?.startsWith(HAS_ENDED)) return;
+      told.current = true;
+      say(recipeId, words);
+    },
+    [say, recipeId],
+  );
+  useEffect(() => {
+    const before = last.current;
+    last.current = cook;
+    const past = latest.current[recipeId]?.startsWith(HAS_ENDED);
+    if (cook && (told.current || (!before && past))) {
+      // An Undo has brought it back, or there is a new one.
+      told.current = false;
+      say(recipeId, "");
+    }
+    if (!before || before.id === cook?.id || dropped.has(before.id)) return;
+    const still = cooks?.find(({ id }) => id === before.id);
+    // Someone started a newer one, or nobody touched it for long and the bar asks.
+    if (still && (still.forgotten || partOf(still, recipeId))) return;
+    if (still) return tell("This cook was finished elsewhere");
+    void read<ReadCook>(urlOf(before.id)).then(
+      (reply) =>
+        reply &&
+        last.current?.id !== before.id &&
+        tell(
+          reply.state === "abandoned"
+            ? "This cook was dropped elsewhere"
+            : "This cook was finished elsewhere",
+        ),
+      () => tell(HAS_ENDED + "."),
+    );
+  }, [cook, cooks, dropped, read, recipeId, say, tell]);
+}
+
+const RETRY_MS = 5000;
+/**
+ * Whether the recipe on the page is the newest one, for a cook of another revision. A page that was
+ * left open can be the old one itself, and then it is read again. Null until that is known.
+ */
+function useNewest(
+  recipe: Recipe,
+  cooked: string | undefined,
+  reload: () => void,
+) {
+  const { read } = usePanelRequest();
+  const { id, revision_id } = recipe;
+  const about =
+    cooked && cooked !== revision_id ? `${cooked} ${revision_id}` : null;
+  const [answer, setAnswer] = useState<string | null>(null);
+  const [tries, setTries] = useState(0);
+  const latest = useRef(reload);
+  latest.current = reload;
+  useEffect(() => {
+    if (!about) return;
+    let current = true;
+    let again: ReturnType<typeof setTimeout>;
+    read<Recipe>("/recipes/" + encodeURIComponent(id)).then(
+      (now) => {
+        if (!now || !current) return;
+        if (now.revision_id !== revision_id) latest.current();
+        else setAnswer(about);
+      },
+      () => {
+        if (current) again = setTimeout(() => setTries((n) => n + 1), RETRY_MS);
+      },
+    );
+    return () => {
+      current = false;
+      clearTimeout(again);
+    };
+  }, [read, id, revision_id, about, tries]);
+  return !about || answer === about || null;
+}
+
+/** The cook that the page of a recipe follows, and what was pinned for it. */
+export function useCookHere(recipe: Recipe, onReload: () => void) {
+  const { cooks, say } = useCooking();
+  const { id } = recipe;
+  const cook = useMemo(() => cookOf(cooks ?? [], id), [cooks, id]);
+  const part = cook && partOf(cook, id);
+  const pinned = usePinned(cook);
+  useEndedElsewhere(id, cook);
+  const newest = useNewest(recipe, part?.revision_id, onReload);
+  useEffect(() => () => say(id, ""), [say, id]);
+
+  // The page opens with the servings of its cook, so it waits for both answers, but not for long.
+  const waits = cooks === null || pinned.waiting || newest === null;
+  const late = usePastLimit(waits);
+  const [opened, setOpened] = useState(false);
+  if (!opened && (!waits || late)) setOpened(true);
+
+  const scope = part?.scope_id;
+  const own = pinned.parts.find((each) => each.scope.scope_id === scope);
+  const revision = part?.revision_id;
+  const same = !part || revision === recipe.revision_id;
+  /** The dish as the page reads a plan. Null when it is of another revision. */
+  const view = useMemo(
+    () =>
+      own && same && revision
+        ? ({ ...own.plan, revision_id: revision } as unknown as CookPlanView)
+        : null,
+    [own, same, revision],
+  );
+  const document: Document | null =
+    own?.plan.document ?? (same ? recipe.document : null);
+  return {
+    cook,
+    part,
+    /** What was pinned of every part. Empty until it is known. */
+    pinned: pinned.parts,
+    view,
+    /** Whether the cook follows the recipe on the page and not an earlier one. */
+    same,
+    /** The recipe was changed after this cook started. */
+    earlier: !!cook && !same && newest === true,
+    /** The recipe that is cooked. Null until an earlier one is known. */
+    document,
+    waiting: !opened,
+  };
+}
+export type CookHere = ReturnType<typeof useCookHere>;

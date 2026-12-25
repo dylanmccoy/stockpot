@@ -8,33 +8,13 @@ import {
 import type { Part, ScopedAction, Timer } from "./cookSessionApi";
 import { sameValue } from "./draftMerge";
 import { NoAnswer, type NewTimer, type TimerAction } from "./useCookSession";
+import { clockTime, inWords } from "./cooking/time";
 import { useFocusLost } from "./useFocusLost";
 import { usePanelRequest } from "./usePanelRequest";
 import { useTurned } from "./useTurned";
 import "./CookTimers.css";
 
 const WEEK = 7 * 24 * 60 * 60;
-
-/** 7:00, or 1:07:00 from an hour on. */
-export function clockTime(seconds: number) {
-  const two = (value: number) => String(value).padStart(2, "0");
-  const hours = Math.floor(seconds / 3600);
-  const minutes = Math.floor((seconds % 3600) / 60);
-  return hours
-    ? `${hours}:${two(minutes)}:${two(seconds % 60)}`
-    : `${minutes}:${two(seconds % 60)}`;
-}
-/** 1 hour 2 minutes, leaving out what is zero. */
-export function inWords(seconds: number) {
-  const count = (value: number, unit: string) =>
-    value ? [`${value} ${unit}${value === 1 ? "" : "s"}`] : [];
-  const found = [
-    ...count(Math.floor(seconds / 3600), "hour"),
-    ...count(Math.floor((seconds % 3600) / 60), "minute"),
-    ...count(seconds % 60, "second"),
-  ];
-  return found.join(" ") || "0 seconds";
-}
 
 /**
  * Every action a timer can be linked to, with the dish or batch it is in. Actions of one
@@ -74,7 +54,7 @@ function TimerRow({
 }) {
   const { run, busy, error, setError } = usePanelRequest();
   const row = useFocusLost<HTMLLIElement>(onGone);
-  // Cancel goes when the timer finishes. Acknowledge must not take a press meant for it.
+  // Cancel goes when the timer finishes. Stop must not take a press meant for it.
   const cancel = useRef<HTMLButtonElement | null>(null);
   const cancelRef = useCallback(
     (node: HTMLButtonElement | null) => {
@@ -137,7 +117,7 @@ function TimerRow({
       </p>
       {/* One button that changes, so it keeps the focus. */}
       {overdue
-        ? button("acknowledge", "Acknowledge")
+        ? button("acknowledge", "Stop")
         : timer.state === "paused"
           ? button("resume", "Resume")
           : button("pause", "Pause")}
@@ -152,14 +132,14 @@ function StartTimer({
   parts,
   timers,
   start,
-  confirm,
+  forget,
 }: {
   parts: Part[];
   timers: Timer[];
   start: (timer: NewTimer) => Promise<boolean>;
-  confirm: (timer: NewTimer) => Promise<boolean>;
+  forget: (timer: NewTimer) => void;
 }) {
-  const { run, busy, error } = usePanelRequest();
+  const { run, busy, error, setError } = usePanelRequest();
   const [label, setLabel] = useState("");
   const [minutes, setMinutes] = useState("");
   const [seconds, setSeconds] = useState("");
@@ -178,14 +158,19 @@ function StartTimer({
   const latest = useRef(typed);
   latest.current = typed;
   /** Empties the form once its timer did start, unless it holds another one by now. */
-  const settle = (timer: NewTimer, request: typeof start) =>
+  const empty = (timer: NewTimer) => {
+    if (!sameValue(latest.current, timer)) return;
+    setLabel("");
+    setMinutes("");
+    setSeconds("");
+    setLinked("");
+  };
+  const settle = (timer: NewTimer) =>
     run(async () => {
       try {
-        if ((await request(timer)) && sameValue(latest.current, timer)) {
-          setLabel("");
-          setMinutes("");
-          setSeconds("");
-          setLinked("");
+        if (await start(timer)) {
+          empty(timer);
+          labelInput.current?.focus();
         }
         sent.current = null;
       } catch (e) {
@@ -193,7 +178,7 @@ function StartTimer({
         throw e;
       }
     });
-  // Its reply was lost, but there is now a timer like it. Another device may have started that.
+  // Its reply was lost, but there is now a timer like it, from here or from another device.
   useEffect(() => {
     if (busy || !sent.current) return;
     const { timer, before } = sent.current;
@@ -206,8 +191,10 @@ function StartTimer({
         ),
     );
     if (!found) return;
-    sent.current.before = timers.map((t) => t.id);
-    void settle(timer, confirm);
+    sent.current = null;
+    forget(timer);
+    empty(timer);
+    setError("");
   }); // Reads only what changed since the start, and does nothing without one.
 
   function submit(event: FormEvent) {
@@ -221,11 +208,7 @@ function StartTimer({
     // The first one of an unanswered start stays, so a timer it made still counts as new.
     if (!sameValue(sent.current?.timer, typed))
       sent.current = { timer: typed, before: timers.map((t) => t.id) };
-    void settle(typed, async (timer) => {
-      const started = await start(timer);
-      if (started) labelInput.current?.focus();
-      return started;
-    });
+    void settle(typed);
   }
   return (
     <form onSubmit={submit} noValidate>
@@ -288,7 +271,7 @@ function StartTimer({
 
 /**
  * Every timer that has not ended, counted down on this device from the server's clock.
- * It sends nothing by itself, and a finished timer stays until someone acknowledges it.
+ * It sends nothing by itself, and a finished timer stays until someone stops it.
  */
 export function CookTimers({
   timers,
@@ -296,7 +279,7 @@ export function CookTimers({
   parts,
   change,
   start,
-  confirm,
+  forget,
 }: {
   timers: Timer[];
   /** What to add to this device's clock to get the server's, in milliseconds. */
@@ -304,7 +287,7 @@ export function CookTimers({
   parts: Part[];
   change: Change;
   start: (timer: NewTimer) => Promise<boolean>;
-  confirm: (timer: NewTimer) => Promise<boolean>;
+  forget: (timer: NewTimer) => void;
 }) {
   const heading = useRef<HTMLHeadingElement>(null);
   const [, tick] = useState(0);
@@ -350,7 +333,7 @@ export function CookTimers({
           parts={parts}
           timers={timers}
           start={start}
-          confirm={confirm}
+          forget={forget}
         />
       </details>
     </section>

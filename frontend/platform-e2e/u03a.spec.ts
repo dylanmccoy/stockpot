@@ -28,12 +28,12 @@ const PLACES = ["Recipes", "Meals", "Shopping", "Stock"] as const;
 const menu = (page: Page) => page.getByRole("navigation", { name: "Pages" });
 const heading = (page: Page, name: string | RegExp) =>
   page.getByRole("heading", { name, exact: true });
+const cooking = (page: Page) =>
+  page.getByRole("region", { name: "Cooking now" });
 /** The one line of the shopping list, and what its button opens. */
 const BOUGHT = "90 g butter";
 const line = (page: Page) => tick(page, BOUGHT);
 const list = (page: Page) => page.getByRole("dialog", { name: BOUGHT });
-const resume = (page: Page) =>
-  page.getByRole("link", { name: "Resume cooking" });
 const missing = (page: Page) => heading(page, "Page not found");
 const at = (page: Page) => page.url().replace(new URL(page.url()).origin, "");
 
@@ -354,46 +354,42 @@ test("no menu while signed out or in Kitchen view", async ({
   await cook();
   await page.goto("/recipes/" + soup.id);
   await recipeLoaded(page);
-  await expect(resume(page)).toBeVisible();
-  await button(page, "Kitchen view").click();
+  await expect(cooking(page)).toBeVisible();
+  await button(page, "Kitchen view").first().click();
   await expect(button(page, "Exit kitchen view")).toBeVisible();
   await expect(menu(page)).toHaveCount(0);
-  await expect(resume(page)).toHaveCount(0);
+  await expect(cooking(page)).toBeVisible();
   await button(page, "Exit kitchen view").click();
   await expect(menu(page)).toBeVisible();
   await signOut(page);
   await expect(page.getByLabel("Username")).toBeVisible();
   await expect(menu(page)).toHaveCount(0);
-  await expect(resume(page)).toHaveCount(0);
+  await expect(cooking(page)).toHaveCount(0);
 });
 
-test("Resume cooking comes and goes with a cook", async ({
-  signedInPage: page,
-}) => {
+test("the bar comes and goes with a cook", async ({ signedInPage: page }) => {
   const { cook } = await household(page);
   await openLibrary(page);
-  await expect(resume(page)).toHaveCount(0);
+  await expect(cooking(page)).toHaveCount(0);
   const { id, version } = await cook();
   for (const name of PLACES) {
     await place(page, name).click();
-    await expect(resume(page)).toBeVisible();
-    await expect(page.getByText("Cooking Soup")).toBeVisible();
+    await expect(cooking(page)).toContainText("Cooking Soup");
   }
-  await resume(page).click();
+  await openCooks(page);
   await button(page, /^Resume Soup/).click();
   await expect(heading(page, "Cooking Soup")).toBeVisible();
   await call(page, "POST", `/cook-sessions/${id}/abandon`, { version });
-  await place(page, "Stock").click();
-  await expect(resume(page)).toHaveCount(0);
+  await expect(cooking(page)).toHaveCount(0);
   // The page on which a cook ends says so at once.
   await cook();
   await openCooks(page);
   await button(page, /^Resume Soup/).click();
-  await expect(resume(page)).toBeVisible();
-  await button(page, "Abandon cook session").click();
-  await button(page, "Confirm abandon").click();
-  await expect(page.getByText("Abandoned.", { exact: true })).toBeVisible();
-  await expect(resume(page)).toHaveCount(0);
+  await expect(cooking(page)).toBeVisible();
+  await button(page, "Drop this cook").click();
+  await button(page, "Yes, drop it").click();
+  await expect(page.getByText("Dropped.", { exact: true })).toBeVisible();
+  await expect(cooking(page)).toHaveCount(0);
 });
 
 test("recipes load by themselves", async ({ signedInPage: page }) => {
@@ -627,7 +623,7 @@ test("does not scroll sideways", async ({ signedInPage: page }) => {
   for (const [address, shown] of await newPages(page)) {
     await page.goto(address);
     await expect(shown).toBeVisible();
-    await expect(resume(page)).toBeVisible();
+    await expect(cooking(page)).toBeVisible();
     for (const width of [390, 768, 1280]) {
       await page.setViewportSize({ width, height: 844 });
       await expectNoSideways(page);
@@ -645,7 +641,7 @@ test("the menu covers no control", async ({ signedInPage: page }) => {
   await page.setViewportSize(SCREENS.phone);
   for (const address of ["/recipes", "/recipes/" + soup.id, "/stock"]) {
     await page.goto(address);
-    await expect(resume(page)).toBeVisible();
+    await expect(cooking(page)).toBeVisible();
     if (address.includes(soup.id)) await recipeLoaded(page);
     const last = page
       .getByRole("main")
@@ -712,7 +708,7 @@ for (const [device, viewport] of Object.entries(SCREENS)) {
       const [address, shown] = (await newPages(page))[index];
       await page.goto(address);
       await expect(shown).toBeVisible();
-      await expect(resume(page)).toBeVisible();
+      await expect(cooking(page)).toBeVisible();
       await expectReadable(page);
       await expectTouchable(page);
       for (const control of await page
@@ -728,12 +724,12 @@ for (const [device, viewport] of Object.entries(SCREENS)) {
     const { cook } = await household(page);
     await cook();
     await page.goto("/stock");
-    await expect(resume(page)).toBeVisible();
+    await expect(cooking(page)).toBeVisible();
     for (const control of [
       ...PLACES.map((name) => place(page, name)),
       page.getByRole("link", { name: "Stockpot" }),
       settings(page),
-      resume(page),
+      cooking(page),
     ]) {
       const { width, height } = (await control.boundingBox())!;
       expect(height).toBeGreaterThanOrEqual(44);
@@ -770,8 +766,8 @@ test.describe("on a phone", () => {
     await details(page, BOUGHT).tap();
     await expect(list(page)).toBeVisible();
     await button(page, "Close").tap();
-    await resume(page).tap();
-    await button(page, /^Resume Soup/).tap();
+    await cooking(page).getByRole("link", { name: /Soup/ }).tap();
+    await page.getByRole("link", { name: "Checks and schedule" }).tap();
     await expect(heading(page, "Cooking Soup")).toBeVisible();
     for (const name of PLACES) {
       await place(page, name).tap();

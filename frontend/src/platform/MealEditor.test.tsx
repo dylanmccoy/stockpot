@@ -2467,7 +2467,7 @@ test.each(["the plan", "its stock"])(
       screen.getByRole("button", { name: /^(Show|Update) totals$/ }),
     );
     expect(await screen.findByText(/can start another/)).toHaveTextContent(
-      "Look under Resume cooking first.",
+      "Look first at what is cooking, at the bottom of the page.",
     );
     expect(screen.queryByText(/It will not start twice/)).toBeNull();
     await waitFor(() => expect(startButton()).toBeEnabled());

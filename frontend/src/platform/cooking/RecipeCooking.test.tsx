@@ -1,0 +1,544 @@
+import { cleanup, fireEvent, screen, within } from "@testing-library/react";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import type { Document } from "../api";
+import { held, lost, refuse } from "../fakeServer";
+import { fakeAudio } from "./audio.fixture";
+import {
+  curryDocument,
+  curryRecipe,
+  listedCook,
+  partAt,
+  readCook,
+  timerOf,
+} from "./cooking.fixture";
+import type { Cook } from "./cooks";
+import { household, NOON, openPage, panel, pass } from "./household.fixture";
+
+beforeEach(() => {
+  vi.useFakeTimers({ now: NOON });
+  fakeAudio();
+});
+afterEach(() => {
+  // Before the clock goes back, or its last timers would run after the test.
+  vi.useRealTimers();
+});
+
+const button = (name: string | RegExp) => screen.getByRole("button", { name });
+const press = async (name: string | RegExp) => {
+  fireEvent.click(button(name));
+  await pass(0.1);
+};
+const page = () => screen.getByRole("article");
+const list = () => screen.getByRole("region", { name: "Steps" });
+const time = (words: string, inside = list()) =>
+  within(inside).getByRole("button", { name: "Start a timer of " + words });
+/** What Start returns, as the household then has it. */
+const starts = (
+  made: { world: { cooks: Cook[] } } | null,
+  cook: Cook,
+  over: object = {},
+) => {
+  if (made) made.world.cooks = [cook];
+  return { ...readCook(cook), reused: false, timer_id: null, ...over };
+};
+const at = (step: number, over: Partial<Cook> = {}, scale = "1") =>
+  listedCook({ parts: [partAt(curryDocument(), step, { scale })], ...over });
+
+/** A page whose Start and timers work as the server's do. */
+async function kitchen(
+  over: Parameters<typeof household>[0] = {},
+  props: Parameters<typeof openPage>[1] = {},
+) {
+  let number = 0;
+  const made: ReturnType<typeof household> = household({
+    ...over,
+    routes: {
+      "POST /cook-sessions": (body: { scale: string }) =>
+        starts(made, at(1, {}, body.scale)),
+      "POST /cook-sessions/c1/timers": (body: {
+        label: string;
+        duration_seconds: number;
+      }) => {
+        const [cook] = made.world.cooks;
+        const { label, duration_seconds } = body;
+        const id = "new" + ++number;
+        const timer = timerOf({ id, label, duration_seconds });
+        const next = { ...cook, version: cook.version + 1 };
+        next.timers = [...cook.timers, timer];
+        return starts(made, next, { timer_id: id });
+      },
+      ...over.routes,
+    },
+  });
+  await openPage(over.recipe, props);
+  return made;
+}
+
+test("one press cooks at the servings on the page, which stays", async () => {
+  const { sent } = await kitchen();
+  expect(panel()).toBeNull();
+  expect(screen.queryByRole("button", { name: /^Go to step/ })).toBeNull();
+  await press("More servings");
+  await press("More servings");
+  await press("Cook");
+  expect(sent().map(({ path, body }) => [path, body])).toEqual([
+    [
+      "/cook-sessions",
+      { recipe_id: "r1", scale: "3/2", operation_id: expect.any(String) },
+    ],
+  ]);
+  expect(panel()).toHaveTextContent("Step 1 of 8");
+  expect(page()).toHaveTextContent("6 servings");
+  expect(button("Finish")).toBeVisible();
+});
+
+test("a press meant for what the button was", async () => {
+  const onFinish = vi.fn();
+  const { sent } = await kitchen({}, { onFinish });
+  await press("Cook");
+  await press("Finish");
+  expect(onFinish).not.toHaveBeenCalled();
+  await pass(1);
+  await press("Finish");
+  expect(onFinish).toHaveBeenCalledTimes(1);
+  expect(sent()).toHaveLength(1);
+});
+
+test("Finish opens the form, also for a recipe that was archived since", async () => {
+  const onFinish = vi.fn();
+  const recipe = curryRecipe({ archived: true });
+  household({ cooks: [at(4)], recipe });
+  await openPage(recipe, { onFinish });
+  await press("Finish");
+  expect(onFinish).toHaveBeenCalledWith("c1");
+});
+
+test("two quick taps are one timer, and a later one is another", async () => {
+  const { sent } = await kitchen({ cooks: [at(4)] });
+  fireEvent.click(time("8 minutes"));
+  fireEvent.click(time("8 minutes"));
+  await pass(0.3);
+  fireEvent.click(time("8 minutes"));
+  await pass(1);
+  expect(sent()).toHaveLength(1);
+  expect(sent()[0]).toMatchObject({
+    path: "/cook-sessions/c1/timers",
+    body: {
+      ...{ label: "Cook onion", duration_seconds: 480 },
+      step: { scope_id: "curry", step_id: "step4" },
+    },
+  });
+  fireEvent.click(time("8 minutes"));
+  await pass(0.1);
+  expect(sent()).toHaveLength(2);
+  expect(sent()[1].body.operation_id).not.toBe(sent()[0].body.operation_id);
+});
+
+test("a time starts the cook, and a second tap does not start another timer", async () => {
+  const { sent } = await kitchen();
+  fireEvent.click(time("25-30 minutes"));
+  await pass(0.3);
+  fireEvent.click(time("25-30 minutes"));
+  await pass(0.3);
+  expect(sent()).toHaveLength(1);
+  expect(sent()[0].body).toMatchObject({
+    ...{ recipe_id: "r1", scale: "1" },
+    timer: {
+      ...{ label: "Simmer sauce", duration_seconds: 1500 },
+      step: { step_id: "step6" },
+    },
+  });
+});
+
+test("names of timers", async () => {
+  const { sent } = await kitchen({ cooks: [at(4)] });
+  // Three actions share this step.
+  fireEvent.click(time("1 minute"));
+  await pass(0.1);
+  expect(sent()[0].body.label).toBe("Step 5 · 1 minute");
+});
+
+test("a cook of several parts names the part in its timers", async () => {
+  const pasta = partAt(curryDocument(), 1, {
+    ...{ scope_id: "pasta", dish_id: "pasta", title: "Pasta" },
+    recipe_id: "r2",
+  });
+  const { sent } = await kitchen({
+    cooks: [listedCook({ parts: [pasta, partAt(curryDocument(), 4)] })],
+  });
+  fireEvent.click(time("8 minutes"));
+  await pass(0.1);
+  expect(sent()[0].body.label).toBe("Cook onion · Curry");
+});
+
+test("someone else cooks for 4", async () => {
+  const made = await kitchen({
+    routes: {
+      "POST /cook-sessions": () => starts(made, at(2), { reused: true }),
+    },
+  });
+  for (let i = 0; i < 4; i++) await press("More servings");
+  expect(page()).toHaveTextContent("8 servings");
+  await press("Cook");
+  expect(page()).toHaveTextContent(
+    "Already cooking for 4 servings, started by sam",
+  );
+  expect(page()).not.toHaveTextContent("You are cooking for");
+  expect(button("Fewer servings").parentElement).toHaveTextContent(
+    "4 servings",
+  );
+  expect(panel()).toHaveTextContent("Step 2 of 8");
+});
+
+test("a step makes itself current", async () => {
+  const { world, sent } = await kitchen({
+    cooks: [at(4)],
+    routes: {
+      "POST /cook-sessions/c1/move": () => {
+        world.cooks = [at(6, { version: 2 })];
+        return readCook(world.cooks[0]);
+      },
+    },
+  });
+  const rows = within(list()).getAllByRole("listitem");
+  expect(rows[3]).toHaveAttribute("aria-current", "step");
+  expect(rows[3]).toHaveTextContent("Current step.");
+  expect(rows[2]).toHaveTextContent("✓ Done");
+  await press("Go to step 6");
+  expect(sent()[0]).toMatchObject({
+    path: "/cook-sessions/c1/move",
+    body: { version: 1, step: { scope_id: "curry", step_id: "step6" } },
+  });
+  expect(within(list()).getAllByRole("listitem")[5]).toHaveAttribute(
+    ...(["aria-current", "step"] as const),
+  );
+  expect(panel()).toHaveTextContent("Step 6 of 8");
+});
+
+const changed = (version: number, checks_version: number) =>
+  refuse(409, {
+    ...{ code: "cook_session_changed", message: "Someone changed it" },
+    ...{ version, checks_version, checks: [], timers: [] },
+  });
+
+test("a move beside another device", async () => {
+  const { world, sent } = await kitchen({
+    cooks: [at(4)],
+    routes: {
+      "POST /cook-sessions/c1/move": (body: { version: number }) => {
+        if (body.version === 1) {
+          world.cooks = [at(4, { version: 2 })];
+          return changed(2, 1);
+        }
+        world.cooks = [at(6, { version: 3 })];
+        return readCook(world.cooks[0]);
+      },
+    },
+  });
+  // Only a timer changed, so nobody has to know.
+  await press("Go to step 6");
+  expect(sent().map(({ body }) => body.version)).toEqual([1, 2]);
+  expect(panel()).toHaveTextContent("Step 6 of 8");
+  expect(page()).not.toHaveTextContent("another device");
+});
+
+test("a repeated move beside a timer that changed", async () => {
+  let answer: (body: { version: number }) => unknown = lost;
+  const { world, sent } = await kitchen({
+    cooks: [at(4)],
+    pinned: (cook) => ({ ...readCook(cook), checks_version: 1 }),
+    routes: {
+      "POST /cook-sessions/c1/move": (body: { version: number }) =>
+        answer(body),
+    },
+  });
+  await press("Go to step 6");
+  world.cooks = [at(4, { version: 2, timers: [timerOf()] })];
+  await pass(3.1);
+  answer = ({ version }) => {
+    if (version === 1) return changed(2, 1);
+    world.cooks = [at(6, { version: 3 })];
+    return readCook(world.cooks[0]);
+  };
+  await press("Go to step 6");
+  expect(sent().map(({ body }) => body.version)).toEqual([1, 1, 2]);
+  expect(panel()).toHaveTextContent("Step 6 of 8");
+  expect(page()).not.toHaveTextContent("another device");
+});
+
+test("a move that lost to another device", async () => {
+  const { world, sent } = await kitchen({
+    cooks: [at(4)],
+    routes: {
+      "POST /cook-sessions/c1/move": () => {
+        world.cooks = [at(7, { version: 2 })];
+        return changed(2, 2);
+      },
+    },
+  });
+  await press("Go to step 6");
+  expect(sent()).toHaveLength(1);
+  expect(page()).toHaveTextContent("The place changed on another device");
+  expect(panel()).toHaveTextContent("Step 7 of 8");
+});
+
+test("a refused start", async () => {
+  await kitchen({
+    routes: {
+      "POST /cook-sessions": refuse(409, {
+        code: "recipe_archived",
+        message: "Unarchive the recipe before cooking it.",
+      }),
+    },
+  });
+  await press("Cook");
+  expect(page()).toHaveTextContent(
+    "Nothing started. Unarchive the recipe before cooking it.",
+  );
+  expect(panel()).toBeNull();
+  expect(button("Cook")).toBeEnabled();
+});
+
+test("a plan that changes foods says so before the press", async () => {
+  const words = "Cook follows the recipe, without your plan’s changes";
+  const requirement = {
+    ...{ id: "q", ingredient_id: "oil", food: "olive oil", display: "2 tbsp" },
+    ...{ included: false, scale_factor: "1", choices: [{ id: "a" }] },
+    selection: {
+      ...{ choice_id: "a", substitute: null, substitution_factor: "1" },
+    },
+  };
+  const plan = {
+    ...{ version: 1, revision_id: "rev1", scale: "1" },
+    requirements: [requirement],
+  };
+  const { world } = await kitchen({ plan });
+  expect(page()).toHaveTextContent(words);
+  world.cooks = [at(1)];
+  await pass(3.1);
+  expect(page()).not.toHaveTextContent(words);
+});
+
+test("the servings of the cook, and one press back to them", async () => {
+  const { calls } = await kitchen({ cooks: [at(4, {}, "1")] });
+  expect(page()).not.toHaveTextContent("You are cooking for");
+  await press("More servings");
+  expect(page()).toHaveTextContent("You are cooking for 4 servings.");
+  // The step is still for what is cooked.
+  expect(panel()).toHaveTextContent("Step 4 of 8");
+  await press("Back to 4 servings");
+  expect(page()).not.toHaveTextContent("You are cooking for");
+  expect(
+    calls.filter(({ path, method }) => {
+      return method !== "GET" && path !== "/meals/preview";
+    }),
+  ).toEqual([]);
+});
+
+test("the page opens at the servings of the cook", async () => {
+  await kitchen({ cooks: [at(4, {}, "2")] });
+  expect(page()).toHaveTextContent("8 servings");
+  expect(page()).not.toHaveTextContent("From your cooking plan");
+});
+
+test("a recipe that changed since", async () => {
+  const earlier: Document = curryDocument();
+  earlier.steps = earlier.steps.filter(({ id }) => id !== "step2");
+  const part = partAt(earlier, 3, { revision_id: "rev0" });
+  const { sent } = await kitchen({
+    cooks: [listedCook({ parts: [part] })],
+    pinned: (cook) => readCook(cook, { curry: earlier }),
+  });
+  expect(page()).toHaveTextContent(
+    "This recipe changed after cooking started. The cook follows the earlier one, for 4 servings",
+  );
+  expect(
+    screen.getByRole("link", { name: "Open the earlier one" }),
+  ).toHaveAttribute("href", "/cooking/c1");
+  expect(screen.queryByRole("button", { name: "Go to step 2" })).toBeNull();
+  expect(within(list()).getAllByRole("listitem")[1]).toHaveTextContent(
+    "The recipe that you are cooking does not have this step.",
+  );
+  expect(button("Go to step 3")).toBeVisible();
+  expect(sent()).toEqual([]);
+});
+
+test("a change of the servings leaves those of the cook", async () => {
+  const { document } = curryRecipe();
+  const recipe = curryRecipe({ document: { ...document, servings: 6 } });
+  const part = partAt(curryDocument(), 4, { revision_id: "rev0" });
+  const cook = listedCook({ parts: [part] });
+  const { world } = await kitchen({ cooks: [cook], recipe });
+  expect(page()).toHaveTextContent(
+    "The cook follows the earlier one, for 4 servings",
+  );
+  expect(page()).toHaveTextContent("6 servings");
+  // A press that goes on with it takes no servings of another revision over.
+  cleanup();
+  const made = await kitchen({
+    recipe,
+    routes: {
+      "POST /cook-sessions": () => {
+        made.world.cooks = [cook];
+        return { ...readCook(cook), reused: true, timer_id: null };
+      },
+    },
+  });
+  await press("Cook");
+  expect(page()).toHaveTextContent("Already cooking, started by sam");
+  expect(page()).not.toHaveTextContent("Already cooking for");
+  expect(world.cooks).toHaveLength(1);
+});
+
+test("a time of a recipe with a linked one", async () => {
+  const { document } = curryRecipe();
+  const uses = [
+    { id: "u", label: "Sauce", recipe_id: "r2", value: "100", unit: "g" },
+  ];
+  const recipe = curryRecipe({
+    document: { ...document, components: uses } as unknown as Document,
+  });
+  const sauce = partAt(curryDocument(), 1, {
+    ...{ scope_id: "sauce", batch_id: "sauce", recipe_id: "r2" },
+    title: "Sauce",
+  });
+  const cook = listedCook({ parts: [partAt(curryDocument(), 4), sauce] });
+  const made = await kitchen({
+    recipe,
+    routes: { "POST /cook-sessions": () => starts(made, cook) },
+  });
+  fireEvent.click(time("8 minutes"));
+  await pass(0.3);
+  // It names its part, and the second tap is the same one.
+  fireEvent.click(time("8 minutes"));
+  await pass(0.3);
+  expect(made.sent()).toHaveLength(1);
+  expect(made.sent()[0].body.timer).toMatchObject({
+    label: "Cook onion · " + document.title,
+  });
+});
+
+test("two quick taps on a time of a step that the cook lacks", async () => {
+  const earlier: Document = curryDocument();
+  earlier.steps = earlier.steps.filter(({ id }) => id !== "step4");
+  const part = partAt(earlier, 1, { revision_id: "rev0" });
+  const cook = listedCook({ parts: [part] });
+  const made = await kitchen({
+    pinned: (each) => readCook(each, { curry: earlier }),
+    routes: { "POST /cook-sessions": () => starts(made, cook) },
+  });
+  fireEvent.click(time("8 minutes"));
+  await pass(0.3);
+  fireEvent.click(time("8 minutes"));
+  await pass(0.3);
+  expect(made.sent()).toHaveLength(1);
+});
+
+test("a time tapped just after the cook left the page", async () => {
+  const { world, sent } = await kitchen({ cooks: [at(4)] });
+  world.cooks = [];
+  world.state.c1 = "completed";
+  await pass(3);
+  expect(panel()).toBeNull();
+  fireEvent.click(time("8 minutes"));
+  await pass(0.1);
+  expect(sent()).toEqual([]);
+  expect(page()).toHaveTextContent("This cook has ended. No timer started.");
+  await pass(1);
+  fireEvent.click(time("8 minutes"));
+  await pass(0.1);
+  expect(sent()).toHaveLength(1);
+});
+
+test("a page left open is read again for a newer cook", async () => {
+  const onReload = vi.fn();
+  const { world } = await kitchen({}, { onReload });
+  world.recipe = { ...curryRecipe(), revision_id: "rev2" };
+  const part = partAt(curryDocument(), 1, { revision_id: "rev2" });
+  world.cooks = [listedCook({ parts: [part] })];
+  await pass(3.1);
+  expect(onReload).toHaveBeenCalledTimes(1);
+  expect(page()).not.toHaveTextContent("earlier one");
+});
+
+test("the same soup twice", async () => {
+  const pot = (scope_id: string, step: number) =>
+    partAt(curryDocument(), step, { scope_id, dish_id: scope_id });
+  const { sent } = await kitchen({
+    cooks: [listedCook({ parts: [pot("a", 4), pot("b", 6)] })],
+  });
+  expect(list()).toHaveTextContent("For Curry, 1 of 2");
+  const second = within(panel()!).getByRole("group", { name: "Curry, 2 of 2" });
+  fireEvent.click(time("25-30 minutes", second));
+  await pass(0.1);
+  expect(sent()[0].body).toMatchObject({
+    label: "Simmer sauce · Curry, 2 of 2",
+    step: { scope_id: "b", step_id: "step6" },
+  });
+});
+
+test("oil for butter", async () => {
+  const cook = at(2);
+  const pinned = (each: Cook) => {
+    const read = readCook(each);
+    const [dish] = read.snapshot.dishes as unknown as Array<{
+      requirements: object[];
+    }>;
+    dish.requirements = [
+      {
+        ...{ id: "q", ingredient_id: "oil", food: "butter", display: "30 g" },
+        ...{ included: true, scale_factor: "1", choices: [{ id: "a" }] },
+        selection: {
+          ...{ choice_id: "a", substitute: "butter", scale_mode: "normal" },
+          substitution_factor: "1",
+        },
+      },
+    ];
+    return read;
+  };
+  await kitchen({ cooks: [cook], pinned });
+  expect(panel()).toHaveTextContent("Heat the oil.");
+  expect(panel()).toHaveTextContent("30 g butter (substitute) in all");
+});
+
+test("each state while the page opens", async () => {
+  const slow = held();
+  household({ routes: { "GET /cook-sessions": slow.route } });
+  await openPage();
+  // Nobody knows yet whether the button is Cook or Finish.
+  expect(page()).toHaveClass("controls-later");
+  await pass(2);
+  expect(page()).not.toHaveClass("controls-later");
+  await slow.answer({
+    cook_sessions: [at(4)],
+    read_at: new Date().toISOString(),
+  });
+  await pass(0.1);
+  expect(button("Finish")).toBeVisible();
+});
+
+test("a cook that ended elsewhere", async () => {
+  const { world } = await kitchen({ cooks: [at(4, { timers: [timerOf()] })] });
+  world.cooks = [];
+  world.state.c1 = "completed";
+  await pass(3.1);
+  expect(panel()).toBeNull();
+  expect(page()).toHaveTextContent("This cook was finished elsewhere");
+  expect(button("Cook")).toBeVisible();
+  // An Undo brings it back.
+  world.cooks = [at(4, { version: 2 })];
+  world.state.c1 = "active";
+  await pass(3.1);
+  expect(page()).not.toHaveTextContent("elsewhere");
+  expect(panel()).toHaveTextContent("Step 4 of 8");
+  world.cooks = [];
+  world.state.c1 = "abandoned";
+  await pass(3.1);
+  expect(page()).toHaveTextContent("This cook was dropped elsewhere");
+});
+
+test("a forgotten cook leaves the page for a new one", async () => {
+  await kitchen({ cooks: [at(4, { forgotten: true })] });
+  expect(panel()).toBeNull();
+  expect(button("Cook")).toBeVisible();
+});

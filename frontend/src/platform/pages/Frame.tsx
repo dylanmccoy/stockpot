@@ -6,17 +6,14 @@ import {
   useLocation,
   useNavigationType,
 } from "react-router-dom";
-import type { CookSessionSummary } from "../cookSessionApi";
-import { dinnerName } from "../mealApi";
-import { Bar } from "../parts/Bar";
-import { Button, buttonLook } from "../parts/Button";
+import { CookBar } from "../cooking/CookBar";
+import { Button } from "../parts/Button";
 import { Card } from "../parts/Card";
 import { Toaster } from "../parts/Toast";
 import { SavedToasts } from "../recipes/SavedToast";
 import { useLeftToBuy } from "../shopping/ShoppingList";
 import { useMedia } from "../useMedia";
 import { PageFault } from "./PageFault";
-import { useLoad } from "./useLoad";
 import { useOnline } from "./useOnline";
 import { useVisit } from "./visit";
 
@@ -77,42 +74,6 @@ function Places({ className }: { className: string }) {
   );
 }
 
-/**
- * What the household cooks. It looks again on each page change, when the cook on screen ends and
- * on "Retry connection", so that button always asks the server something.
- */
-function useCooks() {
-  const { key } = useLocation();
-  const { looks } = useVisit();
-  return useLoad(
-    async (read) => {
-      const reply = await read<{ cook_sessions: CookSessionSummary[] }>(
-        "/cook-sessions",
-      );
-      return reply?.cook_sessions ?? null;
-    },
-    { key: key + " " + looks },
-  ).data;
-}
-
-/** Shows while the household cooks something. U10 replaces it. */
-function ResumeCooking({ cooks }: { cooks: CookSessionSummary[] | null }) {
-  if (!cooks?.length) return null;
-  const [first, ...others] = cooks;
-  return (
-    <Bar label="Cooking now">
-      <p>
-        {others.length
-          ? cooks.length + " cooks are open"
-          : "Cooking " + dinnerName(first.meal_name, first.dish_titles)}
-      </p>
-      <Link to="/cooking" className={buttonLook({ look: "bar" })}>
-        Resume cooking
-      </Link>
-    </Bar>
-  );
-}
-
 function CutOff() {
   const { lookAgain } = useVisit();
   return (
@@ -152,14 +113,14 @@ function useRoomBelow() {
 }
 
 const BELOW = "page-below";
-/** Puts what a page keeps in view right above the menu. */
+/** Puts what a page keeps in view above the menu and what is cooked. */
 export function Below({ children }: { children: ReactNode }) {
   const [box, setBox] = useState<HTMLElement | null>(null);
   useLayoutEffect(() => setBox(document.getElementById(BELOW)), []);
   return box && createPortal(children, box);
 }
 
-/** What stays around every page: the menu, a cook that runs, a lost connection and messages. */
+/** What stays around every page: the menu, what is cooked, a lost connection and messages. */
 export function Frame({ children }: { children: ReactNode }) {
   const { kitchenFor, cutOff } = useVisit();
   const { key, pathname } = useLocation();
@@ -168,7 +129,6 @@ export function Frame({ children }: { children: ReactNode }) {
   const desktop = useMedia("(min-width: 44rem)");
   const offline = !useOnline();
   const bottom = useRoomBelow();
-  const cooks = useCooks();
   // A new page starts at its top. For Back and Forward the browser remembers the place.
   useLayoutEffect(() => {
     if (opened) window.scrollTo(0, 0);
@@ -201,16 +161,13 @@ export function Frame({ children }: { children: ReactNode }) {
       <div
         ref={bottom}
         data-stays
-        className="sticky bottom-0 z-10 print:hidden"
+        // With large text the timers give way first, because they scroll. The menu always stays.
+        className="sticky bottom-0 z-10 flex max-h-[75dvh] flex-col justify-end print:hidden"
       >
-        <div id={BELOW} />
-        {!kitchen && (
-          <>
-            <ResumeCooking cooks={cooks} />
-            {!desktop && (
-              <Places className="flex flex-wrap justify-between border-t border-line bg-page px-4 py-1" />
-            )}
-          </>
+        <div id={BELOW} className="shrink-0" />
+        <CookBar />
+        {!kitchen && !desktop && (
+          <Places className="flex shrink-0 flex-wrap justify-between border-t border-line bg-page px-4 py-1" />
         )}
       </div>
       <Toaster />

@@ -34,6 +34,7 @@ export function recipePage(
       plan={null}
       onPlan={does}
       onCook={does}
+      onFinish={does}
       onChange={does}
       onReload={does}
       onOpen={does}

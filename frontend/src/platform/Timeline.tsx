@@ -9,7 +9,7 @@ import {
   type ScheduleRequest,
   type TaskProgress,
 } from "./cookSessionApi";
-import { inWords } from "./CookTimers";
+import { inWords } from "./cooking/time";
 import { Equipment, useEquipmentAnswers } from "./Equipment";
 import { ScheduleForm } from "./ScheduleForm";
 import {
