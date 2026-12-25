@@ -81,7 +81,7 @@ def install(app, authenticate, engine):
             found = catalog.search(c, actor["household_id"], q, catalog.SEARCH_LIMIT + 1)
         return capped("foods", found, catalog.SEARCH_LIMIT)
 
-    @app.get("/api/catalog/categories")
+    @app.get("/api/catalog/categories", responses={200: {"model": catalog.Categories}})
     def categories(actor=Depends(authenticate)):
         with read_transaction(engine) as c:
             return {"categories": [dict(r) for r in execute(c, """SELECT * FROM food_categories
@@ -93,7 +93,7 @@ def install(app, authenticate, engine):
         return catalog.mutate(engine, actor, payload, "catalog.category.created",
                               lambda c: catalog.create_category(c, actor, payload))
 
-    @app.post("/api/catalog/foods", status_code=201)
+    @app.post("/api/catalog/foods", status_code=201, responses={201: {"model": catalog.SavedFood}})
     def food(payload: catalog.FoodCreate, actor=Depends(authenticate)):
         return catalog.mutate(engine, actor, payload, "catalog.food.drafted",
                               lambda c: catalog.create_food(c, actor, payload))
@@ -110,7 +110,7 @@ def install(app, authenticate, engine):
                 purchase_defaults=[r for r in defaults(c, actor["household_id"]).values() if r["food_id"] == food["id"]])
             return food
 
-    @app.post("/api/catalog/foods/{identity}/approve")
+    @app.post("/api/catalog/foods/{identity}/approve", responses={200: {"model": catalog.SavedFood}})
     def approve(identity: str, payload: catalog.Mutation, actor=Depends(authenticate)):
         return catalog.mutate(engine, actor, payload, "catalog.food.approved:" + identity,
                               lambda c: catalog.approve_food(c, actor, identity))

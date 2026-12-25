@@ -5,11 +5,11 @@ import {
   register,
   storedText,
   test,
-  place,
   openCooks,
   tap,
   signOut,
 } from "./fixtures";
+import { historyLine, openFood, openPart } from "./pantry";
 
 const button = (page: Page, name: string | RegExp) =>
   page.getByRole("button", { name });
@@ -121,14 +121,12 @@ const byKeyboard = async ({ page }: PlaywrightTestArgs) => {
   await press(page, button(page, "All cook sessions"));
   await expect(button(page, /^Resume Mash/)).toHaveCount(0);
   await press(page, button(page, "Back to library"));
-  await place(page, "Stock").click();
-  await button(page, "Browse tracking settings").click();
-  await page
-    .getByRole("button", { name: /Butter · quantity/ })
-    .first()
-    .click();
-  const history = page.getByRole("listitem").filter({ hasText: "· Cook " });
-  await expect(history).toHaveText([/remove · 30 → 0 g/, /remove · 70 → 30 g/]);
+  await openFood(page, "Butter");
+  await openPart(page, "History");
+  await expect(historyLine(page, "· Cook ")).toHaveText([
+    /^Removed 30 g → 0 g/,
+    /^Removed 70 g → 30 g/,
+  ]);
 };
 
 test("signing out leaves no review behind", async ({ browser, page }) => {
