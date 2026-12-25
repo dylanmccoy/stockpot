@@ -10,6 +10,7 @@ import { BrowserRouter } from "react-router-dom";
 import { request, revokeSignIn, SessionChangedError } from "./api";
 import { CookingProvider } from "./cooking/useCooking";
 import { clearPrivateDrafts } from "./draftStorage";
+import { UndoCooks } from "./finish/UndoCooks";
 import { forgetMealDrafts } from "./mealDrafts";
 import { Frame } from "./pages/Frame";
 import { ModeProvider } from "./pages/mode";
@@ -89,9 +90,11 @@ export function App() {
               <CookingProvider>
                 <ShoppingListProvider>
                   <EditsProvider>
-                    <Frame>
-                      <Pages />
-                    </Frame>
+                    <UndoCooks>
+                      <Frame>
+                        <Pages />
+                      </Frame>
+                    </UndoCooks>
                   </EditsProvider>
                 </ShoppingListProvider>
               </CookingProvider>

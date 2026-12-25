@@ -56,6 +56,7 @@ type Props = {
   onOpen: (recipeId: string) => void;
   onEdit: (request?: EditRequest) => void;
   onConvert: () => void;
+  onPastCooks: () => void;
   onHistory: () => void;
   onInterchange: (mode: "edit" | "export", format: InterchangeFormat) => void;
   onImport: (importId: string) => void;
@@ -100,6 +101,7 @@ function Page({
   onOpen,
   onEdit,
   onConvert,
+  onPastCooks,
   onHistory,
   onInterchange,
   onImport,
@@ -181,6 +183,7 @@ function Page({
               onEdit={edit}
               onKitchen={onKitchen}
               onTool={openTool}
+              onPastCooks={onPastCooks}
               onHistory={onHistory}
               onVariant={() => setAsking("variant")}
               onArchive={() => setAsking("archive")}
@@ -314,7 +317,6 @@ function Page({
               cook: planned,
               onPlan,
               onCook,
-              onPropose: (draft, reason) => onEdit({ draft, reason }),
             }}
             onChange={onChange}
             onRefresh={onReload}

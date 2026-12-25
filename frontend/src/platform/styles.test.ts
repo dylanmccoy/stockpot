@@ -211,10 +211,8 @@ const OLD_COLORS = [
   "EngineeringTable.css 21",
   "ImageReview.css 2",
   "KitchenControls.css 7",
-  "MealCompletion.css 2",
   "MealEditor.css 2",
   "MealPrintSheet.css 1",
-  "MealRecord.css 1",
   "MealReference.css 2",
   "MealTotals.css 2",
   "RecipePrintSheet.css 6",
@@ -260,7 +258,7 @@ const NEW_PANELS = [
 // U09A redraws `RecipeDiagram`, which has the classes of the old diagram until then.
 const parts = Object.entries(everything).filter(
   ([path]) =>
-    /^\.\/(parts(-page)?|dish|pages|editor|foods|recipes?|review|cooking)\/(?!RecipeDiagram).*\.tsx?$/.test(
+    /^\.\/(parts(-page)?|dish|pages|editor|foods|recipes?|review|cooking|finish)\/(?!RecipeDiagram).*\.tsx?$/.test(
       path,
     ) || NEW_PANELS.some((name) => path === `./${name}.tsx`),
 );

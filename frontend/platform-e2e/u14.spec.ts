@@ -298,18 +298,14 @@ test("the number in the menu", async ({ page }) => {
   await undo(page, "Added 2 things").click();
   await expect(link).toHaveAccessibleName("Shopping, 1 to buy");
 
-  // Done in cooking puts what ran out on the list. No screen asks that yet, so it is added on the way.
+  // Done in cooking puts what ran out on the list.
   await count(page, BUTTER[1]!, "30");
   await cook(page, [recipe("Toast", butter("30"))]);
   await open(page, "Toast");
-  await page.route("**/api/cook-sessions/*/complete", (route) =>
-    route.continue({
-      postData: { ...route.request().postDataJSON(), ran_out: [BUTTER[1]] },
-    }),
-  );
-  await button(page, "Review and record this meal").click();
-  await button(page, "Record this meal").click();
-  await expect(page.getByText(/^The meal is recorded/)).toBeVisible();
+  await page.getByRole("link", { name: "Finish", exact: true }).click();
+  await button(page, "Butter").click();
+  await button(page, "Done").click();
+  await expect(said(page, "Saved. Butter added to Shopping")).toBeVisible();
   await expect(link).toHaveAccessibleName("Shopping, 2 to buy");
 });
 

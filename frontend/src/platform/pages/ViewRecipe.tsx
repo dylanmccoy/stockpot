@@ -1,3 +1,4 @@
+import { finishOf } from "../cooking/cooks";
 import { useMode } from "../mode";
 import { Problem } from "../parts/Section";
 import { useDeviceTheme } from "../parts/useDeviceTheme";
@@ -39,7 +40,7 @@ export function ViewRecipe() {
           update({ plan: shown && { key: planKey, plan: shown } })
         }
         onCook={(id) => enter("/cooking/" + id)}
-        onFinish={(id) => enter("/cooking/" + id + "#finish")}
+        onFinish={(id) => enter(finishOf({ id }))}
         onChange={show}
         onReload={() => void reload()}
         onOpen={(id) => go("/recipes/" + id)}
@@ -48,6 +49,7 @@ export function ViewRecipe() {
           enter(address + "/edit");
         }}
         onConvert={() => enter(address + "/convert")}
+        onPastCooks={() => enter(address + "/cooks")}
         onHistory={() => enter(address + "/history")}
         onInterchange={(mode, format) =>
           enter(

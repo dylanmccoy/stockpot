@@ -1,0 +1,751 @@
+import { cleanup, fireEvent, screen, within } from "@testing-library/react";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { fakeAudio } from "../cooking/audio.fixture";
+import { listedCook, timerOf } from "../cooking/cooking.fixture";
+import { held, inTurn, lost, refuse } from "../fakeServer";
+import {
+  address,
+  button,
+  curry,
+  CURRY,
+  dinner,
+  finishing,
+  foodOf,
+  FRIDAY,
+  lineOf,
+  open,
+  page,
+  part,
+  pass,
+  press,
+  said,
+  stock,
+  tick,
+  title,
+  type,
+} from "./finish.fixture";
+
+beforeEach(() => {
+  vi.useFakeTimers({ now: FRIDAY });
+  fakeAudio();
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+const CLEAN = "Clean plates for Weeknight chicken curry";
+const AGAIN = "Not again for Weeknight chicken curry";
+const COMPLETE = "POST /cook-sessions/c1/complete";
+const REVIEW = "POST /cook-sessions/c1/cook-reviews";
+const shown = (words: string | RegExp) => screen.queryByText(words);
+const main = () => screen.getByRole("main").textContent;
+/** Closes the page and opens it again in the same tab. */
+const reload = async () => {
+  cleanup();
+  await open(window.location.pathname);
+};
+
+test("the title of one dish", async () => {
+  const { world } = finishing();
+  await open();
+  expect(title()).toHaveTextContent("How was the curry?");
+  // Another cook that ends in the same word comes along.
+  world.others = [listedCook({ id: "c2", dish_titles: ["Red curry"] })];
+  await pass(5);
+  expect(title()).toHaveTextContent("How was Weeknight chicken curry?");
+});
+
+test("a meal asks for each dish", async () => {
+  finishing({
+    cook: dinner({
+      parts: [
+        part("Curry"),
+        part("Rice"),
+        part("Soup", { scope_id: "s1", dish_id: "s1" }),
+        part("Soup", { scope_id: "s2", dish_id: "s2" }),
+        part("Dough", { scope_id: "b", dish_id: "rice", batch_id: "b" }),
+      ],
+    }),
+  });
+  await open();
+  expect(title()).toHaveTextContent("How was the meal?");
+  for (const dish of ["Curry", "Rice", "Soup, 1 of 2", "Soup, 2 of 2"]) {
+    expect(button("Clean plates for " + dish)).toBeVisible();
+    expect(button("More leftovers of " + dish)).toBeVisible();
+    expect(screen.getByLabelText("Note for " + dish)).toBeVisible();
+  }
+  expect(screen.queryByRole("button", { name: /Dough/ })).toBeNull();
+});
+
+test("a face pressed twice", async () => {
+  const { dones } = finishing();
+  await open();
+  for (const face of [CLEAN, /^It was fine/, AGAIN])
+    expect(button(face)).toHaveAttribute("aria-pressed", "false");
+  await press(CLEAN);
+  expect(button(CLEAN)).toHaveAttribute("aria-pressed", "true");
+  await press(CLEAN);
+  expect(button(CLEAN)).toHaveAttribute("aria-pressed", "false");
+  await press("Done");
+  expect(dones()[0]).toMatchObject({ dishes: [], ran_out: [], leftovers: [] });
+});
+
+test("an unsaved check does not block Done", async () => {
+  const { dones } = finishing({ cook: curry({ timers: [timerOf()] }) });
+  await open();
+  await press("Done");
+  expect(dones()).toHaveLength(1);
+  expect(address()).toBe("/meals");
+});
+
+test("each state of the amounts", async () => {
+  const slow = held();
+  const { world } = finishing({
+    routes: { [REVIEW]: inTurn(slow.route, refuse(500, "Out of order")) },
+  });
+  await open();
+  expect(button("Done")).toHaveAttribute("aria-disabled", "true");
+  expect(button("Done")).toHaveAccessibleDescription(/until it is known/);
+  await slow.answer(refuse(503, "Too busy"));
+  await pass();
+  expect(main()).toContain("What leaves stock could not load");
+  expect(button("Done")).toHaveAttribute("aria-disabled", "true");
+  await press("Try again");
+  expect(main()).toContain("Out of order");
+  expect(world.records).toHaveLength(0);
+});
+
+test("the line about stock", async () => {
+  const { world, dones } = finishing();
+  await open();
+  expect(stock()).toContain("8 amounts leave stock, 2 of them estimates");
+  await tick("Lower stock by what was used");
+  expect(stock()).toContain("This cook does not lower stock");
+  expect(shown(/Stock goes down by what/)).toBeNull();
+  await press("Done");
+  expect(dones()[0]).toMatchObject({ deduct: false });
+  expect(world.records[0].deducted).toBe(false);
+});
+
+test.each([
+  [[lineOf("Basil", "10")], "1 amount leaves stock"],
+  [[], "Nothing leaves stock"],
+  [
+    [lineOf("Oil", "5", { estimated: true })],
+    "1 amount leaves stock, and it is an estimate",
+  ],
+])("the line about stock with few amounts", async (lines, words) => {
+  finishing({ lines: { curry: lines } });
+  await open();
+  expect(stock()).toContain(words);
+});
+
+test("a declined estimate", async () => {
+  const { dones } = finishing();
+  await open();
+  await tick(/^Take it although it is an estimate of Oil/);
+  expect(stock()).toContain("7 amounts leave stock, 1 of them an estimate");
+  await press("Done");
+  expect(dones()[0]).toMatchObject({
+    edits: [{ line_id: "oil", accept_estimate: false }],
+  });
+});
+
+test("an untouched line sends no edit", async () => {
+  const { dones } = finishing();
+  await open();
+  await type(/^Amount used \(g\) of Chicken/, "40");
+  await type(/^Amount used \(g\) of Chicken/, "50");
+  await press("Done");
+  expect(dones()[0]).toMatchObject({ edits: [] });
+});
+
+test("the list says what each line takes and why it is less", async () => {
+  finishing({
+    lines: {
+      curry: [
+        lineOf("Butter", "50", { taken: "20", available: "20" }),
+        lineOf("Salt", "5", { available: "0", taken: "0", on_hand: [] }),
+        lineOf("Water", "5", {
+          ...{ available: null, requested: null, taken: "0" },
+          reason: "Not tracked in stock",
+        }),
+      ],
+    },
+  });
+  await open();
+  expect(main()).toContain("Butter 20 g");
+  expect(main()).toContain("That is all that this can use");
+  expect(main()).toContain("None in stock");
+  expect(main()).toContain("Not tracked in stock");
+  expect(stock()).toContain("1 amount leaves stock");
+});
+
+test("a wrong amount stops Done and says why", async () => {
+  const { dones } = finishing();
+  await open();
+  await type(/^Amount used \(g\) of Chicken/, "lots");
+  expect(button("Done")).toHaveAccessibleDescription(
+    "Chicken needs an amount, such as 80 or 1/2.",
+  );
+  await press("Done");
+  expect(dones()).toHaveLength(0);
+});
+
+test("offline", async () => {
+  const { dones } = finishing();
+  await open();
+  await press(CLEAN);
+  const online = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+  await press("Done");
+  online.mockRestore();
+  expect(said()).toContain("There is no connection");
+  expect(dones()).toHaveLength(0);
+  expect(button(CLEAN)).toHaveAttribute("aria-pressed", "true");
+});
+
+test("the foods of the review", async () => {
+  const { dones } = finishing();
+  await open();
+  const group = screen.getByRole("group", { name: "Did anything run out?" });
+  const foods = within(group).getAllByRole("button");
+  expect(foods.map((each) => each.textContent)).toEqual([
+    "Chicken",
+    "Basil",
+    "Garlic",
+  ]);
+  for (const food of foods)
+    expect(food).not.toHaveAttribute("aria-pressed", "true");
+  await press("Basil");
+  await press("Done");
+  expect(dones()[0]).toMatchObject({ ran_out: ["basil"] });
+});
+
+test("without foods nothing asks what ran out", async () => {
+  finishing({ foods: [] });
+  await open();
+  expect(shown("Did anything run out?")).toBeNull();
+  expect(button("Done")).toBeEnabled();
+});
+
+const DOUGH = {
+  ...{ unit: "g", stock_unit: "g" },
+  ...{ planned_amount: "1000", needed_amount: "400" },
+  foods: [
+    {
+      ...{ id: "dough", name: "Dough", mode: "quantity" as const },
+      ...{ needs_count: false, linked: true, planned: false },
+      counted_in: ["g"],
+    },
+  ],
+};
+const withDough = (over: Parameters<typeof finishing>[0] = {}) =>
+  finishing({
+    cook: curry({
+      parts: [
+        part("Pizza", { scope_id: "curry", dish_id: "curry" }),
+        part("Dough", { scope_id: "b", dish_id: "curry", batch_id: "b" }),
+      ],
+    }),
+    foods: [foodOf("Dough"), foodOf("Basil")],
+    outputs: { b: DOUGH },
+    ...over,
+  });
+
+test("kept and gone exclude each other", async () => {
+  const { dones } = withDough();
+  await open();
+  await tick(/^Add what you kept to stock of Dough/);
+  expect(button("Dough")).toBeDisabled();
+  expect(button("Dough")).toHaveAccessibleDescription(/you add what you kept/);
+  await type(/^Thrown away \(g\) of Dough/, "50");
+  expect(main()).toContain("550 g left to keep");
+  await tick(/^Add what you kept to stock of Dough/);
+  await press("Dough");
+  await tick(/^Add what you kept to stock of Dough/);
+  expect(
+    screen.getByRole("option", { name: /because you said that it ran out/ }),
+  ).toBeDisabled();
+  expect(button("Done")).toHaveAccessibleDescription(
+    /Choose what to keep it as/,
+  );
+  await press("Done");
+  expect(dones()).toHaveLength(0);
+});
+
+test("a food that cannot take it", async () => {
+  const { dones } = withDough({
+    routes: {
+      [COMPLETE]: refuse(409, {
+        ...{ code: "other_unit", food_id: "dough" },
+        message: "Dough is counted in ml",
+      }),
+    },
+  });
+  await open();
+  await press("Clean plates for Pizza");
+  await tick(/^Add what you kept to stock of Dough/);
+  await press("Done");
+  expect(dones()[0]).toMatchObject({
+    outputs: [
+      {
+        ...{ actual_amount: "1000", retained_amount: "600" },
+        credit: { food_id: "dough" },
+      },
+    ],
+  });
+  expect(said()).toContain("Dough is counted in ml");
+  expect(screen.getByLabelText(/^Keep it as/)).toHaveValue("");
+  expect(button("Clean plates for Pizza")).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+});
+
+test("the first portion goes to tomorrow's lunch", async () => {
+  const { dones } = finishing();
+  await open();
+  expect(shown("None")).toBeVisible();
+  await press("More leftovers of Weeknight chicken curry");
+  expect(shown("Goes to Saturday lunch")).toBeVisible();
+  await press(/^Change the day/);
+  await type(/^Day/, "2027-01-03");
+  await type(/^Meal/, "dinner");
+  expect(shown("Goes to dinner on 3 January")).toBeVisible();
+  await press("Done");
+  expect(dones()[0].leftovers).toEqual([
+    {
+      ...{ scope_id: "curry", portions: 1 },
+      ...{ planned_on: "2027-01-03", slot: "dinner" },
+    },
+  ]);
+});
+
+test("a day that has passed", async () => {
+  finishing();
+  await open();
+  await press("More leftovers of Weeknight chicken curry");
+  cleanup();
+  vi.setSystemTime(FRIDAY + 2 * 86_400_000);
+  await open();
+  expect(shown("Goes to Saturday lunch. This day has passed")).toBeVisible();
+});
+
+test("the whole meal or its dishes", async () => {
+  const { dones } = finishing({ cook: dinner() });
+  await open();
+  await press("More leftovers of Rice");
+  expect(button("More leftovers of the whole meal")).toHaveAttribute(
+    "aria-disabled",
+    "true",
+  );
+  expect(
+    button("More leftovers of the whole meal"),
+  ).toHaveAccessibleDescription("You chose leftovers of Rice");
+  await press("Fewer leftovers of Rice");
+  await press("More leftovers of the whole meal");
+  expect(button("More leftovers of Rice")).toHaveAccessibleDescription(
+    "You chose leftovers of the whole meal",
+  );
+  await press("Done");
+  expect(dones()[0].leftovers).toMatchObject([{ scope_id: null, portions: 1 }]);
+});
+
+const FULL =
+  "That day already holds 20 planned meals, so the leftovers were not planned";
+test("a full day", async () => {
+  const { world } = finishing();
+  world.planned = { planned_meal_id: null, problem: "day_full", reason: FULL };
+  await open();
+  await press("More leftovers of Weeknight chicken curry");
+  await press("Done");
+  expect(shown("Saved. " + FULL)).toBeVisible();
+});
+
+test.each([
+  [[], "Saved. Basil added to Shopping"],
+  [["basil"], "Saved. Basil is already on the list"],
+])("the message after Done", async (listed, words) => {
+  const { world } = finishing();
+  world.listed = listed;
+  await open();
+  await press("Basil");
+  await press("Done");
+  expect(shown(words)).toBeVisible();
+  expect(address()).toBe("/meals");
+});
+
+test("Curry now and Rice later", async () => {
+  const { dones } = finishing({ cook: dinner() });
+  await open();
+  await press("Not again for Rice");
+  await tick("Rice");
+  expect(main()).toContain(
+    "Done saves Curry. Rice stays open, with your answers.",
+  );
+  await tick("Curry");
+  expect(button("Done")).toHaveAccessibleDescription(
+    "Choose at least one dish to finish.",
+  );
+  await tick("Curry");
+  await press("Done");
+  expect(shown("Saved for Curry. Rice is still open")).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+  expect(address()).toBe("/cooking/c1");
+  expect(dones()[0].dishes).toEqual([]);
+  cleanup();
+  await open();
+  expect(button("Not again for Rice")).toHaveAttribute("aria-pressed", "true");
+  expect(screen.queryByRole("button", { name: /for Curry$/ })).toBeNull();
+  await press("Done");
+  expect(dones()[1].dishes).toMatchObject([{ scope_id: "rice", rating: 1 }]);
+  expect(address()).toBe("/meals");
+});
+
+test("the same amounts are sent again", async () => {
+  const { world, dones } = finishing();
+  await open();
+  await press(CLEAN);
+  let first = true;
+  // Sam put butter in stock, so the first one is refused.
+  const complete = vi.mocked(fetch).getMockImplementation()!;
+  vi.mocked(fetch).mockImplementation(async (url, init) => {
+    const reply = await (first && String(url).endsWith("/complete")
+      ? ((first = false),
+        world.reviews.push({ ...world.reviews[0], id: "gone" }),
+        refuse(409, { code: "stock_changed", message: "Stock changed" }))
+      : complete(url, init));
+    return reply;
+  });
+  await press("Done");
+  expect(dones()).toHaveLength(1);
+  expect(dones()[0].review_id).toBe("rev3");
+  expect(world.records).toHaveLength(1);
+  expect(address()).toBe("/meals");
+});
+
+/** Refuses the first Done, because of what `change` did to stock. */
+function refusedOnce(change: () => void) {
+  const answer = vi.mocked(fetch).getMockImplementation()!;
+  let first = true;
+  vi.mocked(fetch).mockImplementation(async (url, init) => {
+    if (!first || !String(url).endsWith("/complete")) return answer(url, init);
+    first = false;
+    change();
+    return refuse(409, { code: "stock_changed", message: "Stock changed" });
+  });
+}
+
+test("a smaller amount waits for another press", async () => {
+  const { world, dones } = finishing();
+  await open();
+  refusedOnce(() => {
+    world.lines = {
+      curry: CURRY.curry.map((line) =>
+        line.food === "Butter"
+          ? { ...line, available: "20", taken: "20" }
+          : line,
+      ),
+    };
+  });
+  await press("Done");
+  expect(said()).toContain("Butter: 20 g, was 50 g");
+  expect(said()).toContain("Nothing is saved yet");
+  expect(world.records).toHaveLength(0);
+  await press("Done");
+  expect(dones()).toHaveLength(1);
+  expect(world.records).toHaveLength(1);
+});
+
+test("a food that someone bought", async () => {
+  const { world, dones } = finishing();
+  await open();
+  await press("Basil");
+  refusedOnce(() => {
+    world.foods = [foodOf("Chicken"), foodOf("Basil", "80"), foodOf("Garlic")];
+  });
+  await press("Done");
+  expect(said()).toContain("The stock of Basil changed");
+  expect(button("Basil")).toHaveAttribute("aria-pressed", "false");
+  await press("Done");
+  expect(dones()[0]).toMatchObject({ ran_out: [] });
+});
+
+test("an amount in another unit", async () => {
+  const butter = (unit: string, requested: string) =>
+    lineOf("Butter", requested, { unit });
+  const { world, dones } = finishing({
+    lines: { curry: [butter("ml", "100")] },
+  });
+  await open();
+  await type(/^Amount used \(ml\) of Butter/, "200");
+  refusedOnce(() => {
+    world.lines = { curry: [butter("g", "91")] };
+  });
+  await press("Done");
+  expect(said()).toContain(
+    "Butter is measured in g now, so your 200 ml became 182 g.",
+  );
+  expect(world.records).toHaveLength(0);
+  await press("Done");
+  expect(dones()[0]).toMatchObject({ edits: [{ amount: "182" }] });
+});
+
+/** The first Done arrives, or not, and gets no answer. */
+function losing(arrives: boolean) {
+  const answer = vi.mocked(fetch).getMockImplementation()!;
+  const sent: unknown[] = [];
+  let first = true;
+  vi.mocked(fetch).mockImplementation(async (url, init) => {
+    if (!String(url).endsWith("/complete")) return answer(url, init);
+    sent.push(JSON.parse(String(init!.body)));
+    if (!first) return answer(url, init);
+    first = false;
+    if (arrives) await answer(url, init);
+    return lost();
+  });
+  return sent;
+}
+
+test.each([true, false])(
+  "a lost Done is sent again as it was, arrived: %s",
+  async (arrived) => {
+    const made = finishing();
+    await open();
+    await press(CLEAN);
+    const sent = losing(arrived);
+    await press("Done");
+    expect(shown(/^Saved/)).toBeNull();
+    if (!arrived) {
+      expect(said()).toContain("this cook may not be saved");
+      await reload();
+      expect(button(CLEAN)).toHaveAttribute("aria-pressed", "true");
+      expect(said()).toContain("this cook may not be saved");
+      await press("Done");
+    }
+    await pass(5);
+    // Opening the page again asked for a new review, so one that never arrived is refused then.
+    expect(sent).toHaveLength(arrived ? 2 : 3);
+    expect(sent[1]).toEqual(sent[0]);
+    expect(made.world.records).toHaveLength(1);
+    expect(made.world.records[0].scopes[0].rating).toBe(5);
+    expect(main()).not.toContain("not saved");
+  },
+);
+
+test("other answers after a lost Done", async () => {
+  const made = finishing();
+  await open();
+  await press(CLEAN);
+  const sent = losing(true);
+  await press("Done");
+  // Before this page hears that it had arrived.
+  await press(AGAIN);
+  await type(/^Note for next time/, "Less salt");
+  await press("Done");
+  await pass(5);
+  expect(sent).toHaveLength(2);
+  expect(sent[1]).toEqual(sent[0]);
+  expect(made.world.records).toHaveLength(1);
+  expect(made.world.records[0].scopes[0].rating).toBe(5);
+  expect(said()).toContain("Your first Done had arrived. Saved.");
+  expect(said()).toContain("Weeknight chicken curry: Not again");
+  expect(said()).toContain("“Less salt”");
+  expect(main()).toContain("alice finished this cook");
+  expect(button(/^Undo/)).toBeVisible();
+  expect(address()).toBe("/cooking/c1/finish");
+});
+
+test("two Dones at once", async () => {
+  const made = finishing();
+  await open();
+  await press(AGAIN);
+  await type(/^Note for next time/, "Less salt");
+  const answer = vi.mocked(fetch).getMockImplementation()!;
+  vi.mocked(fetch).mockImplementation(async (url, init) => {
+    if (String(url).endsWith("/complete") && !made.world.records.length)
+      made.record("Sam", ["curry"]);
+    return answer(url, init);
+  });
+  await press("Done");
+  await pass(5);
+  expect(main()).toContain("Sam finished this cook on Friday 25 December");
+  expect(main()).toContain("Your answers are not saved:");
+  expect(main()).toContain("Weeknight chicken curry: Not again");
+  expect(main()).toContain("“Less salt”");
+  expect(screen.queryByRole("button", { name: "Done" })).toBeNull();
+  expect(made.world.records).toHaveLength(1);
+});
+
+test("dropped elsewhere", async () => {
+  const { world } = finishing();
+  await open();
+  await press(CLEAN);
+  world.ended = { state: "abandoned", cook_records: [] };
+  await pass(5);
+  expect(main()).toContain("This cook was dropped");
+  expect(main()).toContain("Weeknight chicken curry: Clean plates");
+  expect(screen.queryByRole("button", { name: "Done" })).toBeNull();
+});
+
+test("a cook that was taken back", async () => {
+  const { world } = finishing();
+  world.ended = {
+    ...{ state: "completed", cook_records: [] },
+    undone: {
+      ...{ undone_by: "Sam", undone_at: "" },
+      cook_session_id: "c2",
+    },
+  };
+  await open();
+  expect(main()).toContain("Sam took this cook back");
+  expect(screen.getByRole("link", { name: "Go on with it" })).toHaveAttribute(
+    "href",
+    "/cooking/c2/finish",
+  );
+  cleanup();
+  await open("/cooking/c1");
+  expect(main()).toContain("Sam took this cook back.");
+  expect(shown("Recorded.")).toBeNull();
+});
+
+test("an old address of the form leads to the page", async () => {
+  finishing();
+  window.history.replaceState(null, "", "/");
+  await open("/cooking/c1#finish");
+  expect(address()).toBe("/cooking/c1/finish");
+  expect(window.location.hash).toBe("");
+});
+
+test("a late reply moves no one", async () => {
+  const slow = held();
+  const made = finishing({ routes: { [COMPLETE]: slow.route } });
+  await open();
+  await press("Done");
+  fireEvent.click(screen.getAllByRole("link", { name: "Shopping" })[0]);
+  await pass();
+  await slow.answer(made.complete);
+  await pass();
+  expect(shown("Saved")).toBeVisible();
+  expect(address()).toBe("/shopping");
+});
+
+const UNDO = "POST /cook-records/meals/rec1/undo";
+const copy = () => ({
+  ...{ id: "c2", kept: [] },
+});
+test.each([
+  [
+    refuse(409, {
+      code: "already_closed",
+      message: "Sam took this cook back already",
+      cook_session_id: "c2",
+    }),
+    "Sam took this cook back already.",
+    "/cooking/c2/finish",
+  ],
+  [
+    refuse(409, "Undo the newer cook first"),
+    "Undo the newer cook first.",
+    "/meals",
+  ],
+])("a refused Undo", async (reply, words, at) => {
+  finishing({ routes: { [UNDO]: () => reply } });
+  await open();
+  await press("Done");
+  await press("Undo");
+  expect(shown(words)).toBeVisible();
+  expect(address()).toBe(at);
+});
+
+test("a lost Undo", async () => {
+  const { undos } = finishing({ routes: { [UNDO]: inTurn(lost, copy) } });
+  await open();
+  await press("Done");
+  await press("Undo");
+  expect(
+    shown(/^No answer came, so this cook may not be taken back/),
+  ).toBeVisible();
+  await press("Undo");
+  expect(address()).toBe("/cooking/c2/finish");
+  expect(undos()).toHaveLength(2);
+  expect(undos()[1].body).toEqual(undos()[0].body);
+});
+
+test("signing out clears the answers", async () => {
+  const slow = held();
+  const made = finishing({ routes: { [COMPLETE]: slow.route } });
+  await open();
+  await press(CLEAN);
+  await press("Done");
+  const kept = () =>
+    Object.keys(sessionStorage).filter((key) => key.includes("finish"));
+  expect(kept()).not.toEqual([]);
+  fireEvent.click(screen.getAllByRole("link", { name: "Settings" })[0]);
+  await pass();
+  fireEvent.click(button("Sign out"));
+  await pass();
+  expect(kept()).toEqual([]);
+  await slow.answer(made.complete);
+  await pass();
+  expect(shown(/^Saved/)).toBeNull();
+  expect(kept()).toEqual([]);
+});
+
+test("answers of a cook that was taken back come with their units", async () => {
+  const record = finishing().record("alice", ["curry"]);
+  const { dones } = finishing({
+    lines: { curry: [lineOf("Butter", "91")] },
+    over: {
+      answers: {
+        ...{ deduct: true, outputs: [], ran_out: ["basil"], leftovers: [] },
+        dishes: [{ scope_id: "curry", rating: 3, note: "Less salt" }],
+        edits: [
+          {
+            ...{ scope_id: "curry", line_id: "butter", amount: "200" },
+            ...{ skip: false, accept_estimate: null, note: "" },
+          },
+        ],
+      },
+      snapshot: { undone_record_id: "rec0" },
+    } as never,
+    routes: {
+      "GET /cook-records/meals/rec0": {
+        ...record,
+        ran_out: [{ food_id: "basil", food: "Basil" }],
+        scopes: [
+          {
+            ...record.scopes[0],
+            lines: [
+              { ...record.scopes[0].lines[4], unit: "ml", requested: "100" },
+            ],
+          },
+        ],
+      },
+    },
+  });
+  await open();
+  expect(main()).toContain("This cook was taken back");
+  expect(button("It was fine for Weeknight chicken curry")).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  expect(button("Basil")).toHaveAttribute("aria-pressed", "true");
+  expect(said()).toContain("your 200 ml became 182 g");
+  await press("Done");
+  expect(dones()[0]).toMatchObject({
+    ...{ edits: [{ amount: "182" }], ran_out: ["basil"] },
+    dishes: [{ rating: 3, note: "Less salt" }],
+  });
+});
+
+test("the page says nothing of a cook that is not there", async () => {
+  finishing({
+    routes: { "GET /cook-sessions/c1": refuse(404, "Cook session not found") },
+  });
+  await open();
+  expect(page().getByRole("heading", { level: 1 })).toHaveTextContent(
+    /not|nothing/i,
+  );
+  expect(screen.queryByRole("button", { name: "Done" })).toBeNull();
+});

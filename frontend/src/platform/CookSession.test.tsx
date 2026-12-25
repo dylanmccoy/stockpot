@@ -1,6 +1,7 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
+import { MemoryRouter } from "react-router-dom";
 import { afterEach, expect, test, vi } from "vitest";
 import { CookingContext, useCooking } from "./cooking/useCooking";
 import { CookSession } from "./CookSession";
@@ -159,7 +160,6 @@ const moved = ({ id, state, ...now }: Progress) =>
   });
 
 const READ = "GET /cook-sessions/k";
-const REVIEWS = "GET /cook-sessions/k/cook-reviews";
 const CHECK = "PATCH /cook-sessions/k";
 const ABANDON = "POST /cook-sessions/k/abandon";
 const melt = "Step 1 of Dish 1: Mash: Melt it";
@@ -170,7 +170,6 @@ const box = (name: string) =>
 async function open(routes: Record<string, unknown>) {
   const calls = serve({
     [READ]: session(),
-    [REVIEWS]: { cook_reviews: [] },
     ...routes,
   });
   const props = {
@@ -180,7 +179,11 @@ async function open(routes: Record<string, unknown>) {
     onEnded: vi.fn(),
     onClose: vi.fn(),
   };
-  const view = renderPanel(<CookSession id="k" {...props} />);
+  const view = renderPanel(
+    <MemoryRouter>
+      <CookSession id="k" {...props} />
+    </MemoryRouter>,
+  );
   await screen.findByText(/^Started /);
   return { calls, props, user: userEvent.setup(), ...view };
 }
@@ -259,7 +262,11 @@ test("an unsaved check survives a reload and is sent only when applied", async (
     [READ]: session({ version: 3, checks: [step("s1", "two")] }),
     [CHECK]: progress(4, step("s1"), step("s1", "two")),
   });
-  renderPanel(<CookSession id="k" {...props} />);
+  renderPanel(
+    <MemoryRouter>
+      <CookSession id="k" {...props} />
+    </MemoryRouter>,
+  );
   expect(await conflict()).toHaveTextContent("Check “Melt it” in Dish 1: Mash");
   expect(sent(calls, CHECK)).toHaveLength(1);
   expect(sent(reads, CHECK)).toEqual([]);
@@ -345,7 +352,11 @@ test("a late reply reaches no other account or cook session", async () => {
   expect(box(rest)).not.toBeChecked();
   unmount();
   serve({ "GET /cook-sessions/other": session({ id: "other" }) });
-  renderPanel(<CookSession id="other" {...props} />);
+  renderPanel(
+    <MemoryRouter>
+      <CookSession id="other" {...props} />
+    </MemoryRouter>,
+  );
   await screen.findByText(/^Started /);
   expect(box(melt)).not.toBeChecked();
 });
@@ -617,7 +628,7 @@ test("one dish shows at a time, and a trace stays inside it", async () => {
   expect(screen.queryByText(/^Tracing/)).toBeNull();
   await user.click(screen.getByRole("button", { name: "Traditional" }));
   expect(box(melt)).toBeChecked();
-  expect(calls.map((c) => c.method + " " + c.path)).toEqual([READ, REVIEWS]);
+  expect(calls.map((c) => c.method + " " + c.path)).toEqual([READ]);
 });
 
 test("the resumable list names each cook session by its dishes, time and cook", async () => {
@@ -1290,7 +1301,11 @@ test("a late timer reply reaches no other account or cook session", async () => 
   expect(screen.getByText("7:00 left")).toBeVisible();
   unmount();
   serve({ "GET /cook-sessions/other": session({ id: "other" }) });
-  renderPanel(<CookSession id="other" {...props} />);
+  renderPanel(
+    <MemoryRouter>
+      <CookSession id="other" {...props} />
+    </MemoryRouter>,
+  );
   expect(await screen.findByText("No timers.")).toBeVisible();
 });
 
@@ -1350,7 +1365,11 @@ async function cookInTab(routes: Record<string, unknown> = {}) {
     "GET /cook-sessions/other": session({ id: "other" }),
     ...routes,
   });
-  const view = renderPanel(<Tab />);
+  const view = renderPanel(
+    <MemoryRouter>
+      <Tab />
+    </MemoryRouter>,
+  );
   await screen.findByText(/^Started /);
   const user = userEvent.setup();
   const another = async () => {
@@ -1498,14 +1517,16 @@ test("a cook session recorded elsewhere shows its record", async () => {
     "GET /cook-records/meals/record": recordedMeal,
   });
   await user.click(box(melt));
-  expect(await screen.findByText(/Recorded .* by mia\./)).toBeVisible();
+  expect(
+    await screen.findByText(/^mia finished Mash on Wednesday/),
+  ).toBeVisible();
   expect(screen.getByText(/was already recorded/)).toHaveTextContent(
     "Your last change was not saved.",
   );
   expect(screen.getByText("Recorded.")).toBeVisible();
   expect(document.body).not.toHaveTextContent(/dropped/i);
   expect(screen.queryAllByRole("checkbox")).toEqual([]);
-  expect(screen.queryByRole("button", { name: /record this meal/ })).toBeNull();
+  expect(screen.queryByRole("link", { name: "Finish" })).toBeNull();
 });
 
 test("a record that cannot be read yet can be asked for again", async () => {
@@ -1518,29 +1539,20 @@ test("a record that cannot be read yet can be asked for again", async () => {
     [READ]: done,
     "GET /cook-records/meals/record": inTurn(lost, recordedMeal),
   });
-  await user.click(
-    await screen.findByRole("button", { name: "Load the cook record again" }),
-  );
-  expect(await screen.findByText(/Recorded .* by mia\./)).toBeVisible();
+  await user.click(await screen.findByRole("button", { name: "Try again" }));
+  expect(
+    await screen.findByText(/^mia finished Mash on Wednesday/),
+  ).toBeVisible();
 });
 
-test("review waits for an unsaved check", async () => {
-  const { calls, user } = await open({
-    [CHECK]: inTurn(lost, progress(2, step("s1"))),
-  });
+test("an unsaved check does not stop Finish", async () => {
+  const { user } = await open({ [CHECK]: lost });
   await user.click(box(melt));
-  const saveAgain = await screen.findByRole("button", {
-    name: "Save checks again",
-  });
-  const review = button("Review and record this meal");
-  expect(review).toHaveAttribute("aria-disabled", "true");
-  expect(review).toHaveAccessibleDescription(
-    "A check is not saved yet. Save it or drop it before you record anything.",
+  await screen.findByRole("button", { name: "Save checks again" });
+  expect(screen.getByRole("link", { name: "Finish" })).toHaveAttribute(
+    "href",
+    "/cooking/k/finish",
   );
-  await user.click(review);
-  expect(sent(calls, "POST /cook-sessions/k/cook-reviews")).toEqual([]);
-  await user.click(saveAgain);
-  await waitFor(() => expect(review).toHaveAttribute("aria-disabled", "false"));
 });
 
 test("abandoning keeps a recorded part on screen", async () => {
@@ -1554,8 +1566,12 @@ test("abandoning keeps a recorded part on screen", async () => {
       cook_records,
     },
   });
-  const record = await screen.findByRole("region", { name: "Cook record" });
-  expect(within(record).getByText(/Recorded .* by mia\./)).toBeVisible();
+  const record = await screen.findByRole("region", {
+    name: "What was recorded",
+  });
+  expect(
+    await within(record).findByText(/^mia finished Mash on Wednesday/),
+  ).toBeVisible();
   expect(button(/^Dish 1: Mash · .* checked · Recorded$/)).toBeVisible();
   // A recorded part can still be checked.
   expect(box(melt)).toBeEnabled();
@@ -1572,7 +1588,9 @@ test("abandoning keeps a recorded part on screen", async () => {
   expect(screen.getByText("Dropped.").parentElement).toHaveTextContent(
     "The rest was not recorded.",
   );
-  expect(screen.getByRole("region", { name: "Cook record" })).toBeVisible();
+  expect(
+    screen.getByRole("region", { name: "What was recorded" }),
+  ).toBeVisible();
   expect(sent(calls, "POST /cook-sessions/k/abandon")).toHaveLength(1);
 });
 
@@ -1595,7 +1613,7 @@ test("a part recorded elsewhere stops abandoning until the cook has seen it", as
     ),
   ).toBeVisible();
   expect(
-    await screen.findByRole("region", { name: "Cook record" }),
+    await screen.findByRole("region", { name: "What was recorded" }),
   ).toBeVisible();
   expect(sent(calls, "POST /cook-sessions/k/abandon")).toHaveLength(1);
 });
@@ -1986,14 +2004,17 @@ test("late replies and closed cook sessions show no answers", async () => {
         asking,
         withPans({ version: 3, state, schedule: planned(2) }),
       ),
-      [REVIEWS]: { cook_reviews: [] },
       [SCHEDULE]: refuse(409, {
         code: "already_closed",
         message: "Closed",
         state,
       }),
     });
-    const view = renderPanel(<CookSession id="k" {...props} />);
+    const view = renderPanel(
+      <MemoryRouter>
+        <CookSession id="k" {...props} />
+      </MemoryRouter>,
+    );
     await user.click(await screen.findByRole("radio", { name: /^One/ }));
     await user.click(saveAnswers());
     await waitFor(() =>
@@ -2023,14 +2044,17 @@ test("late replies and closed cook sessions show no schedule form", async () => 
         session(),
         session({ version: 3, state, schedule: planned(2) }),
       ),
-      [REVIEWS]: { cook_reviews: [] },
       [SCHEDULE]: refuse(409, {
         code: "already_closed",
         message: "Closed",
         state,
       }),
     });
-    const view = renderPanel(<CookSession id="k" {...props} />);
+    const view = renderPanel(
+      <MemoryRouter>
+        <CookSession id="k" {...props} />
+      </MemoryRouter>,
+    );
     await user.click(await screen.findByText("Plan the times"));
     await user.click(button("Save schedule"));
     await waitFor(() =>
@@ -2342,7 +2366,11 @@ test("a late reply shows no task progress elsewhere", async () => {
       ...guided(2, {}, null),
     }),
   });
-  renderPanel(<CookSession id="other" {...props} />);
+  renderPanel(
+    <MemoryRouter>
+      <CookSession id="other" {...props} />
+    </MemoryRouter>,
+  );
   await planText("12:00 PM to 12:05 PM");
   expect(plan()).not.toHaveTextContent("Running");
 });

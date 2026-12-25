@@ -10,6 +10,7 @@ import {
   ImportCases,
   TrainingExamples,
 } from "./Evaluations";
+import { Finish } from "./Finish";
 import { Food } from "./Food";
 import { Foods } from "./Foods";
 import { ImportText } from "./ImportText";
@@ -17,6 +18,7 @@ import { Imports } from "./Imports";
 import { Meals } from "./Meals";
 import { NewRecipe } from "./NewRecipe";
 import { NotFound } from "./NotFound";
+import { MealCooks, RecipeCooks } from "./PastCooks";
 import { Pictures } from "./Pictures";
 import { Recipe } from "./Recipe";
 import { RecipeHistory } from "./RecipeHistory";
@@ -40,6 +42,7 @@ export const Pages = () => (
       <Route index element={<ViewRecipe />} />
       <Route path="edit" element={<EditRecipe />} />
       <Route path="history" element={<RecipeHistory />} />
+      <Route path="cooks" element={<RecipeCooks />} />
       <Route path="convert" element={<ConvertRecipe />} />
       <Route path="edit-text" element={<RecipeText mode="edit" />} />
       <Route path="export" element={<RecipeText mode="export" />} />
@@ -47,10 +50,12 @@ export const Pages = () => (
     <Route path="/imports/:id?" element={<Imports />} />
     <Route path="/images/:id?" element={<Pictures />} />
     <Route path="/meals/:id?" element={<Meals />} />
+    <Route path="/meals/:id/cooks" element={<MealCooks />} />
     <Route path="/shopping" element={<Shopping />} />
     <Route path="/shopping/:id" element={<Navigate to="/shopping" replace />} />
     <Route path="/stock" element={<Stock />} />
     <Route path="/cooking/:id?" element={<Cooking />} />
+    <Route path="/cooking/:id/finish" element={<Finish />} />
     <Route path="/foods" element={<Foods />} />
     <Route path="/foods/:id" element={<Food />} />
     <Route path="/settings" element={<Settings />} />

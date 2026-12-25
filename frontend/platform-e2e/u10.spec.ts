@@ -226,11 +226,11 @@ test("one press cooks at the shown servings", async ({ page }) => {
     // A slow page may open after the last look.
     if (!page.url().includes("/cooking/"))
       await finish(page).click({ timeout: 500 });
-    await expect(page).toHaveURL(/\/cooking\/.+#finish$/, { timeout: 500 });
+    await expect(page).toHaveURL(/\/cooking\/.+\/finish$/, { timeout: 500 });
   }).toPass();
-  await expect(
-    page.getByRole("region", { name: "Record this meal" }),
-  ).toBeInViewport();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(
+    "How was the curry?",
+  );
 });
 
 test("a time starts the cook", async ({ page }) => {

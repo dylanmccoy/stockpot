@@ -5,6 +5,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
+import { Link } from "react-router-dom";
 import { RequestError, type Body, type RecipeSummary } from "./api";
 import {
   dinnerName,
@@ -689,6 +690,9 @@ export function MealEditor({
             <h3 hidden={kitchen}>
               {work?.base ? "Saved meal" : "One-off meal"}
             </h3>
+            {work?.base && !kitchen && (
+              <Link to={`/meals/${work.base.id}/cooks`}>Past cooks</Link>
+            )}
             {unsaved && <p>{unsavedText}</p>}
             {!stored && work && drafts.isUnsaved(work) && (
               <p role="alert">

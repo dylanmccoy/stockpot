@@ -339,10 +339,9 @@ const guidedCook = async (page: Page, other: Page) => {
 
   // The dinner is recorded, then the recipe goes back to what was cooked.
   await button(page, "Resume cooking").tap();
-  await button(page, "Review and record this meal").tap();
-  await button(page, "Record this meal").tap();
-  const record = page.getByRole("region", { name: "Cook record", exact: true });
-  await expect(record).toContainText("Mash");
+  await page.getByRole("link", { name: "Finish", exact: true }).tap();
+  await button(page, "Done").tap();
+  await expect(page.getByText(/^Saved/)).toBeVisible();
   const { cook_records } = await call<{ cook_records: Array<{ id: string }> }>(
     page,
     "GET",
