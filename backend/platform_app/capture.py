@@ -29,8 +29,24 @@ LOGIN_URL = re.compile(rf"https?://(?:(?:(?![?#]){LOGIN})+@|(?:(?![?#:]){LOGIN})
 # A digit, a long word or something after the call may be one: `decrypt("sk_live_01")` or `cookie("csrf") || "9f8e7d"`.
 TEXT = r"""(?P<quote>["'`])(?![^"'`]*[\w-]{16})(?:(?!(?P=quote))\D){1,200}(?P=quote)"""
 LOOKUP = rf"""(?:[a-z_$][a-z_$.]*\({TEXT}|(?:[a-z_$]+\.)+[a-z_$]+\(|get[a-z_$]+\()\)(?=\s*(?:[;,)}}\]<]|$)|[^\S\n]*\n|\.[a-z_$])"""
+# `{mailApiKey:"plainText"}` says what kind of field that is. Any other word there may be a key.
+FIELD_TYPE = r"""(?<=[a-z]ApiKey:)"plainText"\s*[,}]"""
 ASSIGNMENT = re.compile(
-    rf"""(?:password|api[_-]?key|access[_-]?token|csrf[_-]?token)\s*[:=]\s*(?!{LOOKUP})["']?[^\s"'<>;,]{{8,}}""", re.I)
+    rf"""(?:password|api[_-]?key|access[_-]?token|csrf[_-]?token)\s*[:=]\s*(?!{LOOKUP}|(?-i:{FIELD_TYPE}))["']?[^\s"'<>;,]{{8,}}""", re.I)
+# The class of a button that shows a password: `.show-password::after{`. Only in a style, where it is no value.
+STYLE = re.compile(r"(<style\b[^<>]*>)([^<]*)(?=</style\s*>)", re.I)
+SHOW_PASSWORD = re.compile(r"(\.[a-z][a-z-]*-password)::?(?:after|before)(?=\s*(?:,|$))")
+# What such a rule shows can be a password itself, and so can a word that is no property.
+SHOWN_WORD = re.compile(r"""["'][^"']*[\w-]{8}|content:\s*[\w-]{8}|(?:^|;)\s*(?![\w-]+\s*:)[^\s;]{8}""")
+
+
+def _without_selectors(style):
+    """A style without the names of such buttons, except in a rule that can hold a password."""
+    rules = []
+    for rule in style.split("}"):
+        names, brace, body = rule.rpartition("{")
+        rules.append(rule if SHOWN_WORD.search(body) else SHOW_PASSWORD.sub(r"\1", names) + brace + body)
+    return "}".join(rules)
 
 
 class SecretCheck(HTMLParser):
@@ -69,6 +85,7 @@ def check_secrets(value, media_type):
         parser = SecretCheck()
         parser.feed(value)
         parser.close()
+        value = STYLE.sub(lambda style: style[1] + _without_selectors(style[2]), value)
     if ASSIGNMENT.search(value):
         raise ValueError("Source contains a credential assignment. Remove it before capture.")
 
@@ -86,9 +103,13 @@ class Blocks(HTMLParser):
         self.parts = []
         self.kind = "text"
         self.level = None
-        self.item_depth = 0
+        self.items = []  # The list items that are open, by number.
+        self.item_count = 0
         self.lists = []  # The lists that are open, by number.
         self.list_count = 0
+        self.buttons = 0  # The buttons that are open in a list item.
+        self.captions = 0  # The picture captions that are open.
+        self.blocks = []  # The blocks that are open, by tag.
         self.ignored = []
 
     def flush(self):
@@ -99,10 +120,13 @@ class Blocks(HTMLParser):
                 raise ValueError("Source block is too long")
             if len(self.spans) >= MAX_SPANS:
                 raise ValueError("Too many source blocks")
-            kind = "item" if self.item_depth and self.kind != "heading" else self.kind
-            self.spans.append({"locator": len(self.spans), "kind": kind, "text": value,
+            kind = "item" if self.items and self.kind != "heading" else self.kind
+            self.spans.append({"locator": len(self.spans), "kind": kind, "text": value, "tag": self.blocks[-1] if self.blocks else "",
                                **({"level": self.level} if self.level else {}),
-                               **({"list": self.lists[-1]} if kind == "item" and self.lists else {})})
+                               **({"list": self.lists[-1]} if kind == "item" and self.lists else {}),
+                               **({"item": self.items[-1]} if kind == "item" and self.items else {}),
+                               **({"button": True} if self.buttons else {}),
+                               **({"caption": True} if self.captions else {})})
         self.kind = "text"
         self.level = None
 
@@ -120,11 +144,22 @@ class Blocks(HTMLParser):
                 self.list_count += 1
                 self.lists.append(self.list_count)
             if tag == "li":
-                self.item_depth += 1
+                self.item_count += 1
+                self.items.append(self.item_count)
             self.kind = "heading" if re.fullmatch(r"h[1-6]", tag) else "item" if tag == "li" else "text"
             self.level = int(tag[1]) if re.fullmatch(r"h[1-6]", tag) else None
+            if self.blocks[-1:] == ["p"]:
+                self.blocks.pop()  # Another block ends a paragraph.
+            if tag != "br":
+                self.blocks.append(tag)
         elif tag in CELLS:
             self.parts.append(" ")
+        elif tag == "figcaption":
+            self.flush()
+            self.captions += 1
+        elif tag == "button" and self.items and self.kind != "heading":
+            self.flush()
+            self.buttons += 1
 
     def handle_endtag(self, tag):
         if self.ignored:
@@ -133,10 +168,19 @@ class Blocks(HTMLParser):
             return
         if tag in BLOCKS:
             self.flush()
+            if tag in self.blocks:
+                del self.blocks[len(self.blocks) - 1 - self.blocks[::-1].index(tag):]
             if tag in {"ul", "ol"} and self.lists:
                 self.lists.pop()
-            if tag == "li":
-                self.item_depth = max(0, self.item_depth - 1)
+            if tag == "li" and self.items:
+                self.items.pop()
+                self.buttons = 0
+        elif tag == "figcaption" and self.captions:
+            self.flush()
+            self.captions -= 1
+        elif tag == "button" and self.buttons:
+            self.flush()
+            self.buttons -= 1
 
     def handle_data(self, data):
         if not self.ignored:
@@ -187,6 +231,9 @@ def extract(raw: bytes, media_type: str, *, check=True):
             continue
         if span["kind"] == "heading":
             field = None
+        if span.get("button") or span.get("caption"):
+            unused.append(span["locator"])
+            continue
         if field:
             cleaned = re.sub(r"^(?:[-*•]\s+|\d+[.)]\s+)", "", line)
             if len(cleaned) > 4000:

@@ -1,0 +1,1164 @@
+{
+ "parts": {
+  "page": "<html><script type=\"application/ld+json\">{\"@context\": \"https://schema.org\", \"@type\": \"Recipe\", \"name\": \"Bun\", \"recipeIngredient\": [\"2 slices rye bread\", \"1 tsp salt\"], \"recipeInstructions\": [\"Toast the rye bread with the salt.\"]}</script><h1>Bun</h1><h2>Ingredients</h2><ul><li><div>rye bread</div><div>2 slices</div></li><li>1 tsp salt</li></ul><h2>Directions</h2><ol><li>Toast the rye bread with the salt.</li></ol></html>",
+  "document": {
+   "version": 1,
+   "title": "Bun",
+   "servings": null,
+   "total_minutes": null,
+   "convention": null,
+   "ingredient_groups": [],
+   "ingredients": [
+    {
+     "id": "c5079ab2-6d43-4ef3-9bb2-3b5979ea36a1",
+     "text": "rye bread",
+     "group": null,
+     "unresolved": false
+    },
+    {
+     "id": "e11e5f7f-56c5-4b13-80af-68c3b15c04e1",
+     "text": "2 slices",
+     "group": null,
+     "unresolved": false
+    },
+    {
+     "id": "370db2d0-692b-42bf-830f-ca293dc5c7f9",
+     "text": "1 tsp salt",
+     "group": null,
+     "unresolved": false
+    }
+   ],
+   "instruction_groups": [],
+   "steps": [
+    {
+     "id": "034cfc23-1813-4ece-b849-9cad00f4b514",
+     "text": "Toast the rye bread with the salt.",
+     "group": null,
+     "optional": false
+    }
+   ],
+   "engineering": null,
+   "outputs": [],
+   "components": []
+  },
+  "evidence": {
+   "version": "recipe-cards/4",
+   "spans": [
+    {
+     "locator": 0,
+     "kind": "heading",
+     "text": "Bun",
+     "level": 1
+    },
+    {
+     "locator": 1,
+     "kind": "heading",
+     "text": "Ingredients",
+     "level": 2
+    },
+    {
+     "locator": 2,
+     "kind": "item",
+     "text": "rye bread",
+     "list": 1
+    },
+    {
+     "locator": 3,
+     "kind": "item",
+     "text": "2 slices",
+     "list": 1
+    },
+    {
+     "locator": 4,
+     "kind": "item",
+     "text": "1 tsp salt",
+     "list": 1
+    },
+    {
+     "locator": 5,
+     "kind": "heading",
+     "text": "Directions",
+     "level": 2
+    },
+    {
+     "locator": 6,
+     "kind": "item",
+     "text": "Toast the rye bread with the salt.",
+     "list": 2
+    }
+   ],
+   "ingredients": [
+    {
+     "text": "rye bread",
+     "locator": 2
+    },
+    {
+     "text": "2 slices",
+     "locator": 3
+    },
+    {
+     "text": "1 tsp salt",
+     "locator": 4
+    }
+   ],
+   "steps": [
+    {
+     "text": "Toast the rye bread with the salt.",
+     "locator": 6
+    }
+   ],
+   "unassigned": [],
+   "warnings": [],
+   "candidates": [
+    {
+     "title": "Bun",
+     "document": {
+      "version": 1,
+      "title": "Bun",
+      "ingredients": [
+       {
+        "text": "rye bread"
+       },
+       {
+        "text": "2 slices"
+       },
+       {
+        "text": "1 tsp salt"
+       }
+      ],
+      "steps": [
+       {
+        "text": "Toast the rye bread with the salt."
+       }
+      ]
+     },
+     "locators": [
+      {
+       "field": "title",
+       "locator": 0
+      },
+      {
+       "field": "ingredients",
+       "locator": 1,
+       "role": "heading"
+      },
+      {
+       "field": "ingredients",
+       "locator": 2,
+       "role": "line"
+      },
+      {
+       "field": "ingredients",
+       "locator": 3,
+       "role": "line"
+      },
+      {
+       "field": "ingredients",
+       "locator": 4,
+       "role": "line"
+      },
+      {
+       "field": "steps",
+       "locator": 5,
+       "role": "heading"
+      },
+      {
+       "field": "steps",
+       "locator": 6,
+       "role": "line"
+      }
+     ],
+     "conflicts": [
+      {
+       "field": "ingredients",
+       "visible": [
+        "rye bread",
+        "2 slices",
+        "1 tsp salt"
+       ],
+       "structured": [
+        "2 slices rye bread",
+        "1 tsp salt"
+       ]
+      }
+     ],
+     "structured_source": {
+      "script": 0,
+      "pointer": "",
+      "recipe": "Bun",
+      "fields": {
+       "ingredients": [
+        "/recipeIngredient/0",
+        "/recipeIngredient/1"
+       ],
+       "steps": [
+        "/recipeInstructions/0"
+       ]
+      }
+     }
+    }
+   ],
+   "selected": 0,
+   "structured_sources": [
+    {
+     "script": 0,
+     "pointer": "",
+     "recipe": "Bun",
+     "fields": {
+      "ingredients": [
+       "/recipeIngredient/0",
+       "/recipeIngredient/1"
+      ],
+      "steps": [
+       "/recipeInstructions/0"
+      ]
+     }
+    }
+   ],
+   "snapshot": "076423c786424b15970f2f82f04cbaa23e794a54b4e0091fc39d7ceb71e60cc3"
+  },
+  "doubts": [
+   {
+    "id": "ab82aeed3b1651060a7f3529e7270e71",
+    "rule": "texts_differ",
+    "field": "ingredients",
+    "line_id": "c5079ab2-6d43-4ef3-9bb2-3b5979ea36a1",
+    "more_line_ids": [
+     "e11e5f7f-56c5-4b13-80af-68c3b15c04e1"
+    ],
+    "after_line_id": null,
+    "page_text": "rye bread 2 slices",
+    "data_text": "2 slices rye bread",
+    "answers": [
+     "page",
+     "data"
+    ]
+   }
+  ],
+  "review_reasons": [
+   "line_without_words"
+  ]
+ },
+ "commas": {
+  "page": "<html><script type=\"application/ld+json\">{\"@context\": \"https://schema.org\", \"@type\": \"Recipe\", \"name\": \"Bun\", \"recipeIngredient\": [\"200 g flour\", \" 2\", \"5 tsp salt\"], \"recipeInstructions\": [\"Mix the flour and salt.\", \"Bake the bun for 20 minutes.\"]}</script><h1>Bun</h1><h2>Ingredients</h2><ul><li>200 g flour</li><li>2,5 tsp salt</li></ul><h2>Directions</h2><ol><li>Mix the flour and salt.</li><li>Bake the bun for 20 minutes.</li></ol></html>",
+  "document": {
+   "version": 1,
+   "title": "Bun",
+   "servings": null,
+   "total_minutes": null,
+   "convention": null,
+   "ingredient_groups": [],
+   "ingredients": [
+    {
+     "id": "a1d02ef9-8b25-4b6e-8f1b-da214581a394",
+     "text": "200 g flour",
+     "group": null,
+     "unresolved": false
+    },
+    {
+     "id": "5fb7edec-fc25-43b3-b93e-e7c8041c42bb",
+     "text": "2",
+     "group": null,
+     "unresolved": false
+    },
+    {
+     "id": "f862f90c-3e1c-4a41-aa31-0142fc66238e",
+     "text": "5 tsp salt",
+     "group": null,
+     "unresolved": false
+    }
+   ],
+   "instruction_groups": [],
+   "steps": [
+    {
+     "id": "bf7d2c0a-e764-47bc-99f6-aef586ed6257",
+     "text": "Mix the flour and salt.",
+     "group": null,
+     "optional": false
+    },
+    {
+     "id": "825a1e13-7b63-4535-9dcf-210b3c22a422",
+     "text": "Bake the bun for 20 minutes.",
+     "group": null,
+     "optional": false
+    }
+   ],
+   "engineering": null,
+   "outputs": [],
+   "components": []
+  },
+  "evidence": {
+   "version": "recipe-cards/4",
+   "spans": [
+    {
+     "locator": 0,
+     "kind": "heading",
+     "text": "Bun",
+     "level": 1
+    },
+    {
+     "locator": 1,
+     "kind": "heading",
+     "text": "Ingredients",
+     "level": 2
+    },
+    {
+     "locator": 2,
+     "kind": "item",
+     "text": "200 g flour",
+     "list": 1
+    },
+    {
+     "locator": 3,
+     "kind": "item",
+     "text": "2,5 tsp salt",
+     "list": 1
+    },
+    {
+     "locator": 4,
+     "kind": "heading",
+     "text": "Directions",
+     "level": 2
+    },
+    {
+     "locator": 5,
+     "kind": "item",
+     "text": "Mix the flour and salt.",
+     "list": 2
+    },
+    {
+     "locator": 6,
+     "kind": "item",
+     "text": "Bake the bun for 20 minutes.",
+     "list": 2
+    }
+   ],
+   "ingredients": [
+    {
+     "text": "200 g flour",
+     "locator": 2
+    },
+    {
+     "text": "2,5 tsp salt",
+     "locator": 3
+    }
+   ],
+   "steps": [
+    {
+     "text": "Mix the flour and salt.",
+     "locator": 5
+    },
+    {
+     "text": "Bake the bun for 20 minutes.",
+     "locator": 6
+    }
+   ],
+   "unassigned": [],
+   "warnings": [],
+   "candidates": [
+    {
+     "title": "Bun",
+     "document": {
+      "version": 1,
+      "title": "Bun",
+      "ingredients": [
+       {
+        "text": "200 g flour"
+       },
+       {
+        "text": "2"
+       },
+       {
+        "text": "5 tsp salt"
+       }
+      ],
+      "steps": [
+       {
+        "text": "Mix the flour and salt."
+       },
+       {
+        "text": "Bake the bun for 20 minutes."
+       }
+      ]
+     },
+     "locators": [
+      {
+       "field": "title",
+       "locator": 0
+      },
+      {
+       "field": "ingredients",
+       "locator": 1,
+       "role": "heading"
+      },
+      {
+       "field": "ingredients",
+       "locator": 2,
+       "role": "line"
+      },
+      {
+       "field": "ingredients",
+       "locator": 3,
+       "role": "line"
+      },
+      {
+       "field": "steps",
+       "locator": 4,
+       "role": "heading"
+      },
+      {
+       "field": "steps",
+       "locator": 5,
+       "role": "line"
+      },
+      {
+       "field": "steps",
+       "locator": 6,
+       "role": "line"
+      }
+     ],
+     "conflicts": [
+      {
+       "field": "ingredients",
+       "visible": [
+        "200 g flour",
+        "2,5 tsp salt"
+       ],
+       "structured": [
+        "200 g flour",
+        "2",
+        "5 tsp salt"
+       ]
+      }
+     ],
+     "structured_source": {
+      "script": 0,
+      "pointer": "",
+      "recipe": "Bun",
+      "fields": {
+       "ingredients": [
+        "/recipeIngredient/0",
+        "/recipeIngredient/1",
+        "/recipeIngredient/2"
+       ],
+       "steps": [
+        "/recipeInstructions/0",
+        "/recipeInstructions/1"
+       ]
+      }
+     }
+    }
+   ],
+   "selected": 0,
+   "structured_sources": [
+    {
+     "script": 0,
+     "pointer": "",
+     "recipe": "Bun",
+     "fields": {
+      "ingredients": [
+       "/recipeIngredient/0",
+       "/recipeIngredient/1",
+       "/recipeIngredient/2"
+      ],
+      "steps": [
+       "/recipeInstructions/0",
+       "/recipeInstructions/1"
+      ]
+     }
+    }
+   ],
+   "snapshot": "8ba0cc28d8b63386fb0039be6e895e3cc2d760428ec42cdc98afaba2db5a6261"
+  },
+  "doubts": [
+   {
+    "id": "1a0701a26a6a54955476916b496d415d",
+    "rule": "texts_differ",
+    "field": "ingredients",
+    "line_id": "5fb7edec-fc25-43b3-b93e-e7c8041c42bb",
+    "more_line_ids": [
+     "f862f90c-3e1c-4a41-aa31-0142fc66238e"
+    ],
+    "after_line_id": null,
+    "page_text": "2,5 tsp salt",
+    "data_text": "2 5 tsp salt",
+    "answers": [
+     "page",
+     "data"
+    ]
+   }
+  ],
+  "review_reasons": [
+   "line_without_words"
+  ]
+ },
+ "around": {
+  "page": "<html><script type=\"application/ld+json\">{\"@context\": \"https://schema.org\", \"@type\": \"Recipe\", \"name\": \"Bun\", \"recipeIngredient\": [\"200 g flour\", \"1 tsp salt\", \"Baking tray\"], \"recipeInstructions\": [\"Mix the flour and salt.\", \"Bake the bun for 20 minutes.\"]}</script><h1>Bun</h1><h2>Ingredients</h2><ul><li>200 g flour <button>Add to list</button></li><li>1 tsp salt 1 tsp</li></ul><h2>Directions</h2><ol><li>Keep the screen on</li><li>Mix the flour and salt.</li><li>Bake the bun for 20 minutes.</li><li>20 min</li></ol><h2>Equipment</h2><ul><li>Baking tray</li></ul></html>",
+  "document": {
+   "version": 1,
+   "title": "Bun",
+   "servings": null,
+   "total_minutes": null,
+   "convention": null,
+   "ingredient_groups": [],
+   "ingredients": [
+    {
+     "id": "71d3fdb7-82d1-454b-b75d-1bbd4d791b38",
+     "text": "200 g flour Add to list",
+     "group": null,
+     "unresolved": false
+    },
+    {
+     "id": "0ccfd11f-1ffc-48ed-89cc-c80cabebd717",
+     "text": "1 tsp salt 1 tsp",
+     "group": null,
+     "unresolved": false
+    },
+    {
+     "id": "3428b49e-eae0-43f3-a39a-69e51253824f",
+     "text": "Baking tray",
+     "group": null,
+     "unresolved": false
+    }
+   ],
+   "instruction_groups": [],
+   "steps": [
+    {
+     "id": "95789090-be97-455d-83fe-b2d59398ca13",
+     "text": "Mix the flour and salt.",
+     "group": null,
+     "optional": false
+    },
+    {
+     "id": "024b1678-e8d5-4208-9481-8d2873c111d7",
+     "text": "Bake the bun for 20 minutes.",
+     "group": null,
+     "optional": false
+    }
+   ],
+   "engineering": null,
+   "outputs": [],
+   "components": []
+  },
+  "evidence": {
+   "version": "recipe-cards/4",
+   "spans": [
+    {
+     "locator": 0,
+     "kind": "heading",
+     "text": "Bun",
+     "level": 1
+    },
+    {
+     "locator": 1,
+     "kind": "heading",
+     "text": "Ingredients",
+     "level": 2
+    },
+    {
+     "locator": 2,
+     "kind": "item",
+     "text": "200 g flour Add to list",
+     "list": 1
+    },
+    {
+     "locator": 3,
+     "kind": "item",
+     "text": "1 tsp salt 1 tsp",
+     "list": 1
+    },
+    {
+     "locator": 4,
+     "kind": "heading",
+     "text": "Directions",
+     "level": 2
+    },
+    {
+     "locator": 5,
+     "kind": "item",
+     "text": "Keep the screen on",
+     "list": 2
+    },
+    {
+     "locator": 6,
+     "kind": "item",
+     "text": "Mix the flour and salt.",
+     "list": 2
+    },
+    {
+     "locator": 7,
+     "kind": "item",
+     "text": "Bake the bun for 20 minutes.",
+     "list": 2
+    },
+    {
+     "locator": 8,
+     "kind": "item",
+     "text": "20 min",
+     "list": 2
+    },
+    {
+     "locator": 9,
+     "kind": "heading",
+     "text": "Equipment",
+     "level": 2
+    },
+    {
+     "locator": 10,
+     "kind": "item",
+     "text": "Baking tray",
+     "list": 3
+    }
+   ],
+   "ingredients": [
+    {
+     "text": "200 g flour Add to list",
+     "locator": 2
+    },
+    {
+     "text": "1 tsp salt 1 tsp",
+     "locator": 3
+    }
+   ],
+   "steps": [
+    {
+     "text": "Keep the screen on",
+     "locator": 5
+    },
+    {
+     "text": "Mix the flour and salt.",
+     "locator": 6
+    },
+    {
+     "text": "Bake the bun for 20 minutes.",
+     "locator": 7
+    },
+    {
+     "text": "20 min",
+     "locator": 8
+    }
+   ],
+   "unassigned": [
+    9,
+    10
+   ],
+   "warnings": [],
+   "candidates": [
+    {
+     "title": "Bun",
+     "document": {
+      "version": 1,
+      "title": "Bun",
+      "ingredients": [
+       {
+        "text": "200 g flour Add to list"
+       },
+       {
+        "text": "1 tsp salt 1 tsp"
+       },
+       {
+        "text": "Baking tray"
+       }
+      ],
+      "steps": [
+       {
+        "text": "Mix the flour and salt."
+       },
+       {
+        "text": "Bake the bun for 20 minutes."
+       }
+      ]
+     },
+     "locators": [
+      {
+       "field": "title",
+       "locator": 0
+      },
+      {
+       "field": "ingredients",
+       "locator": 1,
+       "role": "heading"
+      },
+      {
+       "field": "ingredients",
+       "locator": 2,
+       "role": "line"
+      },
+      {
+       "field": "ingredients",
+       "locator": 3,
+       "role": "line"
+      },
+      {
+       "field": "steps",
+       "locator": 4,
+       "role": "heading"
+      },
+      {
+       "field": "steps",
+       "locator": 5,
+       "role": "line"
+      },
+      {
+       "field": "steps",
+       "locator": 6,
+       "role": "line"
+      },
+      {
+       "field": "steps",
+       "locator": 7,
+       "role": "line"
+      },
+      {
+       "field": "steps",
+       "locator": 8,
+       "role": "line"
+      },
+      {
+       "field": "steps",
+       "locator": 9,
+       "role": "group"
+      },
+      {
+       "field": "steps",
+       "locator": 10,
+       "role": "line"
+      }
+     ],
+     "conflicts": [
+      {
+       "field": "ingredients",
+       "visible": [
+        "200 g flour Add to list",
+        "1 tsp salt 1 tsp"
+       ],
+       "structured": [
+        "200 g flour",
+        "1 tsp salt",
+        "Baking tray"
+       ]
+      },
+      {
+       "field": "steps",
+       "visible": [
+        "Keep the screen on",
+        "Mix the flour and salt.",
+        "Bake the bun for 20 minutes.",
+        "20 min"
+       ],
+       "structured": [
+        "Mix the flour and salt.",
+        "Bake the bun for 20 minutes."
+       ]
+      }
+     ],
+     "structured_source": {
+      "script": 0,
+      "pointer": "",
+      "recipe": "Bun",
+      "fields": {
+       "ingredients": [
+        "/recipeIngredient/0",
+        "/recipeIngredient/1",
+        "/recipeIngredient/2"
+       ],
+       "steps": [
+        "/recipeInstructions/0",
+        "/recipeInstructions/1"
+       ]
+      }
+     }
+    }
+   ],
+   "selected": 0,
+   "structured_sources": [
+    {
+     "script": 0,
+     "pointer": "",
+     "recipe": "Bun",
+     "fields": {
+      "ingredients": [
+       "/recipeIngredient/0",
+       "/recipeIngredient/1",
+       "/recipeIngredient/2"
+      ],
+      "steps": [
+       "/recipeInstructions/0",
+       "/recipeInstructions/1"
+      ]
+     }
+    }
+   ],
+   "snapshot": "49232b1f0e4fe940536af81a027d4ab57ddb92afaecdeae7f0f708caf814897a"
+  },
+  "doubts": [
+   {
+    "id": "9b81662b46814fff0d8a41d7710463b4",
+    "rule": "texts_differ",
+    "field": "ingredients",
+    "line_id": "71d3fdb7-82d1-454b-b75d-1bbd4d791b38",
+    "more_line_ids": [],
+    "after_line_id": null,
+    "page_text": "200 g flour Add to list",
+    "data_text": "200 g flour",
+    "answers": [
+     "page",
+     "data"
+    ]
+   },
+   {
+    "id": "8c70c720b4e509b6d2348abe9473a1f6",
+    "rule": "texts_differ",
+    "field": "ingredients",
+    "line_id": "0ccfd11f-1ffc-48ed-89cc-c80cabebd717",
+    "more_line_ids": [],
+    "after_line_id": null,
+    "page_text": "1 tsp salt 1 tsp",
+    "data_text": "1 tsp salt",
+    "answers": [
+     "page",
+     "data"
+    ]
+   },
+   {
+    "id": "27fed40d86b4cb0e8bcaa4501c316230",
+    "rule": "texts_differ",
+    "field": "ingredients",
+    "line_id": "3428b49e-eae0-43f3-a39a-69e51253824f",
+    "more_line_ids": [],
+    "after_line_id": null,
+    "page_text": null,
+    "data_text": "Baking tray",
+    "answers": [
+     "keep",
+     "remove"
+    ]
+   },
+   {
+    "id": "36169a2244e2913ba4abbfd2ae82bf25",
+    "rule": "no_step_uses",
+    "field": "ingredients",
+    "line_id": "3428b49e-eae0-43f3-a39a-69e51253824f",
+    "more_line_ids": [],
+    "after_line_id": null,
+    "page_text": null,
+    "data_text": null,
+    "answers": [
+     "remove",
+     "keep"
+    ]
+   },
+   {
+    "id": "f4a5c04d4b5ec6b4a740f313b684990b",
+    "rule": "texts_differ",
+    "field": "steps",
+    "line_id": null,
+    "more_line_ids": [],
+    "after_line_id": null,
+    "page_text": "Keep the screen on",
+    "data_text": null,
+    "answers": [
+     "add",
+     "leave_out"
+    ]
+   },
+   {
+    "id": "268a4d35804e73c763455c9569832717",
+    "rule": "texts_differ",
+    "field": "steps",
+    "line_id": null,
+    "more_line_ids": [],
+    "after_line_id": "024b1678-e8d5-4208-9481-8d2873c111d7",
+    "page_text": "20 min",
+    "data_text": null,
+    "answers": [
+     "add",
+     "leave_out"
+    ]
+   }
+  ],
+  "review_reasons": []
+ },
+ "brackets": {
+  "page": "<html><script type=\"application/ld+json\">{\"@context\": \"https://schema.org\", \"@type\": \"Recipe\", \"name\": \"Bun\", \"recipeIngredient\": [\"2 cups flour ((white))\", \"200&amp;deg;C water\", \"1 egg\", \"1 egg\"], \"recipeInstructions\": [\"1.Mix the flour, water and egg. 2.Bake it.\"]}</script><h1>Bun</h1><h2>Ingredients</h2><ul><li>2 cups flour (white)</li><li>200°C water</li><li>1 egg</li></ul><h2>Directions</h2><ol><li>Mix the flour, water and egg.</li><li>Bake it.</li></ol></html>",
+  "document": {
+   "version": 1,
+   "title": "Bun",
+   "servings": null,
+   "total_minutes": null,
+   "convention": null,
+   "ingredient_groups": [],
+   "ingredients": [
+    {
+     "id": "72b7845a-3ea1-45b7-9e37-cab7ffab098d",
+     "text": "2 cups flour (white)",
+     "group": null,
+     "unresolved": false
+    },
+    {
+     "id": "807c35f7-264b-4543-be1b-37e2bf4892e5",
+     "text": "200°C water",
+     "group": null,
+     "unresolved": false
+    },
+    {
+     "id": "c2917342-a4a0-41e0-8c44-a512b70bf453",
+     "text": "1 egg",
+     "group": null,
+     "unresolved": false
+    },
+    {
+     "id": "f193cab2-2ff5-43fb-b34c-e07023132f00",
+     "text": "1 egg",
+     "group": null,
+     "unresolved": false
+    }
+   ],
+   "instruction_groups": [],
+   "steps": [
+    {
+     "id": "d18fa3e3-f37e-4c7b-9995-145c4a716e59",
+     "text": "1.Mix the flour, water and egg. 2.Bake it.",
+     "group": null,
+     "optional": false
+    }
+   ],
+   "engineering": null,
+   "outputs": [],
+   "components": []
+  },
+  "evidence": {
+   "version": "recipe-cards/4",
+   "spans": [
+    {
+     "locator": 0,
+     "kind": "heading",
+     "text": "Bun",
+     "level": 1
+    },
+    {
+     "locator": 1,
+     "kind": "heading",
+     "text": "Ingredients",
+     "level": 2
+    },
+    {
+     "locator": 2,
+     "kind": "item",
+     "text": "2 cups flour (white)",
+     "list": 1
+    },
+    {
+     "locator": 3,
+     "kind": "item",
+     "text": "200°C water",
+     "list": 1
+    },
+    {
+     "locator": 4,
+     "kind": "item",
+     "text": "1 egg",
+     "list": 1
+    },
+    {
+     "locator": 5,
+     "kind": "heading",
+     "text": "Directions",
+     "level": 2
+    },
+    {
+     "locator": 6,
+     "kind": "item",
+     "text": "Mix the flour, water and egg.",
+     "list": 2
+    },
+    {
+     "locator": 7,
+     "kind": "item",
+     "text": "Bake it.",
+     "list": 2
+    }
+   ],
+   "ingredients": [
+    {
+     "text": "2 cups flour (white)",
+     "locator": 2
+    },
+    {
+     "text": "200°C water",
+     "locator": 3
+    },
+    {
+     "text": "1 egg",
+     "locator": 4
+    }
+   ],
+   "steps": [
+    {
+     "text": "Mix the flour, water and egg.",
+     "locator": 6
+    },
+    {
+     "text": "Bake it.",
+     "locator": 7
+    }
+   ],
+   "unassigned": [],
+   "warnings": [],
+   "candidates": [
+    {
+     "title": "Bun",
+     "document": {
+      "version": 1,
+      "title": "Bun",
+      "ingredients": [
+       {
+        "text": "2 cups flour (white)"
+       },
+       {
+        "text": "200°C water"
+       },
+       {
+        "text": "1 egg"
+       },
+       {
+        "text": "1 egg"
+       }
+      ],
+      "steps": [
+       {
+        "text": "1.Mix the flour, water and egg. 2.Bake it."
+       }
+      ]
+     },
+     "locators": [
+      {
+       "field": "title",
+       "locator": 0
+      },
+      {
+       "field": "ingredients",
+       "locator": 1,
+       "role": "heading"
+      },
+      {
+       "field": "ingredients",
+       "locator": 2,
+       "role": "line"
+      },
+      {
+       "field": "ingredients",
+       "locator": 3,
+       "role": "line"
+      },
+      {
+       "field": "ingredients",
+       "locator": 4,
+       "role": "line"
+      },
+      {
+       "field": "steps",
+       "locator": 5,
+       "role": "heading"
+      },
+      {
+       "field": "steps",
+       "locator": 6,
+       "role": "line"
+      },
+      {
+       "field": "steps",
+       "locator": 7,
+       "role": "line"
+      }
+     ],
+     "conflicts": [
+      {
+       "field": "ingredients",
+       "visible": [
+        "2 cups flour (white)",
+        "200°C water",
+        "1 egg"
+       ],
+       "structured": [
+        "2 cups flour (white)",
+        "200°C water",
+        "1 egg",
+        "1 egg"
+       ]
+      },
+      {
+       "field": "steps",
+       "visible": [
+        "Mix the flour, water and egg.",
+        "Bake it."
+       ],
+       "structured": [
+        "1.Mix the flour, water and egg. 2.Bake it."
+       ]
+      }
+     ],
+     "structured_source": {
+      "script": 0,
+      "pointer": "",
+      "recipe": "Bun",
+      "fields": {
+       "ingredients": "ingredients",
+       "steps": [
+        "/recipeInstructions/0"
+       ]
+      },
+      "adapter": "recipe-scrapers"
+     }
+    }
+   ],
+   "selected": 0,
+   "structured_sources": [
+    {
+     "script": 0,
+     "pointer": "",
+     "recipe": "Bun",
+     "fields": {
+      "ingredients": "ingredients",
+      "steps": [
+       "/recipeInstructions/0"
+      ]
+     },
+     "adapter": "recipe-scrapers"
+    }
+   ],
+   "snapshot": "e1fb7df1bb77c0b43f06ebdf0a9ef865bd6d71d0a96eda93bfc62d085f97f1cb"
+  },
+  "doubts": [
+   {
+    "id": "0c22895fda53cf3ff49479e308bb8e2b",
+    "rule": "texts_differ",
+    "field": "ingredients",
+    "line_id": "f193cab2-2ff5-43fb-b34c-e07023132f00",
+    "more_line_ids": [],
+    "after_line_id": null,
+    "page_text": null,
+    "data_text": "1 egg",
+    "answers": [
+     "keep",
+     "remove"
+    ]
+   },
+   {
+    "id": "c4b5450c91c4679281a7a81f43193ea8",
+    "rule": "texts_differ",
+    "field": "steps",
+    "line_id": "d18fa3e3-f37e-4c7b-9995-145c4a716e59",
+    "more_line_ids": [],
+    "after_line_id": null,
+    "page_text": "Mix the flour, water and egg. Bake it.",
+    "data_text": "1.Mix the flour, water and egg. 2.Bake it.",
+    "answers": [
+     "page",
+     "data"
+    ]
+   }
+  ],
+  "review_reasons": []
+ }
+}
