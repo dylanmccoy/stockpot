@@ -239,7 +239,7 @@ test("a plan and its meal that are both gone", async () => {
   expect(world.plans).toMatchObject([{ title: "Curry", planned_on: TODAY }]);
 });
 
-test("leftovers say when what was planned could not load", async () => {
+test("leftovers say when earlier plans could not load", async () => {
   const { world } = kitchen({
     plans: [planOf({ title: "Old soup", planned_on: on(17) })],
   });
@@ -274,7 +274,7 @@ test("opening the sheet says nothing about the connection", async () => {
   expect(cutOff()).not.toBeNull();
 });
 
-test("one that was planned and removed before its answer came", async () => {
+test("a dish that was added and removed before its answer came", async () => {
   const { world, loseReply } = kitchen({ recipes: RECIPES });
   await open();
   await press("Add to today");

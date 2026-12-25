@@ -476,7 +476,7 @@ test("a late reply after signing out", async () => {
 test.each([
   ["gone", 404, "not_found"],
   ["cooked", 409, "wrong_state"],
-])("a planned meal that is %s meanwhile", async (_, status, code) => {
+])("a plan that is %s meanwhile", async (_, status, code) => {
   const { world, sent } = household({
     routes: {
       [START]: (body: { planned_meal_id?: string }) => {
