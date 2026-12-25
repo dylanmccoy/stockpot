@@ -15,13 +15,13 @@ export const isSure = (task: ScheduledTask) =>
 export const lacksTime = (task: ScheduledTask) =>
   !!task.reason && !["waits", "after_untimed_step"].includes(task.reason);
 /** Its minutes are not all written in the recipe. What lacks a time can have them, and lack its place in the order. */
-export const lacksMinutes = (task: ScheduledTask) =>
+export const lacksSomeMinutes = (task: ScheduledTask) =>
   task.active_minutes === null || task.passive_minutes === null;
 /** Nothing of it is written in the recipe. */
-const hasNoMinutes = (task: ScheduledTask) =>
+const lacksAllMinutes = (task: ScheduledTask) =>
   task.active_minutes === null && task.passive_minutes === null;
 
-/** A recipe without a diagram is one task, called as the recipe, so the name of its dish says it all. */
+/** A recipe without steps is one task, called as the recipe, so the name of its dish says it all. */
 export const isWhole = (task: ScheduledTask) => task.kind === "recipe";
 
 const spanOf = (task: ScheduledTask): Span | null =>
@@ -186,7 +186,7 @@ export function standingOf(
     first,
     timeless:
       left.some(lacksTime) &&
-      left.every((task) => task.kind === "plating" || hasNoMinutes(task)),
+      left.every((task) => task.kind === "plating" || lacksAllMinutes(task)),
     over,
     unstarted: !!finish_at && !over && !begun && passed(first),
     unsureStart: !finish_at && !begun && passed(first),

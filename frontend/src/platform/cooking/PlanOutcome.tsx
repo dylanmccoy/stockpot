@@ -3,7 +3,7 @@ import type { Schedule, ScheduledTask } from "../cookSessionApi";
 import { listOf } from "../finish/words";
 import { Card } from "../parts/Card";
 import type { PlanClock } from "./planClock";
-import { lacksMinutes, lacksTime, standingOf } from "./planFacts";
+import { lacksSomeMinutes, lacksTime, standingOf } from "./planFacts";
 import { duration, inWords } from "./time";
 import { useSeconds } from "./useCooking";
 
@@ -61,14 +61,25 @@ export function PlanOutcome({
   const ended = allMarked || (!!schedule.tasks.length && !left.length);
 
   const open = left.filter(lacksTime);
-  const untimed = open.filter(lacksMinutes);
+  const untimed = open.filter(lacksSomeMinutes);
   // Their minutes are known, and their place among the other steps is not.
-  const unplaced = open.filter((task) => !lacksMinutes(task));
+  const unplaced = open.filter((task) => !lacksSomeMinutes(task));
+  // A step without a diagram is its whole text, so its dish stands for it.
+  const called = (tasks: ScheduledTask[]) => [
+    ...new Set(
+      tasks.map((task) =>
+        task.kind === "step" && task.scope_id
+          ? nameOf(task.scope_id)
+          : fullName(task),
+      ),
+    ),
+  ];
+  const without = called(untimed);
   const why = [
-    untimed.length &&
-      `${namesOf(untimed.map(fullName))} ${untimed.length === 1 ? "has" : "have"} no time`,
+    without.length &&
+      `${namesOf(without)} ${without.length === 1 ? "has" : "have"} no time`,
     unplaced.length &&
-      `the recipes do not fully say when ${namesOf(unplaced.map(fullName))} can be done`,
+      `the recipes do not fully say when ${namesOf(called(unplaced))} can be done`,
   ].filter(Boolean);
   const noFinish = standing.timeless
     ? "No finish can be given, because the recipes do not say how long their tasks take."

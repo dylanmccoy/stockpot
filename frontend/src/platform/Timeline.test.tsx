@@ -1206,7 +1206,7 @@ test("minutes that are known, and no place in the order", () => {
   );
 });
 
-test("a dish without a diagram is named once", () => {
+test("a dish without steps is named once", () => {
   const salad = task("salad", "Salad", [null, null], null, null, {
     ...{ kind: "recipe", reason: "not_worked_out" },
   });
@@ -1217,6 +1217,25 @@ test("a dish without a diagram is named once", () => {
   });
   expect(saysAt("17:45", now)).toHaveTextContent("because Salad has no time.");
   expect(rows()[2]).toMatch(/^No clock time \| Salad \|/);
+});
+
+test("steps without a diagram stand for their dish", () => {
+  const steps = ["Whisk the oil.", "Toss it."].map((label) =>
+    task("salad", label, [null, null], null, null, {
+      ...{ kind: "step", reason: "no_time" },
+    }),
+  );
+  const page = saysAt(
+    "17:00",
+    supper({
+      ...{ ...none, latest_start_at: at("17:50") },
+      tasks: [{ ...RICE[0], equipment: "Oven" }, RICE[1], ...steps],
+    }),
+  );
+  expect(page).toHaveTextContent("because Salad has no time.");
+  expect(equipment()).toHaveTextContent(
+    "“Whisk the oil” for Salad and “Toss it” for Salad",
+  );
 });
 
 test("a latest start that has passed", () => {
@@ -1374,6 +1393,15 @@ test("room for both at two temperatures", () => {
         },
       ],
     });
+  const started = plan("shared");
+  started.tasks = tasks.map((task) => ({ ...task, started_at: at("17:50") }));
+  expect(saysAt("17:51", started)).toHaveTextContent(
+    "Their temperatures differ, and more than one of them is started.",
+  );
+  // What is finished is not going on.
+  expect(
+    saysAt("17:51", started, { finished: ["salad"] }),
+  ).not.toHaveTextContent("more than one of them");
   let page = saysAt("17:00", plan("shared"));
   expect(rows()[0]).toContain(
     "Takes turns with Roast for Salad, because one oven cannot have both temperatures, 180 °C and 220 °C.",

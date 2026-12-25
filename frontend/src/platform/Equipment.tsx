@@ -252,10 +252,10 @@ export function Equipment({
     const asksHeat =
       choice.use === "shared" &&
       (task_ids.some((id) => unclear.has(id)) || !!answer?.temperature);
-    const under = tasks.filter(({ id }) => {
-      const task = schedule.tasks.find((each) => each.id === id);
-      return task?.started_at && !task.completed_at;
-    });
+    const running = left.filter(
+      ({ id, started_at, completed_at }) =>
+        task_ids.includes(id) && started_at && !completed_at,
+    );
     /** The cook said that they fit, and the temperatures of two of them do not. */
     const heatApart =
       answer?.use === "shared" &&
@@ -305,7 +305,7 @@ export function Equipment({
                 ? `Saved answer: ${SAID[answer.use]}${answer.temperature ? `, at ${answer.temperature} where the recipe is unclear` : ""}.`
                 : "No answer is saved."}
               {heatApart &&
-                (under.length > 1
+                (running.length > 1
                   ? " Their temperatures differ, and more than one of them is started."
                   : " Their temperatures differ, so they still take turns.")}
               {chosen[key] && " Your choice below is not saved yet."}

@@ -346,7 +346,12 @@ export function CookSchedule({
   const told = {
     ...{ ...shown, nameOf },
     fullName: (task: ScheduledTask) => {
-      const { label, scope_id } = task;
+      const { scope_id } = task;
+      // A step without a diagram is its whole text.
+      const label =
+        task.kind === "step"
+          ? `“${task.label.replace(/\.$/, "")}”`
+          : task.label;
       if (!several || !scope_id) return label;
       const dish = nameOf(scope_id);
       return isWhole(task) ? dish : `${label} for ${dish}`;
