@@ -345,6 +345,9 @@ test("saved kitchen settings", async ({ page }) => {
     await button(page, name).click();
     await expect(page.getByText("Settings saved.")).toBeVisible();
   }
+  await button(page, "Monochrome").click();
+  await expect(page.locator("body")).not.toHaveCSS("filter", "none");
+  await expect(page.getByText("Settings saved.")).toBeVisible();
   await page.reload();
   await recipeLoaded(page);
   await expect(page.locator("body")).toHaveCSS("background-color", BODY.Light);
@@ -354,6 +357,7 @@ test("saved kitchen settings", async ({ page }) => {
   await expect(button(page, "200%")).toHaveAttribute("aria-pressed", "true");
   await button(page, "Exit kitchen view").click();
   await expect(page.locator("body")).toHaveCSS("background-color", BODY.Light);
+  await expect(page.locator("body")).toHaveCSS("filter", "none");
   await expect(page.locator("html")).toHaveCSS("font-size", "16px");
 });
 

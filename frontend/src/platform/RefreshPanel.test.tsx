@@ -473,7 +473,7 @@ it("someone else saved", async () => {
 it.each([
   "This recipe did not come from a web page, so there is no page to check.",
   "The page could not be fetched",
-])("a page that cannot be checked: %s", async (message) => {
+])("a page without an answer: %s", async (message) => {
   const calls = serve({
     [LOAD]: { proposal: null },
     [CHECK]: refuse(422, { message, fallback: "paste" }),
@@ -487,7 +487,7 @@ it.each([
   expect(onChange).not.toHaveBeenCalled();
 });
 
-it("a page that changed, but not the recipe, and one without an answer", async () => {
+it("a page that changed, but not the recipe, and a lost reply", async () => {
   const calls = serve({
     [LOAD]: { proposal: null },
     [CHECK]: inTurn(lost, { outcome: "no_source_change" }),
@@ -506,7 +506,7 @@ it("a page that changed, but not the recipe, and one without an answer", async (
   expect(second.body).toEqual(first.body);
 });
 
-it("loading, empty, failed and offline", async () => {
+it("each state of the web page check", async () => {
   const slow = held();
   serve({
     [LOAD]: inTurn(refuse(503, "The database is busy")),
@@ -544,7 +544,7 @@ it("a line that stands twice on one side is shown", async () => {
   );
 });
 
-it("someone else saved, and their version could not load", async () => {
+it("someone else saved, and their version did not arrive", async () => {
   serve({
     [LOAD]: inTurn(about(field("servings", { incoming: ["4"] })), lost),
     [MERGE]: refuse(409, { code: "recipe_changed", message: "Changed" }),

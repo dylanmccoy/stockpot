@@ -553,7 +553,7 @@ test("an old version shows after one more press", async () => {
   expect(document.activeElement).toHaveTextContent("Version 2");
 });
 
-test("loading, empty, failed and offline", async () => {
+test("each state of the history", async () => {
   const slow = held();
   window.history.replaceState(null, "", "/recipes/r/history");
   serve({
@@ -579,7 +579,7 @@ test("loading, empty, failed and offline", async () => {
   );
 });
 
-test("what goes could not load", async () => {
+test("what goes asks again after an error", async () => {
   await open({
     ...archived,
     "POST /recipes/r/purge/preview": inTurn(refuse(503), preview()),
@@ -612,7 +612,7 @@ test("someone changed an archived recipe before it is unarchived", async () => {
   ).toEqual(["v2", "v3"]);
 });
 
-test("a removal that changed, and could not load again", async () => {
+test("a removal that changed says when it may be out of date", async () => {
   await open({
     ...archived,
     "POST /recipes/r/purge/preview": inTurn(
