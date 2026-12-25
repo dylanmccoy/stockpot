@@ -33,7 +33,7 @@ SPELLED = [(r"\bhalf(?: an)?[ -]hour\b", "30 minutes"), (r"\bquarter of an hour\
            (r"\b(\d+) and a half\b", r"\1.5"), (r"\b(?:(?:a|1)[ -])?half\b", "1/2"),
            # "a tablespoon" is one; "half a cup" and "a third of a cup" are not.
            (rf"(?<!of )(?<![\d/] )\b(?:a|an) (?=(?:{UNIT_WORDS})\b)", "1 ")]
-# Larger number words are read only inside a passage the reviewer marked.
+# Larger number words are read only inside a passage the reviewer marked, and by `has_number`.
 TEENS = ("thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen")
 TENS = ("twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety")
 
