@@ -215,8 +215,9 @@ def dependencies(connection, actor, recipe_id):
         id=recipe_id)["count"]
     drafts = one(connection, "SELECT COUNT(*) AS count FROM grocery_lists WHERE recipe_id=:id", id=recipe_id)["count"]
     drafts += grocery_meals.count_using(connection, recipe_id)
-    conversions = one(connection, "SELECT COUNT(*) AS count FROM conversions WHERE recipe_id=:id AND state='review'",
-                      id=recipe_id)["count"]
+    # A diagram that nobody touched goes with the recipe.
+    conversions = one(connection, f"""SELECT COUNT(*) AS count FROM conversions WHERE recipe_id=:id AND state='review'
+        AND NOT {conversion_jobs.UNTOUCHED}""", id=recipe_id)["count"]
     proposals = execute(connection, "SELECT id FROM food_proposals WHERE recipe_id=:id", id=recipe_id).scalars().all()
     reviewed = challenge_decisions.count(connection, actor["household_id"], "food_proposal", proposals)
     examples = one(connection, """SELECT COUNT(*) AS count FROM challenge_candidates c
@@ -289,7 +290,7 @@ def remove_recipe(connection, actor, recipe_id):
     planned_meals.forget_recipe(connection, recipe_id)
     shopping.forget_recipe(connection, recipe_id)
     operations.forget(connection, recipe_id, "The recipe was permanently removed")
-    # Closed reviews and prompt exchanges no longer need the source. Open ones blocked removal above.
+    # Closed reviews, one that nobody touched and closed prompt exchanges no longer need the source. Others blocked removal.
     conversion_jobs.forget_recipe(connection, actor["household_id"], recipe_id)
     execute(connection, "DELETE FROM conversions WHERE recipe_id = :id", id=recipe_id)
     execute(connection, "DELETE FROM prompt_exchanges WHERE recipe_id = :id", id=recipe_id)
@@ -309,6 +310,8 @@ def operation(engine, actor, recipe_id, action, payload):
         if action in ("archive", "unarchive"):
             execute(connection, "UPDATE recipes SET archived = :archived WHERE id = :id",
                     archived=int(action == "archive"), id=recipe_id)
+            if action == "archive":
+                conversion_jobs.close_suggestion(connection, actor, payload.operation_id, recipe_id)
             result = read_recipe(connection, actor, recipe_id)
         elif action == "restore":
             result = write_recipe(connection, actor, Save(operation_id=payload.operation_id,

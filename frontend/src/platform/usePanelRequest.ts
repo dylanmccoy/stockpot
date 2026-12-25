@@ -79,6 +79,7 @@ export const OTHER_CODES = [
   "already_closed",
   "already_exists",
   "busy",
+  "diagram_does_not_fit",
   "imported_before",
   "invalid_credentials",
   "invalid_join_code",
@@ -175,6 +176,7 @@ export function whyRefused(e: unknown): Refusal | null {
  *   server settles it. A body with its own `operation_id` keeps that one. `onSaved`
  *   runs once the save is acknowledged, even if the panel has closed since. Use it
  *   to drop the draft this tab kept or to tell the parent, not to change what is on screen.
+ *   `upload` has it too, but not once somebody else signed in.
  * - `run` does one action at a time and ignores others meanwhile. It shows what the
  *   action throws, and signs out on a 401 from an upload that cannot use `write`.
  *   Call the hook again for an action that may overlap.
@@ -262,9 +264,18 @@ export function usePanelRequest() {
 
   /** The bytes of a file. If that saves anything, the caller keeps the key in its header. */
   const upload = useCallback(
-    <T>(path: string, bytes: ArrayBuffer, headers?: Record<string, string>) =>
-      guarded(() => requestUpload<T>(path, bytes, headers)),
-    [guarded],
+    <T>(
+      path: string,
+      bytes: ArrayBuffer,
+      headers?: Record<string, string>,
+      onSaved?: (result: T) => void,
+    ) =>
+      guarded(async () => {
+        const result = await requestUpload<T>(path, bytes, headers);
+        if (owner === tabToken()) onSaved?.(result);
+        return result;
+      }),
+    [guarded, owner],
   );
 
   const write = useCallback(

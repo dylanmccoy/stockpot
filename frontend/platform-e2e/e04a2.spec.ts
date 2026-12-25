@@ -1,5 +1,6 @@
 import { expect, type Locator, type Page } from "@playwright/test";
-import { test, openLibrary, tap } from "./fixtures";
+import { test, openLibrary, tap, signOut } from "./fixtures";
+import { expectFocusShown } from "./keyboard";
 import { recipeLoaded } from "./loaded";
 
 const lasagna = {
@@ -77,9 +78,7 @@ async function tabTo(page: Page, target: Locator) {
     if (
       await target.evaluate((node) => node === node.ownerDocument.activeElement)
     ) {
-      expect(
-        await target.evaluate((node) => getComputedStyle(node).outlineStyle),
-      ).not.toBe("none");
+      await expectFocusShown(target);
       return;
     }
     await page.keyboard.press("Tab");
@@ -224,7 +223,7 @@ test.describe("on a touch phone", () => {
     await page.getByRole("button", { name: "Edit recipe" }).tap();
     await page.getByLabel("Title", { exact: true }).fill("Private draft");
     await button(page, "Promote a group").tap();
-    await button(page, "Sign out").tap();
+    await signOut(page, tap);
     await expect(page.getByLabel("Password")).toBeVisible();
     expect(
       await page.evaluate(() =>

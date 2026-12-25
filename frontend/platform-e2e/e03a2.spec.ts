@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { apiUrl } from "./api-url";
 import { pressEnter } from "./keyboard";
-import { onEachDevice, openLibrary } from "./fixtures";
+import { onEachDevice, openLibrary, devMode, signOut } from "./fixtures";
 import { recipeLoaded } from "./loaded";
 
 // Run with PLATFORM_TEST_PROVIDER=off to prove these journeys need no provider or worker.
@@ -25,6 +25,7 @@ async function register(page: Page) {
   await page.getByLabel("Registration code").fill("p01-fixture");
   await pressEnter(page.getByRole("button", { name: "Register" }));
   await expect(page.getByRole("button", { name: "New recipe" })).toBeEnabled();
+  await devMode(page);
   return username;
 }
 
@@ -353,7 +354,7 @@ test("an exported prompt is discarded, then its recipe is removed", async ({
   await page.getByLabel("Confirm permanent removal").check();
   await page.getByRole("button", { name: "Remove permanently" }).click();
   await expect(
-    page.getByRole("heading", { name: "Recipe library" }),
+    page.getByRole("heading", { name: "Recipes", exact: true }),
   ).toBeVisible();
   await expect(
     page.getByRole("button", { name: "Unanswered butter" }),
@@ -385,7 +386,7 @@ test("two devices share the saved response and keep unsaved corrections", async 
   const context = await browser.newContext();
   const other = await context.newPage();
   await signIn(other, username);
-  await pressEnter(other.getByRole("button", { name: "Shared butter" }));
+  await pressEnter(other.getByRole("link", { name: "Shared butter" }));
   await other.getByRole("button", { name: "Convert to engineering" }).click();
   await expect(other.getByLabel("Pasted response")).toHaveValue(
     /"engineering"/,
@@ -422,7 +423,7 @@ test("two devices share the saved response and keep unsaved corrections", async 
   );
   await expect.poll(() => stored(page)).toContain("Melt on the first device");
 
-  await page.getByRole("button", { name: "Sign out" }).click();
+  await signOut(page);
   await expect(page.getByLabel("Username")).toBeVisible();
   expect(await stored(page)).not.toContain("Melt on the first device");
   expect(await stored(page)).not.toContain("Private device note");

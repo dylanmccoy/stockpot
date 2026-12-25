@@ -1,100 +1,182 @@
-import type { ReactNode } from "react";
-import type { RecipeSummary } from "./api";
+import { memo, useMemo, useRef, type ReactNode, type Ref } from "react";
+import { dishTone } from "./dish/colors";
+import { DishDrawing } from "./dish/DishDrawing";
+import { useLinkTo } from "./pages/address";
+import { Card, CardLink } from "./parts/Card";
+import { Chip, Chips } from "./parts/Chip";
+import { FOOD_LINE, useFoodLines } from "./recipes/useFoodLines";
+import {
+  historyText,
+  minutesText,
+  plainLetters,
+  type ShownRecipe,
+} from "./recipes/words";
 
-/** Pages without a place in the menu yet, by their address. */
-export type LibraryPanel = "foods" | "preferences" | "evaluations" | "account";
+const QUICK_MINUTES = 30;
+const CHIPS: Array<
+  [id: string, name: string, fits: (recipe: ShownRecipe) => boolean]
+> = [
+  ["", "All", () => true],
+  ["now", "Can make now", ({ status }) => status === "ready"],
+  [
+    "quick",
+    `${QUICK_MINUTES} min or less`,
+    ({ total_minutes }) =>
+      total_minutes !== null && total_minutes <= QUICK_MINUTES,
+  ],
+];
 
-function groupRecipes(recipes: RecipeSummary[]) {
-  const groups = new Map<string, { title: string; recipes: RecipeSummary[] }>();
-  for (const recipe of recipes) {
-    const id = recipe.family_id;
-    const group = groups.get(id) ?? {
-      title: recipe.family_title,
-      recipes: [],
+/** Tells whether a title holds every word that was typed. */
+export function useSearch(search: string) {
+  return useMemo(() => {
+    const words = plainLetters(search).split(/\s+/).filter(Boolean);
+    return (title: string) => {
+      const letters = plainLetters(title);
+      return words.every((word) => letters.includes(word));
     };
-    group.recipes.push(recipe);
-    groups.set(id, group);
-  }
-  return [...groups.entries()];
+  }, [search]);
 }
 
 type Props = {
-  recipes: RecipeSummary[];
-  includeArchived: boolean;
-  onArchived: (include: boolean) => void;
-  onPanel: (panel: LibraryPanel) => void;
-  onOpen: (recipeId: string) => void;
-  onNew: () => void;
-  onImport: () => void;
-  onImage: () => void;
-  onInterchange: () => void;
-  /** Said in place of the list while there is none. */
+  /** In the order of their titles. Null while they are on their way. */
+  recipes: ShownRecipe[] | null;
+  search: string;
+  /** The chosen chip. */
+  show: string;
+  onShow: (show: string) => void;
+  /** Beside the chips. */
+  actions: ReactNode;
+  /** Stands above everything that can change by itself. See `drawInPlace`. */
+  room: Ref<HTMLDivElement>;
+  /** Between the chips and the recipes, such as what is being imported. */
   children?: ReactNode;
 };
 
+/** The recipes that can be cooked, with their numbers by kind. */
 export function RecipeLibrary({
   recipes,
-  includeArchived,
-  onArchived,
-  onPanel,
-  onOpen,
-  onNew,
-  onImport,
-  onImage,
-  onInterchange,
+  search,
+  show,
+  onShow,
+  actions,
+  room,
   children,
 }: Props) {
+  const matches = useSearch(search);
+  const found = useMemo(
+    () => recipes?.filter((recipe) => matches(recipe.title)) ?? [],
+    [recipes, matches],
+  );
+  const fits = (CHIPS.find(([id]) => id === show) ?? CHIPS[0])[2];
+  const shown = useMemo(() => new Set(found.filter(fits)), [found, fits]);
   return (
-    <section>
-      <h2>Recipe library</h2>
-      <button type="button" onClick={() => onPanel("foods")}>
-        Food catalog
-      </button>
-      <button type="button" onClick={() => onPanel("preferences")}>
-        Learning preferences
-      </button>
-      <button type="button" onClick={() => onPanel("evaluations")}>
-        Evaluation runs
-      </button>
-      <button type="button" onClick={() => onPanel("account")}>
-        Account
-      </button>
-      <label>
-        <input
-          type="checkbox"
-          checked={includeArchived}
-          onChange={(e) => onArchived(e.target.checked)}
-        />{" "}
-        Show archived recipes
-      </label>
-      <button onClick={onNew}>New recipe</button>
-      <button onClick={onImport}>Import recipe</button>
-      <button type="button" onClick={onImage}>
-        Recipe from an image
-      </button>
-      <details className="secondary-actions">
-        <summary>⋯ Advanced import</summary>
-        <button onClick={onInterchange}>Import YAML / JSON</button>
-      </details>
-      {children}
-      {groupRecipes(recipes).map(([id, group]) => (
-        <section key={id}>
-          {(group.recipes.length > 1 ||
-            group.recipes[0].source_revision_id) && (
-            <h3>{group.title} family</h3>
-          )}
-          <ul>
-            {group.recipes.map((r) => (
-              <li key={r.id}>
-                <button onClick={() => onOpen(r.id)}>
-                  {r.title}
-                  {r.archived ? " (archived)" : ""}
-                </button>
-              </li>
+    <>
+      <div>
+        <div className="flex flex-wrap items-center gap-3">
+          <Chips label="Show" className="max-md:w-full md:grow">
+            {CHIPS.map(([id, name, fits]) => (
+              <Chip key={id} chosen={show === id} onClick={() => onShow(id)}>
+                {name} {recipes && found.filter(fits).length}
+              </Chip>
             ))}
-          </ul>
-        </section>
+          </Chips>
+          {actions}
+        </div>
+        <div ref={room} />
+      </div>
+      {children}
+      {!!recipes?.length && (
+        <>
+          <p role="status" className="empty:hidden">
+            {!shown.size && "No recipe matches. Try another word or filter."}
+          </p>
+          <RecipeCards recipes={recipes} shown={shown} />
+        </>
+      )}
+    </>
+  );
+}
+
+/**
+ * Every recipe stays on the page, and those that are not `shown` are hidden. Making 300 drawings
+ * again when a search is cleared would take a slow phone a quarter of a second.
+ */
+const RecipeCards = memo(Cards);
+function Cards({
+  recipes,
+  shown,
+}: {
+  recipes: ShownRecipe[];
+  shown: Set<ShownRecipe>;
+}) {
+  const grid = useRef<HTMLUListElement>(null);
+  const lines = useFoodLines(recipes, grid);
+  return (
+    // Fewer columns where more would leave no room for the words, as with large text. On a phone
+    // the margins and paddings do not grow with the text, because it needs that room.
+    <ul
+      ref={grid}
+      aria-label="Recipes"
+      className="relative mx-[calc(min(1rem,5vw)-1rem)] grid grid-cols-[repeat(auto-fill,minmax(min(100%,10.75rem),1fr))] gap-3 md:mx-0 md:grid-cols-[repeat(auto-fill,minmax(min(100%,max(13rem,22%)),1fr))] md:gap-5"
+    >
+      {recipes.map((recipe) => (
+        <li
+          key={recipe.id}
+          id={"recipe-" + recipe.id}
+          hidden={!shown.has(recipe)}
+          className="not-[[hidden]]:grid"
+        >
+          <RecipeCard recipe={recipe} food={lines.get(recipe.id) ?? ""} />
+        </li>
       ))}
-    </section>
+    </ul>
+  );
+}
+
+const RecipeCard = memo(OneCard);
+function OneCard({ recipe, food }: { recipe: ShownRecipe; food: string }) {
+  const { id, title, drawing, status, total_minutes } = recipe;
+  const link = useLinkTo("/recipes/" + id);
+  const minutes = minutesText(total_minutes);
+  const history = historyText(recipe);
+  return (
+    // The browser skips a card that is not on the screen, and guesses its height until then.
+    <Card
+      opens
+      tone={dishTone(drawing)}
+      className="[contain-intrinsic-height:auto_14rem] [content-visibility:auto] md:[contain-intrinsic-height:auto_17rem]"
+    >
+      <div className="h-28 overflow-hidden md:h-40">
+        <DishDrawing words={drawing} className="ml-[16%] w-full max-w-none" />
+      </div>
+      <div className="grid gap-1 p-3 max-md:px-[min(0.625rem,2.6vw)]">
+        <h2 className="text-lg leading-snug wrap-anywhere">
+          <CardLink {...link}>{title}</CardLink>
+        </h2>
+        <p className="text-sm empty:hidden">
+          {minutes}
+          {history && (
+            <span className="max-lg:hidden">
+              {minutes && " · "}
+              {history}
+            </span>
+          )}
+        </p>
+        <p
+          data-food
+          className={[
+            FOOD_LINE,
+            status === "ready" && "text-good",
+            // These words cannot be fewer, so on a phone they come close to the edge.
+            status === "unsure" &&
+              "max-md:-mr-2 max-md:text-xs max-md:tracking-title",
+          ]
+            .filter(Boolean)
+            .join(" ")}
+        >
+          {food}
+        </p>
+      </div>
+    </Card>
   );
 }

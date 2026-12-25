@@ -9,7 +9,14 @@ import {
   press,
   twoDevices,
 } from "./cooking";
-import { onEachDevice, register, test, openCooks, tap } from "./fixtures";
+import {
+  onEachDevice,
+  register,
+  test,
+  openCooks,
+  tap,
+  signOut,
+} from "./fixtures";
 
 type Timer = { id: string; label: string; deadline_at: string | null };
 type Session = {
@@ -272,7 +279,7 @@ test("signing out releases the lock and keeps the deadline", async ({
   await expect(button(page, "Save checks again")).toBeVisible();
   const kept = () => page.evaluate(() => JSON.stringify(sessionStorage));
   expect(await kept()).toContain("cook-session");
-  await button(page, "Sign out").click();
+  await signOut(page);
   await expect(page.getByLabel("Username")).toBeVisible();
   expect(await held()).toBe(0);
   expect(await kept()).toBe("{}");

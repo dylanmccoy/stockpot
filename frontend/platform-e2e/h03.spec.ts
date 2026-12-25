@@ -1,12 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { expect, type Page } from "@playwright/test";
 import { button, fits, focusShows, press } from "./cooking";
-import { register, SCREENS, test } from "./fixtures";
+import { register, SCREENS, settings, signOut, tap, test } from "./fixtures";
 
 /** A join code of a household whose registration has since closed, and the closed page on this device. */
 async function closed(page: Page) {
   await register(page);
-  await button(page, "Account").click();
+  await settings(page).click();
   await button(page, "Make a join code").click();
   const code = await page
     .getByText(/^New join code/)
@@ -21,7 +21,7 @@ async function closed(page: Page) {
       json: { ...health, registration_open: false },
     });
   });
-  await button(page, "Sign out").click();
+  await signOut(page);
   await page.goto("/platform.html");
   await expect(button(page, "Join")).toBeDisabled();
   await expect(page.locator("main")).not.toContainText(/regist/i);
@@ -49,7 +49,7 @@ test("a keyboard user joins and signs in while registration is closed", async ({
   await page.screenshot({ path: "shots/h03-closed-keyboard.png" });
   await page.keyboard.press("Enter");
   await button(page, "New recipe").waitFor();
-  await press(page, button(page, "Sign out"));
+  await signOut(page, (control) => press(page, control));
   await page.getByLabel("Username").fill(username);
   await page.getByLabel("Password").fill("password123");
   await press(page, button(page, "Sign in"));
@@ -76,7 +76,7 @@ test.describe("on a phone", () => {
     });
     await button(page, "Join").tap();
     await button(page, "New recipe").waitFor();
-    await button(page, "Sign out").tap();
+    await signOut(page, tap);
     await page.getByLabel("Username").fill(username);
     await page.getByLabel("Password").fill("password123");
     await button(page, "Sign in").tap();

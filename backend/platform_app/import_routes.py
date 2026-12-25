@@ -9,7 +9,7 @@ from platform_app import import_links, import_saving, operations, refresh, stage
 from platform_app.capture import MAX_BYTES
 from platform_app.database import read_transaction
 from platform_app.imports import (
-    Approval, Candidate, Correction, Rejection, capture, capture_identity, delete_import, existing_url_matches, for_review,
+    Approval, Candidate, CapturedImport, Correction, ImportList, Rejection, capture, capture_identity, delete_import, existing_url_matches, for_review,
     imported_before, list_imports,
     read_import, record_url_failure, review, select_candidate, saved_url_reply, source_bytes,
 )
@@ -45,7 +45,7 @@ def install(app, authenticate, engine, path, inference, clock):
     def merge_refresh(import_id: str, payload: refresh.Merge, actor=Depends(authenticate)):
         return refresh.merge(engine, actor, import_id, payload)
 
-    @app.post("/api/imports", status_code=201)
+    @app.post("/api/imports", status_code=201, responses={201: {"model": CapturedImport}})
     async def start_import(request: Request, x_operation_key: str = Header(),
                            x_source_origin: str | None = Header(default=None),
                            x_source_method: str = Header(default="paste"),
@@ -89,7 +89,7 @@ def install(app, authenticate, engine, path, inference, clock):
                 raise HTTPException(422, {"message": str(exc.detail), "fallback": "paste"}) from exc
             raise
 
-    @app.get("/api/imports")
+    @app.get("/api/imports", responses={200: {"model": ImportList}})
     def imports_list(actor=Depends(authenticate)):
         with read_transaction(engine) as connection:
             return {"imports": list_imports(connection, actor)}
@@ -119,14 +119,14 @@ def install(app, authenticate, engine, path, inference, clock):
     @app.post("/api/imports/{import_id}/approve")
     def approve_import(import_id: str, payload: Approval, actor=Depends(authenticate)):
         if payload.doubts is None:
-            return review(engine, actor, import_id, payload, "approve")
-        return import_saving.approve(engine, actor, import_id, payload)
+            return review(engine, actor, import_id, payload, "approve", inference)
+        return import_saving.approve(engine, actor, import_id, payload, inference)
 
     @app.post("/api/imports/{import_id}/reject")
     def reject_import(import_id: str, payload: Rejection, actor=Depends(authenticate)):
         return review(engine, actor, import_id, payload, "reject")
 
-    @app.post("/api/imports/{import_id}/undo")
+    @app.post("/api/imports/{import_id}/undo", responses={200: {"model": import_saving.UndoneImport}})
     def undo_import(import_id: str, payload: import_saving.Undo, actor=Depends(authenticate)):
         return import_saving.undo(engine, actor, import_id, payload)
 

@@ -19,6 +19,22 @@ A page inside another one, such as the editor of a recipe, uses `useInside()`: `
 
 A panel that opens records of its own, such as [Imports.tsx](Imports.tsx), takes `key` and `open` from `useOwnPanel()`. It then starts anew when Back leads to another record, so a late reply finds nobody.
 
+## Dev mode
+
+Chef mode hides the technical tools. That is about looks. The server answers the same in both.
+
+| Need | How |
+| --- | --- |
+| A control that only dev mode has | `const { dev } = useMode()` from [mode.ts](../mode.ts), then `{dev && …}` |
+| A page with such controls among others | `const { waiting } = useModeOnPage()` from [mode.tsx](mode.tsx) once in the page. While `waiting`, show that it loads. A later mode then moves no control in use |
+| A whole page that only dev mode has | `<DevPage title="…">` from [mode.tsx](mode.tsx) around it. In chef mode it says how to turn dev mode on, and nothing inside is made or asked for |
+| Words in place of a hidden tool | Say what cannot be done and that dev mode is in Settings, as [RecipeFormat.tsx](../RecipeFormat.tsx) does |
+
+- `dev` is false until the server said otherwise. Never say that dev mode is off while it is unknown ([U03B-D3](../../../../docs/platform/followups.md#decisions)).
+- Settings links to a tool that no other page opens.
+- Tools at the very end of a page move nothing when they come late, so such a page needs no `useModeOnPage()`. [Recipes.tsx](Recipes.tsx) does this.
+- In tests, `register(page)` turns dev mode on and `register(page, { chef: true })` does not. `renderPanel` shows a panel in dev mode unless its last argument is `"chef"`.
+
 ## Finish an old screen
 
 An old screen sits in [Old](Old.tsx). It keeps its look and stays light, and so does the menu above it.
@@ -36,6 +52,7 @@ An old screen sits in [Old](Old.tsx). It keeps its look and stays light, and so 
 | The menu, “Resume cooking”, a lost connection, messages | [Frame.tsx](Frame.tsx), around every page. A fault in one page stays inside [PageFault](PageFault.tsx) |
 | Something that outlives a page | [visit.tsx](visit.tsx) · gone once the person changes. Unsaved work goes in a [draft](../useRecoverableDraft.ts) instead |
 | The open recipe | `useRecipe()` from [Recipe.tsx](Recipe.tsx), which reads it once for its pages |
+| Whether someone can see the page, or is online | `useVisible()` and `useOnline()` from [useOnline.ts](useOnline.ts) |
 | A recipe that was just saved | `useVisit().saved`, so its page need not read it again |
 | Kitchen view and a steady page | [useReading.tsx](useReading.tsx) |
 | The recipe editor and its draft | [RecipeDraft.tsx](RecipeDraft.tsx) |

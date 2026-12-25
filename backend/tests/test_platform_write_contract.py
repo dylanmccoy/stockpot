@@ -55,6 +55,7 @@ UNKEYED = {
     "POST /api/stock/settings/preview": "read only",
     "POST /api/foods/merges/preview": "read only",
     "POST /api/foods/merges/{merge_id}/undo/preview": "read only",
+    "POST /api/cook-records/meals/{record_id}/undo/preview": "read only",
     "POST /api/foods/merges/{merge_id}/split/preview": "read only",
     "POST /api/recipes/{recipe_id}/purge/preview": "read only",
     "POST /api/evaluation-bundles/preview": "read only",
@@ -754,6 +755,18 @@ def _(k):
              "leftovers": [{**rest, "planned_on": "2026-12-26"}]})
 
 
+@sample("POST /api/cook-records/meals/{record_id}/undo")
+def _(k):
+    """Takes back a cook whose copy starts with a check. No field but the key can change."""
+    recipe = k.recipe()
+    started = fixtures.cook_session(k.client, [fixtures.dish_of(recipe, id="dish")])
+    k.send("PATCH", f"/api/cook-sessions/{started['id']}", {"version": 1, "checks": [
+        {"scope_id": "dish", "kind": "step", "line_id": recipe["document"]["steps"][0]["id"], "checked": True}]})
+    review = k.send("POST", f"/api/cook-sessions/{started['id']}/cook-reviews", {"version": 2})
+    done = k.send("POST", f"/api/cook-sessions/{started['id']}/complete", {"version": 2, "review_id": review["id"], "deduct": True, "edits": []})
+    return {"record_id": done["cook_record"]["id"]}, {}, {}
+
+
 @sample("POST /api/cook-sessions/{cook_session_id}/timers")
 def _(k):
     recipe = k.recipe()
@@ -900,7 +913,7 @@ def _(k):
 
 @sample("POST /api/shopping-list/items")
 def _(k):
-    return {}, {"items": [{"name": "Flour", "food_id": "food:flour", "amount": "2", "unit": "kg"}]}, {"items": [{"name": "Milk"}]}
+    return {}, {"items": [{"name": "Flour", "food_id": "food:flour", "amount": "2", "unit": "kg", "added_from": "usual"}]}, {"items": [{"name": "Milk"}]}
 
 
 @sample("PATCH /api/shopping-list/items/{item_id}")

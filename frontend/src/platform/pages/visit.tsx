@@ -10,6 +10,7 @@ import {
 } from "react";
 import type { Recipe } from "../api";
 import type { CookPlanView } from "../RecipeFormat";
+import type { ShownRecipe } from "../recipes/words";
 
 type Shown = {
   /** Whether Recipes lists the archived ones too. */
@@ -28,12 +29,25 @@ type Shown = {
   looks: number;
 };
 
+/** Recipes as it was left, so Back finds it again. */
+type Library = {
+  search: string;
+  show: string;
+  recipes: ShownRecipe[] | null;
+  /** The recipe at the top of the screen and how far down that was, on which visit of the page. */
+  place: { at: string; id: string; top: number } | null;
+  /** Reads the page on screen again, for a request that ended after its own page was left. */
+  look: (() => void) | null;
+};
+
 type Visit = Shown & {
   update: (change: Partial<Shown>) => void;
   /** Reads again what failed, and what the household cooks. */
   lookAgain: () => void;
   /** A recipe that was just saved, for the page about to open it. */
   saved: RefObject<Recipe | null>;
+  library: RefObject<Library>;
+  signOut: () => void;
 };
 
 const VisitContext = createContext<Visit | null>(null);
@@ -45,7 +59,13 @@ export function useVisit() {
   return visit;
 }
 
-export function VisitProvider({ children }: { children: ReactNode }) {
+export function VisitProvider({
+  signOut,
+  children,
+}: {
+  signOut: () => void;
+  children: ReactNode;
+}) {
   const [shown, setShown] = useState<Shown>({
     archived: false,
     foodSearch: "",
@@ -56,6 +76,13 @@ export function VisitProvider({ children }: { children: ReactNode }) {
     looks: 0,
   });
   const saved = useRef<Recipe | null>(null);
+  const library = useRef<Library>({
+    search: "",
+    show: "",
+    recipes: null,
+    place: null,
+    look: null,
+  });
   const update = useCallback(
     (change: Partial<Shown>) =>
       setShown((before) => ({ ...before, ...change })),
@@ -66,8 +93,8 @@ export function VisitProvider({ children }: { children: ReactNode }) {
     [],
   );
   const visit = useMemo(
-    () => ({ ...shown, update, lookAgain, saved }),
-    [shown, update, lookAgain],
+    () => ({ ...shown, update, lookAgain, saved, library, signOut }),
+    [shown, update, lookAgain, signOut],
   );
   return (
     <VisitContext.Provider value={visit}>{children}</VisitContext.Provider>

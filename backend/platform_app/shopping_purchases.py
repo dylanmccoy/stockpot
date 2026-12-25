@@ -16,7 +16,6 @@ from fastapi import Depends, HTTPException
 from pydantic import Field, StringConstraints, model_validator
 
 from platform_app import food_redirects, groceries, operations, shopping, stock
-from platform_app.database import one
 from platform_app.observations import Observation, record
 from platform_app.persistence import encode, uid
 from platform_app.refusals import refuse
@@ -208,12 +207,7 @@ def _protections(c, household, row, tracking) -> set[stock.Protection]:
     found = stock.protection(c, household, entry["id"], tracking) if entry else set()
     if entry is None and stock.tracking_changed_since(c, household, foods, row["received_at"]):
         found.add("tracking_changed")
-    # Both tables have the last stock entry from before them, which needs no clock. An item without one has only the time.
-    if one(c, """SELECT m.id FROM food_merges m LEFT JOIN food_merge_undos u ON u.merge_id=m.id
-            WHERE m.household_id=:h AND EXISTS (SELECT 1 FROM json_each(:foods) WHERE value IN (m.source_id,m.survivor_id))
-            AND (CASE WHEN :sequence IS NULL THEN m.created_at>=:at OR u.created_at>=:at
-                ELSE m.stock_sequence>=:sequence OR u.stock_sequence>=:sequence END)""",
-            h=household, foods=encode(foods), at=row["received_at"], sequence=entry and entry["sequence"]):
+    if stock.merged_since(c, household, foods, entry and entry["sequence"], row["received_at"]):
         found.add("merged")
     return found
 

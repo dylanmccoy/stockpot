@@ -103,8 +103,8 @@ def create(connection, actor, *, manifest, cases, settings):
 
 # --- Moving a run on ------------------------------------------------------------
 
-def advance(engine, at):
-    """Settle ended jobs and queue the next attempt. Makes no queue call."""
+def advance(engine, at, _provider=None):
+    """Settle ended jobs and queue the next attempt. Makes no queue call. A run froze its own provider settings."""
     with read_transaction(engine) as connection:
         if not one(connection, _STEPPING):
             return

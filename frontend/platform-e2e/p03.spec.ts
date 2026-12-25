@@ -1,6 +1,6 @@
 import { expect } from "@playwright/test";
 import { call } from "./cooking";
-import { SCREENS, test, openLibrary } from "./fixtures";
+import { devMode, SCREENS, test, openLibrary } from "./fixtures";
 import { pressEnter } from "./keyboard";
 import { recipeLoaded } from "./loaded";
 
@@ -13,6 +13,7 @@ test("review independent cards and conflicting evidence on a phone", async ({
   await page.getByLabel("Password").fill("password123");
   await page.getByLabel("Registration code").fill("p01-fixture");
   await pressEnter(page.getByRole("button", { name: "Register" }));
+  await devMode(page);
   // A key press, unlike a click, does not wait for registration to re-enable this.
   await expect(
     page.getByRole("button", { name: "Import recipe" }),

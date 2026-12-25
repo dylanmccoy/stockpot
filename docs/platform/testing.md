@@ -32,6 +32,7 @@ in `frontend/src/platform`. Signed-in journeys live in `frontend/platform-e2e`.
 - A temporary failure trigger makes a file incompatible. Drop it before a backup or restart.
 - `PLATFORM_TEST_PROVIDER=off` starts the [browser server](../../backend/tests/platform_browser_server.py)
   with no provider or worker.
+- The browser server makes a [suggested diagram](tickets/B05.md#for-later-tickets) only for an import with “Suggested” in its title.
 - [later_build.py](../../backend/tests/later_build.py) turns a test or a process into a build with a later schema version.
 - For a test-only table, `monkeypatch.setattr(database, "FEATURES", (*database.FEATURES, Feature(…)))`.
   See [F03](../../backend/tests/test_platform_f03.py). `populate` there saves one household
@@ -275,6 +276,8 @@ The default Vite build and `npm run test:e2e` target v1. The platform
 build produces `dist-platform/platform.html`. Platform Playwright builds
 and serves its own unminified development bundle, which polls every 50 ms.
 A successful browser run alone cannot verify the production build.
+
+A test marked `alone` checks a time limit. If it fails beside others, run `uv run pytest -m alone`, as CI does.
 
 Include the [roadmap and evidence checks](#check-the-roadmap-and-evidence).
 In the assigned ticket, fill in one `## Verification` section with the tested

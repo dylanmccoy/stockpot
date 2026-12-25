@@ -26,6 +26,8 @@ import {
   storedText,
   tap,
   test,
+  signOut,
+  settings,
 } from "./fixtures";
 import { recipeLoaded } from "./loaded";
 import { expectNoSideways, expectReadable, expectTouchable } from "./looks";
@@ -216,8 +218,8 @@ async function addresses(page: Page) {
     "the rest": [
       ["/foods", (on) => heading(on, "Foods")],
       ["/foods/food:onion", (on) => heading(on, "Onion (fresh)")],
-      ["/account", (on) => heading(on, "Account")],
-      ["/preferences", (on) => heading(on, "Learning preferences")],
+      ["/settings", (on) => heading(on, "Settings")],
+      ["/preferences", (on) => heading(on, "What the app learned")],
       ["/evaluations", (on) => heading(on, "Evaluation runs")],
     ],
   };
@@ -302,7 +304,7 @@ test("the start page and an unknown address", async ({
 }) => {
   for (const start of ["/", "/platform.html"]) {
     await page.goto(start);
-    await expect(heading(page, "Recipe library")).toBeVisible();
+    await expect(heading(page, "Recipes")).toBeVisible();
     expect(at(page)).toBe("/recipes");
   }
   for (const nowhere of ["/nope", "/recipes/x/nope", "/shopping/a/b"]) {
@@ -312,7 +314,7 @@ test("the start page and an unknown address", async ({
     expect(at(page)).toBe(nowhere);
   }
   await page.getByRole("link", { name: "Open Recipes" }).click();
-  await expect(heading(page, "Recipe library")).toBeVisible();
+  await expect(heading(page, "Recipes")).toBeVisible();
 });
 
 test("a link opens after signing in", async ({ page, browser }) => {
@@ -385,7 +387,7 @@ test("no menu while signed out or in Kitchen view", async ({
   await expect(resume(page)).toHaveCount(0);
   await button(page, "Exit kitchen view").click();
   await expect(menu(page)).toBeVisible();
-  await button(page, "Sign out").click();
+  await signOut(page);
   await expect(page.getByLabel("Username")).toBeVisible();
   await expect(menu(page)).toHaveCount(0);
   await expect(resume(page)).toHaveCount(0);
@@ -664,16 +666,17 @@ for (const draft of DRAFTS)
     const field = page.getByLabel(label);
     await field.fill(typed);
     await expect.poll(() => storedText(page), address).toContain(typed);
-    await button(page, "Sign out").click();
+    await signOut(page);
     await expect(page.getByLabel("Username")).toBeVisible();
     expect(await storedText(page), address).toBe("{}{}");
     // The next person at that address has a new record of their own, or none.
     await enter(page, "next_" + randomUUID(), true);
+    await page.goto(address);
     if (address.endsWith("/new")) await expect(field).toHaveValue("");
     else await expect(missing(page)).toBeVisible();
     await expect(page.getByText(typed)).toHaveCount(0);
     expect(await storedText(page)).not.toContain(typed);
-    await button(page, "Sign out").click();
+    await signOut(page);
     await enter(page, owner);
   });
 
@@ -689,7 +692,7 @@ async function newPages(page: Page) {
   const { soup, forSoup, cook } = await household(page);
   await cook();
   // An answer that the page cannot show.
-  await page.route(/\/api\/recipes$/, (route) =>
+  await page.route(/\/api\/recipe-summaries$/, (route) =>
     route.fulfill({ json: { recipes: [null] } }),
   );
   return [
@@ -811,7 +814,7 @@ for (const [device, viewport] of Object.entries(SCREENS)) {
     for (const control of [
       ...PLACES.map((name) => place(page, name)),
       page.getByRole("link", { name: "Stockpot" }),
-      button(page, "Sign out"),
+      settings(page),
       resume(page),
     ]) {
       const { width, height } = (await control.boundingBox())!;

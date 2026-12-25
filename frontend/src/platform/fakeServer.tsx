@@ -1,8 +1,9 @@
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import type { UserEvent } from "@testing-library/user-event";
 import { useState, type ReactElement } from "react";
 import { afterEach, beforeEach, vi } from "vitest";
 import { RequestError, type Job } from "./api";
+import { ModeContext, type Mode } from "./mode";
 import { SignOutContext } from "./usePanelRequest";
 
 type Body = Record<string, unknown>;
@@ -65,7 +66,37 @@ export function inTurn(...replies: unknown[]): Handler {
   };
 }
 
-const NO_COOKS = "GET /cook-sessions";
+/** A route that answers when told to. */
+export function held() {
+  const waiting: Array<(reply: unknown) => void> = [];
+  return {
+    route: (body: Body) =>
+      new Promise((resolve) => {
+        waiting.push((reply) =>
+          resolve(typeof reply === "function" ? reply(body) : reply),
+        );
+      }),
+    answer: (reply: unknown) =>
+      act(async () => waiting.splice(0).forEach((send) => send(reply))),
+  };
+}
+
+/**
+ * What the app asks on every page or for every person. A test about them gives its own answer.
+ * Dev mode shows every tool, as `register` does in the browser tests.
+ */
+export const ALWAYS: Record<string, unknown> = {
+  "GET /cook-sessions": { cook_sessions: [] },
+  "GET /preferences/interface": { version: 1, mode: "dev" },
+  // Recipes, where the app starts.
+  "GET /recipes?include_archived=true": { recipes: [] },
+  "GET /imports": { imports: [] },
+  "GET /imports/links": { links: [] },
+  // Settings, where someone signs out.
+  "GET /account": { username: "alice" },
+  "GET /join-codes": { join_codes: [] },
+  "GET /preferences/household": { version: 0, dinner_at: "18:30" },
+};
 
 /** Lists that return summaries, with the route that reads one record. */
 const RECORD_ROUTES: Record<string, string> = {
@@ -92,9 +123,8 @@ export function serve(routes: Record<string, unknown>) {
       const body =
         typeof init.body === "string" ? (JSON.parse(init.body) as Body) : {};
       const key = method + " " + path;
-      // The menu asks this on every page. A test about cooking gives its own answer.
-      if (key === NO_COOKS && !(key in routes))
-        return new Response(JSON.stringify({ cook_sessions: [] }));
+      if (key in ALWAYS && !(key in routes))
+        return new Response(JSON.stringify(ALWAYS[key]));
       calls.push({ method, path, body });
       if (!(key in routes) && !(key in listed))
         return refuse(500, "Unexpected request " + key);
@@ -159,10 +189,17 @@ export function scripted(fixed: Record<string, unknown> = {}) {
 export const sent = (calls: Call[], route: string) =>
   calls.filter((call) => call.method + " " + call.path === route);
 
-/** Renders a panel for a signed-in cook. */
-export function renderPanel(panel: ReactElement, signOut = vi.fn()) {
+/** Renders a panel for a signed-in cook, in dev mode unless told otherwise. */
+export function renderPanel(
+  panel: ReactElement,
+  signOut = vi.fn(),
+  mode: Mode = "dev",
+) {
+  const known = { dev: mode === "dev", waiting: false };
   const wrap = (child: ReactElement) => (
-    <SignOutContext.Provider value={signOut}>{child}</SignOutContext.Provider>
+    <SignOutContext.Provider value={signOut}>
+      <ModeContext.Provider value={known}>{child}</ModeContext.Provider>
+    </SignOutContext.Provider>
   );
   const view = render(wrap(panel));
   return {
@@ -177,6 +214,12 @@ export async function openRecipes(user: UserEvent) {
   if (!["/", "/recipes"].includes(window.location.pathname))
     await user.click(await screen.findByRole("link", { name: "Recipes" }));
   await screen.findByRole("button", { name: "New recipe" });
+}
+
+/** Signs out as a cook does, in Settings. */
+export async function signOut(user: UserEvent) {
+  await user.click(screen.getByRole("link", { name: "Settings" }));
+  await user.click(await screen.findByRole("button", { name: "Sign out" }));
 }
 
 /** Stands in for the address of a panel that shows the record in it. */

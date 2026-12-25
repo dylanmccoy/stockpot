@@ -1,5 +1,6 @@
 import { expect, type Locator, type Page } from "@playwright/test";
-import { register, test, openLibrary, tap } from "./fixtures";
+import { register, test, openLibrary, tap, signOut } from "./fixtures";
+import { expectFocusShown } from "./keyboard";
 import { recipeLoaded } from "./loaded";
 
 /** Saves a recipe as the signed-in user, for the parts of a journey that are not under test. */
@@ -53,9 +54,7 @@ async function tabTo(page: Page, target: Locator) {
     if (
       await target.evaluate((node) => node === node.ownerDocument.activeElement)
     ) {
-      expect(
-        await target.evaluate((node) => getComputedStyle(node).outlineStyle),
-      ).not.toBe("none");
+      await expectFocusShown(target);
       return;
     }
     await page.keyboard.press("Tab");
@@ -282,7 +281,7 @@ test.describe("on a touch phone", () => {
     await page.getByLabel("Output label").fill("Unsaved tray");
     await expect.poll(drafts).toContain("Unsaved tray");
     expect(await drafts()).toContain("output_id");
-    await page.getByRole("button", { name: "Sign out" }).tap();
+    await signOut(page, tap);
     await expect(page.getByLabel("Password")).toBeVisible();
     expect(await drafts()).toBe("");
   });

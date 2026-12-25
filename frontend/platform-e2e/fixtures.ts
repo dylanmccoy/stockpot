@@ -1,13 +1,62 @@
 import { randomUUID } from "node:crypto";
 import { test as base, type Locator, type Page } from "@playwright/test";
 
-export async function register(page: Page) {
+/** A new person in dev mode, where the technical tools show. With `chef` they start as anyone does. */
+export async function register(page: Page, { chef = false } = {}) {
   await page.goto("/platform.html");
   await page.getByLabel("Username").fill("fixture_" + randomUUID());
   await page.getByLabel("Password").fill("password123");
   await page.getByLabel("Registration code").fill("p01-fixture");
   await page.getByRole("button", { name: "Register" }).click();
   await page.getByRole("button", { name: "New recipe" }).waitFor();
+  recipesByButton(page);
+  if (!chef) await devMode(page);
+}
+
+const byButton = new WeakSet<Page>();
+/**
+ * The cards of Recipes are links. Most journeys are older and ask for a recipe as a button, so
+ * that finds its card too.
+ */
+function recipesByButton(page: Page) {
+  if (byButton.has(page)) return;
+  byButton.add(page);
+  const byRole = page.getByRole.bind(page);
+  page.getByRole = (role, options) => {
+    const found = byRole(role, options);
+    if (role !== "button" || !options?.name) return found;
+    const cards = byRole("list", { name: "Recipes", exact: true });
+    return found.or(cards.getByRole("link", options));
+  };
+}
+
+/** Turns dev mode on for the person this tab shows, and opens the page again with it. */
+export async function devMode(page: Page) {
+  recipesByButton(page);
+  await page.getByRole("button", { name: "New recipe" }).waitFor();
+  const url = new URL("/api/preferences/interface", page.url()).href;
+  const headers = { Authorization: "Bearer " + (await tabToken(page)) };
+  const { version } = await (await page.request.get(url, { headers })).json();
+  const saved = await page.request.put(url, {
+    headers,
+    data: { operation_id: randomUUID(), version, mode: "dev" },
+  });
+  if (!saved.ok()) throw new Error(await saved.text());
+  await page.reload();
+  await page.getByRole("button", { name: "New recipe" }).waitFor();
+}
+
+/** The way to Settings in the menu. */
+export const settings = (page: Page) =>
+  page.getByRole("link", { name: "Settings", exact: true });
+
+/** Signs out in Settings. Whoever signs in next starts on Recipes. */
+export async function signOut(
+  page: Page,
+  press = (control: Locator) => control.click(),
+) {
+  await press(settings(page));
+  await press(page.getByRole("button", { name: "Sign out" }));
 }
 
 /** One of the four places in the menu. */
@@ -27,9 +76,16 @@ export async function openLibrary(
   press = (control: Locator) => control.click(),
 ) {
   await press(place(page, "Recipes"));
-  await page.getByRole("heading", { name: "Recipe library" }).waitFor();
+  recipesByButton(page);
+  await page.getByRole("button", { name: "New recipe" }).waitFor();
   await page.getByText("Loading your recipes…").waitFor({ state: "hidden" });
 }
+
+/** Opens “More” on Recipes, where the rarer ways to a recipe are. */
+export const openMore = (
+  page: Page,
+  press = (control: Locator) => control.click(),
+) => press(page.locator("summary").filter({ hasText: /More$/ }));
 
 /** Opens the cooks from the menu. It looks for one that began elsewhere only on a page change. */
 export async function openCooks(

@@ -241,13 +241,24 @@ it("the list of old files is exact and sorted", () => {
   expect(counted(everything)).toEqual(OLD_COLORS);
 });
 
+/** Panels that are made of the parts, outside their folders and beside those that are not yet. */
+const NEW_PANELS = [
+  "AccountPanel",
+  "Catalog",
+  "ChoicePicker",
+  "DinnerTime",
+  "FoodMerge",
+  "FoodMergeUndo",
+  "FoodSplit",
+  "PreferencesPanel",
+  "RecipeLibrary",
+  "SignIn",
+  "foodMergeEffects",
+];
 const parts = Object.entries(everything).filter(
   ([path]) =>
-    /^\.\/(parts(-page)?|dish|pages|foods)\/.*\.tsx?$/.test(path) ||
-    // Panels made of the parts, outside those folders.
-    /^\.\/(Catalog|ChoicePicker|Food(Merge|MergeUndo|Split)|foodMergeEffects)\.tsx$/.test(
-      path,
-    ),
+    /^\.\/(parts(-page)?|dish|pages|foods|recipes)\/.*\.tsx?$/.test(path) ||
+    NEW_PANELS.some((name) => path === `./${name}.tsx`),
 );
 
 /** What is wrong with the classes and styles in a file of parts or a page. */
@@ -317,6 +328,9 @@ it("parts and pages take colors, fonts, sizes and radii from the theme", async (
     "fontSize",
   ]);
   expect(parts.length).toBeGreaterThan(10);
+  expect(parts.map(([path]) => path)).toEqual(
+    expect.arrayContaining(NEW_PANELS.map((name) => `./${name}.tsx`)),
+  );
   expect(
     parts.flatMap(([path, tsx]) =>
       strays(tsx, known).map((stray) => `${path} ${stray}`),

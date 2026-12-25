@@ -1,10 +1,17 @@
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
 import { App } from "./App";
-import type { Document, Recipe } from "./api";
-import { inTurn, lost, refuse, sent, serve } from "./fakeServer";
-import { listed } from "./recipes.fixture";
+import type { Recipe } from "./api";
+import { held, inTurn, lost, refuse, sent, serve } from "./fakeServer";
+import { listed, summarized } from "./recipes.fixture";
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -17,7 +24,7 @@ const recipe = (id: string, title: string, number = 1): Recipe => ({
 const soup = recipe("soup", "Soup");
 const stew = recipe("stew", "Stew");
 const BASE = {
-  "GET /recipes": { recipes: [listed(soup), listed(stew)] },
+  "GET /recipe-summaries": { recipes: [summarized(soup), summarized(stew)] },
   "GET /recipes/soup": soup,
   "GET /recipes/stew": stew,
   "GET /preferences/recipe-view": { version: 0, format: "traditional" },
@@ -34,20 +41,6 @@ const press = (name: string) =>
 const goTo = (name: string) =>
   userEvent.click(screen.getByRole("link", { name }));
 const move = (by: () => void) => act(async () => by());
-/** A route that answers when told to. */
-function held() {
-  const waiting: Array<(reply: unknown) => void> = [];
-  return {
-    route: (body: { document?: Document }) =>
-      new Promise((resolve) => {
-        waiting.push((reply) =>
-          resolve(typeof reply === "function" ? reply(body) : reply),
-        );
-      }),
-    answer: (reply: unknown) =>
-      act(async () => waiting.splice(0).forEach((send) => send(reply))),
-  };
-}
 const list = (id: string, changes: object = {}) => ({
   id,
   recipe_id: "soup",
@@ -63,7 +56,10 @@ test("a fault in one page leaves the menu working", async () => {
   vi.spyOn(console, "error").mockImplementation(() => undefined);
   const { user } = visit("/recipes/soup", {
     // An answer that the page cannot show.
-    "GET /recipes": inTurn({ recipes: [null] }, BASE["GET /recipes"]),
+    "GET /recipe-summaries": inTurn(
+      { recipes: [null] },
+      BASE["GET /recipe-summaries"],
+    ),
   });
   await screen.findByRole("heading", { name: "Soup" });
   await goTo("Recipes");
@@ -74,7 +70,7 @@ test("a fault in one page leaves the menu working", async () => {
   await move(() => window.history.back());
   expect(await screen.findByRole("heading", { name: "Soup" })).toBeVisible();
   await user.click(screen.getByRole("link", { name: "Recipes" }));
-  expect(await screen.findByRole("button", { name: "Soup" })).toBeVisible();
+  expect(await screen.findByRole("link", { name: "Soup" })).toBeVisible();
   expect(
     screen.queryByRole("heading", { name: "Something went wrong" }),
   ).toBeNull();
@@ -84,12 +80,12 @@ const OFFLINE = /Connection interrupted/;
 test("Recipes shows each of its states", async () => {
   const slow = held();
   visit("/recipes", {
-    "GET /recipes": inTurn(
+    "GET /recipe-summaries": inTurn(
       slow.route,
       refuse(500, "Out of order"),
       lost,
       { recipes: [] },
-      { recipes: [listed(soup)] },
+      { recipes: [summarized(soup)] },
       refuse(500, "Out of order again"),
     ),
   });
@@ -102,17 +98,15 @@ test("Recipes shows each of its states", async () => {
   await press("Try again");
   expect(await screen.findByText(OFFLINE)).toBeVisible();
   await press("Retry connection");
-  expect(
-    await screen.findByText("No recipes to show. Archived recipes are hidden."),
-  ).toBeVisible();
+  expect(await screen.findByText("No recipes yet")).toBeVisible();
   expect(screen.queryByText(OFFLINE)).toBeNull();
   expect(screen.queryByRole("alert")).toBeNull();
   // Pressing Recipes again looks again, and a failure keeps what is on screen.
   await goTo("Recipes");
-  expect(await screen.findByRole("button", { name: "Soup" })).toBeVisible();
+  expect(await screen.findByRole("link", { name: "Soup" })).toBeVisible();
   await goTo("Recipes");
   expect(await screen.findByText("Out of order again")).toBeVisible();
-  expect(screen.getByRole("button", { name: "Soup" })).toBeVisible();
+  expect(screen.getByRole("link", { name: "Soup" })).toBeVisible();
 });
 
 test("Shopping shows each of its states and names each list", async () => {
@@ -173,11 +167,11 @@ test("Shopping shows each of its states and names each list", async () => {
 
 test("a device without a connection says so", async () => {
   visit("/recipes");
-  await screen.findByRole("button", { name: "Soup" });
+  await screen.findByRole("link", { name: "Soup" });
   const online = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
   await move(() => window.dispatchEvent(new Event("offline")));
   expect(screen.getByText(OFFLINE)).toBeVisible();
-  expect(screen.getByRole("button", { name: "Soup" })).toBeVisible();
+  expect(screen.getByRole("link", { name: "Soup" })).toBeVisible();
   online.mockReturnValue(true);
   await move(() => window.dispatchEvent(new Event("online")));
   expect(screen.queryByText(OFFLINE)).toBeNull();
@@ -221,7 +215,7 @@ test("a late reply stays on its page", async () => {
   await user.type(screen.getByLabelText("Title"), "!");
   expect(screen.getByLabelText("Title")).toHaveValue("Soup verde!");
   await goTo("Recipes");
-  await user.click(await screen.findByRole("button", { name: "Stew" }));
+  await user.click(await screen.findByRole("link", { name: "Stew" }));
   await screen.findByRole("heading", { name: "Stew" });
   await save.answer(recipe("soup", "Soup verde", 2));
   expect(address()).toBe("/recipes/stew");
@@ -580,4 +574,365 @@ test("the menu says which place is open and what cooks", async () => {
   expect(await screen.findByText("2 cooks are open")).toBeVisible();
   await goTo("Recipes");
   await waitFor(() => expect(resume()).toBeNull());
+});
+
+const MODE = "/preferences/interface";
+const chef = { version: 1, mode: "chef" };
+const dev = { version: 2, mode: "dev" };
+const HOUSEHOLD = "/preferences/household";
+const dinner = (version: number, dinner_at: string) => ({ version, dinner_at });
+const saveDinner = () => press("Save dinner time");
+const dinnerField = () => screen.findByLabelText("We eat at");
+const typeDinner = async (time: string) =>
+  fireEvent.change(await dinnerField(), { target: { value: time } });
+const devMode = () => screen.findByRole("checkbox", { name: "Dev mode" });
+
+test("Settings shows each of its states", async () => {
+  const slow = held();
+  visit("/settings", {
+    ["GET " + MODE]: inTurn(slow.route, lost, chef),
+    ["GET " + HOUSEHOLD]: inTurn(slow.route, dinner(0, "18:30")),
+    "GET /account": inTurn(slow.route, { username: "alice" }),
+    "GET /join-codes": inTurn(slow.route, { join_codes: [] }),
+  });
+  for (const words of [
+    "Loading your mode…",
+    "Loading the dinner time…",
+    "Loading your account…",
+    "Loading the open codes…",
+  ])
+    expect(screen.getByText(words)).toBeVisible();
+  await slow.answer(refuse(500, "Not today"));
+  expect(screen.getAllByText(/Not today/)).toHaveLength(4);
+  expect(screen.getByText("Your mode could not load.")).toBeVisible();
+  // Trying one again leaves the others alone.
+  const dinnerTime = within(
+    screen.getByRole("region", { name: "Dinner time" }),
+  );
+  await userEvent.click(dinnerTime.getByRole("button", { name: "Try again" }));
+  expect(await dinnerField()).toHaveValue("18:30");
+  await press("Load account again");
+  expect(await screen.findByText("Signed in as alice.")).toBeVisible();
+  await press("Load join codes again");
+  expect(await screen.findByText("No join code is open.")).toBeVisible();
+  await press("Try again");
+  expect(await screen.findByText(OFFLINE)).toBeVisible();
+  await press("Retry connection");
+  expect(await devMode()).not.toBeChecked();
+  expect(screen.queryByText(OFFLINE)).toBeNull();
+});
+
+test.each([
+  ["while everything loads", () => new Promise(() => {})],
+  ["after a failed read", refuse(500, "Not today")],
+  ["offline", lost],
+])("signing out waits for nothing · %s", async (_when, answer) => {
+  visit("/settings", {
+    ["GET " + MODE]: answer,
+    ["GET " + HOUSEHOLD]: answer,
+    "GET /account": answer,
+    "GET /join-codes": answer,
+    "POST /logout": answer,
+  });
+  await press("Sign out");
+  expect(await screen.findByLabelText("Username")).toBeVisible();
+  expect(sessionStorage.getItem("platform-token")).toBeNull();
+  expect(address()).toBe("/recipes");
+});
+
+test("an empty dinner time is not sent", async () => {
+  const { calls } = visit("/settings");
+  expect(await dinnerField()).toHaveValue("18:30");
+  await typeDinner("");
+  await saveDinner();
+  expect(await dinnerField()).toHaveAccessibleDescription("Enter a time");
+  expect(await dinnerField()).toBeInvalid();
+  await typeDinner("19:15");
+  expect(await dinnerField()).toBeValid();
+  expect(sent(calls, "PUT " + HOUSEHOLD)).toEqual([]);
+});
+
+test("a lost reply saves the dinner time once", async () => {
+  const { calls, unmount } = visit("/settings", {
+    ["GET " + HOUSEHOLD]: inTurn(dinner(3, "18:30"), dinner(4, "19:15")),
+    ["PUT " + HOUSEHOLD]: inTurn(lost, dinner(4, "19:15")),
+  });
+  await typeDinner("19:15");
+  await saveDinner();
+  expect(await screen.findByText(/does not know whether/)).toBeVisible();
+  expect(screen.queryByText("Saved.")).toBeNull();
+  await saveDinner();
+  expect(await screen.findByText("Saved.")).toBeVisible();
+  const puts = sent(calls, "PUT " + HOUSEHOLD);
+  expect(puts).toHaveLength(2);
+  expect(puts[0].body).toEqual(puts[1].body);
+  expect(puts[0].body).toMatchObject({ version: 3, dinner_at: "19:15" });
+  expect(screen.queryByText(/Someone changed/)).toBeNull();
+  unmount();
+
+  // The same, but the page is loaded again before the second try.
+  const first = visit("/settings", {
+    ["GET " + HOUSEHOLD]: dinner(3, "18:30"),
+    ["PUT " + HOUSEHOLD]: lost,
+  });
+  await typeDinner("19:15");
+  await saveDinner();
+  await screen.findByText(/does not know whether/);
+  first.unmount();
+  const second = visit("/settings", {
+    ["GET " + HOUSEHOLD]: dinner(4, "19:15"),
+    ["PUT " + HOUSEHOLD]: dinner(4, "19:15"),
+  });
+  expect(await dinnerField()).toHaveValue("19:15");
+  expect(screen.queryByText(/Someone changed|does not know/)).toBeNull();
+  const again = sent(second.calls, "PUT " + HOUSEHOLD);
+  expect(again.map((call) => call.body)).toEqual(
+    sent(first.calls, "PUT " + HOUSEHOLD).map((call) => call.body),
+  );
+});
+
+test("a conflict keeps the typed time, also after a reload", async () => {
+  const taken = refuse(409, {
+    code: "household_settings_changed",
+    message: "The household settings changed",
+    version: 4,
+  });
+  const { calls, unmount } = visit("/settings", {
+    ["GET " + HOUSEHOLD]: inTurn(dinner(3, "18:30"), dinner(4, "19:15")),
+    ["PUT " + HOUSEHOLD]: taken,
+  });
+  await typeDinner("18:00");
+  await saveDinner();
+  expect(
+    await screen.findByText(/^Someone changed it to 7:15 PM/),
+  ).toBeVisible();
+  expect(await dinnerField()).toHaveValue("18:00");
+  expect(sent(calls, "PUT " + HOUSEHOLD)).toHaveLength(1);
+  unmount();
+  const later = visit("/settings", {
+    ["GET " + HOUSEHOLD]: dinner(4, "19:15"),
+    ["PUT " + HOUSEHOLD]: dinner(5, "18:00"),
+  });
+  expect(
+    await screen.findByText(/^Someone changed it to 7:15 PM/),
+  ).toBeVisible();
+  expect(await dinnerField()).toHaveValue("18:00");
+  await saveDinner();
+  expect(await screen.findByText("Saved.")).toBeVisible();
+  expect(sent(later.calls, "PUT " + HOUSEHOLD)[0].body).toMatchObject({
+    version: 4,
+    dinner_at: "18:00",
+  });
+});
+
+test("taking the other time drops the typed one", async () => {
+  visit("/settings", {
+    ["GET " + HOUSEHOLD]: inTurn(dinner(3, "18:30"), dinner(4, "19:15")),
+    ["PUT " + HOUSEHOLD]: refuse(409, {
+      code: "household_settings_changed",
+      message: "The household settings changed",
+      version: 4,
+    }),
+  });
+  await typeDinner("18:00");
+  await saveDinner();
+  await userEvent.click(
+    await screen.findByRole("button", { name: /^Use 7:15/ }),
+  );
+  expect(await dinnerField()).toHaveValue("19:15");
+  expect(await dinnerField()).toHaveFocus();
+  expect(screen.queryByText(/Someone changed|Saved/)).toBeNull();
+});
+
+test("a lost reply, then another time", async () => {
+  const { calls } = visit("/settings", {
+    ["GET " + HOUSEHOLD]: inTurn(dinner(3, "18:30"), dinner(5, "20:00")),
+    ["PUT " + HOUSEHOLD]: inTurn(lost, dinner(4, "19:15"), dinner(5, "20:00")),
+  });
+  await typeDinner("19:15");
+  await saveDinner();
+  await screen.findByText(/does not know whether/);
+  await typeDinner("20:00");
+  await saveDinner();
+  expect(await screen.findByText("Saved.")).toBeVisible();
+  expect(await dinnerField()).toHaveValue("20:00");
+  expect(sent(calls, "PUT " + HOUSEHOLD).map(({ body }) => body)).toMatchObject(
+    [
+      { version: 3, dinner_at: "19:15" },
+      { version: 3, dinner_at: "19:15" },
+      { version: 4, dinner_at: "20:00" },
+    ],
+  );
+});
+
+test("a time typed while another one saves", async () => {
+  const slow = held();
+  visit("/settings", {
+    ["GET " + HOUSEHOLD]: dinner(3, "18:30"),
+    ["PUT " + HOUSEHOLD]: slow.route,
+  });
+  await typeDinner("19:15");
+  await saveDinner();
+  await typeDinner("20:00");
+  await slow.answer(dinner(4, "19:15"));
+  expect(
+    await screen.findByText("7:15 PM was saved, but not what you typed since."),
+  ).toBeVisible();
+  expect(await dinnerField()).toHaveValue("20:00");
+});
+
+test("a lost reply, then someone else saved", async () => {
+  visit("/settings", {
+    ["GET " + HOUSEHOLD]: inTurn(dinner(3, "18:30"), dinner(5, "20:00")),
+    ["PUT " + HOUSEHOLD]: inTurn(lost, dinner(4, "19:15")),
+  });
+  await typeDinner("19:15");
+  await saveDinner();
+  await screen.findByText(/does not know whether/);
+  await saveDinner();
+  expect(
+    await screen.findByText(
+      /^7:15 PM was saved\. Then someone changed it to 8:00 PM\.$/,
+    ),
+  ).toBeVisible();
+  expect(await dinnerField()).toHaveValue("20:00");
+});
+
+test("the mode changes once confirmed", async () => {
+  const slow = held();
+  const { calls } = visit("/settings", {
+    ["GET " + MODE]: chef,
+    ["PUT " + MODE]: slow.route,
+  });
+  const box = await devMode();
+  await userEvent.click(box);
+  expect(await screen.findByText("Saving…")).toBeVisible();
+  expect(box).not.toBeChecked();
+  expect(screen.queryByRole("link", { name: "Evaluation runs" })).toBeNull();
+  // A second press meanwhile does nothing.
+  await userEvent.click(box);
+  await slow.answer(dev);
+  expect(box).toBeChecked();
+  expect(screen.getByText("Saved. Dev mode is on.")).toBeVisible();
+  expect(screen.getByRole("link", { name: "Evaluation runs" })).toBeVisible();
+  expect(sent(calls, "PUT " + MODE)).toHaveLength(1);
+});
+
+test("a mode without an answer", async () => {
+  const { calls } = visit("/settings", {
+    ["GET " + MODE]: inTurn(chef, dev),
+    ["PUT " + MODE]: inTurn(lost, dev),
+  });
+  const box = await devMode();
+  await userEvent.click(box);
+  expect(await screen.findByText(/^The change is not confirmed/)).toBeVisible();
+  expect(box).not.toBeChecked();
+  await userEvent.click(box);
+  await waitFor(() => expect(box).toBeChecked());
+  expect(screen.queryByText(/not confirmed/)).toBeNull();
+  const puts = sent(calls, "PUT " + MODE).map((call) => call.body);
+  expect(puts).toHaveLength(2);
+  expect(puts[0]).toEqual(puts[1]);
+});
+
+test("a mode changed on another device", async () => {
+  const { calls } = visit("/settings", {
+    ["GET " + MODE]: inTurn(chef, { version: 3, mode: "chef" }),
+    ["PUT " + MODE]: inTurn(
+      refuse(409, {
+        code: "interface_preferences_changed",
+        message: "Changed",
+        version: 3,
+      }),
+      { version: 4, mode: "dev" },
+    ),
+  });
+  await userEvent.click(await devMode());
+  expect(
+    await screen.findByText(/changed on another device.*Dev mode is off/),
+  ).toBeVisible();
+  expect(await devMode()).not.toBeChecked();
+  await userEvent.click(await devMode());
+  expect(await screen.findByText("Saved. Dev mode is on.")).toBeVisible();
+  expect(sent(calls, "PUT " + MODE)[1].body).toMatchObject({ version: 3 });
+});
+
+test("a mode without an answer that was changed since", async () => {
+  visit("/settings", {
+    ["GET " + MODE]: inTurn(chef, { version: 3, mode: "chef" }),
+    ["PUT " + MODE]: inTurn(lost, dev),
+  });
+  await userEvent.click(await devMode());
+  await screen.findByText(/^The change is not confirmed/);
+  await userEvent.click(await devMode());
+  expect(
+    await screen.findByText(/changed on another device.*Dev mode is off/),
+  ).toBeVisible();
+  expect(await devMode()).not.toBeChecked();
+});
+
+const DEV_ONLY = /show only in dev mode/;
+test.each([
+  ["chef", chef],
+  ["dev", dev],
+])(
+  "nothing technical shows before the mode is known · %s",
+  async (_mode, mode) => {
+    const slow = held();
+    const { calls } = visit("/evaluations", {
+      ["GET " + MODE]: slow.route,
+      "GET /evaluations": { runs: [] },
+    });
+    expect(await screen.findByText("Loading this page…")).toBeVisible();
+    expect(screen.queryByText(DEV_ONLY)).toBeNull();
+    await goTo("Recipes");
+    expect(await screen.findByRole("link", { name: "Soup" })).toBeVisible();
+    expect(screen.queryByText("⋯ Advanced import")).toBeNull();
+    await slow.answer(mode);
+    expect(!!screen.queryByText("⋯ Advanced import")).toBe(mode === dev);
+    await move(() => window.history.back());
+    if (mode === dev)
+      expect(await screen.findByLabelText("Evaluation runs")).toBeVisible();
+    else {
+      expect(await screen.findByText(DEV_ONLY)).toBeVisible();
+      expect(sent(calls, "GET /evaluations")).toEqual([]);
+    }
+  },
+);
+
+test("a mode that cannot load", async () => {
+  visit("/evaluations", {
+    ["GET " + MODE]: inTurn(refuse(500, "Not today"), dev),
+  });
+  expect(await screen.findByText("Your mode could not load.")).toBeVisible();
+  expect(screen.queryByText(DEV_ONLY)).toBeNull();
+  await goTo("Recipes");
+  expect(await screen.findByRole("link", { name: "Soup" })).toBeVisible();
+  expect(screen.queryByText("⋯ Advanced import")).toBeNull();
+  await move(() => window.history.back());
+  await screen.findByText("Your mode could not load.");
+  await press("Try again");
+  expect(await screen.findByLabelText("Evaluation runs")).toBeVisible();
+});
+
+test("late replies never reach the next person", async () => {
+  const mode = held();
+  const time = held();
+  const { user } = visit("/settings", {
+    ["GET " + MODE]: inTurn(mode.route, chef),
+    ["GET " + HOUSEHOLD]: inTurn(time.route, dinner(0, "18:30")),
+    "POST /logout": { ok: true },
+    "POST /login": { token: "bob" },
+  });
+  await press("Sign out");
+  await user.type(await screen.findByLabelText("Username"), "bob");
+  await user.type(screen.getByLabelText("Password"), "password123");
+  await press("Sign in");
+  await screen.findByRole("link", { name: "Soup" });
+  await goTo("Settings");
+  expect(await dinnerField()).toHaveValue("18:30");
+  await mode.answer(dev);
+  await time.answer(dinner(9, "21:00"));
+  expect(await devMode()).not.toBeChecked();
+  expect(await dinnerField()).toHaveValue("18:30");
 });

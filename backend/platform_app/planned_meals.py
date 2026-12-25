@@ -14,7 +14,7 @@ from pydantic import AfterValidator, Field, model_validator
 from platform_app import cook_sessions, meals, operations
 from platform_app.database import one, read_transaction
 from platform_app.observations import Observation, record
-from platform_app.persistence import execute, uid
+from platform_app.persistence import encode, execute, uid
 from platform_app.plan_lines import factor
 from platform_app.recipes import StrictModel, Whole, read_recipe
 from platform_app.refusals import refuse
@@ -99,7 +99,7 @@ class Remove(StrictModel):
 
 def _standing(plan, cooking):
     """What a cook session came to for this plan. A recipe needs its own dishes recorded, a saved meal all of it."""
-    done = cooking["dishes"][plan["recipe_id"]] if plan["recipe_id"] else cooking["state"] == "completed"
+    done = cooking["dishes"][plan["recipe_id"]] if plan["recipe_id"] else cooking["state"] == "completed" and not cooking["undone"]
     return "cooked" if done else "cooking" if cooking["state"] == "active" else "planned"
 
 
@@ -111,8 +111,7 @@ def _shown(connection, actor, where, **values):
         FROM planned_meals p LEFT JOIN recipes r ON r.id = p.recipe_id LEFT JOIN revisions v ON v.id = r.head_id
         LEFT JOIN meals m ON m.id = p.meal_id WHERE p.household_id = :household AND {where} {ORDER}""",
         household=actor["household_id"], **values).mappings().all()
-    cooking = {identity: cook_sessions.dishes_recorded(connection, actor, identity)
-               for identity in {row["cook_session_id"] for row in rows} - {None}}
+    cooking = cook_sessions.progress_of(connection, actor, {row["cook_session_id"] for row in rows} - {None})
     return [{**{name: row[name] for name in ("id", "version", "planned_on", "slot", "kind", "recipe_id", "meal_id", "title")},
              "archived": bool(row["archived"]),
              **{name: row[name] for name in ("scale", "portions", "leftover_of_id", "cook_record_id", "cook_session_id")},
@@ -345,8 +344,8 @@ def _check_cook(connection, actor, plan, cook_record_id, cook_session_id):
         cooking = cook_sessions.dishes_recorded(connection, actor, cook_session_id)
         fits = plan["recipe_id"] in cooking["dishes"] if plan["recipe_id"] else cooking["meal_id"] == plan["meal_id"]
         if fits and _standing(plan, cooking) == "planned":
-            raise refuse(409, "already_closed", "This cook session was abandoned before this was recorded",
-                         state=cooking["state"])
+            raise refuse(409, "already_closed", "This cook was taken back" if cooking["undone"] else
+                         "This cook session was abandoned before this was recorded", state=cooking["state"])
     if not fits:
         raise HTTPException(422, "This cook made something else than this planned meal")
     other = taken(connection, plan, cook_session_id, cook_record_id)
@@ -379,12 +378,31 @@ def cooked_by(connection, actor, operation_id, plan, cook_session_id):
     _set_cook(connection, actor, operation_id, plan, {"cook_record_id": None, "cook_session_id": cook_session_id})
 
 
-def _set_cook(connection, actor, operation_id, plan, linked):
+def moved_cook(connection, actor, operation_id, cook_session_id, copy_id):
+    """Link every plan that a cook session fulfils to the copy of it."""
+    for plan in execute(connection, """SELECT * FROM planned_meals WHERE household_id = :household AND cook_session_id = :session
+            ORDER BY id""", household=actor["household_id"], session=cook_session_id).mappings().all():
+        _set_cook(connection, actor, operation_id, plan, {"cook_record_id": None, "cook_session_id": copy_id},
+                  key="planned_meal.cook:" + plan["id"])
+
+
+def as_added(connection, actor, identities):
+    """These plans as stored, each with its title and whether nobody changed it since, in the order given. A gone one is left out.
+
+    Making room for another plan, or losing the plan that leftovers come from, raises no version.
+    """
+    found = {row["id"]: row for row in _shown(connection, actor, "p.id IN (SELECT value FROM json_each(:ids))", ids=encode(identities))}
+    return [{**_stored(connection, actor, identity), "title": found[identity]["title"], "untouched": found[identity]["version"] == 1}
+            for identity in identities if identity in found]
+
+
+def _set_cook(connection, actor, operation_id, plan, linked, *, key=None):
     if {name: plan[name] for name in linked} != linked:
         execute(connection, """UPDATE planned_meals SET version = version + 1, cook_record_id = :cook_record_id,
             cook_session_id = :cook_session_id WHERE id = :id""", id=plan["id"], **linked)
         _observe(connection, actor, operation_id, "planned_meal.cook",
-                 _stored(connection, actor, plan["id"]), "linked" if any(linked.values()) else "cleared")
+                 _stored(connection, actor, plan["id"]), "linked" if any(linked.values()) else "cleared",
+                 key=key)
 
 
 def link(engine, actor, identity, payload):
@@ -399,13 +417,17 @@ def link(engine, actor, identity, payload):
     return _run(engine, actor, payload, "planned_meal.cook", change, planned_meal_id=identity)
 
 
+def take_off(connection, actor, operation_id, plan, *, key=None):
+    """Remove one stored plan, with every saved reply about it."""
+    execute(connection, "DELETE FROM planned_meals WHERE id = :id", id=plan["id"])
+    operations.forget(connection, plan["id"], "This planned meal was removed")
+    _observe(connection, actor, operation_id, "planned_meal.deleted", plan, "deleted", key=key)
+
+
 def remove(engine, actor, identity, payload):
     """Take a plan off its day. Leftovers planned from it stay, without the link."""
     def change(connection):
-        plan = _opened(connection, actor, identity, payload.version)
-        execute(connection, "DELETE FROM planned_meals WHERE id = :id", id=identity)
-        operations.forget(connection, identity, "This planned meal was removed")
-        _observe(connection, actor, payload.operation_id, "planned_meal.deleted", plan, "deleted")
+        take_off(connection, actor, payload.operation_id, _opened(connection, actor, identity, payload.version))
         return {"id": identity, "deleted": True}
     return operations.run(engine, actor, payload.operation_id, "planned_meal.delete",
                           operations.sent(payload, planned_meal_id=identity), change, about=[])

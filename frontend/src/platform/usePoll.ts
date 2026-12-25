@@ -45,7 +45,8 @@ export function usePoll<T>({
       }
       if (!active) return;
       if (value !== null) more = latest.current.show(value) !== false;
-      if (more) timer = setTimeout(poll, POLL_MS);
+      // Showing it can end the watch at once.
+      if (more && active) timer = setTimeout(poll, POLL_MS);
     };
     if (now) void poll();
     else timer = setTimeout(poll, POLL_MS);

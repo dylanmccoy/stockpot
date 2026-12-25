@@ -9,12 +9,14 @@ import {
   test,
   openLibrary,
   place,
+  signOut,
+  settings,
 } from "./fixtures";
 
 const shots = "shots/h01-";
 const person = (name: string) =>
   name + "_" + randomUUID().replaceAll("-", "").slice(0, 12);
-const account = (page: Page) => page.getByRole("region", { name: "Account" });
+const codes = (page: Page) => page.getByRole("region", { name: "Join codes" });
 const signedOut = (page: Page) => page.getByLabel("Username");
 const library = (page: Page) => button(page, "New recipe");
 
@@ -42,7 +44,7 @@ async function signIn(page: Page, username: string, password?: string) {
   await button(page, "Sign in").click();
 }
 async function makeCode(page: Page) {
-  await button(page, "Account").click();
+  await settings(page).click();
   await button(page, "Make a join code").click();
   const shown = page.getByText(/^New join code/).getByRole("strong");
   return (await shown.textContent())!;
@@ -84,10 +86,10 @@ test("two people share one household", async ({ browser, page }) => {
   await button(page, "Make a join code").click();
   await expect(page.getByText(/^New join code/)).toBeVisible();
   await page.reload();
-  await expect(account(page).getByText(`Made by ${alice}`)).toBeVisible();
+  await expect(codes(page).getByText(`Made by ${alice}`)).toBeVisible();
   await expect(page.getByText(/^New join code/)).toHaveCount(0);
 
-  await button(other, "Account").click();
+  await settings(other).click();
   await expect(other.getByText(`Signed in as ${bob}.`)).toBeVisible();
   await button(other, new RegExp("^Cancel code made by " + alice)).click();
   await expect(other.getByText("Join code cancelled.")).toBeVisible();
@@ -148,7 +150,7 @@ test("a closed browser stays signed in", async ({
   const page = browser.pages()[0];
   await page.goto("/platform.html");
   await expect(library(page)).toBeVisible();
-  await button(page, "Account").click();
+  await settings(page).click();
   await expect(page.getByText(`Signed in as ${alice}.`)).toBeVisible();
   await browser.close();
 });
@@ -165,7 +167,7 @@ test("signing out clears every tab, also offline", async ({
     await draftSoup(page);
     await draftSoup(second);
     await context.setOffline(offline);
-    await button(page, "Sign out").click();
+    await signOut(page);
     await expect(signedOut(page)).toBeVisible();
     await expect(signedOut(second)).toBeVisible();
     for (const tab of [page, second]) {
@@ -193,7 +195,7 @@ test("signing out does not wait for a server that never answers", async ({
   await second.goto("/platform.html");
   await draftSoup(page);
   await page.route("**/api/logout", () => {}); // Never answered.
-  await button(page, "Sign out").click();
+  await signOut(page);
   for (const tab of [page, second]) {
     await expect(signedOut(tab)).toBeVisible();
     expect(await storedText(tab)).toBe("{}{}");
@@ -211,14 +213,14 @@ test("a lost connection or a 5xx keeps the sign-in", async ({
   await context.setOffline(false);
   await page.goto("/platform.html");
   for (const answer of ["abort", 500, 503] as const) {
-    await page.route("**/api/recipes", (route) =>
+    await page.route("**/api/recipe-summaries", (route) =>
       answer === "abort"
         ? route.abort()
         : route.fulfill({ status: answer, body: "Internal Server Error" }),
     );
     await openLibrary(page);
     await expect(page.getByRole("alert")).toBeVisible();
-    await page.unroute("**/api/recipes");
+    await page.unroute("**/api/recipe-summaries");
     await page.reload();
     await expect(library(page)).toBeVisible();
     expect(await tabToken(page)).toBe(mine);
@@ -228,13 +230,13 @@ test("a lost connection or a 5xx keeps the sign-in", async ({
 test("signing in reaches every open tab", async ({ context, page }) => {
   const alice = person("alice");
   await signUp(page, alice);
-  await button(page, "Sign out").click();
+  await signOut(page);
   await signedOut(page).waitFor();
   const second = await context.newPage();
   await open(second);
   await signIn(page, alice);
   await expect(library(second)).toBeVisible();
-  await button(second, "Account").click();
+  await settings(second).click();
   await expect(second.getByText(`Signed in as ${alice}.`)).toBeVisible();
 });
 
@@ -257,7 +259,7 @@ test("a tab that shows the previous person sends nothing", async ({
   const bob = person("bob");
   const second = await context.newPage();
   await second.goto("/platform.html");
-  await button(second, "Sign out").click();
+  await signOut(second);
   await signedOut(second).waitFor();
   await signUp(second, bob);
   const mine = await tabToken(second);
@@ -272,7 +274,7 @@ test("a tab that shows the previous person sends nothing", async ({
   expect(await tabToken(page)).toBe(mine);
   expect(await storedText(page)).not.toContain("Private soup");
   await openLibrary(page);
-  await expect(page.getByText(/^No recipes to show/)).toBeVisible();
+  await expect(page.getByText("No recipes yet")).toBeVisible();
   const { recipes } = await call<{ recipes: object[] }>(
     page,
     "GET",
@@ -295,7 +297,7 @@ test("a password change keeps this tab and its edits", async ({
   await draftSoup(page);
   const second = await context.newPage();
   await second.goto("/platform.html");
-  await button(second, "Account").click();
+  await settings(second).click();
   const form = second.getByRole("form", { name: "Change password" });
   const change = async (current: string) => {
     await form.getByLabel("Current password").fill(current);
@@ -377,7 +379,7 @@ test("a busy save keeps the edits and is sent again", async ({ page }) => {
 test("by keyboard", async ({ browser, page }) => {
   const { alice, other } = await couple(browser, page);
   await openLibrary(page, (link) => press(page, link));
-  await press(page, button(page, "Account"));
+  await press(page, settings(page));
   await press(page, button(page, "Make a join code"));
   await expect(page.getByText(/^New join code/)).toBeVisible();
   const cancel = button(page, new RegExp("^Cancel code made by " + alice));
@@ -422,12 +424,12 @@ test.describe("on a phone", () => {
   test("by touch at 390 px", async ({ browser, page }) => {
     const alice = person("alice");
     await signUp(page, alice);
-    await button(page, "Account").tap();
+    await settings(page).tap();
     await button(page, "Make a join code").tap();
     const shown = page.getByText(/^New join code/).getByRole("strong");
     const code = (await shown.textContent())!;
     await expect(page.getByText(/^Expires .* Write it down/)).toBeVisible();
-    await expect(account(page).getByText(`Made by ${alice}`)).toBeVisible();
+    await expect(codes(page).getByText(`Made by ${alice}`)).toBeVisible();
     await fits(page);
     await page.screenshot({ path: shots + "account-390.png", fullPage: true });
 

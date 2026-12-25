@@ -4,7 +4,7 @@ import hashlib
 import json
 import zlib
 from datetime import datetime, timezone
-from typing import Annotated
+from typing import Annotated, Any, Literal, NotRequired, TypedDict
 from urllib.parse import urlsplit, urlunsplit
 
 from fastapi import HTTPException
@@ -14,8 +14,8 @@ from platform_app.capture import MAX_BYTES
 from platform_app.cards import extract_cards
 from platform_app.database import one, read_transaction, write_transaction
 from platform_app.lists import capped
-from platform_app import (automatic_foods, challenge_decisions, components as component_links, import_decisions, import_doubts,
-    operations, review_records)
+from platform_app import (automatic_foods, challenge_decisions, components as component_links, conversion_suggestions,
+    import_decisions, import_doubts, operations, review_records)
 from platform_app.food_uses import EDITABLE, IMMUTABLE, Use, reading
 from platform_app.observations import Choice, Observation, record
 from platform_app.refusals import refuse
@@ -329,13 +329,13 @@ def capture(engine, actor, key, raw, media_type, method, origin, *, identity=Non
             also(connection, import_id)
         current = read_import(connection, actor, import_id)
         if clear and not _pasted_before(connection, actor, import_id):
-            return save_as_recipe(connection, actor, key, current, document, read, decided="automatic")
+            return save_as_recipe(connection, actor, key, current, document, read, inference, decided="automatic")
         return current
     return operation(engine, actor, key, "import.capture", identity, action)
 
 
-def save_as_recipe(connection, actor, key, current, document, read, *, decided: Choice = "deliberate"):
-    """Make a recipe of an open import. The recipe, the decision and the observations commit together.
+def save_as_recipe(connection, actor, key, current, document, read, inference, *, decided: Choice = "deliberate"):
+    """Make a recipe of an open import. The recipe, the decision, the observations and the request for a diagram commit together.
 
     Saved recipes own fresh line identities. The reviewed draft stays as it was.
     """
@@ -346,6 +346,7 @@ def save_as_recipe(connection, actor, key, current, document, read, *, decided: 
     record(connection, key, "import.approved", Observation(
         actor_id=actor["id"], household_id=actor["household_id"], time=now(), action="import.approved",
         source=current["id"], revision=current["draft_id"], result=saved["id"], choice=decided))
+    conversion_suggestions.start(connection, actor, key, saved["id"], inference)
     return {**read_import(connection, actor, current["id"]), "unmatched_food_count": saved["unmatched_food_count"]}
 
 
@@ -365,7 +366,7 @@ def correct(connection, actor, key, current, document):
     return True
 
 
-def review(engine, actor, import_id, payload, kind):
+def review(engine, actor, import_id, payload, kind, inference=None):
     data = operations.sent(payload, import_id=import_id)
     read = automatic_foods.read_first(engine, actor, payload.operation_id, "import.approve", data, lambda connection: (
         read_import(connection, actor, import_id)["document"], None)) if kind == "approve" else None
@@ -383,7 +384,7 @@ def review(engine, actor, import_id, payload, kind):
             selected = current["evidence"].get("selected", 0)
             if conflicts and conflicts[selected].get("conflicts") and not getattr(payload, "reviewed_conflicts", False):
                 raise HTTPException(422, "Review the conflicting source evidence before approval")
-            return save_as_recipe(connection, actor, payload.operation_id, current, current["document"], read)
+            return save_as_recipe(connection, actor, payload.operation_id, current, current["document"], read, inference)
         else:
             execute(connection, "UPDATE imports SET state = 'rejected' WHERE id = :id", id=import_id)
             stop_import(connection, actor, import_id)
@@ -395,9 +396,50 @@ def review(engine, actor, import_id, payload, kind):
     return operation(engine, actor, payload.operation_id, "import." + kind, data, action)
 
 
+# What the routes reply. These only document, as in measurement_evidence.py.
+class ListedImport(TypedDict):
+    id: str
+    state: Literal["review", "approved", "rejected"]
+    source_id: str
+    title: str
+    refresh_of: Annotated[str | None, Field(description="The recipe that a refresh or a regeneration is about.")]
+
+
+class ImportList(TypedDict):
+    imports: list[ListedImport]
+
+
+class ImportSource(TypedDict):
+    source_id: str
+    digest: str
+    origin: str | None
+    method: str
+    encoding: str
+    media_type: str
+    captured_at: str
+
+
+class CapturedImport(TypedDict):
+    id: str
+    state: Literal["review", "approved"]
+    draft_id: str
+    recipe_id: str | None
+    recipe_removed: bool
+    document: dict[str, Any]
+    original_document: dict[str, Any]
+    original_revision: str
+    source: ImportSource
+    evidence: dict[str, Any]
+    doubts: list[dict[str, Any]]
+    review_reasons: list[str]
+    unmatched_food_count: NotRequired[int]
+
+
 def list_imports(connection, actor):
-    rows = execute(connection, "SELECT id, state, source_id FROM imports WHERE household_id = :household ORDER BY rowid DESC",
-                   household=actor["household_id"]).mappings()
+    rows = execute(connection, """SELECT i.id, i.state, i.source_id, json_extract(d.document, '$.title') AS title,
+        json_extract(r.evidence, '$.refresh_of') AS refresh_of
+        FROM imports i JOIN import_drafts d ON d.id = i.head_id JOIN import_runs r ON r.import_id = i.id
+        WHERE i.household_id = :household ORDER BY i.rowid DESC""", household=actor["household_id"]).mappings()
     return [dict(row) for row in rows]
 
 

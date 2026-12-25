@@ -5,6 +5,7 @@ output with the same choices share a batch, so its fixed inputs count once. Dish
 keep their batches apart and share one shelf of prepared stock.
 Reads only: cook_plan and meals own the requests, the stored choices and every write.
 """
+from copy import copy
 from dataclasses import dataclass, field
 from fractions import Fraction
 from functools import cached_property
@@ -137,14 +138,27 @@ class Household:
     def records(self):
         return usable_evidence(self.connection, self.actor)
 
-    def read_all(self):
-        """Load every recipe, its current revision and each revision that a current one links. Always the same queries."""
-        owner = {"household": self.actor["household_id"]}
+    def with_stock(self, stocked):
+        """The same household with other stock, such as what an earlier dinner leaves."""
+        other = copy(self)
+        other.stocked = stocked
+        return other
+
+    def read_all(self, chosen=()):
+        """Load every recipe, its current revision and each revision that a current one links. Always the same queries.
+
+        `chosen` names other revisions, such as those of a saved meal. They come with every revision below them.
+        """
+        owner = {"household": self.actor["household_id"], "chosen": encode([*chosen])}
         self._recipes = {row["id"]: row for row in execute(
-            self.connection, "SELECT id, head_id, archived FROM recipes WHERE household_id = :household", **owner).mappings()}
+            self.connection, "SELECT id, head_id, archived FROM recipes WHERE household_id = :household",
+            household=self.actor["household_id"]).mappings()}
         self._revisions = {(row["recipe_id"], row["id"]): row for row in execute(self.connection, """
+            WITH RECURSIVE below(id) AS (SELECT value FROM json_each(:chosen) UNION
+                SELECT json_extract(use.value, '$.revision_id') FROM below b JOIN revisions v ON v.id = b.id,
+                    json_each(v.document, '$.components') use)
             SELECT v.id, v.recipe_id, v.number, v.document FROM revisions v JOIN recipes r ON r.id = v.recipe_id
-            WHERE r.household_id = :household AND (v.id = r.head_id OR v.id IN (
+            WHERE r.household_id = :household AND (v.id = r.head_id OR v.id IN (SELECT id FROM below) OR v.id IN (
                 SELECT json_extract(use.value, '$.revision_id') FROM recipes p JOIN revisions h ON h.id = p.head_id,
                     json_each(h.document, '$.components') use WHERE p.household_id = :household))""", **owner).mappings()}
         self.records = self.stocked.evidence
@@ -152,7 +166,8 @@ class Household:
         for food in self.stocked.foods.values():
             self.stocked.mode(food["id"])
 
-    def _recipe(self, recipe_id):
+    def recipe(self, recipe_id):
+        """The current revision of a recipe and whether it is archived, or None."""
         if self._recipes is not None:
             return self._recipes.get(recipe_id)
         return components.find_recipe(self.connection, self.actor["household_id"], recipe_id)
@@ -170,7 +185,7 @@ class Household:
         return self._documents[(recipe_id, revision_id)]
 
     def head(self, recipe_id):
-        recipe = self._recipe(recipe_id)
+        recipe = self.recipe(recipe_id)
         assert recipe, "A linked revision was found, so its recipe exists"
         return recipe["head_id"]
 
@@ -179,7 +194,7 @@ class Household:
         key = (recipe_id, revision_id, output_id)
         if key not in self._states:
             question = components.LinkQuestion(recipe_id=recipe_id, revision_id=revision_id, output_id=output_id)
-            state = components.link_state(self.redirects, question, self._recipe, self._revision)
+            state = components.link_state(self.redirects, question, self.recipe, self._revision)
             for side in ("reviewed", "current"):
                 if state[side]:
                     state[side] = {name: state[side][name] for name in ("revision_id", "number", "title", "output")}
@@ -576,9 +591,8 @@ def _check_choice(household, document, path, by_path):
     return entry, output
 
 
-def misfits(connection, actor, document, choices):
+def misfits(household, document, choices):
     """The paths whose choice no longer fits the recipe, including those below one that fails."""
-    household = Household(connection, actor)
     by_path = {tuple(choice["path"]): choice for choice in choices}
     failed = []
 

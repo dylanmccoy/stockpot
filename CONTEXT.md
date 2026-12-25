@@ -113,6 +113,11 @@ the amount it needs and the child revision it last reviewed.
 Turning a recipe's written steps into linked actions for the engineering view.
 _Avoid_: conversion (unqualified)
 
+**Suggested diagram**:
+An engineering conversion that the app asked the local model for by itself after an
+import. It is shown once it has an answer.
+_Avoid_: automatic conversion
+
 **Cooking phase**:
 One part of the engineering view, holding actions that sit at the same point in
 the method, such as mixing, resting or baking.
@@ -146,8 +151,8 @@ One saved state of a recipe being imported, before it is approved.
 _Avoid_: import revision
 
 **Doubt**:
-One place in an import where a person should look before it becomes a recipe, such
-as an amount that the page and its data give differently.
+One place in an import or a suggested diagram where a person should look before
+accepting it, such as an amount that the page and its data give differently.
 _Avoid_: warning, issue, conflict
 
 **Import task**:
@@ -183,7 +188,8 @@ One occasion of cooking a recipe or meal, with its progress and timers.
 _Avoid_: session (unqualified)
 
 **Cook record**:
-The saved result of cooking, including what was taken from stock.
+The saved result of cooking, including what was taken from stock. It never changes. That of a whole recipe or meal can be
+taken back, which returns the stock and opens a copy of the cook session.
 _Avoid_: completion, a cook
 
 ### Food and stock
@@ -216,6 +222,11 @@ _Avoid_: grocery draft, shopping list
 The household's one running list of things to buy, whatever they are for. Anyone in the
 household can add an item, change it, tick it or remove it.
 _Avoid_: grocery list (that belongs to one recipe or meal)
+
+**Shopping offer**:
+A food the app suggests to buy and why: something to buy soon, a usual item, or one that would complete recipes.
+Only a person puts it on the shopping list.
+_Avoid_: recommendation, reminder
 
 **Received purchase**:
 Groceries marked as bought, and added to stock where the food is tracked. On the shopping list

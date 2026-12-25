@@ -9,18 +9,21 @@ import signal
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Event, Thread
+import time
 
 from PIL import Image
 import uvicorn
 
-from platform_app import import_routes, imports, queue_client
+from platform_app import conversion_suggestions, import_routes, imports, queue_client
 from platform_app.main import create_app
 from platform_app.public_url import FetchError
 from platform_app.queue_client import Provider
+from platform_app.recipes import read_recipe
 from platform_app.worker import run
 from platform_app.worker_ticks import Worker
 from tests import disputed_page
 from tests.fake_queue import FakeQueue
+from tests.test_platform_b03b import card
 
 
 # Requests whose first acknowledgement was dropped.
@@ -46,6 +49,14 @@ def fixture_fetch(url):
     if url == "https://recipes.example/conflict":
         return (b"<h1>Cake</h1><h2>Ingredients</h2><ul><li>Kosher salt</li></ul>"
                 b"<h2>Steps</h2><p>Simmer gently</p>", "text/html", url)
+    # Links that are pasted on Recipes. The first page needs no check, and the second never uses its flour.
+    if url.startswith("https://kitchen.example/"):
+        if "slow" in url:
+            time.sleep(1.5)
+        if "dal" in url:
+            return card(["2 cups lentils", "1 tsp salt"], ["Boil the lentils.", "Add the salt."], title="Coconut dal"), "text/html", url
+        if "stew" in url:
+            return card(["2 cups flour", "1 lb beef"], ["Brown the beef."], title="Beef stew"), "text/html", url
     raise FetchError("The page is blocked. Paste it instead.")
 
 
@@ -218,7 +229,20 @@ def answer(queue, job):
     complete(queue, job, {"recipes": [{name: values[name] for name in asked}]}, **extra)
 
 
+def only_when_named(start):
+    """Suggest a diagram only for an imported recipe with "Suggested" in its title.
+
+    The queue here answers at once, so a journey that opens a draft of its own would find the suggestion instead.
+    """
+    def named(connection, actor, key, recipe_id, provider):
+        title = read_recipe(connection, actor, recipe_id)["document"]["title"]
+        start(connection, actor, key, recipe_id, provider if "Suggested" in title else None)
+
+    return named
+
+
 def main():
+    conversion_suggestions.start = only_when_named(conversion_suggestions.start)
     import_routes.fetch_public = fixture_fetch
     imports.extract_cards = newer_extractor()
     queue_client.retry_delay = lambda backoff: 0.05  # The fake queue answers at once.

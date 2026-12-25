@@ -16,6 +16,7 @@ from platform_app.learning_evidence import (
 from platform_app.learning_scoring import Rule
 from platform_app.observations import Observation, record
 from platform_app.persistence import encode, execute, uid
+from platform_app.preference_names import Names
 from platform_app.preference_subjects import CAPABILITIES, PERSONAL_UNITS, UNIT_MODES, alike, live, scope, validate_subject
 from platform_app.preferences import overrides, permitted_food
 from platform_app.recipes import StrictModel
@@ -294,6 +295,7 @@ def list_preferences(connection, actor, capability):
     if capability in ("purchase.size", "measurement.accounting"):
         subjects.update(settings.saved)
     entries = []
+    names = Names(connection, household, capability)
     for subject in sorted(subjects):
         try:
             explanation = settings.explain(subject)
@@ -305,6 +307,10 @@ def list_preferences(connection, actor, capability):
         explanation["candidate"] = entry["value"] if entry else None
         if entry and entry["value"] and capability == "food.choice" and explanation["origin"] == "curated":
             explanation["reason"] = "Previous comparable personal choices; availability is checked when choosing"
+        # A learned food is offered when it is on hand, so it is what the screen shows.
+        waits = capability == "food.choice" and explanation["origin"] == "curated" and explanation["candidate"]
+        explanation["subject_name"] = names.subject(subject)
+        explanation["value_name"] = names.value(subject, waits or explanation["value"])
         entries.append(explanation)
     versions = [{"version": 1, "rule": Rule().model_dump()}]
     versions.extend({"version": row["version"], "rule": json.loads(row["rule"])} for row in execute(connection,
