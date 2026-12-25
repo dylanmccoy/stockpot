@@ -415,7 +415,7 @@ test("Back finds the same place", async ({ page }) => {
   await expect.poll(() => asked).toBeGreaterThan(0);
 });
 
-test("a list that cannot be read again moves no card", async ({ page }) => {
+test("a busy list moves no card", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.setViewportSize(SCREENS.phone);
   await register(page, { chef: true });
