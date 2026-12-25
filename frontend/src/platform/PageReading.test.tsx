@@ -680,6 +680,62 @@ test.each([
   },
 );
 
+test.each(["", "Typed text", CURRY])(
+  "a reading that goes away because of another device leaves the focus on the title · %#",
+  async (text) => {
+    let now = read();
+    visit({
+      [ONE]: () => ours({ recognition: now, local: running }),
+      [TEXT]: words(text),
+      [ACCEPT]: () => {
+        now = recognition("queued", { job_id: "k" });
+        return refuse(409, {
+          code: "recognition_changed",
+          message: "Changed.",
+        });
+      },
+    });
+    if (text) {
+      await title(text.split("\n")[0]);
+      await press("Look at it");
+    }
+    await opened();
+    await decide();
+    await press("Use this text");
+    await screen.findByRole("alert");
+    await waitFor(() =>
+      expect(screen.getByRole("heading", { level: 1 })).toHaveFocus(),
+    );
+  },
+);
+
+test("a reading that goes away takes no focus from what stays", async () => {
+  let now = read();
+  let answer!: () => void;
+  visit({
+    [ONE]: () => ours({ recognition: now, local: running }),
+    [TEXT]: words(""),
+    [ACCEPT]: () =>
+      new Promise((resolve) => {
+        answer = () => {
+          now = recognition("queued", { job_id: "k" });
+          const why = { code: "recognition_changed", message: "Changed." };
+          resolve(refuse(409, why));
+        };
+      }),
+  });
+  await opened();
+  await decide();
+  await press("Use this text");
+  const place = screen.getByRole("link", { name: "Stock" });
+  place.focus();
+  await act(async () => answer());
+  await box();
+  // Past the moment in which the title would get it.
+  await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+  expect(place).toHaveFocus();
+});
+
 test("a second reading that came to nothing", async () => {
   let now = read();
   visit({

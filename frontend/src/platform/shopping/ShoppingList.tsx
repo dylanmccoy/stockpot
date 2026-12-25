@@ -189,10 +189,13 @@ export function ShoppingListProvider({ children }: { children: ReactNode }) {
   }, []);
 
   /** Null for an answer that is no list, which would break every page and not only this one. */
-  const readList = useCallback(async () => {
-    const next = await read<List>("/shopping-list");
-    return next?.items ? next : null;
-  }, [read]);
+  const readList = useCallback(
+    async (signal?: AbortSignal) => {
+      const next = await read<List>("/shopping-list", undefined, signal);
+      return next?.items ? next : null;
+    },
+    [read],
+  );
   const resend = useRef<() => void>(() => undefined);
   const look = useCallback(async () => {
     const mine = ++turn.current;
@@ -591,9 +594,9 @@ export function ShoppingListProvider({ children }: { children: ReactNode }) {
   const unanswered = waiting.some(({ state }) => state === "unanswered");
   usePoll({
     watch: (following || unanswered) && online && visible ? "list" : null,
-    ask: async () => {
+    ask: async (signal) => {
       const since = changes.current;
-      const next = await readList();
+      const next = await readList(signal);
       return next && since === changes.current ? next : null;
     },
     show: (next) => {

@@ -152,7 +152,7 @@ test("a lost reply is retried with the same key", async () => {
   await cases();
   await user.click(button("Import 2 cases"));
   expect(await screen.findByRole("alert")).toHaveTextContent(
-    "bundle.json could not be imported. Failed to fetch Import again before you leave this screen. If the first import was saved, it is then not saved twice.",
+    "bundle.json could not be imported. The server gave no answer. Import again before you leave this screen. If the first import was saved, it is then not saved twice.",
   );
   await user.click(button("Import 2 cases"));
   await waitFor(() => expect(uploads(IMPORT)).toHaveLength(2));

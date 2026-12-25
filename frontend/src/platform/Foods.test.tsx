@@ -1,10 +1,10 @@
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { expect, test, vi } from "vitest";
+import { expect, test } from "vitest";
 import { App } from "./App";
 import type { Line, Recipe } from "./api";
-import { inTurn, lost, refuse, renderPanel, sent, serve } from "./fakeServer";
-import { IngredientReview, type Interpretation } from "./IngredientReview";
+import { inTurn, lost, refuse, sent, serve } from "./fakeServer";
+import type { Interpretation } from "./IngredientReview";
 
 const mint = {
   id: "mint",
@@ -189,7 +189,13 @@ const soup = recipe(
   line("soup1", "1 tsp zaatar"),
 );
 const zaatar = { ...mint, id: "z", name: "Zaatar", state: "approved" };
-const SAVE = "PUT /recipes/soup";
+const SAVE = "POST /recipes/soup/line-food";
+/** A substitute brings another amount, so it saves the whole recipe. */
+const SAVE_ALL = "PUT /recipes/soup";
+const ASKED = "GET /recipes/soup/line-food?ingredient_id=soup0";
+const askedOf = (unread_amount: string | null) => ({
+  choices: [{ requirement: 0, choice: 0, unread_amount }],
+});
 const CHOICE = {
   "GET /catalog/attention": LISTED,
   "GET /recipes/soup": soup,
@@ -266,7 +272,7 @@ test("Needs attention shows its other states", async () => {
   expect(within(words).getAllByRole("listitem")).toHaveLength(13);
 });
 
-test("a food chosen for a line saves as the recipe editor saves it", async () => {
+test("a food chosen for a line saves there, and the list is read again", async () => {
   const saved = { ...soup, revision_id: "soup2", number: 2 };
   const { user, calls, sheet } = await choosing({ [SAVE]: saved });
   // The first line by recipe and place, and the others of the word.
@@ -300,27 +306,83 @@ test("a food chosen for a line saves as the recipe editor saves it", async () =>
   // The list was read again.
   expect(sent(calls, "GET /catalog/attention")).toHaveLength(2);
   const [{ body }] = sent(calls, SAVE);
-  expect(body.base_revision).toBe("soup1");
-  const document = body.document as Recipe["document"];
-  expect(document.ingredients[1]).toEqual(soup.document.ingredients[1]);
-
-  const apply = vi.fn();
-  serve(CHOICE);
-  renderPanel(
-    <IngredientReview line={soup.document.ingredients[0]} onApply={apply} />,
-  );
-  await user.click(button("Review interpretation"));
-  await user.click(await screen.findByText("Choose from your foods"));
-  await user.click(button("Find foods"));
-  await chosen(user);
-  await user.click(button("Apply interpretation"));
-  expect(document.ingredients[0].interpretation).toEqual(
-    apply.mock.calls[0][0],
-  );
-  expect(document.ingredients[0].interpretation).toMatchObject({
-    needs_review: false,
-    requirements: [{ choices: [{ food: "Zaatar", food_id: "z" }] }],
+  expect(body).toMatchObject({
+    base_revision: "soup1",
+    ingredient_id: "soup0",
+    requirement: 0,
+    choice: 0,
+    food_id: "z",
+    reviewed_line: false,
+    reviewed_amount: false,
   });
+});
+
+const asks = (doubts: object) =>
+  refuse(422, {
+    code: "review_required",
+    message: "Look at this line before its food is saved.",
+    ...{ conflict: null, unsure: false, unread_amount: null },
+    ...doubts,
+  });
+test("an amount that nobody can read is asked about before the food is saved", async () => {
+  const { user, calls, sheet } = await choosing({
+    [SAVE]: inTurn(asks({ unread_amount: "1 cooking onion" }), lost, soup),
+  });
+  await chosen(user);
+  expect(
+    await within(sheet).findByText(
+      /“1 cooking onion” is not an amount Stockpot can read/,
+    ),
+  ).toBeVisible();
+  expect(sheet).toHaveTextContent("Zaatar is not saved yet.");
+  expect(within(sheet).queryByRole("alert")).toBeNull();
+  await waitFor(() => expect(button("Save Zaatar")).toHaveFocus());
+  // A yes without an answer is sent again as it was.
+  await user.click(button("Save Zaatar"));
+  await within(sheet).findByRole("alert");
+  await user.click(button("Save Zaatar"));
+  await screen.findByText(/^Zaatar is now the food/);
+  const [first, ...yes] = sent(calls, SAVE).map(({ body }) => body);
+  expect(first.reviewed_amount).toBe(false);
+  expect(yes[0]).toMatchObject({ reviewed_amount: true, reviewed_line: false });
+  expect(yes[1]).toEqual(yes[0]);
+});
+
+test("a yes holds only for the food and the recipe that were asked about", async () => {
+  const { user, calls, sheet } = await choosing({
+    "GET /recipes/soup": inTurn(soup, { ...soup, revision_id: "soup2" }),
+    [SAVE]: inTurn(
+      asks({ unsure: true }),
+      asks({ unsure: true }),
+      refuse(409, { code: "recipe_changed", message: "Recipe changed" }),
+      asks({ unsure: true }),
+      soup,
+    ),
+  });
+  await chosen(user);
+  await within(sheet).findByText(/^Nobody was sure about this line/);
+  await user.click(button("Choose another food"));
+  await chosen(user);
+  await within(sheet).findByText(/^Nobody was sure about this line/);
+  await user.click(button("Save Zaatar"));
+  await within(sheet).findByText(/^Someone else changed Soup/);
+  await user.click(button("Save Zaatar"));
+  await waitFor(() => expect(sent(calls, SAVE)).toHaveLength(4));
+  await within(sheet).findByText(/^Nobody was sure about this line/);
+  await user.click(button("Save Zaatar"));
+  await screen.findByText(/^Zaatar is now the food/);
+  expect(
+    sent(calls, SAVE).map(({ body }) => [
+      body.base_revision,
+      body.reviewed_line,
+    ]),
+  ).toEqual([
+    ["soup1", false],
+    ["soup1", false],
+    ["soup1", true],
+    ["soup2", false],
+    ["soup2", true],
+  ]);
 });
 
 test("a substitution asks first and saves both amounts", async () => {
@@ -341,17 +403,24 @@ test("a substitution asks first and saves both amounts", async () => {
       },
     ],
   };
-  const { user, calls } = await choosing({
+  const { user, calls, sheet } = await choosing({
     "GET /catalog/search?q=zaatar": found(sumac),
-    [SAVE]: soup,
+    [ASKED]: inTurn(askedOf("1 cooking onion"), askedOf(null)),
+    [SAVE_ALL]: soup,
   });
   await user.click(
     await screen.findByRole("button", { name: "Substitute Sumac for Zaatar" }),
   );
-  expect(sent(calls, SAVE)).toHaveLength(0);
+  expect(sent(calls, SAVE_ALL)).toHaveLength(0);
   await user.click(button("Apply substitution"));
-  await waitFor(() => expect(sent(calls, SAVE)).toHaveLength(1));
-  const { ingredients } = sent(calls, SAVE)[0].body
+  // Nobody can say how much Sumac stands for an amount that cannot be read.
+  expect(await within(sheet).findByRole("alert")).toHaveTextContent(
+    "“1 cooking onion” is not an amount Stockpot can read, so nobody can say how much Sumac stands for it. Nothing was saved.",
+  );
+  expect(sent(calls, SAVE_ALL)).toHaveLength(0);
+  await user.click(button("Save Sumac"));
+  await waitFor(() => expect(sent(calls, SAVE_ALL)).toHaveLength(1));
+  const { ingredients } = sent(calls, SAVE_ALL)[0].body
     .document as Recipe["document"];
   expect(
     ingredients[0].interpretation!.requirements[0].choices[0],
@@ -385,11 +454,9 @@ test("a food goes into what someone else saved meanwhile", async () => {
   await user.click(button("Save Zaatar"));
   await screen.findByText(/^Zaatar is now the food/);
   const [first, second] = sent(calls, SAVE).map(({ body }) => body);
+  // Only the place is sent, so what they saved stays.
   expect(first.base_revision).toBe("soup1");
-  expect(second).toMatchObject({
-    base_revision: "soup2",
-    document: { steps: [{ text: "Stir." }] },
-  });
+  expect(second.base_revision).toBe("soup2");
   expect(second.operation_id).not.toBe(first.operation_id);
 });
 

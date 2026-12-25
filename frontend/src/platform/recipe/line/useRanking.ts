@@ -33,7 +33,8 @@ export function useRanking({
   usePoll({
     watch: id && (!view || view.ranking?.done === false) ? id : null,
     now: true,
-    ask: () => read<Comparison>("/food-proposals/" + id),
+    ask: (signal) =>
+      read<Comparison>("/food-proposals/" + id, undefined, signal),
     show: (next) => {
       show(next);
       return next.ranking?.done === false;

@@ -301,9 +301,13 @@ export function useImports({
   const { links } = found;
   usePoll({
     watch: online && visible && links?.some(unfinished) ? "links" : null,
-    ask: async () => {
+    ask: async (signal) => {
       const since = changes.current;
-      const reply = await read<Reply<"LinkList">>("/imports/links");
+      const reply = await read<Reply<"LinkList">>(
+        "/imports/links",
+        undefined,
+        signal,
+      );
       return reply && since === changes.current ? reply.links : null;
     },
     show: (next) => {

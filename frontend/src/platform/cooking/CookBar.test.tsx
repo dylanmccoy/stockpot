@@ -156,7 +156,7 @@ test("no connection", async () => {
   expect(bar()).not.toHaveTextContent("out of date");
   offline = true;
   await pass(10);
-  expect(bar()).toHaveTextContent("No connection, so this may be out of date");
+  expect(bar()).toHaveTextContent("No answer, so this may be out of date");
   expect(bar()).toHaveTextContent("7:50");
   await pass(470);
   expect(bar()).toHaveTextContent("Cook onion is done");

@@ -428,7 +428,7 @@ test("a pasted text is kept", async () => {
   await send();
   expect(await within.findByText("No recipe was found.")).toBeVisible();
   await send();
-  await within.findByText("Failed to fetch");
+  await within.findByText("The server gave no answer.");
   expect(within.getByRole("textbox")).toHaveValue("Dal");
   const keys = uploads().map(({ headers }) => headers["X-Operation-Key"]);
   expect(keys[1]).not.toBe(keys[0]);
@@ -767,7 +767,7 @@ test.each<[string, ImportLink, string, unknown, RegExp, object?]>([
     });
     await card(card_);
     await press(name);
-    expect(await screen.findByText("Failed to fetch.")).toBeVisible();
+    expect(await screen.findByText("The server gave no answer.")).toBeVisible();
     await press(name);
     await waitFor(() =>
       expect(screen.queryByRole("group", { name: card_ })).toBeNull(),

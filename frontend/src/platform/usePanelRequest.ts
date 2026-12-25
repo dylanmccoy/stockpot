@@ -33,8 +33,18 @@ export const WroteContext = createContext<(path: string) => void>(
   () => undefined,
 );
 
+/** What the browsers say of a request without a reply, each in words of its own. */
+const NO_REPLY =
+  /^(?:failed to fetch|load failed|network ?error|the network connection was lost|the internet connection appears to be offline)/i;
+/** Why something failed, for the screen. */
 export const errorText = (e: unknown) =>
-  e instanceof Error ? e.message : "Request failed";
+  e instanceof TypeError && NO_REPLY.test(e.message)
+    ? navigator.onLine
+      ? "The server gave no answer."
+      : "There is no connection."
+    : e instanceof Error
+      ? e.message
+      : "Request failed";
 
 /** The server settled the request, so sending it again is a new one. */
 export const isFinal = (e: unknown) =>
@@ -249,13 +259,17 @@ export function usePanelRequest() {
     [owner, signOutOn401],
   );
 
-  /** A body asks the server for a preview. Nothing is saved either way. */
+  /** A body asks the server for a preview. Nothing is saved either way. `usePoll` gives a signal. */
   const read = useCallback(
-    async <T>(path: string, body?: object) => {
+    async <T>(path: string, body?: object, signal?: AbortSignal) => {
       const answered = begin();
       try {
         return await guarded(() =>
-          body ? request<T>(path, "POST", body) : request<T>(path),
+          body
+            ? request<T>(path, "POST", body)
+            : signal
+              ? request<T>(path, "GET", undefined, undefined, signal)
+              : request<T>(path),
         );
       } finally {
         answered();

@@ -67,7 +67,7 @@ export function useDiagramDrafts(recipe: Recipe, onReload: () => void) {
   usePoll({
     watch: id && !paused ? `${id}:${asked}` : null,
     now: true,
-    ask: () => read<Review>(pathOf(id!)),
+    ask: (signal) => read<Review>(pathOf(id!), undefined, signal),
     show: (next) => {
       setDraft(next);
       if (next.state !== "review" || next.answer_ready) {

@@ -21,7 +21,7 @@ import {
   whyRefused,
   type Refusal,
 } from "../usePanelRequest";
-import { POLL_MS, usePoll } from "../usePoll";
+import { inTime, POLL_MS, usePoll } from "../usePoll";
 import { useAlarm, type Due, type Sound } from "./alarm";
 import { cookOf, partOf, type Cook, type CookTimer } from "./cooks";
 import {
@@ -170,7 +170,10 @@ export function CookingProvider({ children }: { children: ReactNode }) {
       const asked = Date.now();
       let reply;
       try {
-        reply = await by<Reply<"CookList">>(START);
+        // It is asked again anyway, and a press waits for it.
+        reply = await inTime((signal) =>
+          by<Reply<"CookList">>(START, undefined, signal),
+        );
       } catch (e) {
         if (turn >= turns.current.least) setOld(true);
         throw e;

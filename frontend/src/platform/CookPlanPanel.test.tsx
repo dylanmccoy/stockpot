@@ -791,7 +791,7 @@ async function loseSave() {
   await user.type(await screen.findByLabelText("Cooking scale"), "2");
   lostReply();
   await user.click(screen.getByRole("button", { name: "Save cooking plan" }));
-  await screen.findByText("Failed to fetch");
+  await screen.findByText("The server gave no answer.");
   return { user, view };
 }
 const savedPlan = { ...plan, version: 5, scale: "12" };

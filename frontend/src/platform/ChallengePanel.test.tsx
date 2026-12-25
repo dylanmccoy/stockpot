@@ -820,7 +820,9 @@ test("a lost download keeps the review", async () => {
   });
   await person.click(reviewed);
   await person.click(button("Download challenge file"));
-  expect(await screen.findByRole("alert")).toHaveTextContent("Failed to fetch");
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "The server gave no answer.",
+  );
   expect(reviewed).toBeChecked();
   expect(clicked).toEqual([]);
   await person.click(button("Download challenge file"));
@@ -852,7 +854,7 @@ test.each([
     await person.type(field(typed), "My words");
     await person.click(button(press));
     const problem = await screen.findByRole("alert");
-    expect(problem).toHaveTextContent("Failed to fetch. " + MAYBE);
+    expect(problem).toHaveTextContent("The server gave no answer. " + MAYBE);
     expect(problem.parentElement).toContainElement(button(press));
     await person.click(button(press));
     await waitFor(() =>
@@ -880,7 +882,7 @@ test("a busy database says itself whether it saved", async () => {
     );
   };
   await reject(words);
-  await reject("Failed to fetch. " + MAYBE);
+  await reject("The server gave no answer. " + MAYBE);
   // The try before may still have been saved.
   await reject(words + " " + MAYBE);
 });

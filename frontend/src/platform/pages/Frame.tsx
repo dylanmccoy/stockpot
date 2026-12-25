@@ -1,4 +1,10 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import {
+  useCallback,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { createPortal } from "react-dom";
 import {
   Link,
@@ -8,7 +14,6 @@ import {
 } from "react-router-dom";
 import { CookBar } from "../cooking/CookBar";
 import { Button } from "../parts/Button";
-import { Card } from "../parts/Card";
 import { Toaster } from "../parts/Toast";
 import { SavedToasts } from "../recipes/SavedToast";
 import { useLeftToBuy } from "../shopping/ShoppingList";
@@ -74,20 +79,28 @@ function Places({ className }: { className: string }) {
   );
 }
 
-function CutOff() {
+/**
+ * Says that the connection is lost, above what stays at the bottom. There it moves nothing of the
+ * page when it comes. `onRoom` hears how high it is.
+ */
+function CutOff({ onRoom }: { onRoom: (height: number) => void }) {
   const { lookAgain } = useVisit();
+  const box = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => onRoom(box.current!.offsetHeight), [onRoom]);
   return (
-    <Card
-      tone="notice"
+    <div
+      ref={box}
+      data-ui
       role="status"
-      className="m-4 flex flex-wrap items-center gap-x-4 gap-y-2 p-4"
+      // With large text it scrolls, so that the timers and the menu keep their room.
+      className="flex min-h-14 flex-wrap items-center gap-x-4 gap-y-1 overflow-y-auto overscroll-contain border-t border-line bg-notice px-4 py-2 md:px-10"
     >
       <p>
         Connection interrupted. Loaded content remains available. Unsaved
         changes are unsynced.
       </p>
       <Button onClick={lookAgain}>Retry connection</Button>
-    </Card>
+    </div>
   );
 }
 
@@ -134,6 +147,10 @@ export function Frame({ children }: { children: ReactNode }) {
     if (opened) window.scrollTo(0, 0);
   }, [pathname, opened]);
   const kitchen = kitchenFor !== null;
+  const interrupted = offline || cutOff;
+  // At the end of a page, taking the box away would pull the page down. Its room stays until the next page.
+  const [kept, setKept] = useState({ key, room: 0 });
+  const onRoom = useCallback((room: number) => setKept({ key, room }), [key]);
   return (
     // Paper needs plain blocks to divide.
     <div className="flex min-h-dvh flex-col print:block">
@@ -152,18 +169,21 @@ export function Frame({ children }: { children: ReactNode }) {
           <MenuLink name="Settings" address="/settings" className="ml-auto" />
         </header>
       )}
-      {(offline || cutOff) && <CutOff />}
       <div className="flex-1">
         <SavedToasts>
           <PageFault at={key}>{children}</PageFault>
         </SavedToasts>
       </div>
+      {!interrupted && kept.key === key && (
+        <div className="print:hidden" style={{ height: kept.room }} />
+      )}
       <div
         ref={bottom}
         data-stays
         // With large text the timers give way first, because they scroll. The menu always stays.
         className="sticky bottom-0 z-10 flex max-h-[75dvh] flex-col justify-end print:hidden"
       >
+        {interrupted && <CutOff onRoom={onRoom} />}
         <div id={BELOW} className="shrink-0" />
         <CookBar />
         {!kitchen && !desktop && (

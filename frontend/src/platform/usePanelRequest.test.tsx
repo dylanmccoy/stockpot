@@ -6,6 +6,7 @@ import { inTurn, lost, refuse, sent, serve } from "./fakeServer";
 import refusalsPy from "../../../backend/platform_app/refusals.py?raw";
 import stalePy from "../../../backend/platform_app/stale.py?raw";
 import {
+  errorText,
   OTHER_CODES,
   SignOutContext,
   STALE_CODES,
@@ -71,6 +72,21 @@ it("keeps an unanswered key while other writes are sent", async () => {
   const keys = sent(calls, "POST /a").map((call) => call.body.operation_id);
   expect(keys[2]).toBe(keys[0]);
   expect(keys[1]).not.toBe(keys[0]);
+});
+
+it.each([
+  "Failed to fetch",
+  "Load failed",
+  "NetworkError when attempting to fetch resource.",
+])("says what is wrong where the browser says “%s”", (words) => {
+  const online = vi.spyOn(navigator, "onLine", "get");
+  online.mockReturnValue(false);
+  expect(errorText(new TypeError(words))).toBe("There is no connection.");
+  online.mockReturnValue(true);
+  expect(errorText(new TypeError(words))).toBe("The server gave no answer.");
+  // A reason from the server stays, whatever it says.
+  expect(errorText(new RequestError(words, 500))).toBe(words);
+  online.mockRestore();
 });
 
 it("sends a preview without a key", async () => {
