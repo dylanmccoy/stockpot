@@ -362,6 +362,7 @@ def outcomes(app, action="inference.outcome"):
         app, "SELECT envelope FROM observations WHERE event_key = :key ORDER BY rowid", key=action)]
 
 
+@pytest.mark.alone
 def test_edits_stay_responsive_while_queue_call_blocks(client, auth, queue, clock, worker):
     draft = capture(client, auth)
     recipe = client.post("/api/recipes", headers=auth, json={

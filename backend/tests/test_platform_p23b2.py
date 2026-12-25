@@ -8,7 +8,6 @@ import shutil
 import sqlite3
 import subprocess
 import sys
-import time
 
 import pytest
 from sqlalchemy.exc import IntegrityError
@@ -158,7 +157,6 @@ class Challenges(Reviews):
 
 @pytest.fixture
 def bench(tmp_path, queue, clock, monkeypatch, unread_lines):
-    clock.value = time.time()
     monkeypatch.setattr(evaluation_queue, "now", clock)
     for name, case_id in (("squash", SQUASH), ("toast", TOAST), ("soup", SOUP)):
         manifest(tmp_path, monkeypatch, name, [case_id])

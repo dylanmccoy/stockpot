@@ -78,7 +78,14 @@ async function recipes(page: Page) {
 }
 
 type Tool = [name: string, address: string, shown: (page: Page) => Locator];
+const CASE_TOOLS: Tool[] = [
+  ["Export cases", "/evaluations/export"],
+  ["Import cases", "/evaluations/import"],
+  ["Training examples", "/evaluations/training"],
+  ["Challenge cases", "/evaluations/challenges"],
+].map(([name, address]) => [name, address, (on) => heading(on, name)]);
 const toolsOf = (recipe: string): Tool[] => [
+  ...CASE_TOOLS,
   ["Evaluation runs", "/evaluations", (on) => heading(on, "Evaluation runs")],
   [
     "Compare two models",
@@ -211,7 +218,7 @@ test("Back opens the tool once dev mode is on", async ({ page, browser }) => {
       await stranger.goto("/recipes");
       await devMode(stranger);
     }
-    for (const [, address] of toolsOf(soup.id).slice(3)) {
+    for (const [, address] of toolsOf(soup.id).slice(7)) {
       await stranger.goto(address);
       await expect(heading(stranger, "Page not found")).toBeVisible();
       await expect(devOnly(stranger)).toHaveCount(0);
@@ -223,6 +230,10 @@ test("Settings opens the tools in dev mode", async ({ signedInPage: page }) => {
   for (const [name, shown] of [
     ["Evaluation runs", heading(page, "Evaluation runs")],
     ["Compare two models", heading(page, "Compare two models")],
+    ["Export cases", heading(page, "Export cases")],
+    ["Import cases", heading(page, "Import cases")],
+    ["Export training examples", heading(page, "Training examples")],
+    ["Review challenge cases", heading(page, "Challenge cases")],
     ["Import YAML / JSON", page.getByLabel("Recipe YAML document")],
   ] as const) {
     await settings(page).click();

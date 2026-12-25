@@ -9,6 +9,7 @@ import {
   type RefObject,
 } from "react";
 import type { Recipe } from "../api";
+import type { Unsettled } from "../BundleImport";
 import type { CookPlanView } from "../recipe/planView";
 import type { ShownRecipe } from "../recipes/words";
 
@@ -47,6 +48,10 @@ type Visit = Shown & {
   /** A recipe that was just saved, for the page about to open it. */
   saved: RefObject<Recipe | null>;
   library: RefObject<Library>;
+  /** The address of the evaluation tool that was just closed, for the focus on its button. */
+  closedTool: RefObject<string>;
+  /** Imports of evaluation cases without an answer. Sent again with its key, none is saved twice. */
+  unsettledImports: RefObject<Unsettled[]>;
   signOut: () => void;
 };
 
@@ -83,6 +88,8 @@ export function VisitProvider({
     place: null,
     look: null,
   });
+  const closedTool = useRef("");
+  const unsettledImports = useRef<Unsettled[]>([]);
   const update = useCallback(
     (change: Partial<Shown>) =>
       setShown((before) => ({ ...before, ...change })),
@@ -93,7 +100,16 @@ export function VisitProvider({
     [],
   );
   const visit = useMemo(
-    () => ({ ...shown, update, lookAgain, saved, library, signOut }),
+    () => ({
+      ...shown,
+      update,
+      lookAgain,
+      saved,
+      library,
+      closedTool,
+      unsettledImports,
+      signOut,
+    }),
     [shown, update, lookAgain, signOut],
   );
   return (

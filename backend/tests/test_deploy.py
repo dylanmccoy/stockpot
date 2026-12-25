@@ -1064,6 +1064,7 @@ def test_backup_run_fails_when_the_destination_cannot_be_written(
     assert _backup_log_lines(tmp_path)[-1].split()[1] == "FAIL"
 
 
+@pytest.mark.alone
 def test_backup_run_is_time_bounded(deploy_env, tmp_path: Path):
     # A snapshot that never returns must not wedge the scheduled task. Stub the
     # snapshot's `uv` with a sleeper and set a 1s ceiling.
