@@ -210,12 +210,25 @@ export function useReview(first: Import) {
     return true;
   }
 
+  /**
+   * The reply to the last save never came, and the edits went on. If the import is still as it was,
+   * that save never arrived, so this one takes all edits. Should it arrive later, it is refused.
+   */
+  async function settleLast() {
+    // Any edit takes the answers sent away.
+    if (!edit.unconfirmed || latest.current?.sent) return;
+    const item = await read<Import>(path);
+    if (item?.state === "review" && item.draft_id === edit.revision)
+      edit.unsent();
+  }
+
   /** Sends what is on the page. `onSaved` gets the import once its recipe exists. */
   const save = (onSaved: (saved: Import) => void) =>
     run(async () => {
       if (unread()) throw new Error(UNREAD);
       const draft = latest.current && closeBox(latest.current);
       if (!draft) return;
+      await settleLast();
       // Whether an edit settled a doubt has to be known now, or its line would be marked.
       const heard = changed
         ? await ask(view, draft.document).catch(() => now)
@@ -246,6 +259,7 @@ export function useReview(first: Import) {
       if (unread()) throw new Error(UNREAD);
       const draft = latest.current;
       if (!draft) return;
+      await settleLast();
       change((mine) => mine);
       settle();
       try {

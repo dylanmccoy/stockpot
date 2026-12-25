@@ -60,7 +60,17 @@ export function Band({
               : "md:grid-cols-2 md:items-center md:gap-6")
           }
         >
-          {over && <p className="text-sm text-quiet">{over}</p>}
+          {over && (
+            <p
+              className={
+                "justify-self-start text-sm text-quiet wrap-anywhere " +
+                // Room for the drawing here too.
+                (picture && drawn ? "max-md:mr-34" : "")
+              }
+            >
+              {over}
+            </p>
+          )}
           <h1
             ref={titleRef}
             tabIndex={titleRef ? -1 : undefined}

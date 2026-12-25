@@ -26,7 +26,7 @@ import {
   saveImport,
   type Imported,
 } from "./imports";
-import { expectFocusShown } from "./keyboard";
+import { expectFocusShown, pressEnter } from "./keyboard";
 import { recipeLoaded } from "./loaded";
 import { expectNoSideways, expectReadable, expectTouchable } from "./looks";
 
@@ -124,15 +124,15 @@ test("one main button and no checkbox", async ({ page }) => {
 
 test("the number leads from one thing to the next", async ({ page }) => {
   await register(page, { chef: true });
-  const item = await imported(page, BUNS);
-  await page.reload();
-  // The card on Recipes says the same number.
-  await expect(
-    page
-      .getByRole("region", { name: "Imports" })
-      .getByText("2 things to check"),
-  ).toBeVisible();
-  await page.goto("/imports/" + item.id);
+  // The card of a link says the number that its page shows.
+  const box = page.getByRole("searchbox");
+  await box.fill("https://kitchen.example/stew");
+  await pressEnter(box);
+  const card = page.getByRole("region", { name: "Imports" });
+  await expect(card).toContainText("1 thing to check");
+  await card.getByRole("link").click();
+  await expect(count(page, "1 thing")).toBeVisible();
+  await open(page, BUNS);
   const [flour, both] = [
     page.getByRole("group", { name: "No step uses it. 2 cups flour" }),
     page.getByRole("group", { name: /^Two ingredients on one line/ }),
@@ -670,7 +670,7 @@ test("two devices · changed elsewhere", async ({ page }) => {
   expect(await saved(page)).toEqual({
     title: "Loaf",
     ingredients: ["2 cups rye flour", "3 cups milk", "1 tsp salt"],
-    steps: ["Warm the milk gently.", "Bake at 350 degrees."],
+    steps: ["Warm the milk with the salt.", "Bake at 350 degrees."],
   });
 
   await page.goto("/imports/" + (await imported(page, BUNS)).id);
@@ -783,7 +783,14 @@ test("a lost reply", async ({ page }) => {
     .filter({ hasText: "Buns is saved" })
     .getByRole("button", { name: "Undo" });
   await undo.click();
-  await expect.poll(async () => (await recipesOf(page)).length).toBe(1);
+  await expect(page.getByText(/^Buns may still be there/)).toBeVisible();
+  await page
+    .getByRole("dialog")
+    .filter({ hasText: "Buns may still be there" })
+    .getByRole("button", { name: "Undo" })
+    .click();
+  await expect(page.getByText("Buns was removed")).toBeVisible();
+  expect(await recipesOf(page)).toHaveLength(1);
 
   const { id } = await open(page, BUNS.replace("20 minutes", "22 minutes"));
   await loseReply(page, /\/reject$/);
@@ -801,7 +808,7 @@ test("new doubts move nothing under a finger", async ({ page }) => {
     title: "Dough",
     ingredients: ["1 cup milk", "2 cups flour", "DIFFER 2 g salt"],
     steps: ["Mix the milk, the salt and the flour.", "Rest."],
-  });
+  }).replace("<h2>Directions", "<h2>Steps");
   let done = false;
   await page.route(/\/api\/imports\/[^/]+(\/check)?$/, async (route) => {
     const reply = await route.fetch();

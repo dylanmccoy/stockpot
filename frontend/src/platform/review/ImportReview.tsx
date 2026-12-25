@@ -14,7 +14,7 @@ import { Loading } from "../parts/States";
 import { Tag } from "../parts/Tag";
 import { say } from "../parts/Toast";
 import { minutesText } from "../recipes/words";
-import { useSavedToast } from "../recipes/useSavedToast";
+import { useSavedToast } from "../recipes/SavedToast";
 import { drawInPlace } from "../steadyPage";
 import { usePanelRequest } from "../usePanelRequest";
 import { usePoll } from "../usePoll";

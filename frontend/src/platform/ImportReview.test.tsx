@@ -736,6 +736,24 @@ test("a refused save keeps the edits", async () => {
   await waitFor(() => expect(sent(calls, SAVE)).toHaveLength(2));
 });
 
+test("a save that never arrived is not sent again without the later edits", async () => {
+  const { calls } = visit(imported(), {
+    [SAVE]: inTurn(lost, saved(imported())),
+  });
+  await ready();
+  await press("Save recipe");
+  await screen.findByRole("alert");
+  await edit(/^Edit step 1/, "Rinse them.");
+  await press("Save recipe");
+  await waitFor(() => expect(window.location.pathname).toBe("/recipes/r"));
+  const [first, second, ...others] = sent(calls, SAVE);
+  expect(others).toEqual([]);
+  expect(second.body.operation_id).not.toBe(first.body.operation_id);
+  expect(second.body.document).toMatchObject({
+    steps: [{ text: "Rinse them." }, {}],
+  });
+});
+
 test("a save whose reply was lost says how it went", async () => {
   const item = imported();
   const done = saved(item);
