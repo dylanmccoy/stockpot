@@ -1028,7 +1028,7 @@ test("by keyboard", async ({ page }) => {
   await enter(button(page, "Show original").last());
   await expect(original(page)).toBeVisible();
   await enter(button(page, "Close the original"));
-  await expect(button(page, "Show original").first()).toBeFocused();
+  await expect(button(page, "Show original").last()).toBeFocused();
   await enter(button(page, "Save recipe"));
   await page.waitForURL(/\/recipes\/.+/);
   expect((await recipesOf(page)).map(({ document }) => told(document))).toEqual(
