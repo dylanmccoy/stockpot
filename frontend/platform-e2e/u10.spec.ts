@@ -467,9 +467,14 @@ test.describe("on a phone", () => {
       page,
     }) => {
       const [, , newest] = await busyStove(page);
-      await open(page, newest);
+      // From the start, or the text would grow after the bar has brought its timer into view.
       if (large)
-        await page.addStyleTag({ content: "html { font-size: 200%; }" });
+        await page.addInitScript(() =>
+          document.addEventListener("DOMContentLoaded", () =>
+            document.documentElement.style.setProperty("font-size", "200%"),
+          ),
+        );
+      await open(page, newest);
       await expect(rows(page)).toHaveCount(3);
       expect(
         (await rows(page).allInnerTexts()).map(
@@ -587,10 +592,12 @@ async function forgotten(page: Page) {
   let asked = true;
   await page.route("**/api/cook-sessions", async (route) => {
     if (route.request().method() !== "GET") return route.fallback();
-    const reply = await route.fetch().catch(() => null);
+    const list = await route
+      .fetch()
+      .then((reply) => reply.json() as Promise<{ cook_sessions: object[] }>)
+      .catch(() => null);
     // The test has ended.
-    if (!reply) return;
-    const list = (await reply.json()) as { cook_sessions: object[] };
+    if (!list) return;
     await route.fulfill({
       json: {
         ...list,

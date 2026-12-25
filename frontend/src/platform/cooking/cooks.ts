@@ -8,6 +8,10 @@ export type CookTimer = Reply<"ReadTimer">;
 /** One cook with the recipes as they were when it started. */
 export type ReadCook = Reply<"ReadCook">;
 
+/** The cook's own page. */
+export const pageOf = ({ id }: Pick<Cook, "id">) =>
+  "/cooking/" + encodeURIComponent(id);
+
 const isOf = (recipeId: string) => (part: CookPart) =>
   part.recipe_id === recipeId && !part.batch_id && !part.recorded;
 

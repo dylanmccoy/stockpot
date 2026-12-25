@@ -254,6 +254,8 @@ test("a tab that shows the previous person sends nothing", async ({
       };
     }
   });
+  // Nor does it ask what cooks, which would show it the next person before the press.
+  await page.route("**/api/cook-sessions", (route) => route.abort());
   await signUp(page, person("alice"));
   await draftSoup(page);
   const bob = person("bob");

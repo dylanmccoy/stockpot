@@ -36,6 +36,7 @@ afterEach(() => {
 });
 
 const QUESTION = "may not have arrived";
+const ARRIVED = "Your press arrived, but this page could not load";
 const page = () => screen.getByRole("article");
 const press = async (name: string | RegExp) => {
   fireEvent.click(screen.getByRole("button", { name }));
@@ -127,7 +128,7 @@ test("a timer that ran before does not answer for a lost one", async () => {
   expect(page()).toHaveTextContent(QUESTION);
 });
 
-test("a press that no read can show yet stays a question", async () => {
+test("a press that no read can show yet stays, and says so", async () => {
   let offline = false;
   const { world, sent } = household({
     cooks: [at(4)],
@@ -147,14 +148,34 @@ test("a press that no read can show yet stays a question", async () => {
   });
   await openPage();
   await tapTime();
-  expect(page()).toHaveTextContent(QUESTION);
+  // The server has it, so the page does not call it lost.
+  expect(page()).not.toHaveTextContent(QUESTION);
+  expect(page()).toHaveTextContent(ARRIVED);
   await pass(2);
   await tapTime();
   expect(sent()[1].body).toEqual(sent()[0].body);
   offline = false;
   world.cooks = [at(4, { version: 2, timers: [own] })];
   await pass(3.1);
-  expect(page()).not.toHaveTextContent(QUESTION);
+  expect(page()).not.toHaveTextContent(ARRIVED);
+});
+
+test("an older message does not hide that the cook ended", async () => {
+  let answer: () => unknown = lost;
+  const { world } = household({
+    cooks: [at(4)],
+    routes: { [TIMERS]: () => answer() },
+  });
+  await openPage();
+  await tapTime();
+  answer = () => ({ ...readCook(at(4)), timer_id: "gone" });
+  await pass(2);
+  await tapTime();
+  expect(page()).toHaveTextContent("had started, and has ended since");
+  world.cooks = [];
+  world.state.c1 = "completed";
+  await pass(3.1);
+  expect(page()).toHaveTextContent("This cook was finished elsewhere");
 });
 
 test("the servings of a lost Cook come back with the page", async () => {

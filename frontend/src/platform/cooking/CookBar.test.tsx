@@ -187,10 +187,47 @@ test("still cooking, finish or drop it", async () => {
   expect(screen.getByRole("alert")).toHaveTextContent("Someone finished it");
   press("Keep it");
   await pass(0.1);
+  screen.getByRole("button", { name: "Still cooking" }).focus();
   press("Still cooking");
   await pass(0.1);
+  // Its button is gone, and the next key goes on from the bar.
+  expect(bar()).toHaveFocus();
   expect(bar()).not.toHaveTextContent("Still cooking");
   expect(bar()).toHaveTextContent("Cooking Curry");
+});
+
+test("the focus stays in the bar when a dropped cook leaves it", async () => {
+  const { world } = household({
+    cooks: [listedCook({ forgotten: true }), listedCook({ id: "c2" })],
+    routes: {
+      "POST /cook-sessions/c1/abandon": () => {
+        world.cooks = [listedCook({ id: "c2" })];
+        return { ...listedCook({ version: 2 }), checks_version: 1 };
+      },
+    },
+  });
+  await open();
+  press("Drop it");
+  await pass(0.1);
+  press("Yes, drop it");
+  await pass(0.1);
+  // Once the row is gone.
+  await pass(0.1);
+  expect(bar()).toHaveFocus();
+});
+
+test("a later answer to the same question is a new one", async () => {
+  const { sent } = household({
+    cooks: [listedCook({ forgotten: true })],
+    routes: { "POST /cook-sessions/c1/still-cooking": lost },
+  });
+  await open();
+  press("Still cooking");
+  await pass(1);
+  press("Still cooking");
+  await pass(0.1);
+  const [first, second] = sent().map(({ body }) => body.operation_id);
+  expect(second).not.toBe(first);
 });
 
 test("sound that waits for a press, and none at all", async () => {

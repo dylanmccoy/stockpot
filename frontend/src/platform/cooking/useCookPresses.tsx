@@ -5,12 +5,13 @@ import { sameScale, servingsText } from "../recipe/servings";
 import type { Place } from "../recipe/Steps";
 import type { StepTime } from "../recipe/stepWords";
 import type { AmountsOnPage } from "../recipe/useAmounts";
+import { useTurned } from "../useTurned";
 import type { StartTimer } from "./CookPanel";
 import { partName, partOf, timerName } from "./cooks";
 import type { NewTimer } from "./presses";
 import { TimeButton } from "./TimeButton";
 import type { CookHere } from "./useCookHere";
-import { useCooking } from "./useCooking";
+import { NO_TIMER, useCooking } from "./useCooking";
 
 /**
  * What can be pressed on the page of a recipe: Cook, a step and a time. A time starts the cook too
@@ -45,16 +46,30 @@ export function useCookPresses({
     if (!cooked) return;
     if (!made.reused) return;
     const { scale } = cooked;
+    const by = `started by ${made.cook.started_by}`;
+    // The servings of the page are not those of another revision.
+    if (cooked.revision_id !== recipe.revision_id)
+      return say(recipe.id, `Already cooking, ${by}`);
     if (!scale || sameScale(scale, asked)) return;
     change(scale);
     say(
       recipe.id,
-      `Already cooking for ${servingsText(scale, servings)}, started by ${made.cook.started_by}`,
+      `Already cooking for ${servingsText(scale, servings)}, ${by}`,
     );
   }
 
-  const several = !!cook && cook.parts.length > 1;
-  const name = several && part ? partName(cook.parts, part) : undefined;
+  // Linked recipes become parts of the cook that a time starts.
+  const links = recipe.document.components?.some((use) => use.recipe_id);
+  const name =
+    cook && part
+      ? cook.parts.length > 1
+        ? partName(cook.parts, part)
+        : undefined
+      : links
+        ? recipe.document.title
+        : undefined;
+  // A time then starts a cook instead of going to one.
+  const justEnded = useTurned(cook ? "cooking" : "none");
   const has = ({ id }: Line) =>
     document
       ? document.steps.some((step) => step.id === id)
@@ -81,6 +96,7 @@ export function useCookPresses({
           time={written}
           words={words}
           onStart={(duration_seconds) => {
+            if (!cook && justEnded()) return say(recipe.id, NO_TIMER);
             if (!cook || !part)
               return void begin({ label, duration_seconds, step_id: step.id! });
             toTimer(

@@ -1,4 +1,4 @@
-import { useLayoutEffect, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { dinnerName } from "../GroceryMeal";
 import { Button, buttonLook } from "../parts/Button";
@@ -6,7 +6,13 @@ import { Menu, MenuItem } from "../parts/Menu";
 import { errorText } from "../usePanelRequest";
 import { useFocusLost } from "../useFocusLost";
 import { useTurned } from "../useTurned";
-import { hasEnded, secondsLeft, type Cook, type CookTimer } from "./cooks";
+import {
+  hasEnded,
+  pageOf,
+  secondsLeft,
+  type Cook,
+  type CookTimer,
+} from "./cooks";
 import { DropCook } from "./DropCook";
 import { agoInWords, clockTime } from "./time";
 import { useCooking, useSeconds, type TimerAction } from "./useCooking";
@@ -18,6 +24,15 @@ const NOT_YET: Record<TimerAction, string> = {
   resume: "Not resumed yet",
   cancel: "Not cancelled yet",
 };
+
+/** Where the focus goes when a button of the bar is gone: the bar, or the page once nothing cooks. */
+function barOrPage() {
+  const bar = document.querySelector<HTMLElement>("[data-cook-bar]");
+  if (bar) return bar;
+  const title = document.querySelector<HTMLElement>("main h1, main h2");
+  if (title) title.tabIndex = -1;
+  return title;
+}
 
 /** One timer: how long it still takes, or that it is done until someone stops it. */
 function TimerChip({ cook, timer }: { cook: Cook; timer: CookTimer }) {
@@ -42,9 +57,7 @@ function TimerChip({ cook, timer }: { cook: Cook; timer: CookTimer }) {
   const waiting = lost ?? (open === "acknowledge" ? open : null);
 
   // Its button goes with it, and the next key should not start at the top of the page.
-  const row = useFocusLost<HTMLLIElement>(() =>
-    document.querySelector<HTMLElement>("[data-cook-bar]")?.focus(),
-  );
+  const row = useFocusLost<HTMLLIElement>(() => barOrPage()?.focus());
   useLayoutEffect(() => {
     // Only the bar scrolls. The page stays where the cook reads.
     const bar = row.current?.closest("[data-cook-bar]");
@@ -131,6 +144,16 @@ function Forgotten({ cook, name }: { cook: Cook; name: string }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [asking, setAsking] = useState(false);
+  // The question goes with the cook, so it cannot give the focus back itself.
+  const asked = useRef(asking);
+  asked.current = asking;
+  useLayoutEffect(
+    () => () => {
+      if (asked.current) setTimeout(() => barOrPage()?.focus());
+    },
+    [],
+  );
+  const buttons = useFocusLost<HTMLDivElement>(() => barOrPage()?.focus());
   const still = async () => {
     setBusy(true);
     setError("");
@@ -145,7 +168,7 @@ function Forgotten({ cook, name }: { cook: Cook; name: string }) {
   return (
     <>
       <p className="grow basis-40 font-bold">Still cooking {name}?</p>
-      <div className="flex flex-wrap gap-2">
+      <div ref={buttons} className="flex flex-wrap gap-2">
         <Button
           look="bar"
           busy={busy && "Saving…"}
@@ -176,7 +199,6 @@ function Forgotten({ cook, name }: { cook: Cook; name: string }) {
   );
 }
 
-const pageOf = ({ id }: Cook) => "/cooking/" + encodeURIComponent(id);
 /** The cook's own page, at the form that records it. */
 export const finishOf = (cook: Cook) => pageOf(cook) + "#finish";
 

@@ -105,6 +105,17 @@ test("a number with an unknown unit says that it did not scale", () => {
   expect(marked("Stir in another 1-2 tubs of yoghurt.")).toEqual(["1-2 tubs"]);
   expect(marked("Dissolve two cubes stock.")).toEqual(["two cubes"]);
   expect(marked("Add the remaining 3 nests noodles.")).toEqual(["3 nests"]);
+  for (const [text, amount] of [
+    ["Mix 2 sachets yeast with the flour.", "2 sachets"],
+    ["Whisk 1 sachet yeast into the milk.", "1 sachet"],
+    ["Use two tubs yoghurt.", "two tubs"],
+    ["Combine the flour, salt and 2 sachets of yeast.", "2 sachets"],
+    ["Stir the flour with one sachet yeast.", "one sachet"],
+    ["Top with 3 large nests.", "3 large"],
+    ["Add 2 more sachets.", "2 more"],
+    ["Break up 2 cubes. Heat the pan.", "2 cubes"],
+  ])
+    expect([text, marked(text)]).toEqual([text, [amount]]);
 });
 
 test("heat, tins, times and steps are no amounts", () => {
@@ -117,6 +128,13 @@ test("heat, tins, times and steps are no amounts", () => {
     "Add 2 layers and turn it 3 times.",
     "Add 2 at a time.",
     "Serve in 4 bowls for 6 people.",
+    "Fry them in 2 batches, 3 minutes on each side.",
+    "Use 2 large bowls and 1 baking tray.",
+    "Repeat steps 3 and 4 twice.",
+    "One goes in the oven, the other 2 in the fridge.",
+    "Set gas mark 4 before you start.",
+    "Fold the 4 corners in and turn it 2 more times.",
+    "Take 1 out and make 3 slits.",
   ])
     expect([text, marked(text)]).toEqual([text, []]);
 });

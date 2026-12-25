@@ -1,4 +1,4 @@
-import { fireEvent, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Document } from "../api";
 import { held, lost, refuse } from "../fakeServer";
@@ -361,6 +361,77 @@ test("a recipe that changed since", async () => {
   );
   expect(button("Go to step 3")).toBeVisible();
   expect(sent()).toEqual([]);
+});
+
+test("a change of the servings leaves those of the cook", async () => {
+  const { document } = curryRecipe();
+  const recipe = curryRecipe({ document: { ...document, servings: 6 } });
+  const part = partAt(curryDocument(), 4, { revision_id: "rev0" });
+  const cook = listedCook({ parts: [part] });
+  const { world } = await kitchen({ cooks: [cook], recipe });
+  expect(page()).toHaveTextContent(
+    "The cook follows the earlier one, for 4 servings",
+  );
+  expect(page()).toHaveTextContent("6 servings");
+  // A press that goes on with it takes no servings of another revision over.
+  cleanup();
+  const made = await kitchen({
+    recipe,
+    routes: {
+      "POST /cook-sessions": () => {
+        made.world.cooks = [cook];
+        return { ...readCook(cook), reused: true, timer_id: null };
+      },
+    },
+  });
+  await press("Cook");
+  expect(page()).toHaveTextContent("Already cooking, started by sam");
+  expect(page()).not.toHaveTextContent("Already cooking for");
+  expect(world.cooks).toHaveLength(1);
+});
+
+test("a time of a recipe with a linked one", async () => {
+  const { document } = curryRecipe();
+  const uses = [
+    { id: "u", label: "Sauce", recipe_id: "r2", value: "100", unit: "g" },
+  ];
+  const recipe = curryRecipe({
+    document: { ...document, components: uses } as unknown as Document,
+  });
+  const sauce = partAt(curryDocument(), 1, {
+    ...{ scope_id: "sauce", batch_id: "sauce", recipe_id: "r2" },
+    title: "Sauce",
+  });
+  const cook = listedCook({ parts: [partAt(curryDocument(), 4), sauce] });
+  const made = await kitchen({
+    recipe,
+    routes: { "POST /cook-sessions": () => starts(made, cook) },
+  });
+  fireEvent.click(time("8 minutes"));
+  await pass(0.3);
+  // It names its part, and the second tap is the same one.
+  fireEvent.click(time("8 minutes"));
+  await pass(0.3);
+  expect(made.sent()).toHaveLength(1);
+  expect(made.sent()[0].body.timer).toMatchObject({
+    label: "Cook onion · " + document.title,
+  });
+});
+
+test("a time tapped just after the cook left the page", async () => {
+  const { world, sent } = await kitchen({ cooks: [at(4)] });
+  world.cooks = [];
+  world.state.c1 = "completed";
+  await pass(3);
+  expect(panel()).toBeNull();
+  fireEvent.click(time("8 minutes"));
+  await pass(0.1);
+  expect(sent()).toEqual([]);
+  expect(page()).toHaveTextContent("This cook has ended. No timer started.");
+  await pass(1);
+  fireEvent.click(time("8 minutes"));
+  await pass(0.1);
+  expect(sent()).toHaveLength(1);
 });
 
 test("a page left open is read again for a newer cook", async () => {

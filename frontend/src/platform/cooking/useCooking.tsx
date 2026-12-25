@@ -18,7 +18,7 @@ import { useKept } from "../recipes/useKept";
 import { isFinal, usePanelRequest, whyRefused } from "../usePanelRequest";
 import { POLL_MS, usePoll } from "../usePoll";
 import { useAlarm, type Due, type Sound } from "./alarm";
-import { cookOf, type Cook, type CookTimer } from "./cooks";
+import { cookOf, partOf, type Cook, type CookTimer } from "./cooks";
 import {
   settled,
   START,
@@ -103,6 +103,9 @@ export const CookingContext = createContext<Cooking>(NOBODY);
 /** What the household cooks, on every page. A page without the provider has nobody cooking. */
 export const useCooking = () => useContext(CookingContext);
 
+/** How the words of a press begin that found its cook gone. */
+export const HAS_ENDED = "This cook has ended";
+export const NO_TIMER = HAS_ENDED + ". No timer started.";
 const sentence = (words: string) =>
   /[.!?]$/.test(words) ? words : words + ".";
 const dueOf = (cooks: Cook[], silenced: ReadonlySet<string>): Due[] =>
@@ -190,13 +193,20 @@ export function CookingProvider({ children }: { children: ReactNode }) {
     },
     [latest, change],
   );
-  const look = useCallback(async () => {
+  const lastLook = useRef<Promise<Cook[] | null>>(undefined);
+  /** What the household cooks after a change here. Null when it could not be read. */
+  const look = useCallback((): Promise<Cook[] | null> => {
     turns.current.least = turns.current.asked + 1;
-    try {
-      return await ask(read);
-    } catch {
-      return null;
-    }
+    const looking: Promise<Cook[] | null> = ask(read)
+      .catch(() => null)
+      // A later change here asked anew, and that answer counts for both.
+      .then((found) =>
+        found || lastLook.current === looking
+          ? found
+          : (lastLook.current ?? null),
+      );
+    lastLook.current = looking;
+    return looking;
   }, [ask, read]);
 
   // "Retry connection" and each page change ask as the page itself does.
@@ -299,9 +309,16 @@ export function CookingProvider({ children }: { children: ReactNode }) {
             if (!reply) return null;
             learn(reply.id, reply);
             const cooks = await look();
-            // Without a read nothing on screen shows what the press did, so it stays a question.
-            if (cooks)
-              change((all) => all.filter((each) => each.name !== name));
+            // Without a read nothing on screen shows what the press did, so it stays, and says so.
+            change((all) =>
+              all.flatMap((each) =>
+                each.name !== name
+                  ? [each]
+                  : cooks
+                    ? []
+                    : [{ ...each, arrived: true }],
+              ),
+            );
             return { reply, cooks, repeated: !!waiting };
           } catch (e) {
             pressed.delete(tap);
@@ -340,8 +357,9 @@ export function CookingProvider({ children }: { children: ReactNode }) {
     const goneSince = (label: string) =>
       `“${label}” had started, and has ended since.`;
     const nameOf = (...parts: unknown[]) => JSON.stringify(parts);
-    const tapOf = (recipeId: string, timer: Omit<NewTimer, "step_id">) =>
-      nameOf("time", recipeId, timer.label, timer.duration_seconds);
+    /** The label is not in it, because it can get the name of its part between two taps. */
+    const tapOf = (recipeId: string, step: string, seconds: number) =>
+      nameOf("time", recipeId, step, seconds);
 
     const start: Cooking["start"] = async (recipeId, scale, timer) => {
       const fields = {
@@ -354,7 +372,7 @@ export function CookingProvider({ children }: { children: ReactNode }) {
         {
           ...{ name: nameOf("start", fields), recipe: recipeId },
           ...{ kind: "start", path: START, timer: timer?.label, fields },
-          tap: timer && tapOf(recipeId, timer),
+          tap: timer && tapOf(recipeId, timer.step_id, timer.duration_seconds),
         },
         (_, message) => "Nothing started. " + message,
       );
@@ -383,22 +401,29 @@ export function CookingProvider({ children }: { children: ReactNode }) {
         ...toldOf(timer),
         step: step && { scope_id: step.scope_id, step_id: step.step_id },
       };
+      const on = latestCooks.current.find(({ id }) => id === cookId);
+      const pot = on && partOf(on, recipeId)?.scope_id;
+      // Another part can have the same steps.
+      const other = step && step.scope_id !== pot ? step.scope_id + " " : "";
+      const tap = tapOf(
+        recipeId,
+        other + (step?.step_id ?? timer.label),
+        timer.duration_seconds,
+      );
       const made = await send<Reply<"StartedTimer">>(
         {
           ...{ name: nameOf("timer", cookId, fields), recipe: recipeId },
           ...{ kind: "timer", path: urlOf(cookId) + "/timers" },
-          ...{ timer: timer.label, tap: tapOf(recipeId, timer) },
+          ...{ timer: timer.label, tap },
           // Its own state decides about a timer, so any version will do.
           fields: { ...fields, version: 1 },
         },
         (code, message) =>
-          code === "already_closed"
-            ? "This cook has ended. No timer started."
-            : "No timer started. " + message,
+          code === "already_closed" ? NO_TIMER : "No timer started. " + message,
       );
       if (!made?.repeated || !made.cooks) return;
       const cook = made.cooks.find(({ id }) => id === cookId);
-      if (!cook) say(recipeId, "This cook has ended, and its timers with it.");
+      if (!cook) say(recipeId, HAS_ENDED + ", and its timers with it.");
       else if (!cook.timers.some(({ id }) => id === made.reply.timer_id))
         say(recipeId, goneSince(timer.label));
     };
@@ -419,7 +444,7 @@ export function CookingProvider({ children }: { children: ReactNode }) {
           code === "cook_session_changed"
             ? "The place changed on another device"
             : code === "already_closed"
-              ? "This cook has ended."
+              ? HAS_ENDED + "."
               : message,
         (e, body) => {
           const why = whyRefused(e);
@@ -464,7 +489,11 @@ export function CookingProvider({ children }: { children: ReactNode }) {
     }
     return {
       ...{ say, start, startTimer, move, changeTimer },
-      stillCooking: (cook: Cook) => tell(cook, "/still-cooking", {}),
+      stillCooking: (cook: Cook) =>
+        tell(cook, "/still-cooking", {
+          // A new one each time, or a much later answer would be taken for this one.
+          operation_id: crypto.randomUUID(),
+        }),
       drop: async (cook: Cook) => {
         // Before the answer, or the page would say that somebody else dropped it.
         setDropped((all) => new Set(all).add(cook.id));

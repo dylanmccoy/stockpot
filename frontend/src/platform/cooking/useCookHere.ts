@@ -6,7 +6,7 @@ import { usePastLimit } from "../steadyPage";
 import { usePanelRequest } from "../usePanelRequest";
 import { cookOf, partOf, type Cook, type ReadCook } from "./cooks";
 import { urlOf } from "./presses";
-import { useCooking } from "./useCooking";
+import { HAS_ENDED, useCooking } from "./useCooking";
 
 type Snapshot = ReadCook["snapshot"];
 /** What was pinned of one part, with the uses it is made of. */
@@ -71,7 +71,7 @@ function useEndedElsewhere(recipeId: string, cook: Cook | null) {
   const tell = useCallback(
     (words: string) => {
       // A press has found that out itself, and says what became of it.
-      if (/ended/.test(latest.current[recipeId] ?? "")) return;
+      if (latest.current[recipeId]?.startsWith(HAS_ENDED)) return;
       told.current = true;
       say(recipeId, words);
     },
@@ -80,8 +80,9 @@ function useEndedElsewhere(recipeId: string, cook: Cook | null) {
   useEffect(() => {
     const before = last.current;
     last.current = cook;
-    if (cook && told.current) {
-      // An Undo has brought it back.
+    const past = latest.current[recipeId]?.startsWith(HAS_ENDED);
+    if (cook && (told.current || (!before && past))) {
+      // An Undo has brought it back, or there is a new one.
       told.current = false;
       say(recipeId, "");
     }
@@ -99,7 +100,7 @@ function useEndedElsewhere(recipeId: string, cook: Cook | null) {
             ? "This cook was dropped elsewhere"
             : "This cook was finished elsewhere",
         ),
-      () => tell("This cook has ended."),
+      () => tell(HAS_ENDED + "."),
     );
   }, [cook, cooks, dropped, read, recipeId, say, tell]);
 }

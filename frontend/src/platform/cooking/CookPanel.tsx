@@ -14,6 +14,7 @@ import {
   timerName,
   type Cook,
   type CookPart,
+  pageOf,
 } from "./cooks";
 import type { NewTimer, Step } from "./presses";
 import { dinnerIn } from "./time";
@@ -228,10 +229,7 @@ export function CookPanel({
             Kitchen view
           </Button>
         )}
-        <Link
-          to={"/cooking/" + encodeURIComponent(cook.id)}
-          className={buttonLook({ look: "bar" })}
-        >
+        <Link to={pageOf(cook)} className={buttonLook({ look: "bar" })}>
           Checks and schedule
         </Link>
       </div>
