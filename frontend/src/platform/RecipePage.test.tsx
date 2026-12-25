@@ -952,7 +952,7 @@ test("the line about a diagram", async () => {
   expect(screen.queryByRole("button", { name: "Look at it" })).toBeNull();
 });
 
-test("a list of diagrams that failed shows only in the Diagram tab", async () => {
+test("without the list of diagrams only the Diagram tab says so", async () => {
   world.answer = ({ path }) => {
     if (path === "/recipes/r1/engineering-conversions")
       throw new RequestError("Out of order", 500);

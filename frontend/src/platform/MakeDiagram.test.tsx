@@ -279,7 +279,7 @@ test("a lost request after the draft opened makes no second draft", async () => 
   expect(two.body).toEqual(one.body);
 });
 
-test("an answer shows although the list fails", async () => {
+test("an answer shows without the list", async () => {
   open({
     ["GET " + LIST]: inTurn(listOf([working()]), refuse(500, "Out of order")),
     ["GET " + DRAFT]: inTurn(
