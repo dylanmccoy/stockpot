@@ -918,6 +918,33 @@ def test_a_merged_food_is_bought_by_either_name(splitting, name):
     assert offered(client, copy) == []
 
 
+@pytest.mark.parametrize("bought", [0, 1])
+@pytest.mark.parametrize("when", ["before", "after"])
+def test_two_foods_that_are_one_by_now_are_judged_together(splitting, bought, when):
+    a, b = splitting.named("Garden scallions", "Market scallions")
+    for food in (a, b):
+        splitting.track(food, "untracked")
+    client = splitting.client
+    record = pressed(splitting, (a, "20"), (b, "20"), ran_out=[a, b])
+    item = next(each for each in shopping(client)["items"] if each["name"] == splitting.name((a, b)[bought]))
+    assert change_item(client, item, name="Kerrygold", food_id=None).is_success
+    copy = undone(client, record) if when == "after" else None
+    purchase(client, "Kerrygold")
+    splitting.merge(a, b)
+    assert offered(client, copy or undone(client, record)) == []
+
+
+def test_two_foods_that_ran_out_and_are_one_by_now_run_out_once(splitting):
+    a, b = splitting.named("Garden scallions", "Market scallions")
+    splitting.stock(a, "100")
+    splitting.stock(b, "150")
+    copy = undone(splitting.client, pressed(splitting, (a, "20"), (b, "20"), ran_out=[a, b]))
+    splitting.merge(a, b)
+    assert offered(splitting.client, copy) == [b]
+    again(splitting.client, copy)
+    assert splitting.on_hand(b) == "0"
+
+
 def test_answers_shrink_with_each_part(platform):
     evening = Dinner(platform.register())
     client = evening.client

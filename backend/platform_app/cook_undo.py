@@ -193,18 +193,18 @@ def _answers(connection, actor, session):
                for output in said["outputs"] if output["scope_id"] in left]
     # A food that is kept cannot have run out. Two foods of the undone cook can be one by now.
     used -= {output["credit"]["food_id"] for output in outputs if output["credit"]}
-    # Nor one that came in since, which the next Done would empty or list again.
+    # Nor one that came in since, which the next Done would empty or list again. Of two that are one by now, either is enough.
     own = _stock_changes(made)
-    ran_out = dict.fromkeys(
-        food_redirects.resolve(redirects, food) for food, emptied in zip(said["ran_out"], made["ran_out"])
-        if not stock.came_in_since(connection, household, food, made["created_at"], redirects, own)
-        and not shopping.bought_since(connection, household, food_redirects.alike(redirects, food), made["created_at"],
-                                      emptied["shopping_item_id"]))
+    came_in = {food_redirects.resolve(redirects, food) for food, emptied in zip(said["ran_out"], made["ran_out"])
+               if stock.came_in_since(connection, household, food, made["created_at"], redirects, own)
+               or shopping.bought_since(connection, household, food_redirects.alike(redirects, food), made["created_at"],
+                                        emptied["shopping_item_id"])}
+    ran_out = dict.fromkeys(food_redirects.resolve(redirects, food) for food in said["ran_out"])
     # A leftover plan that stayed is not planned again.
     planned = {plan["id"] for plan in planned_meals.as_added(connection, actor, [each["planned_meal_id"] for each in made["leftovers"]])}
     return {**said, "edits": [_edit(edit, lines[key]) for edit in said["edits"] if (key := (edit["scope_id"], edit["line_id"])) in lines],
             "outputs": outputs, "dishes": [dish for dish in said["dishes"] if dish["scope_id"] in left],
-            "ran_out": [food for food in ran_out if food in used],
+            "ran_out": [food for food in ran_out if food in used - came_in],
             "leftovers": [asked for asked, plan in zip(said["leftovers"], made["leftovers"])
                           if plan["planned_meal_id"] not in planned and (asked["scope_id"] is None or asked["scope_id"] in left)]}
 
