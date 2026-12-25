@@ -78,12 +78,13 @@ def _perhaps_there(dish):
     uses = {tuple(use["path"]): use for use in dish["uses"]}
     extra = {tuple(choice["path"]) for choice in dish["component_choices"] if choice.get("extra_amount")}
 
+    # The rest of a cook has no use of what is recorded, and a recorded part did need what is made for it.
     def uncounted(path):
-        supply = uses[path]["supply"]
-        return supply["coverage"] == "unknown" and supply["food"] is not None and path not in extra
+        supply = uses[path]["supply"] if path in uses else None
+        return supply is not None and supply["coverage"] == "unknown" and supply["food"] is not None and path not in extra
 
     def made(batch):
-        return [path for path in map(tuple, batch["paths"]) if path in extra or F(uses[path]["supply"]["made"])]
+        return [path for path in map(tuple, batch["paths"]) if path in extra or path not in uses or F(uses[path]["supply"]["made"])]
     return {batch["batch_id"] for batch in dish["batches"] if made(batch) and all(
         any(uncounted(path[:depth]) for depth in range(1, len(path) + 1)) for path in made(batch))}
 
