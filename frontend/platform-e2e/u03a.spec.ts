@@ -162,6 +162,7 @@ async function addresses(page: Page) {
       [recipe, (on) => button(on, "Edit recipe")],
       [recipe + "/edit", (on) => heading(on, "Edit recipe")],
       [recipe + "/history", (on) => on.getByLabel("Variant title")],
+      [recipe + "/cooks", (on) => heading(on, "Past cooks")],
       [recipe + "/convert", (on) => heading(on, "Convert Soup")],
       [
         recipe + "/edit-text?format=json",
@@ -179,12 +180,17 @@ async function addresses(page: Page) {
       ["/meals", (on) => button(on, "New meal")],
       ["/meals/new", (on) => on.getByLabel("Add a dish")],
       ["/meals/" + meal.id, (on) => on.getByLabel("Meal name")],
+      ["/meals/" + meal.id + "/cooks", (on) => heading(on, "Past cooks")],
       ["/shopping", (on) => line(on)],
     ],
     "stock and cooking": [
       ["/stock", (on) => heading(on, "Stock")],
       ["/cooking", (on) => button(on, /^Resume Soup/)],
       ["/cooking/" + session.id, (on) => heading(on, "Cooking Soup")],
+      [
+        "/cooking/" + session.id + "/finish",
+        (on) => heading(on, "How was the soup?"),
+      ],
     ],
     "the rest": [
       ["/foods", (on) => heading(on, "Foods")],

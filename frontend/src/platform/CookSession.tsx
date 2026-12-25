@@ -1,15 +1,17 @@
 import { useEffect, useRef, useState } from "react";
+import { Link } from "react-router-dom";
 import type { Line } from "./api";
 import { CookingPart } from "./CookingPart";
 import { keyOf, partsOf, startedAt, type CheckKind } from "./cookSessionApi";
-import { CookFinish, CookRecords } from "./cooking/CookFinish";
+import { finishOf, partName } from "./cooking/cooks";
 import { CookSchedule } from "./cooking/CookSchedule";
 import { DropCook } from "./cooking/DropCook";
 import { useCooking } from "./cooking/useCooking";
 import { useKeepAwake } from "./cooking/useKeepAwake";
 import { CookTimers } from "./CookTimers";
+import { RecordOf } from "./finish/RecordView";
 import { Band } from "./parts/Band";
-import { Button } from "./parts/Button";
+import { Button, buttonLook } from "./parts/Button";
 import { recordedIn, useCookSession } from "./useCookSession";
 import "./CookSession.css";
 
@@ -52,7 +54,6 @@ const OLD = "grid justify-items-start gap-3 px-4 md:px-6 ";
 /** One cook session, cooked from what was pinned at Start. Each check is saved as it is made. */
 export function CookSession({
   id,
-  finish = false,
   onOpenRecipe,
   onList,
   onMissing,
@@ -60,8 +61,6 @@ export function CookSession({
   onClose,
 }: {
   id: string;
-  /** Opens at the form that records it. */
-  finish?: boolean;
   /** Leaves for a recipe, to record a missing time for future cooks. */
   onOpenRecipe: (recipeId: string) => void;
   onList: () => void;
@@ -94,16 +93,6 @@ export function CookSession({
   const wake = useKeepAwake(active);
   useFollowed(id, cook);
 
-  // “Finish” on another page means the form, which is far down.
-  const form = useRef<HTMLDivElement>(null);
-  const [finishing, setFinishing] = useState(finish);
-  useEffect(() => {
-    if (!finishing || !active) return;
-    setFinishing(false);
-    form.current?.focus({ preventScroll: true });
-    form.current?.scrollIntoView?.({ block: "start" });
-  }, [finishing, active]);
-
   const parts = shown ? partsOf(shown) : [];
   const records = shown?.cook_records ?? [];
   const recorded = shown ? recordedIn(shown) : new Set<string>();
@@ -133,8 +122,21 @@ export function CookSession({
     return `${changes[key] ? "Check" : "Uncheck"} “${text}” in ${at?.name}`;
   };
 
-  const history = shown && (
-    <CookRecords cook={cook} session={shown} parts={parts} />
+  const scopes = parts.map(({ scope }) => scope);
+  const names = Object.fromEntries(
+    scopes.map((scope) => [scope.scope_id, partName(scopes, scope)]),
+  );
+  /** What was recorded so far. After an undo it is no longer so. An old box would restyle it. */
+  const history = !shown?.undone && !!records.length && (
+    <section
+      aria-label="What was recorded"
+      className="grid gap-4 px-4 py-5 md:px-6"
+    >
+      <h2 className="text-xl leading-snug font-bold">What was recorded</h2>
+      {records.map(({ id }) => (
+        <RecordOf key={id} id={id} names={names} said />
+      ))}
+    </section>
   );
 
   return (
@@ -146,9 +148,18 @@ export function CookSession({
         <div className="flex flex-wrap gap-2">
           <Button onClick={onClose}>Back to recipes</Button>
           <Button onClick={onList}>All cook sessions</Button>
+          {active && (
+            <Link
+              to={finishOf({ id })}
+              className={buttonLook({ look: "main" })}
+            >
+              Finish
+            </Link>
+          )}
         </div>
       </Band>
       <div className="mx-auto max-w-page pb-5">
+        {!active && history}
         <div data-old className={OLD + "pt-5 pb-3"}>
           {error && <p role="alert">{error}</p>}
           {cook.behind && (
@@ -169,22 +180,34 @@ export function CookSession({
                 Started {startedAt(shown.started_at)} by {shown.started_by}. It
                 follows the recipes as they were then.
               </p>
-              {shown.state === "completed" && (
-                <>
-                  <p className="cook-flag">
-                    <strong>Recorded.</strong> It cannot be resumed, and its
-                    checks can no longer change.
-                  </p>
-                  {!shown.cook_record_id && (
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => void cook.refresh()}
-                    >
-                      Load the cook record
-                    </button>
+              {shown.undone ? (
+                <p className="cook-flag">
+                  <strong>{shown.undone.undone_by} took this cook back.</strong>{" "}
+                  Its stock was put back.{" "}
+                  {shown.undone.cook_session_id && (
+                    <Link to={finishOf({ id: shown.undone.cook_session_id })}>
+                      Go on with it
+                    </Link>
                   )}
-                </>
+                </p>
+              ) : (
+                shown.state === "completed" && (
+                  <>
+                    <p className="cook-flag">
+                      <strong>Recorded.</strong> It cannot be resumed, and its
+                      checks can no longer change.
+                    </p>
+                    {!shown.cook_record_id && (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void cook.refresh()}
+                      >
+                        Load the cook record
+                      </button>
+                    )}
+                  </>
+                )
               )}
               {shown.state === "abandoned" && (
                 <p className="cook-flag">
@@ -194,7 +217,6 @@ export function CookSession({
                     " What was recorded stays recorded, with its stock changes. The rest was not recorded."}
                 </p>
               )}
-              {!active && history}
               {active && (
                 <div role="group" aria-label="While cooking">
                   <button
@@ -402,19 +424,6 @@ export function CookSession({
                 >
                   Refresh progress
                 </button>
-                {history}
-                <div ref={form} id="finish" tabIndex={-1} className="min-w-0">
-                  <CookFinish
-                    cook={cook}
-                    parts={parts}
-                    blocked={
-                      pending.length
-                        ? "A check is not saved yet. Save it or drop it before you record anything."
-                        : ""
-                    }
-                    onRecorded={() => heading.current?.focus()}
-                  />
-                </div>
                 <Button
                   look="danger"
                   disabled={busy || checks.saving}
@@ -424,6 +433,7 @@ export function CookSession({
                 </Button>
               </div>
             )}
+            {active && history}
           </>
         )}
       </div>

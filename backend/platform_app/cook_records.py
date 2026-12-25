@@ -276,8 +276,9 @@ def complete(engine, actor, payload):
 
 def history(c, actor, recipe_id):
     read_recipe(c, actor, recipe_id)
-    return [json.loads(r["result"]) for r in execute(c, """SELECT result FROM cook_records
-        WHERE household_id=:h AND recipe_id=:recipe ORDER BY created_at DESC""",
+    return [{**json.loads(r["result"]), "created_at": r["created_at"], "recorded_by": r["username"]} for r in execute(c, """SELECT
+        k.result, k.created_at, u.username FROM cook_records k JOIN users u ON u.id=k.actor_id
+        WHERE k.household_id=:h AND k.recipe_id=:recipe ORDER BY k.created_at DESC""",
         h=actor["household_id"], recipe=recipe_id).mappings()]
 
 
