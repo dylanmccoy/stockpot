@@ -8,7 +8,7 @@ household head decide what is automatic and what needs a choice.
 
 import hashlib
 import json
-from typing import Literal
+from typing import Any, Literal, NotRequired, TypedDict
 
 from fastapi import HTTPException
 from pydantic import Field
@@ -16,7 +16,7 @@ from pydantic import Field
 from platform_app import automatic_foods, import_decisions, operations
 from platform_app.cards import fingerprint
 from platform_app.database import one, read_transaction, write_transaction
-from platform_app.imports import (capture, extract_document, fresh_copy, normalized_candidate, now, operation,
+from platform_app.imports import (CapturedImport, capture, extract_document, fresh_copy, normalized_candidate, now, operation,
                                   origin_url, read_import, record_url_failure)
 from platform_app.observations import Observation, record
 from platform_app.persistence import encode, execute
@@ -36,6 +36,7 @@ FIELDS = {
 }
 LINES = {"ingredients": ("ingredients", "ingredient_groups"), "steps": ("steps", "instruction_groups")}
 LIST_KEYS = {"ingredient_groups", "ingredients", "instruction_groups", "steps"}
+CONVENTIONS = {"us_customary": "US customary", "metric": "Metric", "uk": "UK"}
 DEFAULTS = {"unchanged": "household", "household": "household", "same": "household",
             "incoming": "incoming", "conflict": None}
 
@@ -52,6 +53,52 @@ class Merge(StrictModel):
     draft_id: str = Field(min_length=1, max_length=128)
     base_revision: str = Field(min_length=1, max_length=128)
     choices: dict[str, Literal["incoming", "household"]] = Field(default_factory=dict, max_length=len(FIELDS))
+
+
+# What the check of a web page replies. It only documents, as in measurement_evidence.py.
+class ComparedField(TypedDict):
+    field: Literal["title", "servings", "total_minutes", "convention", "ingredients", "steps", "engineering"]
+    status: Literal["unchanged", "household", "same", "incoming", "conflict"]
+    default: Literal["incoming", "household"] | None
+    choices: list[Literal["incoming", "household"]]
+    previous: list[str]
+    incoming: list[str]
+    household: list[str]
+
+
+class PageComparison(TypedDict):
+    base_revision: str
+    fields: list[ComparedField]
+    conflicts: list[str]
+
+
+class ProposalHead(TypedDict):
+    id: str
+    draft_id: str
+    state: Literal["review", "approved", "rejected"]
+
+
+PageProposal = TypedDict("PageProposal", {"import": ProposalHead, "preview": PageComparison})
+
+
+class RegeneratedProposal(PageProposal):
+    blocked_reason: str | None
+
+
+class PageProposals(TypedDict):
+    proposal: PageProposal | None
+    regenerated: NotRequired[RegeneratedProposal]
+
+
+PageCheck = TypedDict("PageCheck", {
+    "outcome": Literal["unchanged", "no_source_change", "proposed"],
+    "import": NotRequired[ProposalHead], "preview": NotRequired[PageComparison]})
+
+
+class MergedImport(CapturedImport):
+    """The recipe is missing once it was removed for good."""
+    outcome: Literal["merged", "unchanged"]
+    recipe: NotRequired[dict[str, Any]]
 
 
 def _without_ids(value):
@@ -75,7 +122,18 @@ def canonical(document, field):
     return _without_ids(document.get(FIELDS[field][0]))
 
 
+def _step_words(document):
+    """Each step of the diagram with what goes in, by name."""
+    graph = document[FIELDS["engineering"][0]]
+    names = {("ingredient", line["id"]): line["text"] for line in document.get("ingredients", [])}
+    names |= {("output", output["id"]): output["label"] for action in graph["actions"] for output in action["outputs"]}
+    for action in graph["actions"]:
+        used = [names[key] for item in action["inputs"] if (key := (item["source"], item["source_id"])) in names]
+        yield f"{action['label']}: {', '.join(used)}" if used else action["label"]
+
+
 def display(document, field):
+    """One field in words, for the cook who chooses between two of them."""
     if field in LINES:
         return [line["text"] for line in document.get(LINES[field][0], [])]
     value = document.get(FIELDS[field][0])
@@ -85,7 +143,11 @@ def display(document, field):
         return [value]
     if field == "total_minutes":
         return [f"{value} min"]
-    return [json.dumps(value, sort_keys=True, ensure_ascii=False)]
+    if field == "convention":
+        return [CONVENTIONS[value]]
+    if field == "engineering":
+        return list(_step_words(document))
+    return [str(value)]
 
 
 def classify(baseline, incoming, household):
@@ -260,7 +322,7 @@ def refresh(engine, actor, recipe_id, payload, *, fetch, inference=None):
             raise refuse(409, "recipe_archived", "Unarchive the recipe before refreshing")
         baseline = _baseline(connection, actor, recipe_id)
     if baseline is None or baseline["source"]["method"] != "url":
-        raise HTTPException(422, "Only a recipe saved from a public URL can be refreshed")
+        raise HTTPException(422, "This recipe did not come from a web page, so there is no page to check.")
     url = baseline["source"]["origin"]
     identity = ["url", url, "recheck"]
     with read_transaction(engine) as connection:
