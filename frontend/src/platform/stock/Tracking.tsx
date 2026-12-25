@@ -46,19 +46,14 @@ function useTracking(onTracked: Tracked) {
     return is;
   };
   const save = async (asked: Asked, shown: Preview) => {
+    let saved = false;
     try {
       await write(
         "/stock/settings",
         "POST",
         { ...asked, preview_digest: shown.preview_digest },
-        // Also once this is closed, because the page shows it too.
         () => {
-          setPreview(null);
-          onTracked(
-            shown.affected
-              .filter(({ mode, next_mode }) => mode !== next_mode)
-              .map(({ id }) => id),
-          );
+          saved = true;
         },
       );
     } catch (e) {
@@ -68,6 +63,14 @@ function useTracking(onTracked: Tracked) {
         "Something changed meanwhile, so nothing was saved. Look again.",
       );
     }
+    if (!saved) return;
+    // Also once this is closed, because the page shows it too.
+    setPreview(null);
+    onTracked(
+      shown.affected
+        .filter(({ mode, next_mode }) => mode !== next_mode)
+        .map(({ id }) => id),
+    );
   };
   const act = (action: () => Promise<unknown>) =>
     run(async () => {

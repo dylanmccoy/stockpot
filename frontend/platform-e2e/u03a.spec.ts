@@ -552,7 +552,8 @@ test("stock is claimed only once confirmed", async ({ signedInPage: page }) => {
   await expect(said(page, /Bought/)).toHaveCount(0);
   // Nothing was sent yet, so the stock is as it was.
   await place(page, "Stock").click();
-  await expect(page.getByText(/10 g/).first()).toBeVisible();
+  await page.getByRole("searchbox").fill("Butter");
+  await expect(button(page, "Butter 10 g")).toBeVisible();
   receive.release();
   await expect(said(page, "Bought 1 thing")).toBeVisible();
   await expect(place(page, "Shopping")).toHaveAccessibleName("Shopping");
@@ -697,8 +698,8 @@ test("the new pages follow the device", async ({ signedInPage: page }) => {
     await expect.poll(() => background(page)).toBe("rgb(27, 18, 12)");
   }
   // A screen with an old sheet stays light, and so does its menu.
-  await place(page, "Stock").click();
-  await expect(heading(page, "Stock")).toBeVisible();
+  await place(page, "Meals").click();
+  await expect(button(page, "New meal")).toBeVisible();
   await expect.poll(() => background(page)).toBe("rgb(249, 250, 246)");
 });
 

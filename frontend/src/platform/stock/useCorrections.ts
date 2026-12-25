@@ -165,7 +165,8 @@ export function useCorrections(
   } = useKept<Entries>("stock", NONE);
   const [sending, setSending] = useState<ReadonlySet<string>>(new Set());
   const [problems, setProblems] = useState<Record<string, string>>({});
-  const underWay = useRef(new Set<string>());
+  /** The key of what is on its way for each food. */
+  const underWay = useRef(new Map<string, string>());
   const { again, confirm } = stock;
   const foods = useRef(stock.foods);
   foods.current = stock.foods;
@@ -199,8 +200,14 @@ export function useCorrections(
         return;
       }
       if (underWay.current.has(food)) return;
-      underWay.current.add(food);
-      setSending(new Set(underWay.current));
+      const showSending = () => setSending(new Set(underWay.current.keys()));
+      const ended = () => {
+        if (underWay.current.get(food) !== body.operation_id) return;
+        underWay.current.delete(food);
+        showSending();
+      };
+      underWay.current.set(food, body.operation_id);
+      showSending();
       tell(food, "");
       update((all) => edited(all, food, { name, change }));
       let reply: Reply<"StockChanged"> | null = null;
@@ -264,6 +271,8 @@ export function useCorrections(
         const conflict = whyRefused(e)?.code === "stock_changed";
         keep((all) => refusedIn(all, change, conflict));
         refresh();
+        // It has its answer, so the next press counts while the stock is read again.
+        ended();
         if (saves.kind === "undo") say(`${name} ${NOT_UNDONE}`);
         // Its stock or its tracking can be another by now.
         await again();
@@ -271,7 +280,8 @@ export function useCorrections(
           say(
             `Nothing was saved for ${name}, because its stock was changed meanwhile.`,
           );
-        if (saves.kind === "undo" || conflict) return;
+        if (saves.kind === "undo" || conflict || underWay.current.has(food))
+          return;
         const mode = foods.current?.find(({ id }) => id === food)?.mode;
         const sentFor =
           placeOfBody(change).unit === "presence" ? "presence" : "quantity";
@@ -282,8 +292,7 @@ export function useCorrections(
             : sentence(errorText(e)),
         );
       } finally {
-        underWay.current.delete(food);
-        setSending(new Set(underWay.current));
+        ended();
         if (stockPage.current && stockPage.current.send !== send)
           stockPage.current.look([food]);
       }

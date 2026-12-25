@@ -1,4 +1,10 @@
-import { act, screen, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { expect, test } from "vitest";
 import { held, inTurn, lost, refuse, sent, signOut } from "../fakeServer";
 import type { ShownItem } from "../shopping/lines";
@@ -937,6 +943,7 @@ test("the stock that could not load says so, with what was there", async () => {
 
 const OFFERS = "GET /shopping-offers";
 const ADD = "POST /shopping-list/items";
+const LIST = "GET /shopping-list";
 const offer = (name: string, more: object = {}) => ({
   food: { id: name.toLowerCase(), name, category: null },
   status: "short",
@@ -1471,4 +1478,84 @@ test("what was typed for a food that is gone can be discarded", async () => {
   expect(kept).toHaveTextContent("Butter: 250 g, not saved");
   await user.click(within(kept).getByRole("button", { name: /^Discard/ }));
   expect(screen.queryByText("Not saved yet")).toBeNull();
+});
+
+test.each([
+  ["is read again", 200],
+  ["cannot be read", 503],
+])(
+  "an Add that was sent again is not offered while the list %s",
+  async (_, status) => {
+    const shop = shoppingList();
+    const read = shop.routes[LIST] as () => unknown;
+    const waiting = held();
+    let adds = 0;
+    const { user } = openStock(kitchen(butter()), {
+      ...shop.routes,
+      // What is asked once the second Add is there gets no answer yet.
+      [LIST]: (body: Asked) => (adds < 2 ? read() : waiting.route(body)),
+      [OFFERS]: offers(offer("Egg")),
+      [ADD]: (body: Asked) => {
+        return ++adds < 2 ? lost() : shop.add(body);
+      },
+    });
+    await soonRow("Egg");
+    await user.click(button("Add Egg"));
+    await user.click(button("Add all to Shopping"));
+    await screen.findByText("Added egg");
+    expect(screen.queryByRole("button", { name: "Add Egg" })).toBeNull();
+    await waiting.answer(status === 200 ? read : refuse(503, "Busy"));
+    expect(
+      await within(await soonRow("Egg")).findByText(
+        status === 200 ? "On the list" : /not certain/,
+      ),
+    ).toBeVisible();
+    expect(shop.names()).toEqual(["egg"]);
+  },
+);
+
+test("an Undo while a refused change is read again is sent", async () => {
+  const stocked = kitchen(soy());
+  const read = stocked.routes[STOCK];
+  const waiting = held();
+  const { user, calls } = openStock(stocked, {
+    [STOCK]: inTurn(read, read, waiting.route, read),
+  });
+  await user.click(await row("Soy sauce"));
+  await user.click(level("Full"));
+  await screen.findByText("Soy sauce is Full now.");
+  await waitFor(() => expect(sent(calls, STOCK)).toHaveLength(2));
+  stocked.set("soy-sauce", { balances: [presence("low", { version: 9 })] });
+  await user.click(level("Out"));
+  await waitFor(() => expect(sent(calls, STOCK)).toHaveLength(3));
+  await user.click(button("Undo"));
+  await waitFor(() => expect(sent(calls, CHANGE)).toHaveLength(3));
+  expect(sent(calls, CHANGE)[2].body).toMatchObject({ action: "reverse" });
+  await waiting.answer(read);
+});
+
+test("a saved way of tracking moves nothing under a finger", async () => {
+  const stocked = kitchen(butter(), soy());
+  const waiting = held();
+  const { user } = openStock(stocked, {
+    [PREVIEW]: {
+      preview_digest: "one",
+      current: null,
+      affected: [affected("Butter")],
+    },
+    [SETTINGS]: waiting.route,
+  });
+  await user.click(await row("Butter"));
+  await user.click(screen.getByText("How it is tracked"));
+  await user.click(await screen.findByLabelText("By level"));
+  await user.click(button("Show what changes"));
+  await user.click(await screen.findByRole("button", { name: "Confirm" }));
+  const other = await row("Soy sauce");
+  fireEvent.pointerDown(other);
+  await waiting.answer({ id: "butter" });
+  expect(screen.getByLabelText("What changes")).toBeVisible();
+  fireEvent.pointerUp(other);
+  await waitFor(() =>
+    expect(screen.queryByLabelText("What changes")).toBeNull(),
+  );
 });

@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type RefObject,
@@ -20,6 +21,8 @@ import { soonBar, soonWords, type Soon } from "./buySoonWords";
 const AT_ONCE = 100;
 /** Low, as the list below marks it. */
 const LOW = 0.25;
+
+const NONE: ReadonlySet<string> = new Set();
 
 /** How it stands with a food whose stock changed after its row was read. */
 type Doubt = "checking" | "failed";
@@ -78,7 +81,7 @@ export function useBuySoon(room: RefObject<HTMLElement | null>) {
   const adding = new Map(
     shopping.waiting.flatMap((each) =>
       each.kind === "add"
-        ? each.items.map(({ food_id }) => [food_id, each.state] as const)
+        ? each.items.map(({ food_id }) => [food_id ?? "", each.state] as const)
         : [],
     ),
   );
@@ -93,6 +96,25 @@ export function useBuySoon(room: RefObject<HTMLElement | null>) {
         : [],
     ),
   );
+  // An Add that was sent again is over before the list that has it was read. Until then its food
+  // is on neither, and a second press would add it twice.
+  const [unread, setUnread] = useState<ReadonlySet<string>>(NONE);
+  const wasAdding = useRef<string[]>([]);
+  const [reads, setReads] = useState(0);
+  const { look, problem, waiting, items } = shopping;
+  useLayoutEffect(() => {
+    const over = wasAdding.current.filter((id) => !adding.has(id));
+    wasAdding.current = [...adding.keys()];
+    const missing = over.filter((id) => items && !onList.has(id));
+    if (!missing.length) return;
+    setUnread((all) => new Set([...all, ...missing]));
+    void look().then(() => setReads((now) => now + 1));
+    // The two are worked out from these.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [waiting, items, look]);
+  useEffect(() => {
+    if (!problem) setUnread(NONE);
+  }, [reads, problem]);
   /** Pressed here while nobody could read the list. */
   const [pressed, setPressed] = useState<ReadonlySet<string>>(new Set());
   const stateOf = (id: string) =>
@@ -104,9 +126,13 @@ export function useBuySoon(room: RefObject<HTMLElement | null>) {
         ? takingOff.get(id) === "sending"
           ? "taking off"
           : "unsure off"
-        : (shopping.items ? onList.has(id) : pressed.has(id))
-          ? "listed"
-          : "free";
+        : unread.has(id) && !onList.has(id)
+          ? problem
+            ? "unsure"
+            : "adding"
+          : (shopping.items ? onList.has(id) : pressed.has(id))
+            ? "listed"
+            : "free";
 
   // A row keeps its place. One that is no longer offered goes with the next reply, unless it was
   // put on the list here, because then that is why.
