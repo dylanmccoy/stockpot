@@ -76,7 +76,7 @@ function Page({ start = recipeOf() }: { start?: Recipe }) {
         onSaved={seen}
         onChanged={changed}
         onReload={() => setRecipe(recipeOf({ archived: true }))}
-        returnTo={() => screen.getByText("Open it")}
+        returnTo={() => screen.queryByText("Open it")}
         unarchive={{
           ...{ busy: false, error: "" },
           unarchive: async () => setRecipe(recipeOf()),
@@ -249,7 +249,7 @@ test("what is said before a save", async () => {
   await press("Save photo");
   await screen.findByText(gone);
   await press("Back");
-  await press("Go back");
+  await press("Go back without saving");
   await press("Pick a drawing");
   expect(screen.getByText(gone)).toBeInTheDocument();
 });
@@ -539,7 +539,7 @@ test("closing with something unsaved", async () => {
   await user.selectOptions(screen.getByLabelText("Color"), "green");
   await press("Close");
   const asks = await question("Close without saving?");
-  await user.click(within(asks).getByText("Close"));
+  await user.click(within(asks).getByText("Close without saving"));
   await waitFor(() => expect(sheet()).toBeNull());
   // Given up, so it does not come back.
   await user.click(screen.getByText("Open it"));
@@ -560,9 +560,9 @@ test("closing during a save", async () => {
     await press("Save photo");
     expect(button("Saving…")).toBeInTheDocument();
     await user.keyboard("{Escape}");
-    const asks = await question("Close without saving?");
+    const asks = await question("Close now?");
     expect(asks).toHaveTextContent("may still be saved");
-    await user.click(within(asks).getByText("Close"));
+    await user.click(within(asks).getByText("Close anyway"));
     await waitFor(() => expect(sheet()).toBeNull());
     await reply.answer(answer);
     await screen.findByText(words);

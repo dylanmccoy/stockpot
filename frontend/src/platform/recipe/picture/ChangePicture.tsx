@@ -35,6 +35,7 @@ export function ChangePicture({ returnTo, unarchive, ...props }: Props) {
   const { recipe, open } = props;
   const { asking, busy, unanswered } = change;
   const maybe = busy || unanswered;
+  const way = asking === "back" ? "Go back" : "Close";
   return (
     <Sheet
       open={open}
@@ -46,11 +47,7 @@ export function ChangePicture({ returnTo, unarchive, ...props }: Props) {
       <Dialog
         open={asking === "close" || asking === "back"}
         onOpenChange={(next) => !next && change.stay()}
-        title={
-          asking === "back"
-            ? "Go back without saving?"
-            : "Close without saving?"
-        }
+        title={maybe ? `${way} now?` : `${way} without saving?`}
         description={
           !maybe
             ? change.choice?.kind === "drawing"
@@ -64,7 +61,7 @@ export function ChangePicture({ returnTo, unarchive, ...props }: Props) {
           <>
             <Button onClick={change.stay}>Keep it open</Button>
             <Button look="danger" onClick={change.giveUp}>
-              {asking === "back" ? "Go back" : "Close"}
+              {way + (maybe ? " anyway" : " without saving")}
             </Button>
           </>
         }
@@ -297,7 +294,7 @@ function Start({
 
 /** The presses at the end stay in view, because what is above them is long on a phone. */
 const Presses = ({ children }: { children: ReactNode }) => (
-  <div className="sticky bottom-0 z-10 -mx-5 -mb-5 grid gap-3 border-t border-line bg-raised p-5">
+  <div className="sticky -bottom-5 z-10 -mx-5 -mb-5 grid gap-3 border-t border-line bg-raised p-5">
     {children}
   </div>
 );

@@ -6,8 +6,8 @@ import {
   type Request,
 } from "@playwright/test";
 import type { Reply } from "../src/platform/api";
-import { cook } from "./cooking";
-import { BUTTER, call, chain, line, press, seed, tabTo } from "./dinners";
+import { cook, press } from "./cooking";
+import { BUTTER, call, chain, line, seed, tabTo } from "./dinners";
 import {
   openLibrary,
   register,
@@ -34,7 +34,8 @@ const sheet = (page: Page) =>
 const frame = (page: Page) => sheet(page).getByRole("application");
 const band = (page: Page) => page.locator("article header");
 const said = (page: Page, words: string) =>
-  expect(page.getByText(words, { exact: true })).toBeVisible();
+  // The message of an earlier save can still be there.
+  expect(page.getByText(words, { exact: true }).first()).toBeVisible();
 const read = (page: Page, id: string) =>
   call<Summary>(page, "GET", "/recipe-summaries/" + id);
 const soup = () => ({
@@ -48,6 +49,8 @@ const soup = () => ({
 /** A recipe of a new cook, with its page open. */
 async function start(page: Page) {
   await register(page, { chef: true });
+  // A sheet that still slides in has no place yet.
+  await page.emulateMedia({ reducedMotion: "reduce" });
   const { id } = await seed(page, soup());
   await page.goto("/recipes/" + id);
   await recipeLoaded(page);
@@ -538,7 +541,7 @@ test("two people change one picture", async ({ page }) => {
 test("Back closes the sheet once", async ({ page }) => {
   await start(page);
   await openLibrary(page);
-  await page.getByRole("link", { name: "Soup" }).click();
+  await page.getByRole("link", { name: "Soup", exact: true }).click();
   await recipeLoaded(page);
   const there = page.url();
   await openSheet(page);
@@ -556,7 +559,7 @@ test("Back closes the sheet once", async ({ page }) => {
   await expect(asks).toHaveCount(0);
   await expect(frame(page)).toBeVisible();
   await page.keyboard.press("Escape");
-  await button(asks, "Close").click();
+  await button(asks, "Close without saving").click();
   await expect(sheet(page)).toHaveCount(0);
   await expect(button(page, "More actions")).toBeFocused();
   // No extra press: the next one leaves the recipe.
@@ -596,7 +599,7 @@ test("looking changes nothing, also while cooking", async ({ page }) => {
   await register(page, { chef: true });
   await cook(page, [soup()]);
   await openLibrary(page);
-  await page.getByRole("link", { name: "Soup" }).click();
+  await page.getByRole("link", { name: "Soup", exact: true }).click();
   await recipeLoaded(page);
   const id = page.url().split("/").pop()!.split("?")[0];
   const running = () => call<object[]>(page, "GET", "/cook-sessions");
@@ -611,7 +614,7 @@ test("looking changes nothing, also while cooking", async ({ page }) => {
     "Larger",
     "Turn",
     "Back",
-    "Go back",
+    "Go back without saving",
     "Pick a drawing",
     "Lime",
   ])
