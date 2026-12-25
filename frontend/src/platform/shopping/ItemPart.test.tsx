@@ -1,7 +1,7 @@
 import { act, screen, waitFor } from "@testing-library/react";
 import type userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { held, inTurn, lost, sent } from "../fakeServer";
+import { held, inTurn, lost, refuse, sent } from "../fakeServer";
 import type { Item } from "./lines";
 import {
   LIST,
@@ -262,6 +262,78 @@ describe("typed since a lost save", () => {
     await waitFor(() => expect(s.patches()).toHaveLength(3));
     await says("Saved 800 g flour");
     expect(await field("Amount")).toHaveValue("8000");
+  });
+});
+
+describe("a save that the list has shown is done", () => {
+  const saved = v(2, { amount: "700" });
+  const theirs = v(3, { amount: "900" });
+  /** Presses Save and shuts the sheet. The reply is lost, or comes once the sheet is shut. */
+  const shut = async (how: string) => {
+    const saving = held();
+    const s = await start(how === "lost" ? lost : saving.route);
+    await type(s.user, "Amount", "700");
+    await s.press();
+    await waitFor(() => expect(s.patches()).toHaveLength(1));
+    if (how === "lost") await s.tried(1);
+    await s.close();
+    if (how !== "lost") await saving.answer(saved);
+    return s;
+  };
+  test.each(["lost", "late"])("a %s reply, then others", async (how) => {
+    const s = await shut(how);
+    await s.show([saved]);
+    expect(screen.queryByText(MARK)).toBeNull();
+    await s.show([theirs]);
+    expect(screen.queryByText(MARK)).toBeNull();
+    await s.show([], [{ ...theirs, version: 4, received_by: "bob" }]);
+    expect(offer()).toBeNull();
+  });
+  test.each(["lost", "late"])("a %s reply, then removed", async (how) => {
+    const s = await shut(how);
+    await s.show([saved]);
+    await s.show([]);
+    expect(offer()).toBeNull();
+  });
+  test("also when another page showed the number to buy meanwhile", async () => {
+    const s = await shut("lost");
+    await s.user.click(screen.getByRole("link", { name: "Stock" }));
+    await s.show([saved]);
+    await s.show([theirs]);
+    await s.user.click(screen.getByRole("link", { name: /^Shopping/ }));
+    await screen.findByRole("button", { name: "Details of 900 g flour" });
+    expect(screen.queryByText(MARK)).toBeNull();
+  });
+  test("with a name that someone gave it before the reply came", async () => {
+    const saving = held();
+    const s = await start(saving.route);
+    await type(s.user, "Amount", "700");
+    await s.press();
+    await waitFor(() => expect(s.patches()).toHaveLength(1));
+    await s.show([v(3, { amount: "700", name: "Spelt" })]);
+    expect(card()).toBeNull();
+    await saving.answer(saved);
+    await waitFor(() =>
+      expect(screen.queryByRole("textbox", { name: "Name" })).toBeNull(),
+    );
+    expect(screen.queryByText(MARK)).toBeNull();
+  });
+  test("but not one that was refused because of a tick", async () => {
+    const saving = held();
+    const s = await start(inTurn(saving.route, v(3, { amount: "700" })));
+    await type(s.user, "Amount", "700");
+    await s.press();
+    await waitFor(() => expect(s.patches()).toHaveLength(1));
+    await s.show([v(2, { ticked_by: "bob" })]);
+    await saving.answer(
+      refuse(409, { code: "shopping_item_changed", message: "Changed." }),
+    );
+    await s.tried(1);
+    expect(card()).toBeNull();
+    expect(await field("Amount")).toHaveValue("700");
+    await s.press();
+    await waitFor(() => expect(s.patches()).toHaveLength(2));
+    expect(s.patches()[1]).toEqual({ version: 2, amount: "700" });
   });
 });
 

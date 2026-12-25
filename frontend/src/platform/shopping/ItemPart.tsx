@@ -79,12 +79,8 @@ export function ItemPart({
   const settled = moved && isSettled(item, edit);
   const buyer =
     !item && base ? bought.find(({ id }) => id === base.id) : undefined;
-  // It was saved, though the answer got lost, or it changed nothing.
+  // `EditsProvider` drops it before anything is drawn.
   const over = !item && !!edit && wasDone(edit, buyer);
-  useEffect(() => {
-    if (settled) onEdit(movedOnto(item, edit));
-    else if (over) onEdit(null);
-  }, [settled, over, edit, item, onEdit]);
 
   const top = useRef<HTMLHeadingElement>(null);
   const answered = useRef(false);
@@ -145,13 +141,20 @@ export function ItemPart({
         now = to(now.fields);
         if (newest.current) put(to(newest.current.fields));
       };
+      /** Returns what was saved. The list can have shown a later state of it by now. */
+      const got = (reply: Item, sent: Fields) => {
+        const shown = newest.current;
+        if (shown && shown.base.version > reply.version) now = shown;
+        else move((typed) => typedSince(reply, sent, typed));
+        return now.base;
+      };
       if (now.sent && !sameValue(now.sent.fields, fields)) {
         // What was typed since is a change of what this save made, if it was made.
         const { sent } = now;
         try {
           const reply = await send(sent);
           if (!reply) return;
-          move((typed) => typedSince(reply, sent.fields, typed));
+          got(reply, sent.fields);
         } catch (e) {
           if (!isFinal(e)) throw e;
           move((typed) => ({ base, fields: typed }));
@@ -178,7 +181,7 @@ export function ItemPart({
         try {
           const reply = await send(sent);
           if (!reply) return;
-          saved = reply;
+          saved = got(reply, sent.fields);
         } catch (e) {
           if (isFinal(e) && newest.current)
             put({ ...newest.current, sent: undefined });
@@ -192,7 +195,6 @@ export function ItemPart({
             await look();
           throw e;
         }
-        move((typed) => typedSince(saved, sent.fields, typed));
         if (newest.current && !says(saved, newest.current.fields))
           return goOn();
         now = newest.current ?? now;

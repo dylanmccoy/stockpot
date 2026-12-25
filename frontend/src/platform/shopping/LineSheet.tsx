@@ -1,25 +1,10 @@
-import { useCallback, useEffect, useRef, type RefObject } from "react";
+import { useEffect, useRef, type RefObject } from "react";
 import { Card } from "../parts/Card";
 import { Sheet } from "../parts/Dialog";
-import { useKept } from "../recipes/useKept";
-import type { Edit, Edits } from "./edits";
+import type { useEdits } from "./EditsProvider";
 import { ItemPart } from "./ItemPart";
 import { headingOf, titleAmong, type Line } from "./lines";
 import { useShoppingList } from "./ShoppingList";
-
-const NOTHING: Edits = {};
-/** The changes of items that this tab keeps until they are saved. */
-export function useEdits() {
-  const { shown: edits, change } = useKept("shopping-edits", NOTHING);
-  const set = useCallback(
-    (id: string, edit: Edit | null) =>
-      change(({ [id]: _before, ...others }) =>
-        edit ? { ...others, [id]: edit } : others,
-      ),
-    [change],
-  );
-  return { edits, set };
-}
 
 type Kept = ReturnType<typeof useEdits>;
 
@@ -27,7 +12,7 @@ type Kept = ReturnType<typeof useEdits>;
 export function LineSheet({
   line,
   open,
-  kept: { edits, set },
+  kept: { edits, set, setTyping },
   me,
   onClose,
   returnTo,
@@ -45,6 +30,10 @@ export function LineSheet({
     ({ id }) => edits[id] || items?.some((item) => item.id === id),
   );
   const room = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    setTyping(open);
+    return () => setTyping(false);
+  }, [open, setTyping]);
   const empty = open && !!items && !parts.length;
   // Without this it would open by itself once the food is on the list again.
   useEffect(() => {

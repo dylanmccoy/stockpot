@@ -145,14 +145,34 @@ export const isSettled = (item: Item, edit: Edit) =>
   (!!edit.sent && says(item, edit.sent.fields)) ||
   says(item, movedOnto(item, edit).fields);
 /** Whether an edit still has something to save. One that does not can still hold text in its boxes. */
-export function isLeft(edit: Edit, item: Item) {
-  const { base, fields, sent } =
-    item.version > edit.base.version ? movedOnto(item, edit) : edit;
-  return !!sent || fields.usual || !says(base, fields);
-}
-/** Whether an item that is gone, as it was last seen, had all of the edit. */
+export const isLeft = ({ base, fields, sent }: Edit) =>
+  !!sent || fields.usual || !says(base, fields);
+/** Whether an item that is gone had all of the edit, as it was bought or else as it was last seen. */
 export const wasDone = (edit: Edit, last: Item = edit.base) =>
   says(last, movedOnto(last, edit).fields);
+
+/** The edits that are left once the list was read. The same object if that changes none. */
+export function settle(
+  edits: Edits,
+  items: Item[],
+  bought: Item[],
+  typing: boolean,
+): Edits {
+  const kept = Object.entries(edits).flatMap(([id, edit]) => {
+    const has = (item: Item) => item.id === id;
+    const item = items.find(has);
+    if (!item) return wasDone(edit, bought.find(has)) ? [] : [[id, edit]];
+    const now =
+      item.version > edit.base.version && isSettled(item, edit)
+        ? movedOnto(item, edit)
+        : edit;
+    return typing || isLeft(now) ? [[id, now]] : [];
+  });
+  const next = Object.fromEntries(kept) as Edits;
+  return Object.keys(edits).every((id) => next[id] === edits[id])
+    ? edits
+    : next;
+}
 
 /** What is wrong with a box, by its name. */
 export function problemsOf(fields: Fields) {

@@ -6,10 +6,11 @@ import { useDeviceTheme } from "../parts/useDeviceTheme";
 import { AddBox, OnTheirWay } from "../shopping/AddBox";
 import { AmountSheet } from "../shopping/AmountSheet";
 import { BoughtLately } from "../shopping/BoughtLately";
+import { useEdits } from "../shopping/EditsProvider";
 import { isLeft } from "../shopping/edits";
 import { aislesOf, linesOf, type Line } from "../shopping/lines";
 import { Aisle } from "../shopping/Lines";
-import { LineSheet, LostEdits, useEdits } from "../shopping/LineSheet";
+import { LineSheet, LostEdits } from "../shopping/LineSheet";
 import { Offers } from "../shopping/Offers";
 import { NeedsCount, PutInStock } from "../shopping/PutInStock";
 import { useShoppingList } from "../shopping/ShoppingList";
@@ -39,13 +40,8 @@ export function Shopping() {
   const kept = useEdits();
   const { edits } = kept;
   const edited = useMemo(
-    () =>
-      new Set(
-        items
-          ?.filter((item) => edits[item.id] && isLeft(edits[item.id], item))
-          .map(({ id }) => id),
-      ),
-    [edits, items],
+    () => new Set(Object.keys(edits).filter((id) => isLeft(edits[id]))),
+    [edits],
   );
   const lines = useMemo(() => (items ? linesOf(items) : []), [items]);
   const [opened, setOpened] = useState<{ line: Line; open: boolean } | null>(
