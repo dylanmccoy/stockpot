@@ -78,7 +78,7 @@ class Remainder:
         parts = {scope: stock_check.Part(part["document"], {"requirements": [
             {**line, "source_choice": food_redirects.live_choice(self.redirects, line["source_choice"])} for _, line in lines],
             "unresolved": []}, scope_of[scope], settled=True) for scope, part, lines in meal_deductions.pinned(self.snapshot, self.scopes)}
-        _, checked = stock_check.allocate_parts(household.stocked, [*parts.values()])
+        _, checked, _ = stock_check.allocate_parts(household.stocked, [*parts.values()])
         views = [self._view(dish, parts) for dish in self.snapshot["dishes"] if self.scopes_of[dish["dish_id"]] & self.scopes]
         links = {(dish["dish_id"], tuple(use["path"])) for dish in views for use in dish["uses"]}
         return {"expansion": self.snapshot["expansion"], "dishes": views, "rows": checked["rows"], "needs": [], "suggestions": [], "warnings": [
