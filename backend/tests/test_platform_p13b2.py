@@ -1414,6 +1414,7 @@ def everything_open(kitchen, mia):
     return a, b, merged, answers
 
 
+@pytest.mark.long
 def test_a_failure_at_any_write_keeps_the_merge(kitchen, mia, tmp_path):
     """Each statement that the split runs is made to fail once, from the first transfer to the saved reply."""
     _, _, merged, answers = everything_open(kitchen, mia)

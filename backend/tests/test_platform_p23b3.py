@@ -389,6 +389,7 @@ def test_no_hash_of_the_original_text_in_training(platform, dataset):
     assert shown.json()["lines"][0]["input"]["sha256"] == hashlib.sha256(b"Call [REDACTED]").hexdigest()
 
 
+@pytest.mark.long
 def test_the_exact_size_limit(platform, dataset):
     alice = platform.register()
     limit = 10_485_760

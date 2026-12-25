@@ -15,6 +15,8 @@ connection, so a new engine per test == a brand-new empty schema.
 entered as a context manager.
 """
 
+import contextlib
+import importlib
 import os
 import shutil
 import sys
@@ -70,6 +72,27 @@ route_cache.install()
 from app.config import Settings
 from app.database import make_engine
 from app.main import create_app
+
+
+def pytest_sessionstart(session):
+    """Compile the test files once, on all CPUs. In CI they are new, and otherwise every worker compiles all of them."""
+    is_worker = "PYTEST_XDIST_WORKER" in os.environ
+    if "CI" not in os.environ or is_worker or not session.config.getoption("numprocesses", None):
+        return
+    names = sorted(f"tests.{path.stem}" for path in Path(__file__).parent.glob("test_*.py"))
+    importlib.import_module("platform_app.main")  # Once, for all of the processes below.
+    count = os.cpu_count() or 1
+    children = []
+    for number in range(count):
+        child = os.fork()
+        if not child:
+            for name in names[number::count]:
+                with contextlib.suppress(BaseException):  # The collection reports what is wrong with a file.
+                    importlib.import_module(name)
+            os._exit(0)
+        children.append(child)
+    for child in children:
+        os.waitpid(child, 0)
 
 
 def shard(items, spec):

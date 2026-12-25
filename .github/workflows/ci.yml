@@ -179,7 +179,7 @@ jobs:
         working-directory: frontend
         env:
           # Tests per shard, so slow files do not land together. Sizes are relative and only affect speed.
-          PWTEST_SHARD_WEIGHTS: "34:19:18:35:34"
+          PWTEST_SHARD_WEIGHTS: "99:110:122:113:122"
       - if: failure()
         uses: actions/upload-artifact@v4
         with:

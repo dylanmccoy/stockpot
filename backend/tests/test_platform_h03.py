@@ -23,7 +23,7 @@ from platform_deploy.__main__ import COMMANDS
 from platform_deploy.installation import Installation
 from platform_deploy.problems import FAILED, IN_USE, NO_WAY_BACK, OTHER_VERSION, TOO_OLD, UNUSABLE
 from tests.fake_queue import FakeQueue
-from tests.household import BACKEND, CODE, PASSWORD, Checkout, Household, alive, rows, until
+from tests.household import BACKEND, CODE, PASSWORD, Checkout, Household, alive, built_once, rows, until
 
 KEY = "STOCKPOT_PLATFORM_REGISTRATION_CODE"
 
@@ -67,16 +67,29 @@ def test_closed_registration_still_takes_a_join_code(tmp_path, code):
 # --- The installation -----------------------------------------------------------
 
 @pytest.fixture(scope="session")
-def checkout(tmp_path_factory):
-    return Checkout(tmp_path_factory.mktemp("h03") / "checkout")
+def start(tmp_path_factory):
+    """What every test here starts from: a checkout with three releases, and a home as `install` leaves it. To copy."""
+    def build(folder):
+        checkout = Checkout(folder / "checkout")
+        household = Household(folder / "installed", checkout)
+        household.install()
+        return {"first": checkout.first, "newer": checkout.commit({"frontend/page": "second page\n"}, base=checkout.first),
+                "migrated": checkout.next_version(checkout.first)}
+    return built_once(tmp_path_factory, "h03", build)
 
 
 @pytest.fixture(scope="session")
-def installed(checkout, tmp_path_factory):
-    """A home as `install` leaves it, to copy."""
-    household = Household(tmp_path_factory.mktemp("h03-installed"), checkout)
-    household.install()
-    return household.home
+def checkout(start, tmp_path_factory):
+    """This worker's own checkout, because tests add commits to it and move it."""
+    folder, commits = start
+    path = tmp_path_factory.mktemp("h03") / "checkout"
+    shutil.copytree(folder / "checkout", path, symlinks=True)
+    return Checkout(path, commits["first"])
+
+
+@pytest.fixture(scope="session")
+def installed(start):
+    return start[0] / "installed/stockpot"
 
 
 @pytest.fixture
@@ -132,6 +145,7 @@ def test_only_the_operator_file_sets_anything(household, checkout, tmp_path):
     assert not (tmp_path / "other.sqlite").exists()
 
 
+@pytest.mark.long
 def test_a_release_outlives_its_checkout(checkout, household, tmp_path):
     """A1, A23: later edits change nothing, and neither does losing the checkout."""
     release = household.home / "releases" / checkout.first
@@ -200,6 +214,7 @@ def test_a_bad_operator_file_is_refused_without_its_values(household, line, says
     assert household.try_to("status").returncode == UNUSABLE
 
 
+@pytest.mark.long
 def test_an_unfinished_release_never_starts(checkout, tmp_path):
     """A21: after a failed and after a killed build. The same command then completes it."""
     household = Household(tmp_path / "place", checkout)
@@ -281,6 +296,7 @@ def with_ai(household, queue):
     return household
 
 
+@pytest.mark.long
 def test_app_and_worker_come_back_after_a_crash(household, queue):
     with_ai(household, queue).run()
     until(lambda: household.status()["worker"].startswith("running"), message="the worker")
@@ -319,6 +335,7 @@ def test_status_shows_what_came_back_after_a_boot(household, queue):
     assert datetime.fromisoformat(found["linux_started"]) < began
 
 
+@pytest.mark.long
 def test_the_daily_backup_runs_and_is_tried_again(household):
     household.run()
     good = until(lambda: household.status(code=0).get("backup"), message="the first backup")
@@ -466,6 +483,7 @@ def test_restarts_slow_down(household, checkout):
     assert household.status(code=FAILED)["app"] == "down: it ended with 7"
 
 
+@pytest.mark.long
 def test_an_incompatible_worker_stays_down(household, queue):
     release = household.home / "releases" / household.checkout.first
     program = release / "backend/platform_app/worker.py"
@@ -525,15 +543,15 @@ def test_secrets_are_shown_nowhere(household):
 # --- Changing versions ----------------------------------------------------------
 
 @pytest.fixture(scope="session")
-def newer(checkout):
+def newer(start):
     """A release with a page of its own."""
-    return checkout.commit({"frontend/page": "second page\n"}, base=checkout.first)
+    return start[1]["newer"]
 
 
 @pytest.fixture(scope="session")
-def migrated(checkout):
+def migrated(start):
     """A release whose database has another version."""
-    return checkout.next_version(checkout.first)
+    return start[1]["migrated"]
 
 
 def fails_live(checkout, base, files=None, also="", schema=False):
@@ -569,6 +587,7 @@ def test_an_update_keeps_every_record(household, newer, migrated):
     assert household.update(migrated)["release"] == migrated  # Once more, now that it is built.
 
 
+@pytest.mark.long
 def test_a_trial_sends_nothing(household, checkout, queue):
     """A40, and a release that fails its trial changes nothing."""
     seen = household.base / "seen"
@@ -621,18 +640,23 @@ def broken(household, how, number, *command):
 @pytest.fixture(scope="session")
 def ready(checkout, installed, migrated, tmp_path_factory):
     """A home with records, whose next release is built already."""
-    made = Household(tmp_path_factory.mktemp("h03-ready"), checkout)
-    shutil.copytree(installed, made.home, symlinks=True)
-    made.run()
-    token = made.register()
-    made.save_recipe(token, "Soup")
-    made.update(migrated)
-    made.do("rollback", "--leave-records")
-    archive = made.do("backup")["archive"]
-    made.do("stop", "--all")
-    made.close()
-    (made.home / "run/stopped").unlink()
-    return made.home, token, Path(archive).name
+    def build(folder):
+        made = Household(folder, checkout)
+        try:
+            shutil.copytree(installed, made.home, symlinks=True)
+            made.run()
+            token = made.register()
+            made.save_recipe(token, "Soup")
+            made.update(migrated)
+            made.do("rollback", "--leave-records")
+            archive = made.do("backup")["archive"]
+            made.do("stop", "--all")
+        finally:
+            made.close()
+        (made.home / "run/stopped").unlink()
+        return token, Path(archive).name
+    folder, (token, archive) = built_once(tmp_path_factory, "h03-ready", build)
+    return folder / "stockpot", token, archive
 
 
 @pytest.fixture
@@ -653,40 +677,46 @@ def steps_of(household, *command):
 
 UPDATE_STEPS = ["release", "stopping", "backing", "migrating", "trying", "placing platform", "switching",
                 "placing current.json", "waiting", "confirming", "placing platform.sh", "placing current.json"]
+ROLLBACK_STEPS = ["stopping", "backing", "trying", "switching", "placing current.json", "waiting", "confirming",
+                  "placing platform.sh", "placing current.json"]
+RESTORE_STEPS = ["restoring", "trying", "placing platform", "putting", "placing stopped", "placing current.json"]
+
+
+def in_parts(size, **commands):
+    """Each command with all its steps and a few numbered ones to break off at, so that no test takes minutes."""
+    return [pytest.param(command, steps, list(enumerate(steps, 1))[first:first + size], id=f"{command}-{first + 1}")
+            for command, steps in commands.items() for first in range(0, len(steps), size)]
 
 
 @pytest.mark.long
-def test_an_update_that_fails_at_any_step_goes_back(prepared, checkout, migrated):
+@pytest.mark.parametrize("command, steps, part", in_parts(4, update=UPDATE_STEPS))
+def test_an_update_that_fails_at_any_step_goes_back(prepared, checkout, migrated, command, steps, part):
     """A11, A39. Each failure goes back to the pair from before, so the next can follow in the same home."""
     process = prepared.run()
     old = prepared.database()
-    command = ("update", "--checkout", checkout.path, "--commit", migrated)
-    for number, name in enumerate(UPDATE_STEPS, 1):
-        done = broken(prepared, "fail", number, *command)
+    arguments = (command, "--checkout", checkout.path, "--commit", migrated)
+    for number, name in part:
+        done = broken(prepared, "fail", number, *arguments)
         assert f"breaking at {name}" in done.stderr and done.returncode == FAILED, done.stderr
         assert prepared.health()["build"] == checkout.first and prepared.database() == old, name
         assert "before" not in prepared.record() and not list((prepared.home / "data").glob(".trial-*")), name
         assert (prepared.home / "platform.sh").resolve().parts[-3] == checkout.first, name
     assert prepared.titles(prepared.token) == ["Soup"] and process.poll() is None
-    assert steps_of(prepared, *command) == UPDATE_STEPS
+    assert steps_of(prepared, *arguments) == steps
     assert prepared.health()["build"] == migrated and prepared.titles(prepared.token) == ["Soup"]
 
 
 @pytest.mark.long
-@pytest.mark.parametrize("command, first, steps", [
-    ("update", 1, UPDATE_STEPS[:7]), ("update", 8, UPDATE_STEPS[7:]),
-    ("rollback", 1, ["stopping", "backing", "trying", "switching", "placing current.json", "waiting", "confirming",
-                     "placing platform.sh", "placing current.json"]),
-    ("restore", 1, ["restoring", "trying", "placing platform", "putting", "placing stopped",
-                    "placing current.json"])])
-def test_a_kill_at_any_step_leaves_a_whole_pair(prepared, checkout, newer, migrated, command, first, steps):
+@pytest.mark.parametrize("command, steps, part", in_parts(3, update=UPDATE_STEPS, rollback=ROLLBACK_STEPS,
+                                                           restore=RESTORE_STEPS))
+def test_a_kill_at_any_step_leaves_a_whole_pair(prepared, checkout, newer, migrated, command, steps, part):
     """A41, A42: a kill of everything, as when the power goes, and then the boot command."""
     prepared.run()
     if command == "rollback":
         prepared.update(newer)
     arguments = {"update": ("update", "--checkout", checkout.path, "--commit", migrated), "rollback": ("rollback",),
                  "restore": ("restore", "--archive", prepared.archive)}[command]
-    for number, name in enumerate(steps, first):
+    for number, name in part:
         if command == "restore":
             prepared.do("stop")
         old = prepared.record()["pairs"][-1]
@@ -700,7 +730,7 @@ def test_a_kill_at_any_step_leaves_a_whole_pair(prepared, checkout, newer, migra
         prepared.up(pair["release"])
         assert "Soup" in str(rows(prepared.database(), "revisions")), name
         if pair["release"] != old["release"]:
-            assert number > steps.index("switching" if command == "rollback" else steps[0]) + first, name
+            assert number > steps.index("placing current.json") + 1, name
             assert pair["release"] == (migrated if command == "update" else checkout.first), name
             if command == "update":
                 prepared.do("rollback", "--leave-records")
@@ -710,7 +740,7 @@ def test_a_kill_at_any_step_leaves_a_whole_pair(prepared, checkout, newer, migra
             assert pair["database"] == old["database"], name  # Of a restore too: its last step is the switch.
     if command == "restore":
         prepared.do("stop")
-    assert steps_of(prepared, *arguments)[first - 1:first - 1 + len(steps)] == steps
+    assert steps_of(prepared, *arguments) == steps
     assert not list((prepared.home / "data").glob(".trial-*"))  # The next command removes what a killed one left.
 
 
@@ -750,6 +780,7 @@ def test_the_first_process_outlives_every_change(household, checkout, newer):
     assert household.health()["build"] == checkout.first and process.poll() is None
 
 
+@pytest.mark.long
 def test_a_failed_way_back_has_its_own_code(household, checkout):
     ruin = (f"        os.rename({str(household.home / 'releases' / checkout.first / 'complete.json')!r},"
             f" {str(household.home / 'ruined')!r}) if not os.path.exists({str(household.home / 'ruined')!r}) else None\n")
@@ -760,6 +791,7 @@ def test_a_failed_way_back_has_its_own_code(household, checkout):
     household.status(code=FAILED)
 
 
+@pytest.mark.long
 def test_the_app_answers_while_a_release_is_built(household, checkout):
     """A38, A39, A14."""
     slow = checkout.commit({"frontend/slow-node": ""}, base=checkout.first)
@@ -812,6 +844,7 @@ def test_restore_and_migrate_refuse_a_running_installation(household):
     assert household.record() == before and household.health()
 
 
+@pytest.mark.long
 def test_rollback_returns_the_whole_release(household, newer, checkout):
     """A13, A46: with the same database version every record stays, and nothing is asked."""
     household.run()
@@ -827,6 +860,7 @@ def test_rollback_returns_the_whole_release(household, newer, checkout):
     household.do("rollback", code=UNUSABLE)
 
 
+@pytest.mark.long
 def test_rollback_asks_before_it_leaves_records(household, migrated, checkout):
     household.run()
     token = household.register()
@@ -881,6 +915,7 @@ def test_a_stopped_installation_stays_stopped_through_a_change(household, newer,
     assert bad in household.status()["note"]
 
 
+@pytest.mark.long
 def test_an_update_after_a_killed_write(household, migrated):
     """A44: the last commit counts, and what was being written does not."""
     household.run()
@@ -935,6 +970,7 @@ def test_restore_beside_a_damaged_database(household, damage):
     assert household.ask("GET", f"/api/recipes/{saved['id']}", token=token)["revision_id"] == saved["revision_id"]
 
 
+@pytest.mark.long
 def test_restore_across_versions(prepared, migrated, checkout):
     """A49."""
     prepared.do("restore", "--archive", prepared.archive)
@@ -998,6 +1034,7 @@ def test_a_password_reset_never_goes_to_a_database_that_is_replaced(household):
     household.ask("POST", "/api/login", {"username": "alice", "password": "a-new-password"})
 
 
+@pytest.mark.long
 def test_after_a_restore_the_question_names_the_day_of_the_update(prepared, migrated):
     prepared.run()
     prepared.update(migrated)
