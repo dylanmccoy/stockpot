@@ -236,9 +236,14 @@ export async function tabTo(page: Page, target: Locator) {
     if (
       await target.evaluate((node) => node === node.ownerDocument.activeElement)
     ) {
+      // A card shows the focus of the link in it.
       expect(
-        await target.evaluate((node) => getComputedStyle(node).outlineStyle),
-      ).not.toBe("none");
+        await target.evaluate((node) =>
+          [node, node.closest("li > [data-ui]")].some(
+            (each) => each && getComputedStyle(each).outlineStyle !== "none",
+          ),
+        ),
+      ).toBe(true);
       return;
     }
     await page.keyboard.press("Tab");

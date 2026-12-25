@@ -254,6 +254,7 @@ export function Recipes() {
           search={words}
           show={show}
           onShow={setShow}
+          room={room}
           actions={
             <>
               <Button onClick={() => go("/recipes/new")}>New recipe</Button>
@@ -270,8 +271,6 @@ export function Recipes() {
           <p role="status" className="sr-only">
             {imports.said}
           </p>
-          {/* Without any height it takes up none of the gap either. */}
-          <div ref={room} className="-mb-4" />
           <ImportCards
             imports={imports}
             title={title}

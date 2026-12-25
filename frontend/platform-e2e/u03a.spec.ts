@@ -692,7 +692,7 @@ async function newPages(page: Page) {
   const { soup, forSoup, cook } = await household(page);
   await cook();
   // An answer that the page cannot show.
-  await page.route(/\/api\/recipes$/, (route) =>
+  await page.route(/\/api\/recipe-summaries$/, (route) =>
     route.fulfill({ json: { recipes: [null] } }),
   );
   return [

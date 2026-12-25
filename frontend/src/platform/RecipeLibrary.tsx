@@ -1,4 +1,4 @@
-import { memo, useMemo, useRef, type ReactNode } from "react";
+import { memo, useMemo, useRef, type ReactNode, type Ref } from "react";
 import { dishTone } from "./dish/colors";
 import { DishDrawing } from "./dish/DishDrawing";
 import { useLinkTo } from "./pages/address";
@@ -46,6 +46,8 @@ type Props = {
   onShow: (show: string) => void;
   /** Beside the chips. */
   actions: ReactNode;
+  /** Stands above everything that can change by itself. See `drawInPlace`. */
+  room: Ref<HTMLDivElement>;
   /** Between the chips and the recipes, such as what is being imported. */
   children?: ReactNode;
 };
@@ -57,6 +59,7 @@ export function RecipeLibrary({
   show,
   onShow,
   actions,
+  room,
   children,
 }: Props) {
   const matches = useSearch(search);
@@ -68,15 +71,18 @@ export function RecipeLibrary({
   const shown = useMemo(() => new Set(found.filter(fits)), [found, fits]);
   return (
     <>
-      <div className="flex flex-wrap items-center gap-3">
-        <Chips label="Show" className="max-md:w-full md:grow">
-          {CHIPS.map(([id, name, fits]) => (
-            <Chip key={id} chosen={show === id} onClick={() => onShow(id)}>
-              {name} {recipes && found.filter(fits).length}
-            </Chip>
-          ))}
-        </Chips>
-        {actions}
+      <div>
+        <div className="flex flex-wrap items-center gap-3">
+          <Chips label="Show" className="max-md:w-full md:grow">
+            {CHIPS.map(([id, name, fits]) => (
+              <Chip key={id} chosen={show === id} onClick={() => onShow(id)}>
+                {name} {recipes && found.filter(fits).length}
+              </Chip>
+            ))}
+          </Chips>
+          {actions}
+        </div>
+        <div ref={room} />
       </div>
       {children}
       {!!recipes?.length && (

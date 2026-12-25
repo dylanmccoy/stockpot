@@ -140,10 +140,7 @@ for (const [name, viewport, size] of [
   }) => {
     await page.setViewportSize(viewport);
     await register(page, { chef: true });
-    await page.addInitScript((percent) => {
-      document.documentElement.style.fontSize = percent + "%";
-    }, size);
-    await page.reload();
+    await page.addStyleTag({ content: `html { font-size: ${size}%; }` });
     await shows(page, EVERY_LINE);
     const cards = await page
       .getByRole("list", { name: "Recipes", exact: true })

@@ -32,6 +32,7 @@ function recipesByButton(page: Page) {
 
 /** Turns dev mode on for the person this tab shows, and opens the page again with it. */
 export async function devMode(page: Page) {
+  recipesByButton(page);
   await page.getByRole("button", { name: "New recipe" }).waitFor();
   const url = new URL("/api/preferences/interface", page.url()).href;
   const headers = { Authorization: "Bearer " + (await tabToken(page)) };
