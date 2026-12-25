@@ -6,6 +6,7 @@ import { carbonara } from "./connections.fixture";
 import { pancakes } from "./placements.fixture";
 import type { Document } from "./api";
 import { summaryOf } from "./recipePage.fixture";
+import { readLine } from "./reading.fixture";
 import { summarized } from "./recipes.fixture";
 import {
   ALWAYS,
@@ -568,6 +569,8 @@ function losesFirstReply() {
       if (sent.length === 1) throw new TypeError("Connection lost");
       return reply(head);
     }
+    if (url.endsWith("/interpret"))
+      return reply(readLine(JSON.parse(String(init.body))));
     if (url.endsWith("/preferences/display"))
       return reply({ mode: "original" });
     if (url.endsWith("/dependencies")) return reply({});
@@ -602,7 +605,8 @@ test.each([
     const addStep = screen.getByRole("button", { name: "Add step" });
     await user.click(addIngredient);
     await user.type(screen.getByLabelText("Ingredient 1"), "Salt");
-    await user.type(screen.getAllByLabelText("Group (optional)")[0], "Base");
+    await user.click(screen.getByRole("button", { name: "Details of Salt" }));
+    await user.type(screen.getByLabelText("Section (optional)"), "Base");
     await user.click(addStep);
     await user.type(screen.getByLabelText("Step 1"), "Stir");
     await user.click(screen.getByRole("button", { name: "Save recipe" }));
@@ -612,7 +616,8 @@ test.each([
     // Edits after the lost save, including a line above the one it named.
     await user.click(addIngredient);
     await user.type(screen.getByLabelText("Ingredient 2"), "Pepper");
-    await user.click(screen.getAllByRole("button", { name: "Move up" })[1]);
+    await user.click(screen.getByRole("button", { name: "Details of Pepper" }));
+    await user.click(screen.getByRole("button", { name: "Move up: Pepper" }));
     if (reload) {
       page.unmount();
       // The address opens the editor again.
@@ -1664,7 +1669,6 @@ test("a meal's kitchen view explains missing fullscreen and wake lock", async ()
   ).toBeVisible();
 });
 
-const REFUSED = "Insert or cancel the pasted lines before saving.";
 /** Opens the editor on a saved carbonara, or on a new recipe. Returns the documents sent. */
 async function editing(
   user: ReturnType<typeof userEvent.setup>,
@@ -1704,30 +1708,23 @@ async function editing(
 test.each([
   ["ingredients", "2 lemons\n1 cup sugar", ["2 lemons", "1 cup sugar"]],
   ["steps", "Squeeze\n\nServe", ["Squeeze", "Serve"]],
-] as const)("saving waits for pasted %s", async (field, text, expected) => {
-  const user = userEvent.setup();
-  const writes = await editing(user);
-  const press = (name: string) =>
-    user.click(screen.getByRole("button", { name }));
-  await user.type(screen.getByLabelText("Title"), "Lemonade");
-  await press("Paste " + field);
-  await user.click(screen.getByLabelText("One item per line"));
-  await user.paste(text);
-
-  await press("Save recipe");
-  expect(await screen.findByRole("alert")).toHaveTextContent(REFUSED);
-  await user.type(screen.getByLabelText("Title"), "{Enter}");
-  expect(await screen.findByRole("alert")).toHaveTextContent(REFUSED);
-  expect(writes).toEqual([]);
-  expect(screen.getByLabelText("One item per line")).toHaveValue(text);
-
-  await press("Insert lines");
-  await press("Save recipe");
-  await screen.findByRole("heading", { name: "Lemonade" });
-  expect(screen.queryByText(REFUSED)).toBeNull();
-  expect(writes).toHaveLength(1);
-  expect(writes[0][field].map((line) => line.text)).toEqual(expected);
-});
+] as const)(
+  "saving takes the pasted %s along",
+  async (field, text, expected) => {
+    const user = userEvent.setup();
+    const writes = await editing(user);
+    const press = (name: string) =>
+      user.click(screen.getByRole("button", { name }));
+    await user.type(screen.getByLabelText("Title"), "Lemonade");
+    await press("Paste " + field);
+    expect(screen.getByLabelText("One item per line")).toHaveFocus();
+    await user.paste(text);
+    await press("Save recipe");
+    await screen.findByRole("heading", { name: "Lemonade" });
+    expect(writes).toHaveLength(1);
+    expect(writes[0][field].map((line) => line.text)).toEqual(expected);
+  },
+);
 
 test.each([
   ["a blank paste box", " {Enter} ", null],
@@ -1756,7 +1753,7 @@ test("cancelling the editor leaves with text in the paste box", async () => {
   expect(writes).toEqual([]);
 });
 
-test("saving to preview a promotion waits for pasted lines", async () => {
+test("saving to preview a promotion takes pasted lines along", async () => {
   const user = userEvent.setup();
   const writes = await editing(user, {
     version: 1,
@@ -1775,13 +1772,16 @@ test("saving to preview a promotion waits for pasted lines", async () => {
   await user.click(
     screen.getByRole("button", { name: "Save changes and preview" }),
   );
-  expect(await screen.findByText(REFUSED)).toBeVisible();
-  expect(writes).toEqual([]);
-  expect(screen.getByLabelText("One item per line")).toHaveValue("Serve");
+  await waitFor(() => expect(writes).toHaveLength(1));
+  expect(writes[0].steps.map((line) => line.text)).toEqual([
+    "Simmer.",
+    "Serve",
+  ]);
+  expect(await screen.findByLabelText("Step 2")).toHaveValue("Serve");
+  expect(screen.queryByLabelText("One item per line")).toBeNull();
   expect(screen.getByLabelText("Steps: Make the sauce")).toBeChecked();
 });
 
-const EVIDENCE = "Unresolved evidence (one item per line)";
 /** Opens a saved lasagna with its sauce chosen for promotion and nothing else changed. */
 async function promoting(user: ReturnType<typeof userEvent.setup>) {
   const document: Document = {
@@ -1826,55 +1826,21 @@ async function promoting(user: ReturnType<typeof userEvent.setup>) {
       await press("Paste ingredients");
       await user.type(screen.getByLabelText("One item per line"), text);
     },
-    async review() {
-      await press("Review interpretation");
-      await user.type(await screen.findByLabelText(EVIDENCE), " to taste");
-    },
   };
 }
 
-test.each([
-  ["pasted lines", "before"],
-  ["pasted lines", "after"],
-  ["an open ingredient review", "before"],
-  ["an open ingredient review", "after"],
-])("promoting waits for %s typed %s the preview", async (what, when) => {
-  const user = userEvent.setup();
-  const pasting = what === "pasted lines";
-  const page = await promoting(user);
-  const type = () => (pasting ? page.paste("2 lemons") : page.review());
-  if (when === "before") await type();
-  await page.preview();
-  if (when === "after") await type();
-
-  await page.press("Promote group");
-  const refused = pasting
-    ? REFUSED
-    : "Apply or cancel the open ingredient review before saving.";
-  expect(await screen.findByText(refused)).toBeVisible();
-  expect(page.promote).not.toHaveBeenCalled();
-  expect(page.writes).toEqual([]);
-  if (pasting)
-    expect(screen.getByLabelText("One item per line")).toHaveValue("2 lemons");
-  else expect(screen.getByLabelText(EVIDENCE)).toHaveValue("Salt to taste");
-  expect(screen.getByLabelText("Steps: Make the sauce")).toBeChecked();
-
-  // Once cancelled, the promotion on screen can go ahead.
-  await page.press(pasting ? "Cancel paste" : "Cancel review");
-  await page.press("Promote group");
-  await screen.findByText("Group promoted into a linked recipe.");
-  expect(screen.queryByText(refused)).toBeNull();
-  expect(page.promote).toHaveBeenCalledOnce();
-});
-
-test("inserting the pasted lines lets a promotion save and go ahead", async () => {
+test("a promotion waits until pasted lines are cancelled or saved", async () => {
   const user = userEvent.setup();
   const page = await promoting(user);
   await page.preview();
+  const promote = () => screen.getByRole("button", { name: "Promote group" });
+  expect(promote()).toBeEnabled();
   await page.paste("2 lemons");
-  await page.press("Promote group");
-  await screen.findByText(REFUSED);
-  await page.press("Insert lines");
+  // The preview was of other lines.
+  expect(promote()).toBeDisabled();
+  await page.press("Cancel paste");
+  expect(promote()).toBeEnabled();
+  await page.paste("2 lemons");
   await page.press("Save changes and preview");
   await screen.findByRole("region", { name: "Proposed recipe" });
   expect(page.writes[0].ingredients.map((line) => line.text)).toEqual([

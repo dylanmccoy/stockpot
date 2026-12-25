@@ -88,6 +88,14 @@ export const openMore = (
   press = (control: Locator) => control.click(),
 ) => press(page.locator("summary").filter({ hasText: /More$/ }));
 
+/** Opens the rarer fields of the recipe editor, such as the reason of a revision. */
+export const openRarer = (page: Page) =>
+  page.locator("summary").filter({ hasText: "More about this recipe" }).click();
+
+/** The control that opens or closes the outputs and linked recipes, closed while there are none. */
+export const linksInEditor = (page: Page) =>
+  page.locator("summary").filter({ hasText: "Outputs and linked recipes" });
+
 /** Opens the cooks from the menu. It looks for one that began elsewhere only on a page change. */
 export async function openCooks(
   page: Page,

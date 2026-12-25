@@ -46,7 +46,7 @@ export function useNewFood(onOpen: OpenFound) {
     change(({ form }) => ({ form: form && { ...form, ...next } }));
 
   async function find(name: string) {
-    const found = await read<Reply<"FoundFoods">>(
+    const found = await read<Reply<"FoodResults">>(
       "/catalog/search?q=" + encodeURIComponent(name),
     );
     if (!found) return null;

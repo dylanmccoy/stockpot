@@ -24,7 +24,7 @@ from platform_app.refusals import refuse
 SEARCH_LIMIT, HISTORY_LIMIT = 20, 20
 
 
-# What the routes for categories, new foods and the search reply. These only document, as in measurement_evidence.py.
+# What the routes for categories and new foods reply. These only document, as in measurement_evidence.py.
 class SavedCategory(TypedDict):
     id: str
     household_id: Annotated[str | None, Field(description="Null for one of the app's own.")]
@@ -44,32 +44,6 @@ class SavedFood(TypedDict):
     form: str
     category_id: str | None
     state: Literal["curated", "draft", "approved"]
-
-
-class FoundRelation(TypedDict):
-    id: str
-    household_id: str | None
-    source_id: str
-    target_id: str
-    kind: Literal["satisfies", "substitute"]
-    note: str
-    quantity_factor: str | None
-    requested_unit: str | None
-    substitute_unit: str | None
-    target_name: str
-    target_form: str
-
-
-class FoundFood(SavedFood):
-    score: Annotated[float, Field(description="1 for the same name, 0.95 for one that differs only in number.")]
-    basis: Literal["name", "alias", "satisfies", "substitute"]
-    relationships: NotRequired[list[FoundRelation]]
-
-
-class FoundFoods(TypedDict):
-    foods: list[FoundFood]
-    foods_truncated: bool
-
 
 
 class Model(BaseModel):
@@ -101,6 +75,36 @@ class RelationCreate(Mutation):
     quantity_factor: str | None = Field(default=None, max_length=40)
     requested_unit: str | None = Field(default=None, max_length=80)
     substitute_unit: str | None = Field(default=None, max_length=80)
+
+
+# What a search replies. These only document, as in measurement_evidence.py.
+class SavedRelation(TypedDict):
+    id: str
+    household_id: str | None
+    source_id: str
+    target_id: str
+    kind: Literal["satisfies", "substitute"]
+    note: str
+    quantity_factor: str | None
+    requested_unit: str | None
+    substitute_unit: str | None
+
+
+class OfferedRelation(SavedRelation):
+    target_name: str
+    target_form: str
+
+
+class FoundFood(SavedFood):
+    """`basis` says what matched: its `name`, an `alias`, or how it relates to the food that did."""
+    score: Annotated[float, Field(description="1 for the same name, 0.95 for one that differs only in number.")]
+    basis: Literal["name", "alias", "satisfies", "substitute"]
+    relationships: NotRequired[list[OfferedRelation]]
+
+
+class FoodResults(TypedDict):
+    foods: list[FoundFood]
+    foods_truncated: bool
 
 
 def visible(connection, table, identity, household):

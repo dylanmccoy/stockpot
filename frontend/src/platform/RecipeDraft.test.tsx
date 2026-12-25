@@ -1,9 +1,19 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, expect, test } from "vitest";
+import { expect, test } from "vitest";
 import { App } from "./App";
 import { carbonara } from "./connections.fixture";
-import { inTurn, lost, refuse, sent, serve } from "./fakeServer";
+import type { Document, Line } from "./api";
+import type { Choice } from "./IngredientReview";
+import { held, inTurn, lost, refuse, sent, serve, signOut } from "./fakeServer";
+import { BREAD, readBefore, readLine, setByHand } from "./reading.fixture";
 
 const PATH = "/recipes/soup";
 const SAVE = "Save recipe";
@@ -31,16 +41,11 @@ const saved = ({ document }: Record<string, unknown>) => ({
   document,
 });
 
-/** Lines that were pasted and not inserted yet. */
-const pasted = document.createElement("div");
-pasted.setAttribute("data-pasted-lines", "");
-afterEach(() => pasted.remove());
-
 type Path = {
   put: unknown[];
   reason?: string;
   get?: unknown;
-  /** The buttons that are pressed. "open" and "close" are about pasted lines. */
+  /** The buttons that are pressed. */
   press: string[];
   /** Whether the diagram is finished, in each save that is sent. The last one closes the editor. */
   finished: boolean[];
@@ -50,11 +55,6 @@ const PATHS: Record<string, Path> = {
     put: [unfit, saved],
     press: [SAVE, UNFINISHED],
     finished: [true, false],
-  },
-  "pasted lines are still open": {
-    put: [unfit, saved],
-    press: [SAVE, "open", UNFINISHED, "close", SAVE],
-    finished: [true, true],
   },
   "a lost reply with a reason, then saved": {
     reason: "Less salt",
@@ -104,10 +104,7 @@ test.each(Object.keys(PATHS))("an unfinished diagram · %s", async (name) => {
       target: { value: reason },
     });
   for (const step of press) {
-    if (step === "open") document.body.append(pasted);
-    else if (step === "close") pasted.remove();
-    else
-      await userEvent.click(await screen.findByRole("button", { name: step }));
+    await userEvent.click(await screen.findByRole("button", { name: step }));
     await act(async () => {});
   }
   expect(
@@ -133,4 +130,349 @@ test("someone else saved, and that cannot load · it says that the recipe change
   });
   await userEvent.click(screen.getByRole("button", { name: SAVE }));
   expect(await screen.findByText("The recipe changed")).toBeVisible();
+});
+
+const READ = "POST /ingredients/interpret";
+const NEW = "POST /recipes";
+type Write = {
+  operation_id: string;
+  base_revision: string;
+  document: Document;
+};
+
+/** The editor of a soup with these ingredients, or of a new recipe. */
+async function editor(
+  ingredients: Document["ingredients"] | null,
+  routes: Record<string, unknown> = {},
+) {
+  const document: Document = {
+    ...{ version: 1, title: "Soup", servings: null, total_minutes: null },
+    ingredients: ingredients ?? [],
+    steps: [],
+  };
+  const old = { id: "soup", revision_id: "soup1", number: 1, document };
+  const at = ingredients ? PATH + "/edit" : "/recipes/new";
+  window.history.replaceState(null, "", at);
+  const calls = serve({
+    "GET /recipe-summaries": { recipes: [] },
+    ["GET " + PATH]: old,
+    "GET /preferences/recipe-view": { version: 0, format: "traditional" },
+    "GET /preferences/interface": { version: 1, mode: "chef" },
+    [READ]: readLine,
+    [NEW]: saved,
+    ["PUT " + PATH]: saved,
+    ...routes,
+  });
+  render(<App />);
+  await screen.findByLabelText("Title");
+  const user = userEvent.setup();
+  const press = (name: string) =>
+    user.click(screen.getByRole("button", { name }));
+  return {
+    user,
+    calls,
+    old,
+    press,
+    retype: async (label: string, text: string) => {
+      const box = screen.getByLabelText(label);
+      await user.clear(box);
+      await user.click(box);
+      await user.paste(text);
+    },
+    paste: async (text: string) => {
+      await press("Paste ingredients");
+      await user.paste(text);
+    },
+    writes: () =>
+      calls
+        .filter(
+          ({ method, path }) => method !== "GET" && !/interpret/.test(path),
+        )
+        .map(({ body }) => body as unknown as Write),
+    reads: () => sent(calls, READ).map(({ body }) => body.text),
+    /** The app starts again at the address of the editor, with this tab's copy. */
+    reload: async () => {
+      cleanup();
+      window.history.replaceState(null, "", at);
+      render(<App />);
+      await screen.findByLabelText("Title");
+    },
+  };
+}
+const ingredientsOf = ({ document }: Write) =>
+  document.ingredients.map(({ text }) => text);
+const BOX = "One item per line";
+const KEEP = "Keep my draft against this revision";
+
+test("pasted text stays after another page, a reload and a conflict, and signing out clears it", async () => {
+  const other = {
+    ...soup,
+    revision_id: "soup2",
+    number: 2,
+    document: { ...soup.document, engineering: null, title: "Their soup" },
+  };
+  const page = await editor([{ id: "i1", text: "1 egg" }], {
+    ["PUT " + PATH]: stale,
+  });
+  await page.paste("Salt\nPepper");
+  await page.press("Details of 1 egg");
+  await page.user.click(await screen.findByLabelText("Optional"));
+  fireEvent.click(screen.getByText("More about this recipe"));
+  await page.user.type(screen.getByLabelText(/^Revision reason/), "Less salt");
+  await page.reload();
+  expect(screen.getByLabelText(BOX)).toHaveValue("Salt\nPepper");
+  // Another person saved meanwhile.
+  serve({
+    "GET /recipe-summaries": { recipes: [] },
+    ["GET " + PATH]: other,
+    "GET /preferences/recipe-view": { version: 0, format: "traditional" },
+    [READ]: readLine,
+    ["PUT " + PATH]: stale,
+  });
+  await page.press("Save recipe");
+  expect(
+    await screen.findByRole("region", { name: "Latest saved revision" }),
+  ).toHaveTextContent("Their soup");
+  expect(screen.getByRole("button", { name: SAVE })).toBeDisabled();
+  expect(screen.getByText(/^First choose below/)).toBeVisible();
+  await page.press(KEEP);
+  const values = () =>
+    screen
+      .getAllByRole<HTMLTextAreaElement>("textbox", { name: /^Ingredient \d/ })
+      .map((box) => box.value);
+  // The rows were made into lines for the save that was refused.
+  expect(values()).toEqual(["1 egg", "Salt", "Pepper"]);
+  expect(screen.getByLabelText(/^Revision reason/)).toHaveValue("Less salt");
+  await page.paste("Private lemon");
+  expect(JSON.stringify({ ...sessionStorage })).toContain("Private lemon");
+  serve({ "POST /logout": {} });
+  await signOut(page.user);
+  await screen.findByLabelText("Username");
+  expect(JSON.stringify({ ...sessionStorage })).not.toContain("Private lemon");
+});
+
+test("a lost reply sends the same lines again, also after a reload", async () => {
+  const page = await editor(null, { [NEW]: inTurn(lost, saved) });
+  await page.user.type(screen.getByLabelText("Title"), "Soup");
+  await page.paste("Salt\n\nPepper");
+  await page.press(SAVE);
+  await screen.findByRole("alert");
+  cleanup();
+  render(<App />);
+  // A new recipe asks by itself what became of its last save.
+  await waitFor(() => expect(page.writes()).toHaveLength(2));
+  const [first, again] = page.writes();
+  expect(again).toEqual(first);
+  expect(ingredientsOf(first)).toEqual(["Salt", "Pepper"]);
+  await screen.findByRole("heading", { name: "Soup" });
+});
+
+test("what is typed after a lost reply that is then refused is made complete too", async () => {
+  const flour = setByHand("i1", "200 g flour", BREAD);
+  const page = await editor([flour], {
+    ["PUT " + PATH]: inTurn(lost, wrong, saved),
+  });
+  await page.retype("Ingredient 1", "250 g flour");
+  await page.press(SAVE);
+  await screen.findByRole("alert");
+  const reads = page.reads().length;
+  await page.retype("Ingredient 1", "300 g flour\nSalt");
+  await page.paste("Pepper");
+  await page.press(SAVE);
+  await waitFor(() => expect(window.location.pathname).toBe(PATH));
+  const [first, again, last] = page.writes();
+  expect(again).toEqual(first);
+  expect(last.operation_id).not.toBe(first.operation_id);
+  expect(ingredientsOf(first)).toEqual(["250 g flour"]);
+  expect(ingredientsOf(last)).toEqual(["300 g flour", "Salt", "Pepper"]);
+  expect(last.document.ingredients[0].interpretation).toMatchObject({
+    source_text: "300 g flour",
+    requirements: [{ choices: [{ ...BREAD, amount: { value: "300" } }] }],
+  });
+  expect(page.reads().length).toBeGreaterThan(reads);
+});
+
+test.each([
+  ["offline", lost],
+  ["refused", refuse(503, "The reader is away")],
+])("nothing is sent when a line cannot be read · %s", async (_, answer) => {
+  const flour = setByHand("i1", "200 g flour", BREAD);
+  const page = await editor([flour], {
+    [READ]: inTurn(answer, answer, readLine),
+  });
+  await page.retype("Ingredient 1", "250 g flour");
+  await page.paste("Salt");
+  await page.press(SAVE);
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "Nothing was saved, because “250 g flour” could not be read. Save again to retry.",
+  );
+  expect(page.writes()).toEqual([]);
+  expect(screen.getByLabelText("Ingredient 1")).toHaveValue("250 g flour");
+  expect(screen.getByLabelText("Ingredient 2")).toHaveValue("Salt");
+  await page.press(SAVE);
+  await waitFor(() => expect(window.location.pathname).toBe(PATH));
+  expect(page.writes().map(ingredientsOf)).toEqual([["250 g flour", "Salt"]]);
+});
+
+test("what is typed while lines are read or a save is on its way stays open and is saved next", async () => {
+  const reads = held();
+  const save = held();
+  const flour = setByHand("i1", "200 g flour", BREAD);
+  const page = await editor([flour], {
+    [READ]: inTurn(reads.route, reads.route, readLine),
+    ["PUT " + PATH]: inTurn(save.route, saved),
+  });
+  await page.retype("Ingredient 1", "250 g flour");
+  await page.paste("Salt");
+  await page.press(SAVE);
+  // The lines are being read, and the cook goes on.
+  expect(screen.queryByLabelText(BOX)).toBeNull();
+  await page.press("Add ingredient");
+  await page.user.keyboard("1 e");
+  await page.retype("Ingredient 1", "300 g flour");
+  await reads.answer(readLine);
+  await waitFor(() => expect(page.writes()).toHaveLength(1));
+  expect(page.writes().map(ingredientsOf)).toEqual([["250 g flour", "Salt"]]);
+  await page.user.type(screen.getByLabelText("Ingredient 3"), "gg");
+  await save.answer(({ document }: Record<string, unknown>) => ({
+    ...soup,
+    revision_id: "soup2",
+    number: 2,
+    document: {
+      ...(document as Document),
+      ingredients: (document as Document).ingredients.map((line, i) => ({
+        ...line,
+        id: "stored" + i,
+      })),
+    },
+  }));
+  expect(
+    await screen.findByText(
+      "Recipe saved. What you typed since is not saved yet.",
+    ),
+  ).toBeVisible();
+  await page.press(SAVE);
+  await waitFor(() => expect(page.writes()).toHaveLength(2));
+  const [, second] = page.writes();
+  expect(second.base_revision).toBe("soup2");
+  expect(second.document.ingredients).toMatchObject([
+    {
+      id: "stored0",
+      text: "300 g flour",
+      interpretation: {
+        source_text: "300 g flour",
+        requirements: [{ choices: [{ ...BREAD, amount: { value: "300" } }] }],
+      },
+    },
+    { id: "stored1", text: "Salt" },
+    { id: expect.stringMatching(/^temp:/), text: "1 egg" },
+  ]);
+});
+
+const RYE = { food: "Rye flour", food_id: "food:rye" };
+test.each<[string, Partial<Choice>, Partial<Choice> | null, object]>([
+  ["the food that someone else set by hand", BREAD, null, BREAD],
+  // I never touched the food, although a save had put it together with my amount.
+  ["another food than the one we started from", RYE, BREAD, RYE],
+])("my amount keeps %s", async (_, food, started, holds) => {
+  const mine = started
+    ? setByHand("i1", "200 g flour", started)
+    : readBefore("i1", "200 g flour");
+  const theirs = {
+    ...soup,
+    revision_id: "soup2",
+    number: 2,
+    document: {
+      ...soup.document,
+      engineering: null,
+      steps: [],
+      ingredients: [setByHand("i1", "250 g flour", food)],
+    },
+  };
+  const page = await editor([mine], {
+    ["PUT " + PATH]: inTurn(stale, saved),
+  });
+  await page.retype("Ingredient 1", "300 g flour");
+  const { old } = page;
+  const calls = serve({
+    "GET /recipe-summaries": { recipes: [] },
+    "GET /preferences/recipe-view": { version: 0, format: "traditional" },
+    ["GET " + PATH]: theirs,
+    [READ]: readLine,
+    ["PUT " + PATH]: inTurn(stale, saved),
+  });
+  await page.press(SAVE);
+  await screen.findByRole("region", { name: "Latest saved revision" });
+  await page.press(KEEP);
+  await page.press(SAVE);
+  await waitFor(() => expect(sent(calls, "PUT " + PATH)).toHaveLength(2));
+  const last = sent(calls, "PUT " + PATH)[1].body as unknown as Write;
+  expect(last.base_revision).toBe("soup2");
+  expect(old.revision_id).toBe("soup1");
+  expect(last.document.ingredients[0]).toMatchObject({
+    text: "300 g flour",
+    interpretation: {
+      source_text: "300 g flour",
+      requirements: [
+        { choices: [{ ...holds, amount: { value: "300", unit: "g" } }] },
+      ],
+    },
+  });
+});
+
+test.each<[string, Line]>([
+  ["the app", readBefore("i1", "1 cup rice")],
+  ["a person", setByHand("i1", "1 cup rice", RYE)],
+])(
+  "a food set by hand stays on a line I kept, when theirs has other words read by %s",
+  async (_, line) => {
+    const flour = setByHand("i1", "200 g flour", BREAD);
+    const page = await editor([flour]);
+    await page.retype("Title", "My soup");
+    const calls = serve({
+      "GET /recipe-summaries": { recipes: [] },
+      "GET /preferences/recipe-view": { version: 0, format: "traditional" },
+      ["GET " + PATH]: {
+        ...soup,
+        revision_id: "soup2",
+        number: 2,
+        document: {
+          ...soup.document,
+          engineering: null,
+          steps: [],
+          ingredients: [line],
+        },
+      },
+      [READ]: readLine,
+      ["PUT " + PATH]: inTurn(stale, saved),
+    });
+    await page.press(SAVE);
+    await screen.findByRole("region", { name: "Latest saved revision" });
+    await page.press(KEEP);
+    await page.press(SAVE);
+    await waitFor(() => expect(sent(calls, "PUT " + PATH)).toHaveLength(2));
+    const last = sent(calls, "PUT " + PATH)[1].body as unknown as Write;
+    expect(last.document.ingredients[0]).toMatchObject({
+      text: "200 g flour",
+      interpretation: {
+        source_text: "200 g flour",
+        requirements: [{ choices: [{ ...BREAD, amount: { value: "200" } }] }],
+      },
+    });
+  },
+);
+
+test("the saved recipe takes the place of my draft on request", async () => {
+  const page = await editor([{ id: "i1", text: "1 egg" }], {
+    ["PUT " + PATH]: inTurn(stale, saved),
+  });
+  await page.retype("Ingredient 1", "2 eggs");
+  await page.press(SAVE);
+  await page.user.click(
+    await screen.findByRole("button", { name: "Use the saved recipe" }),
+  );
+  expect(screen.getByLabelText("Ingredient 1")).toHaveValue("1 egg");
+  expect(screen.getByRole("button", { name: SAVE })).toBeEnabled();
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(JSON.stringify({ ...sessionStorage })).not.toContain("2 eggs");
 });

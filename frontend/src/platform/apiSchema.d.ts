@@ -5529,6 +5529,13 @@ export interface components {
             /** Target Name */
             target_name: string;
         };
+        /** FoodResults */
+        FoodResults: {
+            /** Foods */
+            foods: components["schemas"]["FoundFood"][];
+            /** Foods Truncated */
+            foods_truncated: boolean;
+        };
         /** Fork */
         Fork: {
             /** Base Revision */
@@ -5542,7 +5549,10 @@ export interface components {
             /** Title */
             title?: string | null;
         };
-        /** FoundFood */
+        /**
+         * FoundFood
+         * @description `basis` says what matched: its `name`, an `alias`, or how it relates to the food that did.
+         */
         FoundFood: {
             /**
              * Basis
@@ -5565,7 +5575,7 @@ export interface components {
             /** Normalized */
             normalized: string;
             /** Relationships */
-            relationships?: components["schemas"]["FoundRelation"][];
+            relationships?: components["schemas"]["OfferedRelation"][];
             /**
              * Score
              * @description 1 for the same name, 0.95 for one that differs only in number.
@@ -5576,41 +5586,6 @@ export interface components {
              * @enum {string}
              */
             state: "curated" | "draft" | "approved";
-        };
-        /** FoundFoods */
-        FoundFoods: {
-            /** Foods */
-            foods: components["schemas"]["FoundFood"][];
-            /** Foods Truncated */
-            foods_truncated: boolean;
-        };
-        /** FoundRelation */
-        FoundRelation: {
-            /** Household Id */
-            household_id: string | null;
-            /** Id */
-            id: string;
-            /**
-             * Kind
-             * @enum {string}
-             */
-            kind: "satisfies" | "substitute";
-            /** Note */
-            note: string;
-            /** Quantity Factor */
-            quantity_factor: string | null;
-            /** Requested Unit */
-            requested_unit: string | null;
-            /** Source Id */
-            source_id: string;
-            /** Substitute Unit */
-            substitute_unit: string | null;
-            /** Target Form */
-            target_form: string;
-            /** Target Id */
-            target_id: string;
-            /** Target Name */
-            target_name: string;
         };
         /** FrozenCase */
         FrozenCase: {
@@ -5960,6 +5935,11 @@ export interface components {
         };
         /** IngredientPreview */
         IngredientPreview: {
+            /**
+             * Match
+             * @default false
+             */
+            match?: boolean;
             /** Text */
             text: string;
         };
@@ -6405,6 +6385,23 @@ export interface components {
              */
             unit?: string;
         };
+        /** LinkedRevision */
+        LinkedRevision: {
+            /** Ingredients */
+            ingredients: string[];
+            /** Number */
+            number: number;
+            /** Output */
+            output: {
+                [key: string]: unknown;
+            } | null;
+            /** Revision Id */
+            revision_id: string;
+            /** Steps */
+            steps: string[];
+            /** Title */
+            title: string;
+        };
         /** ListedFood */
         ListedFood: {
             category: components["schemas"]["FoodCategory"] | null;
@@ -6800,6 +6797,34 @@ export interface components {
             to_amount: components["schemas"]["Amount"];
             /** Unit Kind */
             unit_kind?: ("item" | "package") | null;
+        };
+        /** OfferedRelation */
+        OfferedRelation: {
+            /** Household Id */
+            household_id: string | null;
+            /** Id */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "satisfies" | "substitute";
+            /** Note */
+            note: string;
+            /** Quantity Factor */
+            quantity_factor: string | null;
+            /** Requested Unit */
+            requested_unit: string | null;
+            /** Source Id */
+            source_id: string;
+            /** Substitute Unit */
+            substitute_unit: string | null;
+            /** Target Form */
+            target_form: string;
+            /** Target Id */
+            target_id: string;
+            /** Target Name */
+            target_name: string;
         };
         /** Opened */
         Opened: {
@@ -7659,6 +7684,37 @@ export interface components {
             /** Operation Id */
             operation_id: string;
         };
+        /**
+         * ReadLine
+         * @description `automatic` says that the app found a food, which only `match` asks for.
+         */
+        ReadLine: {
+            /** Automatic */
+            automatic?: boolean;
+            /** Needs Review */
+            needs_review: boolean;
+            /** Parser Version */
+            parser_version: string | null;
+            /** Requirements */
+            requirements: components["schemas"]["ReadRequirement"][];
+            /** Source Text */
+            source_text: string | null;
+            /** Unresolved */
+            unresolved: string[];
+        };
+        /** ReadRequirement */
+        ReadRequirement: {
+            /** Choices */
+            choices: {
+                [key: string]: unknown;
+            }[];
+            /** Divided */
+            divided: boolean;
+            /** Id */
+            id: string | null;
+            /** Optional */
+            optional: boolean;
+        };
         /** ReasonsNow */
         ReasonsNow: {
             /**
@@ -8192,6 +8248,20 @@ export interface components {
             /** Text */
             text: string;
         };
+        /** ReviewedLink */
+        ReviewedLink: {
+            current: components["schemas"]["LinkedRevision"] | null;
+            /** Flags */
+            flags: string[];
+            /** Id */
+            id: string | null;
+            reviewed: components["schemas"]["LinkedRevision"] | null;
+        };
+        /** ReviewedLinks */
+        ReviewedLinks: {
+            /** Links */
+            links: components["schemas"]["ReviewedLink"][];
+        };
         /**
          * ReviewedParts
          * @description The right answer for a line, with the fields that must stay unknown.
@@ -8540,6 +8610,29 @@ export interface components {
              * @enum {string}
              */
             state: "curated" | "draft" | "approved";
+        };
+        /** SavedRecipe */
+        SavedRecipe: {
+            /** Archived */
+            archived?: boolean;
+            /** Document */
+            document: {
+                [key: string]: unknown;
+            };
+            /** Id */
+            id: string;
+            /** Number */
+            number: number;
+            /** Revision Id */
+            revision_id: string;
+            /** Source Image Id */
+            source_image_id?: string;
+            /** Source Import Id */
+            source_import_id?: string;
+            /** Source Revision Id */
+            source_revision_id?: string;
+            /** Unmatched Food Count */
+            unmatched_food_count: number;
         };
         /** SavedSize */
         SavedSize: {
@@ -10961,7 +11054,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["FoundFoods"];
+                    "application/json": components["schemas"]["FoodResults"];
                 };
             };
             /** @description Validation Error */
@@ -11244,7 +11337,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ReviewedLinks"];
                 };
             };
             /** @description Validation Error */
@@ -15357,7 +15450,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ReadLine"];
                 };
             };
             /** @description Validation Error */
@@ -17480,7 +17573,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["SavedRecipe"];
                 };
             };
             /** @description Validation Error */
@@ -17552,7 +17645,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["SavedRecipe"];
                 };
             };
             /** @description Validation Error */
