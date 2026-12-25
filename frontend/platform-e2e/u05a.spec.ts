@@ -603,6 +603,8 @@ test("no ID in chef mode", async ({ page }) => {
   const words = () => page.locator("body").innerText();
   expect(await words()).not.toMatch(technical);
   await button(page, "More actions").click();
+  // Escape goes to the menu once the focus is in it.
+  await expect(page.locator("[role=menu]:focus-within")).toBeVisible();
   expect(await words()).not.toMatch(technical);
   await page.keyboard.press("Escape");
   await expect(page.getByRole("menu")).toHaveCount(0);
