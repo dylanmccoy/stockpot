@@ -4,9 +4,12 @@ import type { ComponentProps, ReactElement, ReactNode } from "react";
 /** Things to do that are not worth a button each. Give the trigger a name. */
 export function Menu({
   trigger,
+  returnTo,
   children,
 }: {
   trigger: ReactElement;
+  /** Where the focus goes after closing, if not back to the trigger. Null means back. */
+  returnTo?: () => HTMLElement | null;
   children: ReactNode;
 }) {
   return (
@@ -16,6 +19,7 @@ export function Menu({
         <BaseMenu.Positioner sideOffset={4} align="end" className="z-50">
           <BaseMenu.Popup
             data-ui
+            finalFocus={returnTo && (() => returnTo() ?? true)}
             className="max-h-(--available-height) max-w-(--available-width) min-w-48 overflow-y-auto rounded-lg border border-edge bg-raised p-1 shadow-raised motion-safe:transition motion-safe:data-ending-style:opacity-0 motion-safe:data-starting-style:opacity-0"
           >
             {children}

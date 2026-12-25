@@ -3657,6 +3657,8 @@ export interface components {
              * @description What the item said before, where `result` is `changed`.
              */
             earlier_amount: string | null;
+            /** Earlier Unit */
+            earlier_unit: string | null;
             food: components["schemas"]["ListedFood"] | null;
             /** Food Edited */
             food_edited: boolean;

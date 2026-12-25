@@ -1,0 +1,243 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { Recipe, Reply, StepDetails } from "../api";
+import type { MealPreview, Totals } from "../mealApi";
+import type { CookPlanView } from "./planView";
+import { errorText, usePanelRequest } from "../usePanelRequest";
+import { previewBody } from "./planView";
+import { sameScale } from "./servings";
+
+export type Summary = Reply<"ScaledSummary">;
+
+/** Everything on the page that depends on the servings, all for the same scale. */
+export type Amounts = {
+  scale: string;
+  /** Null when only the words of the steps are known. */
+  steps: StepDetails[] | null;
+  /** What is missing at this scale. Null while it loads or when it could not be read. */
+  summary: Summary | null;
+  /** The cook's plan for this revision at this scale. Null shows the recipe as written. */
+  plan: CookPlanView | null;
+  /** The recipe together with the recipes it links to. */
+  linked: Totals | null;
+};
+type Shown = Amounts & {
+  /** What the household said last after cooking it. */
+  note: string | null;
+  summaryError: string;
+  /** Why the linked recipes are missing. */
+  linkedError: string;
+  /** What this is the answer to. */
+  recipe: Recipe | null;
+  cook: CookPlanView | null;
+  attempt: number;
+};
+
+/** The reply to a save says nothing about notes, so the one on the page stays until the next read. */
+const noteOf = ({ last_note }: Recipe, before: string | null) =>
+  last_note === undefined ? before : last_note;
+
+/** The recipe as written, which needs no answer from the server. */
+const asWritten = (recipe: Recipe, note: string | null): Shown => ({
+  ...{ scale: "1", steps: recipe.step_details ?? null },
+  ...{ summary: null, summaryError: "", plan: null },
+  ...{ linked: null, linkedError: "" },
+  ...{ note: noteOf(recipe, note), recipe: null, cook: null, attempt: 0 },
+});
+
+export const linksRecipes = ({ document }: Recipe) =>
+  !!document.components?.some((use) => use.recipe_id);
+
+const NOT_DRAWN =
+  "The linked recipes are not shown, because this recipe or a choice in its cooking plan has changed. Reload the recipe and review its plan.";
+
+/**
+ * The amounts for the servings on the page. The list, the steps, the diagram and what is missing
+ * change together once every answer is in. Until then `shown` keeps the old ones, and `asked` is
+ * what the cook wants. The last press counts. If that cannot be worked out, `asked` goes back and
+ * `failed` says which scale it was.
+ *
+ * The page opens at the scale of the cook's saved plan if that is known while the controls are
+ * still held back (`opening`). Later it changes nothing. `panel` is what the open cooking plan
+ * shows, saved or not, and the page follows that at once.
+ */
+export function useAmounts({
+  recipe,
+  panel,
+  opening,
+  onReload,
+}: {
+  recipe: Recipe;
+  panel: CookPlanView | null;
+  opening: boolean;
+  /** Reads the recipe again, because someone changed it. */
+  onReload: () => void;
+}) {
+  const { read } = usePanelRequest();
+  const [asked, ask] = useState<{
+    scale: string;
+    by: "recipe" | "plan" | "cook";
+  }>({ scale: "1", by: "recipe" });
+  const [saved, setSaved] = useState<{
+    of: string;
+    plan: CookPlanView | null;
+  } | null>(null);
+  const [state, setShown] = useState<Shown>(() => asWritten(recipe, null));
+  const [failed, setFailed] = useState<{
+    scale: string;
+    stale: boolean;
+  } | null>(null);
+  const [attempt, setAttempt] = useState(0);
+
+  const revision = recipe.id + ":" + recipe.revision_id;
+  useEffect(() => {
+    let current = true;
+    const answer = (plan: CookPlanView | null) =>
+      current && setSaved({ of: revision, plan });
+    read<CookPlanView>(
+      "/recipes/" + encodeURIComponent(recipe.id) + "/cooking-plan",
+    ).then(
+      (plan) => plan && answer(plan),
+      () => answer(null),
+    );
+    return () => {
+      current = false;
+    };
+  }, [read, recipe.id, revision]);
+
+  const known = saved?.of === revision ? saved : null;
+  const newest = panel ?? known?.plan ?? null;
+  const cook = newest?.revision_id === recipe.revision_id ? newest : null;
+  const planScale = cook?.scale ?? "1";
+
+  // While rendering, so that the requests below count as part of opening the page.
+  const [followed, setFollowed] = useState<CookPlanView | null>(null);
+  if (followed !== cook) {
+    setFollowed(cook);
+    if (cook && (cook === panel || (opening && asked.by !== "cook"))) {
+      if (!sameScale(asked.scale, planScale))
+        ask({ scale: planScale, by: "plan" });
+      setFailed(null);
+    } else if (!cook && asked.by === "plan") ask({ scale: "1", by: "recipe" });
+  }
+
+  // Another revision has other lines, so nothing of the old one stays.
+  const [at, setAt] = useState(revision);
+  let shown = state;
+  if (at !== revision) {
+    shown = asWritten(recipe, state.note);
+    setAt(revision);
+    setShown(shown);
+  }
+
+  const wanted = useRef(shown);
+  wanted.current = shown;
+  const reload = useRef(onReload);
+  reload.current = onReload;
+  const scale = asked.scale;
+  // Without an answer about the plan the page still opens, a little later.
+  const ready = !!panel || !!known || !opening;
+  useEffect(() => {
+    const before = wanted.current;
+    if (
+      !ready ||
+      (before.recipe === recipe &&
+        before.cook === cook &&
+        before.attempt === attempt &&
+        sameScale(before.scale, scale))
+    )
+      return;
+    let current = true;
+    const id = encodeURIComponent(recipe.id);
+    const at = "?scale=" + encodeURIComponent(scale);
+    const links = linksRecipes(recipe) && !recipe.archived;
+    const planned = sameScale(scale, planScale);
+    const complete = sameScale(scale, "1") && !!recipe.step_details;
+    void Promise.allSettled([
+      complete ? recipe : read<Recipe>("/recipes/" + id + at),
+      read<Summary>("/recipe-summaries/" + id + at),
+      links || (!planned && !recipe.archived)
+        ? read<MealPreview>("/meals/preview", previewBody(recipe, cook, scale))
+        : null,
+    ]).then(([details, summary, preview]) => {
+      if (!current) return;
+      const value = <T>(answer: PromiseSettledResult<T | null>) =>
+        answer.status === "fulfilled" ? answer.value : null;
+      const why = (answer: PromiseSettledResult<unknown>) =>
+        answer.status === "rejected" ? errorText(answer.reason) : "";
+      const got = value(details);
+      const dish = value(preview)?.plan?.dishes[0] ?? null;
+      const stale = !!got && got.revision_id !== recipe.revision_id;
+      // The same servings are on screen already, so only the part that failed is missing.
+      const again = sameScale(before.scale, scale);
+      if (
+        stale ||
+        (!again && (!got || !value(summary) || (!planned && !dish)))
+      ) {
+        setFailed({ scale, stale });
+        ask({ scale: before.scale, by: "cook" });
+        return;
+      }
+      setShown({
+        scale,
+        steps: got?.step_details ?? before.steps,
+        summary: value(summary),
+        summaryError: why(summary),
+        plan: planned ? cook : (dish as CookPlanView | null),
+        linked: links ? (value(preview)?.plan ?? null) : null,
+        linkedError:
+          !links || value(preview)?.plan
+            ? ""
+            : why(preview)
+              ? "The linked recipes could not be worked out. " + why(preview)
+              : NOT_DRAWN,
+        note: got ? noteOf(got, before.note) : before.note,
+        ...{ recipe, cook, attempt },
+      });
+    });
+    return () => {
+      current = false;
+    };
+  }, [read, recipe, cook, planScale, scale, attempt, ready]);
+
+  const change = useCallback((next: string) => {
+    setFailed(null);
+    ask({ scale: next, by: "cook" });
+  }, []);
+  return {
+    /** What is on the page now. */
+    shown: {
+      ...shown,
+      // A choice in the open plan shows at once. What is missing follows.
+      plan: cook && sameScale(shown.scale, planScale) ? cook : shown.plan,
+    } as Omit<Shown, "recipe" | "cook" | "attempt">,
+    /** The scale the cook asked for last. */
+    asked: scale,
+    /** The amounts on the page are still for other servings. */
+    waiting: !sameScale(shown.scale, scale),
+    /** What is missing and the linked recipes are still being worked out. */
+    loading: shown.recipe !== recipe || shown.cook !== cook,
+    failed,
+    change,
+    /** Asks once more for what failed. */
+    retry: () => {
+      if (failed?.stale) reload.current();
+      if (failed) change(failed.scale);
+      setAttempt((n) => n + 1);
+    },
+    /** The saved plan, or the open one, whatever servings are shown. */
+    plan: {
+      /** The newest one, also when it is for an earlier revision. Print says so. */
+      newest,
+      /** The one for this revision. */
+      cook,
+      scale: planScale,
+      /** The servings on the page are the plan's and not the recipe's own. */
+      followed: asked.by === "plan" && !sameScale(asked.scale, "1"),
+      /** It was made for another revision, so the page shows the recipe as written. */
+      stale: !!newest && !cook,
+      failed: !!known && !known.plan && !panel,
+      waiting: !known && !panel,
+    },
+  };
+}
+export type AmountsOnPage = ReturnType<typeof useAmounts>;

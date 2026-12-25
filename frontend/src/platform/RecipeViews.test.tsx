@@ -18,11 +18,26 @@ import {
   linkOf,
 } from "./mealGraph.fixture";
 import type { Mode } from "./mode";
-import { RecipeFormat, type CookPlanView } from "./RecipeFormat";
+import type { CookPlanView } from "./recipe/planView";
+import { pageOpened, pageReply, recipePage, tab } from "./recipePage.fixture";
 
 const request = scripted();
 beforeEach(() => {});
 
+/** How the server read the flour. */
+const reading = {
+  interpretation: {
+    requirements: [
+      {
+        id: "r",
+        choices: [
+          { id: "c", food: "flour", amount: { value: "125", unit: "g" } },
+        ],
+      },
+    ],
+    unresolved: [],
+  } as never,
+};
 function recipe(complete = true): Recipe {
   return {
     id: "r1",
@@ -31,7 +46,7 @@ function recipe(complete = true): Recipe {
     document: {
       version: 1,
       title: "Pancakes",
-      ingredients: [{ id: "flour", text: "125 g flour" }],
+      ingredients: [{ id: "flour", text: "125 g flour", ...reading }],
       steps: [{ id: "mix", text: "Mix flour." }],
       engineering: complete
         ? {
@@ -73,6 +88,7 @@ const plan = (revision_id = "rev1"): CookPlanView => ({
   ],
   requirements: [
     {
+      id: "r",
       ingredient_id: "flour",
       food: "flour",
       display: "250 g",
@@ -125,38 +141,46 @@ function mockServer(options: Options = {}) {
         labels: {},
       };
     if (path === "/recipes/r1/cooking-plan") return options.plan ?? plan();
-    throw new Error("unexpected " + path);
+    return pageReply(path, body);
   });
 }
 
-const prose = (note: (lineId: string) => React.ReactNode) => (
-  <p>Prose {note("flour")}</p>
-);
-
 function show(
-  props: Partial<Parameters<typeof RecipeFormat>[0]> = {},
+  props: Partial<Parameters<typeof recipePage>[0]> = {},
   mode?: Mode,
 ) {
   return renderPanel(
-    <RecipeFormat recipe={recipe()} {...props}>
-      {prose}
-    </RecipeFormat>,
+    recipePage({ recipe: recipe(), ...props }),
     undefined,
     mode,
   );
 }
 
+/** The ingredient lines as the cook reads them. */
+const lines = () =>
+  within(screen.getByRole("region", { name: "Ingredients" }))
+    .getAllByRole("listitem")
+    .map((line) => line.textContent);
+const readsAs = (...words: string[]) =>
+  waitFor(() => expect(lines()).toEqual(words));
+
 const saves = () => request.mock.calls.filter((c) => c[1] === "PATCH");
 const pressed = (name: string) =>
   screen.getByRole("button", { name }).getAttribute("aria-pressed");
+const isShown = (name: "Recipe" | "Diagram") =>
+  expect(tab(name)).toHaveAttribute("aria-selected", "true");
 
-test("a plain recipe renders its prose without a format switch", () => {
+test("a recipe without a diagram says so in place of one", async () => {
   mockServer();
-  const plain = recipe(false);
-  plain.document.engineering = null;
-  show({ recipe: plain });
-  expect(screen.getByText(/Prose/)).toBeInTheDocument();
-  expect(screen.queryByRole("group", { name: "Recipe format" })).toBeNull();
+  show({ recipe: plainRecipe() });
+  await pageOpened();
+  await userEvent.click(tab("Diagram"));
+  expect(screen.getByText("This recipe has no diagram yet.")).toBeVisible();
+  await userEvent.click(tab("Recipe"));
+  expect(screen.getByRole("region", { name: "Steps" })).toHaveTextContent(
+    "Mix flour.",
+  );
+  expect(saves()).toHaveLength(0);
 });
 
 /** A recipe nobody has added engineering actions to. */
@@ -171,7 +195,7 @@ test.each([false, true])(
   async (kitchen) => {
     mockServer({ plan: { ...plan(), engineering_inputs: undefined } });
     show({ recipe: plainRecipe(), kitchen });
-    expect(await screen.findByText("Plan: 250 g flour")).toBeInTheDocument();
+    await readsAs("250 g flour");
   },
 );
 
@@ -183,7 +207,7 @@ test("a plain recipe says its plan is for an earlier revision", async () => {
       "Your saved plan is for an earlier revision, so amounts show the recipe as written.",
     ),
   ).toBeInTheDocument();
-  expect(screen.queryByText(/^Plan:/)).toBeNull();
+  await readsAs("125 g flour");
 });
 
 test("a plain recipe says when its plan could not load", async () => {
@@ -203,20 +227,25 @@ test("a draft graph keeps prose and links to a repair", async () => {
   mockServer();
   const onRepair = vi.fn();
   const user = userEvent.setup();
-  show({ recipe: recipe(false), onRepair });
+  show({ recipe: recipe(false), onEdit: onRepair });
+  await pageOpened();
+  isShown("Recipe");
+  await user.click(tab("Diagram"));
   await user.click(screen.getByRole("link", { name: /Repair the links/ }));
   expect(onRepair).toHaveBeenCalled();
-  expect(screen.getByText(/Prose/)).toBeInTheDocument();
+  await user.click(tab("Recipe"));
+  await readsAs("250 g flour");
 });
 
 test("a draft graph in chef mode says where it can be repaired", async () => {
   mockServer();
-  show({ recipe: recipe(false), onRepair: vi.fn() }, "chef");
+  show({ recipe: recipe(false) }, "chef");
+  await pageOpened();
+  await userEvent.click(tab("Diagram"));
   expect(screen.getByText(/^The diagram of this recipe/)).toHaveTextContent(
     "It can be repaired in dev mode, which is in Settings.",
   );
   expect(screen.queryByRole("link", { name: /Repair/ })).toBeNull();
-  expect(screen.getByText(/Prose/)).toBeInTheDocument();
 });
 
 test("a temporary switch overrides the saved view without writing", async () => {
@@ -224,10 +253,10 @@ test("a temporary switch overrides the saved view without writing", async () => 
   const user = userEvent.setup();
   show();
   expect(await screen.findByRole("table")).toBeInTheDocument();
-  await user.click(screen.getByRole("button", { name: "Traditional" }));
+  await user.click(tab("Recipe"));
   expect(screen.queryByRole("table")).toBeNull();
-  expect(screen.getByRole("status")).toHaveTextContent("this reading only");
-  await user.click(screen.getByRole("button", { name: "Engineering" }));
+  expect(screen.getByText(/this reading only/)).toBeVisible();
+  await user.click(tab("Diagram"));
   expect(screen.getByRole("table")).toBeInTheDocument();
   expect(saves()).toHaveLength(0);
 });
@@ -236,8 +265,8 @@ test("both formats show the plan's scaled amount", async () => {
   mockServer();
   const user = userEvent.setup();
   show();
-  expect(await screen.findByText("Plan: 250 g flour")).toBeInTheDocument();
-  await user.click(screen.getByRole("button", { name: "Engineering" }));
+  await readsAs("250 g flour");
+  await user.click(tab("Diagram"));
   expect(screen.getByRole("rowheader")).toHaveTextContent("250 g flour");
 });
 
@@ -247,7 +276,7 @@ test("a plan for an earlier revision is not applied", async () => {
   expect(
     await screen.findByText(/plan is for an earlier revision/),
   ).toBeInTheDocument();
-  expect(screen.queryByText("Plan: 250 g flour")).toBeNull();
+  await readsAs("125 g flour");
 });
 
 test("the open cooking plan's choices show before they are saved", async () => {
@@ -265,9 +294,7 @@ test("explicit saves write one override, default or clear", async () => {
   mockServer();
   const user = userEvent.setup();
   show();
-  const engineering = await screen.findByRole("button", {
-    name: "Engineering",
-  });
+  const engineering = await screen.findByRole("tab", { name: "Diagram" });
   await waitFor(() => expect(engineering).toBeEnabled());
   await user.click(engineering);
   await user.click(
@@ -287,17 +314,17 @@ test("explicit saves write one override, default or clear", async () => {
     screen.getByRole("button", { name: "Clear saved view for this recipe" }),
   );
   expect(saves()[2][2]).toMatchObject({ recipe_format: null });
-  expect(pressed("Engineering")).toBe("true");
+  isShown("Diagram");
 });
 
 test("a disabled save says why", async () => {
   mockServer({ view: { recipe_override: "traditional" } });
   show();
   expect(
-    await screen.findByText(/Traditional is already saved for this recipe/),
+    await screen.findByText(/Recipe is already saved for this recipe/),
   ).toBeInTheDocument();
   expect(
-    screen.getByText(/Traditional is already your default/),
+    screen.getByText(/Recipe is already your default/),
   ).toBeInTheDocument();
 });
 
@@ -309,9 +336,7 @@ test("a stale save keeps the reader's current view and says so", async () => {
   });
   const user = userEvent.setup();
   show();
-  const engineering = await screen.findByRole("button", {
-    name: "Engineering",
-  });
+  const engineering = await screen.findByRole("tab", { name: "Diagram" });
   await waitFor(() => expect(engineering).toBeEnabled());
   await user.click(engineering);
   await user.click(
@@ -320,7 +345,7 @@ test("a stale save keeps the reader's current view and says so", async () => {
   expect(
     await screen.findByText(/Preferences changed elsewhere/),
   ).toBeInTheDocument();
-  expect(pressed("Engineering")).toBe("true");
+  isShown("Diagram");
 });
 
 test("a lost response keeps the operation key for an identical retry", async () => {
@@ -330,7 +355,7 @@ test("a lost response keeps the operation key for an identical retry", async () 
   const save = await screen.findByRole("button", {
     name: "Make this my default",
   });
-  const engineering = screen.getByRole("button", { name: "Engineering" });
+  const engineering = tab("Diagram");
   await waitFor(() => expect(engineering).toBeEnabled());
   await user.click(engineering);
   await user.click(save);
@@ -344,7 +369,7 @@ test("a lost response keeps the operation key for an identical retry", async () 
 
 test("a late response for a previous recipe is dropped", async () => {
   let resolvePut!: (value: unknown) => void;
-  request.mockImplementation(async (path, method) => {
+  request.mockImplementation(async (path, method, body) => {
     if (path.startsWith("/preferences/recipe-view") && method === "PATCH")
       return new Promise((resolve) => {
         resolvePut = resolve;
@@ -357,24 +382,20 @@ test("a late response for a previous recipe is dropped", async () => {
         effective: "traditional",
       };
     if (path.endsWith("/cooking-plan")) return plan();
-    throw new Error("unexpected " + path);
+    return pageReply(path, body);
   });
   const user = userEvent.setup();
   const { rerender } = show();
-  const engineering = await screen.findByRole("button", {
-    name: "Engineering",
-  });
+  const engineering = await screen.findByRole("tab", { name: "Diagram" });
   await waitFor(() => expect(engineering).toBeEnabled());
   await user.click(engineering);
   await user.click(
     screen.getByRole("button", { name: "Save for this recipe" }),
   );
   rerender(
-    <RecipeFormat recipe={{ ...recipe(), id: "r2", revision_id: "rev2" }}>
-      {prose}
-    </RecipeFormat>,
+    recipePage({ recipe: { ...recipe(), id: "r2", revision_id: "rev2" } }),
   );
-  await waitFor(() => expect(pressed("Traditional")).toBe("true"));
+  await waitFor(() => isShown("Recipe"));
   resolvePut({
     version: 1,
     format: "engineering",
@@ -382,25 +403,32 @@ test("a late response for a previous recipe is dropped", async () => {
     effective: "engineering",
   });
   await new Promise((resolve) => setTimeout(resolve, 0));
-  expect(pressed("Traditional")).toBe("true");
+  isShown("Recipe");
   expect(screen.queryByRole("table")).toBeNull();
 });
 
-test("a scaled total shows in prose when the line has no interpretation", async () => {
+/** The server could not read the flour, so only the diagram knows its amount. */
+function unread() {
+  const unknown = recipe();
+  delete unknown.document.ingredients[0].interpretation;
+  return unknown;
+}
+
+test("a scaled total shows in the list when nobody read the line", async () => {
   mockServer({ plan: { ...plan(), requirements: [] } });
-  show();
-  expect(await screen.findByText("Plan: 250 g")).toBeInTheDocument();
+  show({ recipe: unread() });
+  await readsAs("250 g flour");
 });
 
 test("a late failure from a signed-out session is ignored", async () => {
   sessionStorage.setItem("platform-token", "first");
   let reject!: (error: unknown) => void;
-  request.mockImplementation(async (path) => {
+  request.mockImplementation(async (path, _, body) => {
     if (path.startsWith("/preferences/recipe-view"))
       return new Promise((_, fail) => {
         reject = fail;
       });
-    return plan();
+    return pageReply(path, body) ?? plan();
   });
   const { signOut } = show();
   sessionStorage.setItem("platform-token", "second");
@@ -421,9 +449,9 @@ test.each([
     resolved.scale = scale;
     resolved.engineering_inputs![0].resolved_quantity = quantity;
     mockServer({ plan: resolved });
-    show();
-    expect(await screen.findByText("Plan: " + note)).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Engineering" }));
+    show({ recipe: unread() });
+    await readsAs(note + " flour");
+    await userEvent.click(tab("Diagram"));
     expect(screen.getByRole("rowheader")).toHaveTextContent("Plan: " + note);
   },
 );
@@ -432,7 +460,7 @@ test("the reader's selection stays intact until a conflicting save has refreshed
   let rejectPut!: (error: unknown) => void;
   let resolveRefresh!: (value: unknown) => void;
   let reads = 0;
-  request.mockImplementation(async (path, method) => {
+  request.mockImplementation(async (path, method, body) => {
     if (path.startsWith("/preferences/recipe-view") && method === "PATCH")
       return new Promise((_, reject) => {
         rejectPut = reject;
@@ -448,16 +476,16 @@ test("the reader's selection stays intact until a conflicting save has refreshed
         : new Promise((resolve) => {
             resolveRefresh = resolve;
           });
-    return plan();
+    return pageReply(path, body) ?? plan();
   });
   const user = userEvent.setup();
   show();
-  const engineering = screen.getByRole("button", { name: "Engineering" });
+  const engineering = tab("Diagram");
   await waitFor(() => expect(engineering).toBeEnabled());
   await user.click(engineering);
   const save = screen.getByRole("button", { name: "Save for this recipe" });
   await user.click(save);
-  expect(screen.getByRole("button", { name: "Traditional" })).toBeDisabled();
+  expect(save).toBeDisabled();
   rejectPut(
     new RequestError("View preferences changed.", 409, {
       code: "view_preferences_changed",
@@ -472,7 +500,7 @@ test("the reader's selection stays intact until a conflicting save has refreshed
     effective: "traditional",
   });
   await waitFor(() => expect(save).toBeEnabled());
-  expect(pressed("Engineering")).toBe("true");
+  isShown("Diagram");
 });
 
 test("both reader formats retain the plan's estimated amount cue", async () => {
@@ -483,10 +511,8 @@ test("both reader formats retain the plan's estimated amount cue", async () => {
   };
   mockServer({ plan: estimated });
   show();
-  expect(
-    await screen.findByText("Plan: Approximately 250 g flour"),
-  ).toBeInTheDocument();
-  await userEvent.click(screen.getByRole("button", { name: "Engineering" }));
+  await readsAs("about 250 g flour");
+  await userEvent.click(tab("Diagram"));
   expect(screen.getByRole("rowheader")).toHaveTextContent(
     "Plan: Approximately 250 g flour",
   );
@@ -654,7 +680,7 @@ test("layout switch shows vertical stages and retains the trace", async () => {
   mockServer({ plan: carbonaraPlan() });
   const user = userEvent.setup();
   show({ recipe: carbonaraRecipe() });
-  await user.click(await screen.findByRole("button", { name: "Engineering" }));
+  await user.click(await screen.findByRole("tab", { name: "Diagram" }));
   expect(await screen.findByRole("table")).toBeInTheDocument();
   await user.click(
     screen.getByRole("button", { name: "Trace 50 g parmesan (ingredient 4)" }),
@@ -683,7 +709,7 @@ test("collapsing a group keeps every action visible and Escape clears the trace"
   mockServer({ plan: carbonaraPlan() });
   const user = userEvent.setup();
   show({ recipe: carbonaraRecipe() });
-  await user.click(await screen.findByRole("button", { name: "Engineering" }));
+  await user.click(await screen.findByRole("tab", { name: "Diagram" }));
   await user.click(
     screen.getByRole("button", { name: "Trace 50 g parmesan (ingredient 4)" }),
   );
@@ -714,7 +740,7 @@ test("a stale plan leaves the reserve as written at both ends", async () => {
   mockServer({ plan: carbonaraPlan("rev0") });
   const user = userEvent.setup();
   show({ recipe: carbonaraRecipe() });
-  await user.click(await screen.findByRole("button", { name: "Engineering" }));
+  await user.click(await screen.findByRole("tab", { name: "Diagram" }));
   expect(
     await screen.findByText(/plan is for an earlier revision/),
   ).toBeInTheDocument();
@@ -730,15 +756,15 @@ test("switching formats retains the trace and layout", async () => {
   mockServer({ plan: carbonaraPlan() });
   const user = userEvent.setup();
   show({ recipe: carbonaraRecipe() });
-  await user.click(await screen.findByRole("button", { name: "Engineering" }));
+  await user.click(await screen.findByRole("tab", { name: "Diagram" }));
   await user.click(screen.getByRole("button", { name: /^Vertical$/ }));
   await user.click(
     screen.getByRole("button", {
       name: "Trace 50 g parmesan (ingredient 4) from Whisk sauce",
     }),
   );
-  await user.click(screen.getByRole("button", { name: "Traditional" }));
-  await user.click(screen.getByRole("button", { name: "Engineering" }));
+  await user.click(tab("Recipe"));
+  await user.click(tab("Diagram"));
   expect(
     screen.getByRole("region", { name: "Vertical phases" }),
   ).toBeInTheDocument();
@@ -840,7 +866,7 @@ test("rests and waits survive switching layouts", async () => {
   });
   const user = userEvent.setup();
   show({ recipe: restRecipe });
-  await user.click(await screen.findByRole("button", { name: "Engineering" }));
+  await user.click(await screen.findByRole("tab", { name: "Diagram" }));
   const table = await screen.findByRole("table");
   expect(table).toHaveTextContent("Rest batter 5 minutes.");
   expect(table.querySelectorAll(".engineering-idle")).toHaveLength(3);
@@ -858,14 +884,14 @@ test("format switch retains a collapsed group", async () => {
   mockServer({ plan: carbonaraPlan() });
   const user = userEvent.setup();
   show({ recipe: carbonaraRecipe() });
-  await user.click(await screen.findByRole("button", { name: "Engineering" }));
+  await user.click(await screen.findByRole("tab", { name: "Diagram" }));
   await user.click(screen.getByRole("button", { name: "Sauce (2)" }));
   expect(screen.getByRole("button", { name: "Sauce (2)" })).toHaveAttribute(
     "aria-expanded",
     "false",
   );
-  await user.click(screen.getByRole("button", { name: "Traditional" }));
-  await user.click(screen.getByRole("button", { name: "Engineering" }));
+  await user.click(tab("Recipe"));
+  await user.click(tab("Diagram"));
   expect(screen.getByRole("button", { name: "Sauce (2)" })).toHaveAttribute(
     "aria-expanded",
     "false",
@@ -876,7 +902,7 @@ test("remounting resets trace, layout and collapsed groups", async () => {
   mockServer({ plan: carbonaraPlan() });
   const user = userEvent.setup();
   const first = show({ recipe: carbonaraRecipe() });
-  await user.click(await screen.findByRole("button", { name: "Engineering" }));
+  await user.click(await screen.findByRole("tab", { name: "Diagram" }));
   await user.click(screen.getByRole("button", { name: /^Vertical$/ }));
   await user.click(
     screen.getByRole("button", {
@@ -887,7 +913,7 @@ test("remounting resets trace, layout and collapsed groups", async () => {
   expect(screen.getByText(/Tracing 50 g parmesan/)).toBeInTheDocument();
   first.unmount();
   show({ recipe: carbonaraRecipe() });
-  await user.click(await screen.findByRole("button", { name: "Engineering" }));
+  await user.click(await screen.findByRole("tab", { name: "Diagram" }));
   expect(screen.getByRole("table")).toBeInTheDocument();
   expect(screen.queryByText(/Tracing/)).toBeNull();
   expect(screen.getByRole("button", { name: "Sauce (2)" })).toHaveAttribute(
@@ -899,10 +925,8 @@ test("remounting resets trace, layout and collapsed groups", async () => {
 test("opening a different recipe starts with no trace and every group expanded", async () => {
   mockServer({ plan: carbonaraPlan() });
   const user = userEvent.setup();
-  const { rerender } = renderPanel(
-    <RecipeFormat recipe={carbonaraRecipe()}>{prose}</RecipeFormat>,
-  );
-  await user.click(await screen.findByRole("button", { name: "Engineering" }));
+  const { rerender } = renderPanel(recipePage({ recipe: carbonaraRecipe() }));
+  await user.click(await screen.findByRole("tab", { name: "Diagram" }));
   await user.click(
     screen.getByRole("button", { name: "Trace 50 g parmesan (ingredient 4)" }),
   );
@@ -910,8 +934,8 @@ test("opening a different recipe starts with no trace and every group expanded",
   expect(screen.getByText(/Tracing 50 g parmesan/)).toBeInTheDocument();
   const other = carbonaraRecipe();
   other.id = "r2";
-  rerender(<RecipeFormat recipe={other}>{prose}</RecipeFormat>);
-  await user.click(await screen.findByRole("button", { name: "Engineering" }));
+  rerender(recipePage({ recipe: other }));
+  await user.click(await screen.findByRole("tab", { name: "Diagram" }));
   expect(screen.queryByText(/Tracing/)).toBeNull();
   expect(screen.getByRole("button", { name: "Sauce (2)" })).toHaveAttribute(
     "aria-expanded",
@@ -989,8 +1013,8 @@ test("a second Escape after closing quantity details clears the trace", async ()
   sessionStorage.setItem("platform-token", "alice");
   mockWithMeasurements();
   const user = userEvent.setup();
-  show({ recipe: convertibleRecipe(), onRecipeRefresh: vi.fn() });
-  await user.click(await screen.findByRole("button", { name: "Engineering" }));
+  show({ recipe: convertibleRecipe() });
+  await user.click(await screen.findByRole("tab", { name: "Diagram" }));
   await user.click(
     screen.getByRole("button", { name: "Trace 125 g flour (ingredient 1)" }),
   );
@@ -1023,21 +1047,15 @@ test("a late conversion from a previous revision does not appear in the new one"
   });
   const user = userEvent.setup();
   const { rerender } = renderPanel(
-    <RecipeFormat recipe={convertibleRecipe("rev1")} onRecipeRefresh={vi.fn()}>
-      {prose}
-    </RecipeFormat>,
+    recipePage({ recipe: convertibleRecipe("rev1") }),
   );
-  await user.click(await screen.findByRole("button", { name: "Engineering" }));
+  await user.click(await screen.findByRole("tab", { name: "Diagram" }));
   await user.click(
     screen.getByRole("button", {
       name: "Convert quantity for 125 g flour (ingredient 1)",
     }),
   );
-  rerender(
-    <RecipeFormat recipe={convertibleRecipe("rev2")} onRecipeRefresh={vi.fn()}>
-      {prose}
-    </RecipeFormat>,
-  );
+  rerender(recipePage({ recipe: convertibleRecipe("rev2") }));
   resolveConversion(measurementResult);
   await new Promise((r) => setTimeout(r, 0));
   expect(screen.queryByText("Flour · 125 g")).toBeNull();
@@ -1046,18 +1064,16 @@ test("a late conversion from a previous revision does not appear in the new one"
 test("opening a different recipe returns layout to Auto", async () => {
   mockServer({ plan: carbonaraPlan() });
   const user = userEvent.setup();
-  const { rerender } = renderPanel(
-    <RecipeFormat recipe={carbonaraRecipe()}>{prose}</RecipeFormat>,
-  );
-  await user.click(await screen.findByRole("button", { name: "Engineering" }));
+  const { rerender } = renderPanel(recipePage({ recipe: carbonaraRecipe() }));
+  await user.click(await screen.findByRole("tab", { name: "Diagram" }));
   await user.click(screen.getByRole("button", { name: /^Vertical$/ }));
   expect(
     screen.getByRole("region", { name: "Vertical phases" }),
   ).toBeInTheDocument();
   const other = carbonaraRecipe();
   other.id = "r2";
-  rerender(<RecipeFormat recipe={other}>{prose}</RecipeFormat>);
-  await user.click(await screen.findByRole("button", { name: "Engineering" }));
+  rerender(recipePage({ recipe: other }));
+  await user.click(await screen.findByRole("tab", { name: "Diagram" }));
   expect(screen.getByRole("button", { name: /^Auto$/ })).toHaveAttribute(
     "aria-pressed",
     "true",
@@ -1094,15 +1110,15 @@ test("printing the other format and cancelling keeps format, layout, trace and c
   expect(within(sheet()!).queryByRole("table")).toBeNull();
   printEvent("afterprint");
   expect(sheet()).toBeNull();
-  expect(pressed("Engineering")).toBe("true");
+  isShown("Diagram");
   expect(pressed("Table")).toBe("true");
   expect(screen.getByRole("button", { name: "Dry (1)" })).toHaveAttribute(
     "aria-expanded",
     "false",
   );
-  expect(screen.getByRole("status", { name: "" })).toHaveTextContent(
-    "Tracing 125 g flour",
-  );
+  expect(
+    within(screen.getByRole("tabpanel")).getByRole("status"),
+  ).toHaveTextContent("Tracing 125 g flour");
   expect(screen.getByText("Amounts for scale 2.")).toBeInTheDocument();
   expect(saves()).toEqual([]);
   expect(request.mock.calls.filter((c) => c[1] && c[1] !== "GET")).toEqual([]);
@@ -1162,11 +1178,7 @@ test("a late plan for an earlier revision never reaches the printed sheet", asyn
     return { revision_id: "rev2", scale: "1", requirements: [] };
   });
   const { rerender } = show();
-  rerender(
-    <RecipeFormat recipe={{ ...recipe(), revision_id: "rev2" }}>
-      {prose}
-    </RecipeFormat>,
-  );
+  rerender(recipePage({ recipe: { ...recipe(), revision_id: "rev2" } }));
   await waitFor(() => expect(printButton()).toBeEnabled());
   await act(async () => late(plan("rev2")));
   printEvent("beforeprint");
@@ -1360,11 +1372,11 @@ test("the cooking plan previews as one dish", async () => {
 
   // Drawing the linked recipes again adds no second copy of what is beside them.
   const user = userEvent.setup();
-  await user.click(screen.getByRole("button", { name: "Traditional" }));
-  await user.click(screen.getByRole("button", { name: "Engineering" }));
+  await user.click(tab("Recipe"));
+  await user.click(tab("Diagram"));
   await stir();
-  await user.click(screen.getByRole("button", { name: "Traditional" }));
-  await user.click(screen.getByRole("button", { name: "Engineering" }));
+  await user.click(tab("Recipe"));
+  await user.click(tab("Diagram"));
   expect(screen.getAllByRole("button", { name: "Print" })).toHaveLength(1);
 });
 
@@ -1420,11 +1432,7 @@ test("a late component view reaches no other recipe or revision", async () => {
   await waitFor(() => expect(late).toHaveLength(1));
   expect(screen.queryByRole("table")).toBeNull();
   const open = (over: object, plans: CookPlanView) =>
-    rerender(
-      <RecipeFormat recipe={linking(over)} plan={plans}>
-        {prose}
-      </RecipeFormat>,
-    );
+    rerender(recipePage({ recipe: linking(over), plan: plans }));
   open({ revision_id: "rev2" }, plan("rev2"));
   await waitFor(() => expect(late).toHaveLength(2));
   await act(async () => late[0]());

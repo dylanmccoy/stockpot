@@ -34,7 +34,7 @@ async function openRecipe(
   await openLibrary(page, act);
   await act(button(page, title));
   await recipeLoaded(page);
-  await act(button(page, "Engineering"));
+  await act(page.getByRole("tab", { name: "Diagram" }));
 }
 /** Opens a saved meal in Engineering, the format that this ticket is about. */
 async function openMeal(

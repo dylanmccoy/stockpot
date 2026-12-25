@@ -46,14 +46,12 @@ const remainder = async ({ signedInPage: page }: { signedInPage: Page }) => {
   await openLibrary(page, pressEnter);
   await pressEnter(page.getByRole("button", { name: "Pancakes" }));
   await recipeLoaded(page);
+  await pressEnter(page.getByRole("tab", { name: "Diagram" }));
   const actions = page.getByLabel("Engineering actions");
   await expect(actions).toContainText("Mix most of the flour. [A]");
   await expect(actions).toContainText("100 g flour");
   await expect(actions).toContainText("Dust the pan. [A]");
   // 60 g of the 100 g are taken, so 40 g remain.
-  await pressEnter(
-    page.getByRole("button", { name: "Engineering", exact: true }),
-  );
   const uses = page.getByRole("article", { name: "New action" });
   await expect(uses.first()).toContainText("60 g");
   await expect(uses.nth(1)).toContainText("40 g (remainder)");

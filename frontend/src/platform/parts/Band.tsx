@@ -5,6 +5,7 @@ export function Band({
   title,
   titleRef,
   picture,
+  drawn = false,
   children,
 }: {
   title: string;
@@ -12,19 +13,35 @@ export function Band({
   titleRef?: Ref<HTMLHeadingElement>;
   /** A drawing or a photo. Without `alt` text only if the title says the same. */
   picture?: ReactNode;
+  /** The picture is a drawing. On a phone it is small and leaves by the corner, above the title. */
+  drawn?: boolean;
   children?: ReactNode;
 }) {
   return (
     <header data-ui className="border-b border-line bg-band">
       <div className="mx-auto max-w-page md:flex md:items-stretch md:justify-between md:gap-6 md:px-6">
         {picture && (
-          <div className="h-52 overflow-hidden md:order-2 md:h-auto md:max-h-72 md:w-96 md:flex-none">
-            {picture}
+          <div
+            className={
+              "overflow-hidden md:order-2 md:h-auto md:max-h-72 md:w-96 md:flex-none " +
+              (drawn ? "max-md:h-32" : "h-52")
+            }
+          >
+            <div
+              className={
+                drawn
+                  ? "max-md:-mt-9 max-md:-mr-6 max-md:ml-auto max-md:w-44"
+                  : "h-full"
+              }
+            >
+              {picture}
+            </div>
           </div>
         )}
         <div
           className={
-            "grid flex-1 gap-3 px-4 py-5 md:px-0 md:py-7 " +
+            "grid flex-1 gap-3 px-4 pb-5 md:px-0 md:pt-7 md:pb-7 " +
+            (picture && drawn ? "" : "pt-5 ") +
             // Without a picture, what to do sits beside the name on a desktop.
             (picture
               ? "content-start"

@@ -9,9 +9,14 @@ import { useVisit } from "./visit";
  * above it, and hide what is not for reading while `kitchen` is true rather than unmounting it, so
  * unsaved work stays.
  */
-export function useReading(reading: string | null): {
+export function useReading(
+  reading: string | null,
+  /** Whether `controls` has the button to open kitchen view. Otherwise the page calls `enter`. */
+  offer = true,
+): {
   kitchen: boolean;
   controls: ReactNode;
+  enter: () => void;
 } {
   const { kitchenFor, update } = useVisit();
   const kitchen = !!reading && kitchenFor === reading;
@@ -19,10 +24,12 @@ export function useReading(reading: string | null): {
   useEffect(() => () => update({ kitchenFor: null }), [reading, update]);
   return {
     kitchen,
+    enter: () => update({ kitchenFor: reading }),
     controls: reading && (
       <KitchenControls
         key={reading}
         open={kitchen}
+        offer={offer}
         onOpenChange={(open) => update({ kitchenFor: open ? reading : null })}
       />
     ),

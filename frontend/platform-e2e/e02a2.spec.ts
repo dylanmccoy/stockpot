@@ -179,12 +179,8 @@ async function openEngineering(page: Page, title = "Carbonara") {
   await expect(
     page.getByRole("button", { name: "Save for this recipe" }),
   ).toBeVisible();
-  await expect(
-    page.getByRole("button", { name: "Engineering", exact: true }),
-  ).toBeEnabled();
-  await pressEnter(
-    page.getByRole("button", { name: "Engineering", exact: true }),
-  );
+  await expect(page.getByRole("tab", { name: "Diagram" })).toBeEnabled();
+  await pressEnter(page.getByRole("tab", { name: "Diagram" }));
   await expect(page.getByRole("group", { name: "Layout" })).toBeVisible();
 }
 

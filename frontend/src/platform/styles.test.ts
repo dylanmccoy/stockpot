@@ -92,10 +92,6 @@ const KNOWN = [
   "MealTotals meal-flag",
   "PlanBatches component-revisions",
   "PlanBatches meal-flag",
-  "RecipeFormat plan-note",
-  "RecipeFormat repair-link",
-  "RecipePage linked-recipes",
-  "RecipePage plan-note",
   "RecipeProse as-written",
   "RecipeProse plan-note",
   "RecognitionPanel local-request",
@@ -254,10 +250,12 @@ const NEW_PANELS = [
   "SignIn",
   "foodMergeEffects",
 ];
+// U09A redraws `RecipeDiagram`, which has the classes of the old diagram until then.
 const parts = Object.entries(everything).filter(
   ([path]) =>
-    /^\.\/(parts(-page)?|dish|pages|foods)\/.*\.tsx?$/.test(path) ||
-    NEW_PANELS.some((name) => path === `./${name}.tsx`),
+    /^\.\/(parts(-page)?|dish|pages|foods|recipe)\/(?!RecipeDiagram).*\.tsx?$/.test(
+      path,
+    ) || NEW_PANELS.some((name) => path === `./${name}.tsx`),
 );
 
 /** What is wrong with the classes and styles in a file of parts or a page. */

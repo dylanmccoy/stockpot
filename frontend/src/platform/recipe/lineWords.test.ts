@@ -1,0 +1,239 @@
+import { expect, test } from "vitest";
+import type { Line } from "../api";
+import { amountWords } from "./amountWords";
+import { lineWords, type PlannedAmount } from "./lineWords";
+
+type Reading = NonNullable<Line["interpretation"]>;
+const amount = (value: string, unit: string | null = null, more = {}) => ({
+  ...{ kind: "measured", value, unit, min: null, max: null },
+  ...{ approximate: false, sum: null, ...more },
+});
+const range = (min: string, max: string, unit: string | null = null) => ({
+  ...amount("0", unit),
+  ...{ value: null, min, max },
+});
+/** A line as the server reads it. Each food gives its amount, or a whole choice. */
+function line(text: string, foods: object[][], unresolved: string[] = []) {
+  return {
+    id: "line",
+    text,
+    interpretation: {
+      requirements: foods.map((choices, r) => ({
+        id: "r" + r,
+        optional: false,
+        divided: false,
+        choices: choices.map((choice, c) => ({
+          id: `r${r}c${c}`,
+          food: "food" + c,
+          package: null,
+          ...choice,
+        })),
+      })),
+      unresolved,
+    } as unknown as Reading,
+  } satisfies Line;
+}
+const at = (factor: string, id = "r0"): PlannedAmount => ({
+  id,
+  scale_factor: factor,
+  selection: { substitute: null, substitution_factor: "1" },
+});
+/** The words with *amounts* and what did not scale in [brackets]. */
+const read = (...args: Parameters<typeof lineWords>) => {
+  const { parts, added } = lineWords(...args);
+  return (
+    parts
+      .map(({ text, kind }) =>
+        kind === "amount"
+          ? `*${text}*`
+          : kind === "unscaled"
+            ? `[${text}]`
+            : text,
+      )
+      .join("") + (added.length ? " + " + added.join(", ") : "")
+  );
+};
+
+const CUMIN = line("1 1/2 tsp ground cumin", [
+  [{ amount: amount("3/2", "tsp") }],
+]);
+const EGGS = line("2-3 eggs", [[{ amount: range("2", "3") }]]);
+const MILK = line("1 cup plus 2 tbsp milk", [
+  [
+    {
+      amount: {
+        ...amount("0"),
+        value: null,
+        sum: [amount("1", "cup"), amount("2", "tbsp")],
+      },
+    },
+  ],
+]);
+const EITHER = line("1 cup milk or 2 cups cream", [
+  [
+    { amount: amount("1", "cup") },
+    { amount: amount("2", "cup", { source_unit: "cups" }) },
+  ],
+]);
+
+test.each([
+  [CUMIN, "*1⅛ tsp* ground cumin"],
+  [EGGS, "*1½–2¼* eggs"],
+  [MILK, "*¾ cup* plus *1½ tbsp* milk"],
+  [EITHER, "*¾ cup* milk or *1½ cups* cream"],
+])("at 3 of 4 servings, $text", (each, words) => {
+  expect(read(each, [at("3/4")], "3/4")).toBe(words);
+});
+
+test("at the recipe's own size every word stays, with fractions as signs", () => {
+  expect(read(CUMIN, [at("1")], "1")).toBe("*1½ tsp* ground cumin");
+  expect(read(EGGS, [at("1")], "1")).toBe("*2-3* eggs");
+  expect(read(EITHER, [at("1")], "1")).toBe("*1 cup* milk or *2 cups* cream");
+  // Before any plan is known, too.
+  expect(read(EITHER, null, "1")).toBe("*1 cup* milk or *2 cups* cream");
+  expect(read(line("a handful of parsley", []), null, "1")).toBe(
+    "a handful of parsley",
+  );
+});
+
+test("fixed amounts stay and carry no word about it", () => {
+  const butter = line("100 g butter", [[{ amount: amount("100", "g") }]]);
+  expect(read(butter, [at("1")], "2")).toBe("*100 g* butter");
+  expect(read(butter, [at("2")], "2")).toBe("*200 g* butter");
+  // A part of it is fixed.
+  expect(read(butter, [at("17/10")], "2")).toBe("*170 g* butter");
+});
+
+test("what did not scale says so", () => {
+  const broth = line(
+    "1 lb chicken breast, plus 2 cups chicken broth",
+    [[{ amount: amount("1", "lb") }]],
+    ["plus 2 cups chicken broth"],
+  );
+  expect(read(broth, [at("2")], "2")).toBe(
+    "*2 lb* chicken breast, [plus 2 cups chicken broth]",
+  );
+  const again = line("1 cup milk (240 ml)", [[{ amount: amount("1", "cup") }]]);
+  expect(read(again, [at("2")], "2")).toBe("*2 cups* milk [(240 ml)]");
+  // Nobody read this one, so the plan does not have it.
+  const glugs = { id: "line", text: "2 glugs milk", interpretation: null };
+  expect(read(glugs, [], "2")).toBe("[2 glugs milk]");
+  expect(read(glugs, [], "1")).toBe("2 glugs milk");
+  const thighs = { ...glugs, text: "4 chicken thighs (about 6 oz each)" };
+  expect(read(thighs, [], "1/2")).toBe("[4 chicken thighs (about 6 oz each)]");
+  expect(read({ ...glugs, text: "Some parsley" }, [], "2")).toBe(
+    "Some parsley",
+  );
+  expect(read({ ...glugs, text: "A handful of parsley" }, [], "2")).toBe(
+    "[A handful of parsley]",
+  );
+});
+
+test("a size, a package and “to taste” say nothing", () => {
+  const can = { amount: amount("1", "can"), package: amount("14", "oz") };
+  expect(read(line("1 (14 oz) can beans", [[can]]), [at("3")], "3")).toBe(
+    "*3* (14 oz) can beans",
+  );
+  expect(
+    read(
+      line("1 10-ounce bag spinach", [
+        [{ ...can, package: amount("10", "oz"), amount: amount("1", "bag") }],
+      ]),
+      [at("3")],
+      "3",
+    ),
+  ).toBe("*3* 10-ounce bag spinach");
+  const taste = { amount: { ...amount("0"), value: null, kind: "to_taste" } };
+  expect(read(line("salt, to taste", [[taste]]), [at("3")], "3")).toBe(
+    "salt, to taste",
+  );
+  const onion = line("1 onion, cut into 1 inch pieces", [
+    [{ amount: amount("1"), preparation: ["cut into 1 inch pieces"] }],
+  ]);
+  expect(read(onion, [at("2")], "2")).toBe("*2* onion, cut into 1 inch pieces");
+  const lean = line("2 lb 80/20 ground beef", [
+    [{ amount: amount("2", "lb") }],
+  ]);
+  expect(read(lean, [at("1/2")], "1/2")).toBe("*1 lb* 80/20 ground beef");
+  const each = {
+    amount: amount("2"),
+    per_item: amount("200", "g"),
+  };
+  expect(read(line("2 steaks, 200 g each", [[each]]), [at("2")], "2")).toBe(
+    "*4* steaks, 200 g each",
+  );
+});
+
+test("the same amount in other units scales with it", () => {
+  const flour = line("1 1/2 cups (180 g) flour", [
+    [
+      {
+        amount: amount("3/2", "cup", { source_unit: "cups" }),
+        equivalents: [{ amount: amount("180", "g") }],
+      },
+    ],
+  ]);
+  expect(read(flour, [at("1/2")], "1/2")).toBe("*¾ cup* (*90 g*) flour");
+});
+
+test("one amount for two foods", () => {
+  const each = line("1/2 tsp each salt and pepper", [
+    [{ amount: amount("1/2", "tsp") }],
+    [{ amount: amount("1/2", "tsp") }],
+  ]);
+  expect(read(each, [at("3/4"), at("3/4", "r1")], "3/4")).toBe(
+    "*⅜ tsp* each salt and pepper",
+  );
+  // Only the salt is held at its amount, so one number cannot say both.
+  expect(read(each, [at("1"), at("3/4", "r1")], "3/4")).toBe(
+    "1/2 tsp each salt and pepper + ½ tsp food0, ⅜ tsp food0",
+  );
+});
+
+test("an amount that is not in the words", () => {
+  const dozen = line("one dozen eggs", [[{ amount: amount("1", "dozen") }]]);
+  expect(read(dozen, [at("3/4")], "3/4")).toBe("one dozen eggs + ¾ dozen");
+  expect(read(dozen, [at("1")], "1")).toBe("one dozen eggs");
+});
+
+test("a substitute's own multiplier is not the line's", () => {
+  const butter = line("100 g butter", [[{ amount: amount("100", "g") }]]);
+  const planned = {
+    ...at("3"),
+    selection: { substitute: "margarine", substitution_factor: "3/2" },
+  };
+  expect(read(butter, [planned], "2")).toBe("*200 g* butter");
+});
+
+test("a line that only its total measures", () => {
+  const flour = { id: "line", text: "125 g flour", interpretation: null };
+  const total = { quantity: "125", unit: "g", scaled: "250" };
+  expect(read(flour, [], "2", total)).toBe("*250 g* flour");
+});
+
+test.each([
+  [amount("3/2", "cup"), "1½ cups"],
+  [amount("1", "cup"), "1 cup"],
+  [amount("1/2", "cup", { source_unit: "cups" }), "½ cup"],
+  [amount("2", "tbsp", { source_unit: "tablespoons" }), "2 tablespoons"],
+  [amount("1", "tbsp", { source_unit: "tablespoons" }), "1 tablespoon"],
+  [amount("1000/3", "g"), "333 g"],
+  [amount("7/2", "g"), "3.5 g"],
+  [amount("3/8", "lb"), "⅜ lb"],
+  [amount("2", "clove"), "2 cloves"],
+  [amount("4", "pinch"), "4 pinches"],
+  [amount("3", "unit"), "3"],
+  [amount("37/96", "cup"), "0.385 cup"],
+  [amount("2", "cup", { approximate: true }), "about 2 cups"],
+  [range("1", "3/2", "cup"), "1–1½ cups"],
+  [
+    {
+      ...amount("0"),
+      value: null,
+      sum: [amount("1", "cup"), amount("2", "tbsp")],
+    },
+    "1 cup + 2 tbsp",
+  ],
+])("an amount in words: $value $unit", (each, words) => {
+  expect(amountWords(each as never)).toBe(words);
+});

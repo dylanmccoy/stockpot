@@ -8,7 +8,7 @@ import {
   type EngineeringReadingProps,
 } from "./EngineeringTable";
 import { planNotes } from "./planNotes";
-import type { CookPlanView } from "./RecipeFormat";
+import type { CookPlanView } from "./recipe/planView";
 import {
   FORMAT_LABEL,
   Method,

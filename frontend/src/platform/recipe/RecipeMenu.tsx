@@ -1,0 +1,105 @@
+import type { Ref } from "react";
+import type { Recipe } from "../api";
+import type { InterchangeFormat } from "../InterchangePanel";
+import { useMode } from "../mode";
+import { Button } from "../parts/Button";
+import { Menu, MenuItem } from "../parts/Menu";
+import type { ToolName } from "./RecipeTools";
+
+export type MenuActions = {
+  onEdit: () => void;
+  onKitchen: () => void;
+  /** Opens a tool below the recipe. */
+  onTool: (tool: ToolName) => void;
+  onHistory: () => void;
+  onVariant: () => void;
+  onArchive: () => void;
+  onUnarchive: () => void;
+  onConvert: () => void;
+  onInterchange: (mode: "edit" | "export", format: InterchangeFormat) => void;
+};
+
+/** What few need, behind “…”. A choice that this recipe can never use is left out. */
+export function RecipeMenu({
+  recipe,
+  buttonRef,
+  returnTo,
+  onEdit,
+  onKitchen,
+  onTool,
+  onHistory,
+  onVariant,
+  onArchive,
+  onUnarchive,
+  onConvert,
+  onInterchange,
+}: MenuActions & {
+  recipe: Recipe;
+  buttonRef: Ref<HTMLButtonElement>;
+  /** What the choice opened, if the focus belongs there. */
+  returnTo: () => HTMLElement | null;
+}) {
+  const { dev } = useMode();
+  const archived = !!recipe.archived;
+  const { source_import_id, source_image_id, document } = recipe;
+  return (
+    <Menu
+      returnTo={returnTo}
+      trigger={
+        <Button ref={buttonRef} look="bare" icon aria-label="More actions">
+          …
+        </Button>
+      }
+    >
+      <MenuItem disabled={archived} onClick={onEdit}>
+        Edit recipe
+      </MenuItem>
+      <MenuItem onClick={() => onTool("print")}>Print</MenuItem>
+      <MenuItem onClick={onKitchen}>Kitchen view</MenuItem>
+      <MenuItem onClick={() => onTool("units")}>
+        Units and measurements
+      </MenuItem>
+      {document.engineering?.complete && (
+        <MenuItem onClick={() => onTool("opens")}>
+          How this recipe opens
+        </MenuItem>
+      )}
+      <MenuItem onClick={onHistory}>History</MenuItem>
+      <MenuItem disabled={archived} onClick={onVariant}>
+        Make a variant
+      </MenuItem>
+      {source_import_id && !archived && (
+        <MenuItem onClick={() => onTool("refresh")}>
+          Check the web page again
+        </MenuItem>
+      )}
+      {(source_import_id || source_image_id) && (
+        <MenuItem onClick={() => onTool("source")}>Where it came from</MenuItem>
+      )}
+      {archived ? (
+        <MenuItem onClick={onUnarchive}>Unarchive</MenuItem>
+      ) : (
+        <MenuItem onClick={onArchive}>Archive</MenuItem>
+      )}
+      {dev && (
+        <>
+          <MenuItem disabled={archived} onClick={onConvert}>
+            Convert to engineering
+          </MenuItem>
+          <MenuItem
+            disabled={archived}
+            onClick={() => onInterchange("edit", "yaml")}
+          >
+            Edit YAML / JSON
+          </MenuItem>
+          <MenuItem onClick={() => onInterchange("export", "yaml")}>
+            Export YAML
+          </MenuItem>
+          <MenuItem onClick={() => onInterchange("export", "json")}>
+            Export JSON
+          </MenuItem>
+        </>
+      )}
+    </Menu>
+  );
+}

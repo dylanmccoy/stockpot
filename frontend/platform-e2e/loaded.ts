@@ -10,8 +10,9 @@ import { expect, type Page } from "@playwright/test";
  */
 export async function recipeLoaded(page: Page) {
   await expect(
-    page.getByRole("button", { name: "History and lifecycle" }),
+    page.getByRole("button", { name: "More actions" }),
   ).toBeVisible();
+  await expect(page.getByText("Looking at what you have…")).toHaveCount(0);
   await expect(page.getByText("Loading your saved view…")).toHaveCount(0);
   await expect(
     page.getByText("Loading your cooking plan for print…"),
@@ -19,13 +20,20 @@ export async function recipeLoaded(page: Page) {
   await expect(page.getByText("Working out the linked recipes…")).toHaveCount(
     0,
   );
-  // A link gets its list of flags with the reply, even when the list is empty.
   await expect(
-    page
-      .getByRole("region", { name: "Outputs and linked recipes" })
-      .locator(":scope > div")
-      .filter({ hasNot: page.locator("ul") }),
+    page.locator('[aria-label="Outputs and linked recipes"][aria-busy="true"]'),
   ).toHaveCount(0);
+}
+
+/** Opens everything about one ingredient line of a recipe, such as its food and other units. */
+export async function openLine(page: Page, text: string) {
+  await page
+    .getByRole("region", { name: "Ingredients" })
+    .getByRole("button", { name: text })
+    .click();
+  const sheet = page.getByRole("dialog", { name: text });
+  await expect(sheet).toBeVisible();
+  return sheet;
 }
 
 /** Wait until kitchen view is open with its saved settings. */

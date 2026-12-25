@@ -458,7 +458,9 @@ export type Recipe = {
   source_revision_id?: string;
   number: number;
   document: Document;
-  /** Only `GET /recipes/{id}` returns these two. The reply to a save lacks them. */
+  /** Only `GET /recipes/{id}` returns these four. The reply to a save lacks them. */
+  last_note?: string | null;
+  last_rating?: number | null;
   scale?: string;
   step_details?: StepDetails[];
 };

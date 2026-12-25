@@ -9,7 +9,7 @@ import {
   type RefObject,
 } from "react";
 import type { Recipe } from "../api";
-import type { CookPlanView } from "../RecipeFormat";
+import type { CookPlanView } from "../recipe/planView";
 
 type Shown = {
   /** Whether Recipes lists the archived ones too. */

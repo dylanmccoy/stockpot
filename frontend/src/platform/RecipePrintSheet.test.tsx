@@ -3,7 +3,8 @@ import { beforeEach, expect, test } from "vitest";
 import { type Recipe } from "./api";
 import { alice, pancakes } from "./placements.fixture";
 import { renderPanel, scripted } from "./fakeServer";
-import { RecipeFormat, type CookPlanView } from "./RecipeFormat";
+import type { CookPlanView } from "./recipe/planView";
+import { pageReply, recipePage } from "./recipePage.fixture";
 
 const request = scripted();
 beforeEach(() => {});
@@ -28,7 +29,7 @@ function mockServer(
     widths: {},
   },
 ) {
-  request.mockImplementation(async (path) => {
+  request.mockImplementation(async (path, _, body) => {
     if (path.startsWith("/preferences/diagram-layout"))
       return {
         recipe_id: "r1",
@@ -40,7 +41,7 @@ function mockServer(
     if (path.startsWith("/preferences/recipe-view"))
       return { version: 0, format, effective: format };
     if (path.endsWith("/cooking-plan")) return plan;
-    throw new Error("unexpected " + path);
+    return pageReply(path, body);
   });
 }
 
@@ -157,11 +158,7 @@ function carbonara(): Recipe {
 
 /** Render the recipe page's format area and print it the way the browser does. */
 async function printed(recipe: Recipe, plan?: CookPlanView) {
-  const view = renderPanel(
-    <RecipeFormat recipe={recipe} plan={plan}>
-      {() => <p>Prose</p>}
-    </RecipeFormat>,
-  );
+  const view = renderPanel(recipePage({ recipe, plan: plan ?? null }));
   await waitFor(() =>
     expect(screen.getByRole("button", { name: "Print" })).toBeEnabled(),
   );
@@ -472,9 +469,7 @@ test("an omitted ingredient is not called unresolved", async () => {
 
 test("printing before the plan arrives does not claim it failed", async () => {
   request.mockImplementation(() => new Promise(() => {}));
-  renderPanel(
-    <RecipeFormat recipe={plain()}>{() => <p>Prose</p>}</RecipeFormat>,
-  );
+  renderPanel(recipePage({ recipe: plain() }));
   act(() => void window.dispatchEvent(new Event("beforeprint")));
   const sheet = document.querySelector("[data-print-sheet]");
   expect(sheet).toHaveTextContent("has not loaded yet");
