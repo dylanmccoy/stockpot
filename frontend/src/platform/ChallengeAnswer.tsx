@@ -303,8 +303,8 @@ function LineEditor({
       >
         Add a part to the answer
       </Button>
-      <fieldset className={GROUP}>
-        <legend className="px-2 font-semibold">Must stay unknown</legend>
+      <fieldset className="grid gap-2">
+        <legend className="mb-2 font-semibold">Must stay unknown</legend>
         <p>The right answer admits that it cannot read these.</p>
         <div className="grid md:grid-cols-2">
           {(Object.keys(FIELDS) as Field[]).map((field) => (

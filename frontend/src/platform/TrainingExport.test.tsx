@@ -605,3 +605,22 @@ test("says that a decision is being saved", async () => {
   expect(screen.queryByText("Saving…")).toBeNull();
   expect(screen.getByRole("textbox")).toHaveValue("Ours");
 });
+
+test("a late failure never stands beside a case of another dataset", async () => {
+  const slow = held();
+  const both = choices();
+  both.manifests[1].cases = [undecided("new")];
+  const { user } = await open({ [CHOICES]: both, [ALLOW]: slow.route });
+  await user.click(button("Allow new for training"));
+  await user.type(screen.getByRole("textbox"), "Ours");
+  await user.click(button("Save consent for new"));
+  await user.selectOptions(screen.getByRole("combobox"), "other");
+  await slow.answer(refuse(503, "Not now."));
+  const problem = await screen.findByRole("alert");
+  expect(problem).toHaveTextContent(
+    "The decision about new was not confirmed.",
+  );
+  expect(
+    screen.getByRole("group", { name: "Training cases" }),
+  ).not.toContainElement(problem);
+});

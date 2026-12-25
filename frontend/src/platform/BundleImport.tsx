@@ -263,7 +263,8 @@ function ImportedList({
           heading={heading}
           onClose={() => {
             latest.current++;
-            setAsked("");
+            // One that could not be opened still says so.
+            if (!error) setAsked("");
             setOpened(null);
             list.current?.focus();
           }}

@@ -30,8 +30,9 @@ type Case = Reply<"TrainingCase">;
 type Reason = Reply<"TrainingReason">;
 type Consent = Reply<"TrainingConsent">;
 type Preview = Reply<"TrainingPreview">;
-/** Stands for the file among the IDs of cases, which hold no line break. */
-const FILE = "\n";
+/** What a message is about: the file, or a case. Two datasets can hold a case with the same ID. */
+const FILE = "file";
+const caseOf = (manifest: string, id: string) => JSON.stringify([manifest, id]);
 type Selection = { manifest: string; cases: string[] };
 /** The case that someone is about to allow, with the reason typed so far. */
 type Draft = { manifest: string; id: string; reason: string };
@@ -339,7 +340,7 @@ export function TrainingExport() {
         );
         await load("The decision was saved. The cases could not be reloaded.");
       } catch (e) {
-        setAbout(item.case_id);
+        setAbout(caseOf(manifest_id, item.case_id));
         setError(
           `The decision about ${item.case_id} was not confirmed. ` +
             errorText(e),
@@ -435,7 +436,10 @@ export function TrainingExport() {
 
   const problem = error && <Problem>{error}</Problem>;
   const beside =
-    about === FILE || manifest?.cases.some((item) => item.case_id === about);
+    about === FILE ||
+    manifest?.cases.some(
+      (item) => caseOf(picked.manifest, item.case_id) === about,
+    );
 
   return (
     <div className="grid gap-4 wrap-anywhere">
@@ -550,7 +554,7 @@ export function TrainingExport() {
                         Revoke training use of {id}
                       </Action>
                     )}
-                    {about === id && problem}
+                    {about === caseOf(picked.manifest, id) && problem}
                   </div>
                 </Choice>
               );

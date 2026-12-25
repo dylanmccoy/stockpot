@@ -449,3 +449,24 @@ test("says that imported cases are opening", async () => {
     screen.queryByRole("region", { name: "Opened imported cases" }),
   ).toBeNull();
 });
+
+test("closing one import keeps the failure of another", async () => {
+  const other = { ...summary, namespace_id: "ffffffff" + ID.slice(8) };
+  const { user } = await open({
+    [LIST]: listing(summary, other),
+    ["GET /evaluation-namespaces/" + ID]: {
+      ...summary,
+      entries: [entry],
+      attachments: [],
+    },
+    ["GET /evaluation-namespaces/" + other.namespace_id]: refuse(503),
+  });
+  await user.click(
+    await screen.findByRole("button", { name: /^Open .*0a1b2c3d/ }),
+  );
+  await screen.findByRole("region", { name: "Opened imported cases" });
+  await user.click(button(/^Open .*ffffffff/));
+  await screen.findByText(/ffffffff could not be opened/);
+  await user.click(button(/^Close .*0a1b2c3d/));
+  expect(screen.getByText(/ffffffff could not be opened/)).toBeVisible();
+});

@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import { mkdirSync } from "node:fs";
 import { expect, type Page } from "@playwright/test";
 import type { Reply } from "../src/platform/api";
 import { button, call } from "./dinners";
@@ -361,7 +360,7 @@ async function fill(page: Page, line: string) {
       other("sealed-case-id", { title: null, sealed: true }),
       other("unchecked", { state: "unverified" }),
       other("lost", { source_available: false }),
-      other("unnamed", { source_family: "import:1" }),
+      other("unnamed", { source_family: "digest:1" }),
     ],
     challenges_truncated: true,
   };
@@ -483,11 +482,6 @@ for (const view of NAMES) {
     await page.addStyleTag({ content: "html { font-size: 200%; }" });
     await expectNoSideways(page);
     expect(await cut(), "200%").toEqual([]);
-    mkdirSync("shots/u17b", { recursive: true });
-    await page.screenshot({
-      path: `shots/u17b/after-${view}-390-200pct.png`,
-      fullPage: true,
-    });
   });
 
   for (const [device, viewport] of Object.entries(SCREENS))
@@ -996,17 +990,22 @@ test.describe("on a phone", () => {
       text.evaluate(
         (node) => node.scrollHeight - node.scrollTop - node.clientHeight,
       );
-    await text.scrollIntoViewIfNeeded();
+    await text.evaluate((node) => node.scrollIntoView({ block: "center" }));
     const { x, y, width, height } = (await text.boundingBox())!;
     const before = await left();
     const cdp = await page.context().newCDPSession(page);
-    await cdp.send("Input.synthesizeScrollGesture", {
-      x: x + width / 2,
-      y: y + height / 2,
-      yDistance: -200,
-      gestureSourceType: "touch",
-    });
-    expect(await left()).toBeLessThan(before - 100);
+    const touch = (type: "touchStart" | "touchMove" | "touchEnd", up = 0) =>
+      cdp.send("Input.dispatchTouchEvent", {
+        type,
+        touchPoints:
+          type === "touchEnd"
+            ? []
+            : [{ x: x + width / 2, y: y + height / 2 + 100 - up }],
+      });
+    await touch("touchStart");
+    for (let up = 20; up <= 200; up += 20) await touch("touchMove", up);
+    await touch("touchEnd");
+    await expect.poll(left).toBeLessThan(before - 100);
     await text.focus();
     await page.keyboard.press("End");
     await expect.poll(left).toBeLessThanOrEqual(1);
