@@ -1,6 +1,8 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import { expect, test } from "vitest";
 import { held, inTurn, lost, refuse, sent, signOut } from "../fakeServer";
+import type { ShownItem } from "../shopping/lines";
+import { item } from "../shopping/shopping.fixture";
 import {
   balance,
   food,
@@ -960,36 +962,25 @@ type Asked = {
 };
 /** A shopping list that repeats its answer to a key it knows. */
 function shoppingList() {
-  let items: Array<{ id: string; version: number; food: { id: string } }> = [];
+  let items: ShownItem[] = [];
   const done = new Map<string, object>();
   const add = (body: Asked) => {
     const known = done.get(body.operation_id);
     if (known) return known;
-    const added = body.items.map(({ name, food_id }, i) => ({
-      id: `${food_id}-${done.size}-${i}`,
-      version: 1,
-      name,
-      food: { id: food_id, name, category: null },
-      amount: null,
-      unit: null,
-      state: "",
-      basis: "",
-      packages: null,
-      package_size: null,
-      note: "",
-      added_from: "buy_soon",
-      added_by: "mia",
-      ticked_by: null,
-      planned_meal: null,
-      recipe: null,
-    }));
+    const added = body.items.map(({ name, food_id }, i) =>
+      item(name, {
+        id: `${food_id}-${done.size}-${i}`,
+        of: food_id,
+        added_from: "buy_soon",
+      }),
+    );
     items = [...items, ...added];
     done.set(body.operation_id, { items: added });
     return { items: added };
   };
   return {
     add,
-    names: () => items.map(({ food }) => food.id),
+    names: () => items.map(({ food }) => food?.id),
     take: (id: string) => (items = items.filter((each) => each.id !== id)),
     routes: {
       "GET /shopping-list": () => ({
@@ -1259,4 +1250,54 @@ test("each part loads apart", async () => {
   expect(await soonRow("Egg")).toBeVisible();
   await user.click(button("Try again"));
   expect(await row("Butter")).toBeVisible();
+});
+
+test("offers are not read while an Undo is on its way", async () => {
+  const shop = shoppingList();
+  const taken = held();
+  const { user, calls } = openStock(kitchen(soy()), {
+    ...shop.routes,
+    // As the server does: what is on the list is not offered.
+    [OFFERS]: () =>
+      offers(...(shop.names().includes("egg") ? [] : [offer("Egg")])),
+    "DELETE /shopping-list/items/egg-0-0": taken.route,
+  });
+  const reads = () =>
+    calls.filter(({ path }) => path.startsWith("/shopping-offers")).length;
+  await soonRow("Egg");
+  await user.click(button("Add Egg"));
+  await screen.findByText("Added egg");
+  await user.click(button("Undo"));
+  expect(await screen.findByText("Taking off…")).toBeVisible();
+  await user.click(await row("Soy sauce"));
+  await user.click(level("Full"));
+  await screen.findByText("Soy sauce is Full now.");
+  expect(reads()).toBe(1);
+  await taken.answer(() => {
+    shop.take("egg-0-0");
+    return {};
+  });
+  await waitFor(() => expect(button("Add Egg")).toBeEnabled());
+  await waitFor(() => expect(reads()).toBeGreaterThan(1));
+  expect(await soonRow("Egg")).toHaveTextContent("Friday");
+  expect(await soonRow("Egg")).not.toHaveTextContent("Checking");
+});
+
+test("“All on the list” waits for the reply", async () => {
+  const shop = shoppingList();
+  const added = held();
+  const { user } = openStock(kitchen(soy()), {
+    ...shop.routes,
+    [OFFERS]: offers(offer("Egg"), offer("Milk")),
+    [ADD]: added.route,
+  });
+  await soonRow("Egg");
+  await user.click(button("Add all to Shopping"));
+  expect(await screen.findAllByText("Adding…")).toHaveLength(2);
+  expect(screen.queryByText("All on the list")).toBeNull();
+  expect(screen.queryByText("On the list")).toBeNull();
+  await added.answer(shop.add);
+  expect(
+    await screen.findByRole("button", { name: "All on the list" }),
+  ).toBeDisabled();
 });

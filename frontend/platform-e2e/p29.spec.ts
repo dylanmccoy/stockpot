@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { pressEnter } from "./keyboard";
-import { openLibrary, place, signOut } from "./fixtures";
+import { openLibrary, place, signOut, tap } from "./fixtures";
+import { fillExact, openFood, saveChange } from "./pantry";
 
 test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 
@@ -132,14 +133,8 @@ test("interrupted stock writes stay unconfirmed until a successful retry", async
   const token = await page.evaluate(() =>
     sessionStorage.getItem("platform-token"),
   );
-  await place(page, "Stock").tap();
-  await page.getByRole("button", { name: "Browse tracking settings" }).tap();
-  await page
-    .getByRole("button", { name: /Butter.*quantity/ })
-    .first()
-    .tap();
-  await page.getByLabel("Quantity", { exact: true }).fill("100");
-  await page.getByLabel("Reason").fill("Physical count");
+  await openFood(page, "Butter", tap);
+  await fillExact(page, "Counted", "100", "Physical count", tap);
   const operations: string[] = [];
   await page.route(
     "**/api/stock/change",
@@ -155,11 +150,11 @@ test("interrupted stock writes stay unconfirmed until a successful retry", async
     if (r.url().endsWith("/api/stock/change"))
       operations.push(r.postDataJSON().operation_id);
   });
-  await page.getByRole("button", { name: "Save stock change" }).tap();
-  await expect(page.getByRole("alert")).toBeVisible();
-  await expect(page.getByText("Stock change saved.")).toHaveCount(0);
-  await page.getByRole("button", { name: "Save stock change" }).tap();
-  await expect(page.getByText("Stock change saved.")).toBeVisible();
+  await saveChange(page).tap();
+  await expect(page.getByText(/^It is not certain that Butter/)).toBeVisible();
+  await expect(page.getByText("Butter is 100 g now.")).toHaveCount(0);
+  await page.getByRole("button", { name: "Try again" }).tap();
+  await expect(page.getByText("Butter is 100 g now.")).toBeVisible();
   expect(new Set(operations).size).toBe(1);
   const history = await request.get("/api/stock/history/food:butter", {
     headers: { Authorization: "Bearer " + token },

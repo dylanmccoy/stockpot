@@ -5,11 +5,11 @@ import {
   register,
   storedText,
   test,
-  place,
   openCooks,
   tap,
   signOut,
 } from "./fixtures";
+import { historyLine, openFood, openPart } from "./pantry";
 
 const button = (page: Page, name: string | RegExp) =>
   page.getByRole("button", { name });
@@ -261,15 +261,11 @@ const byKeyboard = async ({ page }: PlaywrightTestArgs) => {
   // The Stock screen shows the same balance and what added it.
   await press(page, button(page, "All cook sessions"));
   await press(page, button(page, "Back to library"));
-  await place(page, "Stock").click();
-  await button(page, "Browse tracking settings").click();
-  await page
-    .getByRole("button", { name: /Pizza dough · quantity/ })
-    .first()
-    .click();
-  await expect(
-    page.getByRole("listitem").filter({ hasText: "Kept from cook" }),
-  ).toHaveText(/add · 0 → 600 g/);
+  await openFood(page, "Pizza dough");
+  await openPart(page, "History");
+  await expect(historyLine(page, "Kept from cook")).toHaveText(
+    /^Added 0 g → 600 g/,
+  );
 };
 
 test("signing out leaves no split behind", async ({ browser, page }) => {

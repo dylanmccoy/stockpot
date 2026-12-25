@@ -1,5 +1,6 @@
 import { expect, type PlaywrightTestArgs } from "@playwright/test";
-import { SCREENS, register, test, openLibrary, place } from "./fixtures";
+import { SCREENS, register, test, openLibrary } from "./fixtures";
+import { fillExact, openFood, saveChange } from "./pantry";
 import { pressEnter } from "./keyboard";
 
 const receivePurchases = async ({ page, request }: PlaywrightTestArgs) => {
@@ -276,20 +277,15 @@ test("a pound reads as 454 g, plans without long fractions and can be removed", 
   await expect(page.locator("body")).not.toContainText(/\d{3}\/\d{2}/);
   await allocations.screenshot({ path: info.outputPath("allocations.png") });
   await page.reload();
-  await pressEnter(place(page, "Stock"));
-  const stock = page.getByRole("region", { name: "Food stock" });
-  await pressEnter(stock.getByRole("button", { name: /^Wheat flour/ }));
-  await pressEnter(stock.getByRole("button", { name: /^Edit 454 g/ }));
-  await stock.getByLabel("Change type").selectOption("remove");
-  await stock.getByLabel("Reason").fill("Used the bag");
-  await stock.getByLabel("Quantity", { exact: true }).fill("500");
-  await pressEnter(stock.getByRole("button", { name: "Save stock change" }));
-  await expect(stock.getByRole("alert")).toContainText(
+  await openFood(page, "Wheat flour", pressEnter);
+  await fillExact(page, "Removed", "500", "Used the bag", pressEnter);
+  await pressEnter(saveChange(page));
+  await expect(page.getByRole("main").getByRole("alert")).toContainText(
     "Removal exceeds available stock",
   );
-  await stock.getByLabel("Quantity", { exact: true }).fill("454");
-  await pressEnter(stock.getByRole("button", { name: "Save stock change" }));
-  await expect(stock.getByText("Stock change saved.")).toBeVisible();
+  await fillExact(page, "Removed", "454", "Used the bag", pressEnter);
+  await pressEnter(saveChange(page));
+  await expect(page.getByText("Wheat flour is Out now.")).toBeVisible();
   const { changes } = await (
     await request.get("/api/stock/history/food:flour", { headers })
   ).json();

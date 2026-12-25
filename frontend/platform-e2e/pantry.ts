@@ -1,5 +1,6 @@
-import type { Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 import { call, seed } from "./dinners";
+import { place } from "./fixtures";
 
 type Balance = { unit: string; version: number; value: string };
 export type Kept = { id: string; name: string; balances: Balance[] };
@@ -98,7 +99,7 @@ export async function dinner(
 /** Cooks a recipe as someone else would, and says at the end that these foods ran out. */
 export async function cookedUp(
   page: Page,
-  planned: string,
+  recipe_id: string,
   ...foods: string[]
 ) {
   const session = await call<{ id: string; version: number }>(
@@ -118,3 +119,53 @@ export async function cookedUp(
     ran_out: foods,
   });
 }
+
+type Press = (control: Locator) => Promise<void>;
+const click: Press = (control) => control.click();
+
+/** Finds a food on the Stock page, whether or not there is any, and opens it. */
+export async function openFood(page: Page, name: string, press = click) {
+  await press(place(page, "Stock"));
+  await page.getByRole("searchbox").fill(name);
+  const row = page
+    .getByRole("main")
+    .getByRole("button", { name: new RegExp(`^${name} `) });
+  if ((await row.getAttribute("aria-expanded")) === "false") await press(row);
+  await expect(row).toHaveAttribute("aria-expanded", "true");
+  return row;
+}
+/** A part of the open food that stays closed until it is pressed. */
+export async function openPart(
+  page: Page,
+  name: "Exact change" | "History" | "How it is tracked",
+  press = click,
+) {
+  const summary = page.locator("summary").filter({ hasText: name });
+  if (
+    !(await summary.evaluate(
+      (node) => (node.parentElement as HTMLDetailsElement).open,
+    ))
+  )
+    await press(summary);
+}
+export const saveChange = (page: Page) =>
+  page.getByRole("button", { name: "Save change" });
+/** Fills in “Exact change” of the open food. */
+export async function fillExact(
+  page: Page,
+  did: "Counted" | "Added" | "Removed",
+  amount: string,
+  reason: string,
+  press = click,
+) {
+  await openPart(page, "Exact change", press);
+  await page.getByLabel("What happened").selectOption(did);
+  await page.getByLabel("Amount", { exact: true }).fill(amount);
+  await page.getByLabel("Reason").fill(reason);
+}
+/** The lines of “History” with these words. */
+export const historyLine = (page: Page, words: string | RegExp) =>
+  page
+    .getByRole("list", { name: /^History of/ })
+    .getByRole("listitem")
+    .filter({ hasText: words });

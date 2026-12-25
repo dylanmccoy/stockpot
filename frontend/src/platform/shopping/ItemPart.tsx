@@ -130,12 +130,13 @@ export function ItemPart({
           saved = reply;
         } catch (e) {
           const why = whyRefused(e);
-          // The list says what is there now, and this part then offers what to do.
+          // The list says what is there now, and this part then offers what to do. The reason stands
+          // for a mere tick, after which another press saves.
           if (
             why?.stale ||
             ["already_bought", "not_found"].includes(why?.code ?? "")
           )
-            return void (await look());
+            await look();
           throw e;
         }
       }
@@ -206,7 +207,13 @@ export function ItemPart({
         <p>Theirs: {titleOf([item])}</p>
         <p>Yours: {titleOf([asShown(item, fields)])}</p>
         <div className="flex flex-wrap gap-2">
-          <Button look="main" onClick={() => onEdit({ base: item, fields })}>
+          <Button
+            look="main"
+            onClick={() => {
+              setError("");
+              onEdit({ base: item, fields });
+            }}
+          >
             Keep mine
           </Button>
           <Button onClick={() => onEdit(null)}>Use theirs</Button>

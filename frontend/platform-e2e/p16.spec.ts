@@ -1,6 +1,13 @@
 import { expect, test } from "@playwright/test";
 import { pressEnter } from "./keyboard";
 import { openLibrary, place } from "./fixtures";
+import {
+  fillExact,
+  historyLine,
+  openFood,
+  openPart,
+  saveChange,
+} from "./pantry";
 
 test("physical stock checks protect later counts across reload", async ({
   page,
@@ -13,45 +20,30 @@ test("physical stock checks protect later counts across reload", async ({
   await page.getByLabel("Registration code").fill("p01-fixture");
   await pressEnter(page.getByRole("button", { name: "Register" }));
   await expect(place(page, "Stock")).toBeEnabled();
-  await pressEnter(place(page, "Stock"));
-  await pressEnter(
-    page.getByRole("button", { name: "Browse tracking settings" }),
-  );
-  await pressEnter(
-    page.getByRole("button", { name: /Butter · quantity/ }).first(),
-  );
-  await page.getByLabel("Quantity", { exact: true }).fill("600");
-  await page.getByLabel("Reason").fill("Physical count");
-  await pressEnter(page.getByRole("button", { name: "Save stock change" }));
-  await expect(page.getByText("Stock change saved.")).toBeVisible();
+  await openFood(page, "Butter", pressEnter);
+  await fillExact(page, "Counted", "600", "Physical count", pressEnter);
+  await pressEnter(saveChange(page));
+  await expect(page.getByText("Butter is 600 g now.")).toBeVisible();
   await page.reload();
   await openLibrary(page, pressEnter);
   await expect(place(page, "Stock")).toBeEnabled();
-  await pressEnter(place(page, "Stock"));
+  await openFood(page, "Butter", pressEnter);
+  await openPart(page, "History", pressEnter);
+  await expect(historyLine(page, "Physical count")).toBeVisible();
+  await fillExact(page, "Removed", "100", "Used for dinner", pressEnter);
+  await pressEnter(saveChange(page));
+  await expect(page.getByText("Butter is 500 g now.")).toBeVisible();
+  await fillExact(page, "Counted", "500", "Later physical check", pressEnter);
+  await pressEnter(saveChange(page));
+  await expect(historyLine(page, "Later physical check")).toBeVisible();
   await pressEnter(
-    page.getByRole("button", { name: "Browse tracking settings" }),
+    historyLine(page, "Used for dinner").getByRole("button", { name: /^Undo/ }),
   );
-  await pressEnter(
-    page.getByRole("button", { name: /Butter · quantity/ }).first(),
-  );
-  await expect(page.getByText(/Physical count/)).toBeVisible();
-  await page.getByLabel("Change type").selectOption("remove");
-  await page.getByLabel("Quantity", { exact: true }).fill("100");
-  await page.getByLabel("Reason").fill("Used for dinner");
-  await pressEnter(page.getByRole("button", { name: "Save stock change" }));
-  await expect(page.getByText("Stock change saved.")).toBeVisible();
-  await page.getByLabel("Quantity", { exact: true }).fill("500");
-  await page.getByLabel("Reason").fill("Later physical check");
-  await pressEnter(page.getByRole("button", { name: "Save stock change" }));
-  await expect(page.getByText("Later physical check")).toBeVisible();
-  await page.getByLabel("Reason").fill("Undo earlier deduction");
-  await pressEnter(
-    page
-      .getByRole("listitem")
-      .filter({ hasText: "Used for dinner" })
-      .getByRole("button", { name: "Reverse change" }),
-  );
-  await expect(page.getByRole("alert")).toContainText("later check");
+  await expect(
+    page.getByText(
+      /^Butter was not undone, because its stock was changed, counted/,
+    ),
+  ).toBeVisible();
   const token = await page.evaluate(() =>
     sessionStorage.getItem("platform-token"),
   );

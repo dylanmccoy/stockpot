@@ -12,6 +12,13 @@ import {
   signOut,
   settings,
 } from "./fixtures";
+import {
+  fillExact,
+  historyLine,
+  openFood,
+  openPart,
+  saveChange,
+} from "./pantry";
 
 const shots = "shots/h01-";
 const person = (name: string) =>
@@ -350,30 +357,26 @@ test("a busy save keeps the edits and is sent again", async ({ page }) => {
 
   // A stock change that was refused never shows as done.
   await page.reload();
-  await place(page, "Stock").click();
-  await button(page, "Browse tracking settings").click();
-  await button(page, /Butter · quantity/)
-    .first()
-    .click();
+  const butter = await openFood(page, "Butter");
+  await openPart(page, "History");
   const count = async (amount: string) => {
-    await page.getByLabel("Quantity", { exact: true }).fill(amount);
-    await page.getByLabel("Reason").fill("Counted " + amount);
-    await button(page, "Save stock change").click();
+    await fillExact(page, "Counted", amount, "Counted " + amount);
+    await saveChange(page).click();
   };
   await count("600");
-  await expect(page.getByText("Stock change saved.")).toBeVisible();
-  const butter = button(page, "Edit 600 g");
-  await expect(butter).toBeVisible();
+  await expect(page.getByText("Butter is 600 g now.")).toBeVisible();
+  await expect(historyLine(page, "Counted 600")).toBeVisible();
   await busyOnce("/stock/change");
   await count("450");
   await expect(page.getByRole("alert")).toHaveText(message);
-  await expect(page.getByText("Stock change saved.")).toHaveCount(0);
-  await expect(butter).toBeVisible();
-  await expect(page.getByText(/Counted 450/)).toHaveCount(0);
-  await expect(page.getByLabel("Quantity", { exact: true })).toHaveValue("450");
+  await expect(page.getByText("Butter is 450 g now.")).toHaveCount(0);
+  await expect(butter).toContainText("600 g");
+  await expect(historyLine(page, "Counted 450")).toHaveCount(0);
+  await expect(page.getByLabel("Amount", { exact: true })).toHaveValue("450");
   await page.screenshot({ path: shots + "busy.png", fullPage: true });
-  await button(page, "Save stock change").click();
-  await expect(button(page, "Edit 450 g")).toBeVisible();
+  await button(page, "Try again").click();
+  await expect(page.getByText("Butter is 450 g now.")).toBeVisible();
+  await expect(butter).toContainText("450 g");
 });
 
 test("by keyboard", async ({ browser, page }) => {

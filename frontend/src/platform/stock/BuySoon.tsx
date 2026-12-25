@@ -31,12 +31,16 @@ type Shown = Soon & { old?: boolean };
  * say can be wrong, so they say nothing until the offers were read once more.
  */
 export function useBuySoon(room: RefObject<HTMLElement | null>) {
-  const offers = useOffers({ room });
   const shopping = useShoppingList();
-  const here = [useOnline(), useVisible()].every(Boolean);
+  // What Undo takes off is gone here before the server knows, so an answer would be too old.
+  const wait = shopping.waiting.some(({ kind }) => kind === "takeOff");
+  const offers = useOffers({ wait, room });
+  const online = useOnline();
+  const visible = useVisible();
+  const here = online && visible && !wait;
   const [doubts, setDoubts] = useState<Record<string, Doubt>>({});
-  const now = useRef({ error: offers.error, here });
-  now.current = { error: offers.error, here };
+  const now = useRef({ error: offers.error, here, wait });
+  now.current = { error: offers.error, here, wait };
   const turn = useRef(0);
   const { again, data } = offers;
 
@@ -50,17 +54,19 @@ export function useBuySoon(room: RefObject<HTMLElement | null>) {
       await again();
       // A later one asks for these foods too.
       if (mine !== turn.current) return;
-      const failed = !!now.current.error || !now.current.here;
+      const { error, here, wait } = now.current;
+      // Nothing was asked yet. It is once the Undo has its answer.
+      if (wait && !error) return;
       setDoubts((all) =>
-        failed
+        error || !here
           ? Object.fromEntries(Object.keys(all).map((id) => [id, "failed"]))
           : {},
       );
     },
     [again],
   );
-  // The page reads the offers again by itself then. This asks for those that are in doubt.
-  const doubtful = Object.values(doubts).includes("failed");
+  // The offers are read again by themselves then, but not for what is in doubt.
+  const doubtful = Object.keys(doubts).length > 0;
   const wasHere = useRef(here);
   useEffect(() => {
     const returned = here && !wasHere.current;
@@ -185,6 +191,7 @@ export function BuySoon({
   if (!rows.length && !offers.error) return null;
   const free = rows.filter(({ food }) => stateOf(food.id) === "free");
   const unsure = rows.some(({ food }) => stateOf(food.id) === "unsure");
+  const listing = rows.some(({ food }) => stateOf(food.id) !== "listed");
   const off = rows.filter(({ food }) => stateOf(food.id) === "unsure off");
   const lined = rows.some(
     (row) =>
@@ -211,6 +218,7 @@ export function BuySoon({
         {rows.length > 0 && (
           <Button
             disabled={!free.length && !unsure}
+            busy={!free.length && !unsure && listing && "Saving…"}
             onClick={() => {
               if (free.length) add(free.map(({ food }) => food));
               else repeat();

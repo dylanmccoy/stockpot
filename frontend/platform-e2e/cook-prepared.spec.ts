@@ -1,7 +1,8 @@
 import { expect, type Page } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 import { call, make, type Seeded } from "./cooking";
-import { register, test, openLibrary, place } from "./fixtures";
+import { register, test, openLibrary } from "./fixtures";
+import { fillExact, openFood, saveChange } from "./pantry";
 import { pressEnter } from "./keyboard";
 import { recipeLoaded } from "./loaded";
 
@@ -53,13 +54,7 @@ async function kitchen(page: Page) {
 async function openSauce(page: Page) {
   await page.reload();
   await openLibrary(page, pressEnter);
-  await pressEnter(place(page, "Stock"));
-  await pressEnter(
-    page.getByRole("button", { name: "Browse tracking settings" }),
-  );
-  await pressEnter(
-    page.getByRole("button", { name: /Red sauce · quantity/ }).first(),
-  );
+  await openFood(page, "Red sauce", pressEnter);
 }
 
 test("a recorded cook takes its prepared sauce out of stock", async ({
@@ -69,10 +64,9 @@ test("a recorded cook takes its prepared sauce out of stock", async ({
   await register(page);
   await kitchen(page);
   await openSauce(page);
-  await page.getByLabel("Quantity", { exact: true }).fill("250");
-  await page.getByLabel("Reason").fill("Counted the sauce");
-  await pressEnter(page.getByRole("button", { name: "Save stock change" }));
-  await expect(page.getByText("Stock change saved.")).toBeVisible();
+  await fillExact(page, "Counted", "250", "Counted the sauce", pressEnter);
+  await pressEnter(saveChange(page));
+  await expect(page.getByText("Red sauce is 250 g now.")).toBeVisible();
 
   await page.reload();
   await openLibrary(page, pressEnter);

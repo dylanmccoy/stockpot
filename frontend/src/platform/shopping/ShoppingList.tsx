@@ -41,6 +41,7 @@ import {
   addedText,
   changedText,
   isAfter,
+  listedText,
   renumber,
   requestOf,
   shownItems,
@@ -62,7 +63,7 @@ export type LeftItem = {
 /** Told of a refusal. Returns false if it has nowhere to show it, and then a message says it. */
 type OnRefused = (why: string) => boolean | void;
 
-type Shopping = {
+export type Shopping = {
   /** Null until the first answer. */
   items: ShownItem[] | null;
   bought: Item[];
@@ -93,7 +94,7 @@ type Shopping = {
   giveBack: (purchase: string) => void;
 };
 
-const ShoppingContext = createContext<Shopping | null>(null);
+export const ShoppingContext = createContext<Shopping | null>(null);
 /** The household's list, and everything this tab does to it. */
 export function useShoppingList() {
   const shopping = useContext(ShoppingContext);
@@ -116,8 +117,8 @@ const CHANGES_LIST =
  * Reads the list once for the page and the menu, and sends what this tab asks of it.
  *
  * - Each request is kept in this tab before it is sent, and goes once the server has answered. They
- *   are sent in order. One without an answer is sent again with the same key when the connection
- *   or the tab returns, after the next read that works, with the next press and after a reload.
+ *   are sent in order. One without an answer is sent again with the same key after the next read
+ *   that works, with the next press and after a reload.
  * - What the screen shows is the server's list with what still waits on top. A read that began
  *   before a change of this tab is older than the screen, so it is dropped.
  */
@@ -175,13 +176,18 @@ export function ShoppingListProvider({ children }: { children: ReactNode }) {
     setList(known.current);
   }, []);
 
+  /** Null for an answer that is no list, which would break every page and not only this one. */
+  const readList = useCallback(async () => {
+    const next = await read<List>("/shopping-list");
+    return next?.items ? next : null;
+  }, [read]);
   const resend = useRef<() => void>(() => undefined);
   const look = useCallback(async () => {
     const mine = ++turn.current;
     for (;;) {
       const since = changes.current;
       try {
-        const next = await read<List>("/shopping-list");
+        const next = await readList();
         if (!next || mine !== turn.current) return;
         if (since !== changes.current) continue;
         show(next);
@@ -195,7 +201,7 @@ export function ShoppingListProvider({ children }: { children: ReactNode }) {
       }
       return;
     }
-  }, [read, show, updateVisit]);
+  }, [readList, show, updateVisit]);
 
   /** Says why something was refused, where it was pressed or else in a message. */
   const refused = useCallback((id: string, why: string) => {
@@ -222,7 +228,7 @@ export function ShoppingListProvider({ children }: { children: ReactNode }) {
             key: crypto.randomUUID(),
           }));
           say(
-            "Added " + listed(named.map(({ title }) => title)),
+            listedText(items),
             undo({ kind: "takeOff", left: named, said: [] }),
           );
           return;
@@ -306,7 +312,7 @@ export function ShoppingListProvider({ children }: { children: ReactNode }) {
         !!why &&
         (why.stale || ["already_bought", "not_found"].includes(why.code));
       if ((sent.kind === "tick" || sent.kind === "receive") && moved) {
-        const now = await read<List>("/shopping-list");
+        const now = await readList();
         if (!now) return null;
         changes.current++;
         show(now);
@@ -356,7 +362,7 @@ export function ShoppingListProvider({ children }: { children: ReactNode }) {
       refused(sent.id, what + errorText(e));
       return null;
     },
-    [read, show, look, refused],
+    [readList, show, look, refused],
   );
 
   const without = useCallback(
@@ -525,11 +531,13 @@ export function ShoppingListProvider({ children }: { children: ReactNode }) {
     void look();
   }, [at, looks, online, visible, look]);
 
+  // Other pages ask too while something has no answer, because a read that works sends it again.
+  const unanswered = waiting.some(({ state }) => state === "unanswered");
   usePoll({
-    watch: following && online && visible ? "list" : null,
+    watch: (following || unanswered) && online && visible ? "list" : null,
     ask: async () => {
       const since = changes.current;
-      const next = await read<List>("/shopping-list");
+      const next = await readList();
       return next && since === changes.current ? next : null;
     },
     show: (next) => {

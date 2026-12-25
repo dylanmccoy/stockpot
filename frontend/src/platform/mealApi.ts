@@ -29,6 +29,9 @@ export type MealSummary = {
   name: string;
   dish_count: number;
 };
+/** What to call a dinner. A one-off without a name goes by its dishes. */
+export const dinnerName = (name: string | null, dishes: string[]) =>
+  name || dishes.join(", ");
 type Revision = { revision_id: string; number: number; title: string };
 export type Requirement = {
   id: string;

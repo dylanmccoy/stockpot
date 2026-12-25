@@ -211,7 +211,7 @@ async function addresses(page: Page) {
       ["/shopping/" + forSoup.id, (on) => list(on)],
     ],
     "stock and cooking": [
-      ["/stock", (on) => heading(on, "Food stock")],
+      ["/stock", (on) => heading(on, "Stock")],
       ["/cooking", (on) => button(on, /^Resume Soup/)],
       ["/cooking/" + session.id, (on) => heading(on, "Cooking Soup")],
     ],
@@ -466,7 +466,7 @@ test("leaving keeps the draft of each page that has one", async ({
   const { source, card } = await sources(page);
   const away = async () => {
     await place(page, "Stock").click();
-    await expect(heading(page, "Food stock")).toBeVisible();
+    await expect(heading(page, "Stock")).toBeVisible();
     await page.goBack();
   };
   for (const [address, field, typed] of [
@@ -498,7 +498,7 @@ test("a conflict survives leaving", async ({ signedInPage: page }) => {
   const keep = button(page, "Keep my draft against this revision");
   await expect(keep).toBeVisible();
   await place(page, "Stock").click();
-  await expect(heading(page, "Food stock")).toBeVisible();
+  await expect(heading(page, "Stock")).toBeVisible();
   await page.goBack();
   await expect(page.getByLabel("Title")).toHaveValue("Mine");
   await keep.click();
@@ -533,7 +533,7 @@ test("a list someone else changed", async ({ signedInPage: page }) => {
   await button(page, "Save grocery list").click();
   await button(page, "Compare latest list").click();
   await place(page, "Stock").click();
-  await expect(heading(page, "Food stock")).toBeVisible();
+  await expect(heading(page, "Stock")).toBeVisible();
   await page.goBack();
   await expect(amount).toHaveValue("222");
   await button(page, "Keep my edits against latest list").click();
@@ -779,7 +779,7 @@ test("the new pages follow the device", async ({ signedInPage: page }) => {
   }
   // A screen with an old sheet stays light, and so does its menu.
   await place(page, "Stock").click();
-  await expect(heading(page, "Food stock")).toBeVisible();
+  await expect(heading(page, "Stock")).toBeVisible();
   await expect.poll(() => background(page)).toBe("rgb(249, 250, 246)");
 });
 

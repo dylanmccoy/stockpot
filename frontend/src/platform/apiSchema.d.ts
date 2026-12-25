@@ -3701,6 +3701,14 @@ export interface components {
             /** Version */
             version: number;
         };
+        /**
+         * Account
+         * @description The account of the person signed in.
+         */
+        Account: {
+            /** Username */
+            username: string;
+        };
         /** AccountingList */
         AccountingList: {
             /** Preferences */
@@ -7920,7 +7928,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["Account"];
                 };
             };
             /** @description Validation Error */

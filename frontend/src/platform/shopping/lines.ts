@@ -164,7 +164,7 @@ export function itemAmount(item: Item) {
   return item.amount ? amountText(exact(item.amount), unitOf(unit)) : "";
 }
 
-const capital = (words: string) =>
+export const capital = (words: string) =>
   words.charAt(0).toLocaleUpperCase() + words.slice(1);
 
 /** What an item is about, for the middle of a sentence. */

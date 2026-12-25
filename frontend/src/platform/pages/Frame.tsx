@@ -7,7 +7,7 @@ import {
   useNavigationType,
 } from "react-router-dom";
 import type { CookSessionSummary } from "../cookSessionApi";
-import { dinnerName } from "../GroceryMeal";
+import { dinnerName } from "../mealApi";
 import { Bar } from "../parts/Bar";
 import { Button, buttonLook } from "../parts/Button";
 import { Card } from "../parts/Card";
@@ -48,8 +48,13 @@ const MenuLink = ({
   >
     {name}
     {!!count && (
-      <span className="ml-1 flex h-6 min-w-6 items-center justify-center rounded-round bg-notice px-2 text-sm font-bold md:bg-card">
-        {count}
+      // The inner box keeps the line under the name from going on under the number. The number is
+      // drawn by the style, because the words of a link have to stand in its name as they are.
+      <span className="ml-1.5">
+        <span
+          data-count={count}
+          className="inline-flex h-6 min-w-6 items-center justify-center rounded-round bg-notice px-2 text-sm font-bold before:content-[attr(data-count)] md:bg-card"
+        />
       </span>
     )}
   </NavLink>
@@ -124,7 +129,7 @@ function CutOff() {
   );
 }
 
-/** Keeps a control that gets the focus from hiding behind the menu at the bottom. */
+/** Keeps a control that gets the focus, and the messages, from hiding the menu at the bottom or behind it. */
 function useRoomBelow() {
   const bottom = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -133,11 +138,13 @@ function useRoomBelow() {
     const root = document.documentElement;
     const measured = new ResizeObserver(() => {
       root.style.scrollPaddingBottom = node.offsetHeight + "px";
+      root.style.setProperty("--below", node.offsetHeight + "px");
     });
     measured.observe(node);
     return () => {
       measured.disconnect();
       root.style.scrollPaddingBottom = "";
+      root.style.removeProperty("--below");
     };
   }, []);
   return bottom;

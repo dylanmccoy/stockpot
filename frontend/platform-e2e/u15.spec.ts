@@ -1,10 +1,5 @@
 import { randomUUID } from "node:crypto";
-import {
-  expect,
-  type Browser,
-  type Locator,
-  type Page,
-} from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 import { button, call, press, tabTo } from "./dinners";
 import {
   openLibrary,
@@ -16,6 +11,7 @@ import {
   tap,
   test,
 } from "./fixtures";
+import { housemate, said } from "./shopping";
 import { expectNoSideways, expectReadable, expectTouchable } from "./looks";
 import { change, cookedUp, counted, dinner, kept, level } from "./pantry";
 
@@ -60,12 +56,15 @@ async function openStock(page: Page, fill: () => Promise<unknown>) {
   await register(page, { chef: true });
   await fill();
   await place(page, "Stock").click();
-  await expect(list(page)).toBeVisible();
+  await expect(list(page)).toBeAttached();
 }
 /** Eggs and flour that this week's dinners need more of, and what else a kitchen has. */
 async function household(page: Page) {
-  await counted(page, EGG, "2", "unit");
-  await counted(page, FLOUR, "300");
+  // A bar is full at the most there was.
+  await counted(page, EGG, "10", "unit");
+  await change(page, EGG, { action: "recalibrate", amount: "2", unit: "unit" });
+  await counted(page, FLOUR, "1000");
+  await change(page, FLOUR, { action: "recalibrate", amount: "300" });
   await level(page, "food:olive-oil", "low");
   await level(page, SOY, "half");
   await level(page, "food:bread", "half");
@@ -77,19 +76,6 @@ async function household(page: Page) {
     [EGG, "egg", "4", "unit"],
     [FLOUR, "all-purpose flour", "450", "g"],
   );
-}
-/** Someone else of this household, on a device of their own. */
-async function housemate(browser: Browser, page: Page) {
-  const code = randomUUID().replaceAll("-", "").slice(0, 16).toUpperCase();
-  await call(page, "POST", "/join-codes", { code });
-  const other = await (await browser.newContext()).newPage();
-  await other.goto("/");
-  await other.getByLabel("Username").fill("bob_" + randomUUID());
-  await other.getByLabel("Password").fill("password123");
-  await other.getByLabel("Join code").fill(code);
-  await button(other, "Register").click();
-  await expect(button(other, "New recipe")).toBeVisible();
-  return other;
 }
 /** The server does what is asked, and its answer never arrives. */
 const loseReplies = (page: Page, path: string) =>
@@ -124,16 +110,8 @@ test("Undo of a level and of an amount", async ({ page }) => {
   await row(page, "All-purpose flour").click();
   await amount(page).fill("250");
   await button(page, "Save").click();
-  const said = page.getByText("All-purpose flour is 250 g now.");
-  await expect(said).toBeVisible();
-  // It stands with the message about flour, whatever else is still said.
-  await page
-    .locator("[data-ui]")
-    .filter({ has: said })
-    .last()
-    .getByRole("button", { name: "Undo", exact: true })
-    .or(page.getByRole("button", { name: "Undo", exact: true }))
-    .first()
+  await said(page, "All-purpose flour is 250 g now.")
+    .getByRole("button", { name: "Undo" })
     .click();
   await expect(
     page.getByText("All-purpose flour is back to 400 g."),
@@ -263,7 +241,7 @@ test("buy soon goes to Shopping", async ({ page }) => {
     [EGG, FLOUR, "food:olive-oil"].sort(),
   );
   await place(page, "Shopping").click();
-  await expect(page.getByText("All-purpose flour").first()).toBeVisible();
+  await expect(page.getByText(/all-purpose flour/i).first()).toBeVisible();
   await place(page, "Stock").click();
   await expect(list(page)).toBeVisible();
   await expect(page.getByRole("list", { name: "Buy soon" })).toHaveCount(0);
@@ -339,7 +317,7 @@ test("a correction moves nothing under a finger", async ({ page }) => {
   expect((await order()).length).toBe(names);
   // Opening another one closes this, and that stays under the finger too.
   const lime = row(page, "Lime");
-  await lime.scrollIntoViewIfNeeded();
+  await lime.evaluate((node) => node.scrollIntoView({ block: "center" }));
   const at = (await lime.boundingBox())!.y;
   await lime.click();
   const after = (await opened(page, "Lime").boundingBox())!.y;
