@@ -120,25 +120,44 @@ UNNAMED = re.compile(
 UNNAMED_BESIDE = re.compile(
     rf"{NUM}\s*(?:{UNIT_WORDS})\b\s+(?:to|for|before|after|at|on|in|when|once|just|over|off|later|extra|more)\b", re.I)
 
+# "Melt 60 g butter in a pan with some salt over low heat.": the only words after an amount in which "some" leaves it
+# alone. It has to stand before the whole name of another line, and nothing else may follow the amount.
+IN_ONE = r"\s+in\s+(?:a|the|your)\s+(?:(?:large|medium|small|heavy|wide|non-?stick)\s+)?(?:pan|pot|saucepan|frying pan|skillet|bowl)"
+ON_HEAT = r"\s+(?:over|on)\s+(?:a\s+)?(?:low|medium|high|gentle)\s+heat"
 
-def _whole_sentence(text, start, phrase_start, end):
-    """Whether nothing else in the sentence changes the amount in text[phrase_start:end]."""
+
+def _some_of_another(suffix, names, own):
+    """Whether these words only add some of another line's food, which shares no word with this one."""
+    def words(food):
+        return {word.removesuffix("s") for word in re.findall(r"\w+", food.casefold())}
+    taken = set().union(*map(words, own))
+    others = "|".join(re.escape(food) for food in sorted(names, key=len, reverse=True) if words(food) and not words(food) & taken)
+    return bool(others) and re.fullmatch(
+        rf"(?:{IN_ONE})?\s+(?:with|and)\s+some\s+(?:{others})(?:{IN_ONE}|{ON_HEAT})?\s*", suffix, re.I) is not None
+
+
+def _whole_sentence(text, start, phrase_start, end, others=(), own=()):
+    """Whether nothing else in the sentence changes the amount in text[phrase_start:end].
+
+    `own` are the names of the food it is an amount of, and `others` those of the other lines.
+    """
     stops = [match.end() for match in SENTENCE_END.finditer(text) if match.end() <= phrase_start]
     stop = SENTENCE_END.search(text, start)
     prefix = MEASURES.sub(" ", text[stops[-1] if stops else 0:phrase_start])
-    suffix = MEASURES.sub(" ", text[end:max(end, stop.start() if stop else len(text))])
+    suffix = text[end:max(end, stop.start() if stop else len(text))]
+    suffix = "" if _some_of_another(suffix, others, own) else MEASURES.sub(" ", suffix)
     if DENY.search(prefix + " " + suffix) or REPEATED.search(text) or AGAIN.search(text) or UNNAMED.search(text) or UNNAMED_BESIDE.search(suffix):
         return False
     prefix, suffix = LISTED_BEFORE.sub("", prefix), LISTED_AFTER.sub("", suffix)
     return bool(OPENING.fullmatch(prefix)) and not re.search(NUM, prefix + " " + suffix)
 
 
-def _exact(text, match, unit_end):
+def _exact(text, match, unit_end, others, own):
     """Whether the amount in this phrase is one plain number, taken once."""
     start = match.start("amount")
     return (not (BEFORE.search(text[:start]) or AFTER_AMOUNT.match(text, unit_end)
                  or AFTER_NAME.match(text, match.end()))
-            and _whole_sentence(text, start, match.start(), match.end())
+            and _whole_sentence(text, start, match.start(), match.end(), others, own)
             and _plain_beside(text, match, unit_end))
 
 
@@ -271,6 +290,7 @@ def _read(text, foods):
     """
     spots = {}
     for identity, names in foods.items():
+        others = {food for other, found in foods.items() if other != identity for food in found}
         for food in names:
             name = _name(food)
             for form in (rf"{AMOUNT}\s*(?:a\s+)?{UNIT}\s*{FILLERS}{name}{END}",
@@ -278,7 +298,7 @@ def _read(text, foods):
                 for match in re.finditer(form, text, re.I):
                     start = match.start("amount")
                     unit_end = match.end("unit") if match["unit"] else match.end("amount")
-                    if not _exact(text, match, unit_end):
+                    if not _exact(text, match, unit_end, others, names):
                         continue
                     score = (len(match["name"]), len(match["name"].split()) - len(food.split()))
                     best = spots.get(start)
