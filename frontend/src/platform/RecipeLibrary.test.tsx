@@ -108,7 +108,9 @@ const button = (name: string | RegExp) => screen.getByRole("button", { name });
 const press = (name: string | RegExp) => userEvent.click(button(name));
 const box = () =>
   screen.getByRole<HTMLInputElement>("searchbox", { name: BOX });
-const panel = () => screen.findByRole("dialog");
+/** A message is a dialog too. */
+const panel = () =>
+  screen.findByRole("dialog", { name: "Paste or upload a recipe" });
 const list = () => screen.findByRole("list", { name: "Recipes" });
 const titles = () =>
   screen
@@ -1122,4 +1124,26 @@ test("signing out removes what this tab kept", async () => {
   await user.click(await screen.findByRole("button", { name: "Sign out" }));
   await screen.findByLabelText("Username");
   expect(JSON.stringify({ ...sessionStorage })).not.toMatch(/example|secret/);
+});
+
+test("the next person hears nothing of a late import", async () => {
+  const upload = held();
+  const { user } = visit({
+    "POST /imports": upload.route,
+    "POST /logout": { ok: true },
+    "POST /login": { token: "bob" },
+    "GET /health": {},
+  });
+  const dialog = await openPanel();
+  await user.type(dialog.getByRole("textbox"), "Dal");
+  await user.click(dialog.getByRole("button", { name: "Import" }));
+  await user.keyboard("{Escape}");
+  await user.click(screen.getByRole("link", { name: "Settings" }));
+  await user.click(await screen.findByRole("button", { name: "Sign out" }));
+  await user.type(await screen.findByLabelText("Username"), "bob");
+  await user.type(screen.getByLabelText("Password"), "a long password");
+  await user.click(screen.getByRole("button", { name: "Sign in" }));
+  await list();
+  await upload.answer(captured("approved"));
+  expect(screen.queryByText(/Coconut dal is saved/)).toBeNull();
 });
