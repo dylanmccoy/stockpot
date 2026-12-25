@@ -16,7 +16,7 @@ export type NewTimer = {
 export type Press = {
   /** Two presses with the same name ask for the same. */
   name: string;
-  /** The recipe on whose page it was made. */
+  /** The recipe on whose page it was made, or the saved meal (`saidOfMeal`). */
   recipe: string;
   kind: "start" | "timer" | "move";
   path: string;
@@ -33,10 +33,19 @@ export const START = "/cook-sessions";
 export const urlOf = (cookId: string) =>
   START + "/" + encodeURIComponent(cookId);
 
+const MEAL = "meal:";
+/** Where a press on a saved meal is kept, and what it came to. No recipe has such an ID. */
+export const saidOfMeal = (mealId: string) => MEAL + mealId;
+/** The same for the cook's own page, which says how it was opened. */
+export const saidOfCook = (cookId: string) => "cook:" + cookId;
+
 /**
  * Whether what the household cooks now answers the question that a press left. Someone else may
  * have done the same meanwhile. That settles it too, or the next press would do it twice. A cook
  * without the timer that the press should have started with is of someone else: “no timer”.
+ *
+ * The start of a saved meal is never settled here, because the list names meals without their ID
+ * and two can have one name. Only the same press can tell.
  */
 export function settled(press: Press, cooks: Cook[]): boolean | "no timer" {
   const { kind, path, body, before, recipe } = press;
@@ -66,9 +75,13 @@ export function settled(press: Press, cooks: Cook[]): boolean | "no timer" {
 
 /** What was pressed, for “Press it again to make sure”. */
 const PRESSED = { start: "Cook", timer: "the time", move: "the step" };
-export const question = ({ kind, timer, arrived }: Press) =>
+export const question = ({ kind, timer, arrived, recipe }: Press) =>
   arrived
     ? "Your press arrived, but this page could not load what came of it."
     : `No answer came, so your last press may not have arrived. Press ${
-        timer ? PRESSED.timer : PRESSED[kind]
+        recipe.startsWith(MEAL)
+          ? "“Finish together”"
+          : timer
+            ? PRESSED.timer
+            : PRESSED[kind]
       } again to make sure.`;

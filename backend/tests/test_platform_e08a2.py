@@ -455,6 +455,19 @@ def test_no_answers_change_no_schedule(kitchen):
     assert all(each["conflicts"] for each in shown["tooled"]) and not any(each["conflicts"] for each in shown["plain"])
 
 
+def test_a_schedule_says_why_two_tasks_take_turns(kitchen):
+    client = kitchen.register()
+    identity, _ = cooking(client, baked("180 °C"), baked("220 °C"), baked("356 °F"))
+    mash, asparagus, sauce = (f"{name}:action:bake" for name in ("mash", "asparagus", "sauce"))
+    assert planned(client, identity)["takes_turns"] == []
+    room = planned(client, identity, 2, equipment_answers=[answer("mash", "asparagus", "sauce", use="shared")])
+    # 180 °C and 356 °F are one temperature.
+    assert room["takes_turns"] == [{"task_ids": [asparagus, mash], "because": "temperature"},
+                                   {"task_ids": [asparagus, sauce], "because": "temperature"}]
+    said = planned(client, identity, 3, equipment_answers=[answer("sauce", "mash")])
+    assert said["takes_turns"] == [{"task_ids": [mash, sauce], "because": "answer"}]
+
+
 def test_the_stricter_answer_holds(kitchen):
     client = kitchen.register()
     identity, _ = cooking(client, baked(), baked(), baked())

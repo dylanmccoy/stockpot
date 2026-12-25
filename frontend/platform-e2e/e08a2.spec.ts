@@ -28,18 +28,16 @@ const ovens = [
   bake("Pie", "Oven", "180 °C"),
   bake("Roast", "Preheated oven", "220 °C"),
 ];
-const shared = (page: Page) =>
-  page.getByRole("region", { name: "Shared equipment" });
+const shared = (page: Page) => page.getByRole("region", { name: "Tools" });
 const option = (page: Page, name: string) =>
   shared(page).getByRole("radio", { name: new RegExp("^" + name) });
 const save = (page: Page) => button(page, "Save answers and plan again");
 
 /** Plans the open cook session for 18:30 on 2 January 2099. */
 async function readyBy(page: Page) {
-  await plan(page).getByText("Plan the times").click();
   await page.getByLabel("Be ready by a time").check();
   await page.getByLabel(/^Ready by/).fill("2099-01-02T18:30");
-  await button(page, "Save schedule").click();
+  await button(page, "Save plan").click();
 }
 
 const byKeyboard = async ({ page }: PlaywrightTestArgs) => {
@@ -51,12 +49,12 @@ const byKeyboard = async ({ page }: PlaywrightTestArgs) => {
     /different temperatures at once\. Together from 6:10\sPM to 6:30\sPM/,
   );
   for (const task of [
-    "Bake · Dish 1: Pie · “Oven” · “180 °C”",
-    "Bake · Dish 2: Roast · “Preheated oven” · “220 °C”",
+    "Bake · Pie · “Oven” · “180 °C”",
+    "Bake · Roast · “Preheated oven” · “220 °C”",
   ])
     await expect(shared(page)).toContainText(task);
   await expect(plan(page)).toContainText(/Start at 6:10\sPM to be ready/);
-  await expect(shared(page)).toContainText("hold only if these tasks can");
+  await expect(plan(page)).toContainText("hold only if the tasks that need");
   await page.screenshot({
     path: `shots/e08a2/conflict-${page.viewportSize()!.width}.png`,
     fullPage: true,
@@ -74,7 +72,8 @@ const byKeyboard = async ({ page }: PlaywrightTestArgs) => {
   expect(await focusShows(page)).toBe(true);
   await press(page, save(page));
   await expect(plan(page)).toContainText(/Start at 5:50\sPM to be ready at/);
-  await expect(shared(page)).toContainText("No overlap is open among");
+  await expect(shared(page)).toContainText("No two tasks need the same tool");
+  await expect(plan(page)).toContainText("Takes turns with Bake for Roast");
   await expect(shared(page)).toContainText("Saved answer: one at a time.");
   await page.screenshot({
     path: `shots/e08a2/answered-${page.viewportSize()!.width}.png`,

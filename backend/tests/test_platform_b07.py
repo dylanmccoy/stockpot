@@ -166,6 +166,18 @@ def test_the_newest_cook_goes_on(kitchen, noon):
     assert pressed(client, recipe_id=made["id"])["id"] == new != old
 
 
+def test_a_forgotten_cook_of_a_meal_does_not_go_on(kitchen, noon):
+    client = kitchen.register()
+    dinner_meal = meal(client, [(soup(client), "1")], multiplier="1")
+    first = pressed(client, "one", meal_id=dinner_meal["id"])
+    noon.advance(12 * 3600 - 1)
+    same = pressed(client, "two", meal_id=dinner_meal["id"])
+    assert (same["id"], same["reused"]) == (first["id"], True)
+    noon.advance(12 * 3600)
+    new = pressed(client, "three", meal_id=dinner_meal["id"])
+    assert new["id"] != first["id"] and new["reused"] is False
+
+
 def test_a_reviewed_start_works_as_before(kitchen):
     client = kitchen.register()
     made = soup(client)

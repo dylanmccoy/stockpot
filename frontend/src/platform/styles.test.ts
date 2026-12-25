@@ -85,7 +85,6 @@ const KNOWN = [
   "CookingPart cook-flag",
   "CookingPart cook-lines",
   "DiagramSummary repair-link",
-  "Equipment cook-flag",
   "LocalConversionPanel local-request",
   "MealReference meal-flag",
   "MealTotals meal-flag",
@@ -93,8 +92,6 @@ const KNOWN = [
   "PaperTable engineering-table-section",
   "PlanBatches meal-flag",
   "RecipeProse as-written",
-  "TaskActions cook-flag",
-  "Timeline cook-flag",
 ];
 
 it("keeps shared classes in platform.css", () => {
@@ -209,8 +206,6 @@ const OLD_COLORS = [
   "MealPrintSheet.css 1",
   "MealReference.css 2",
   "MealTotals.css 2",
-  "TaskActions.css 1",
-  "Timeline.css 1",
   "platform.css 14",
 ];
 
@@ -235,6 +230,7 @@ const NEW_PANELS = [
   "DiagramStep",
   "DinnerTime",
   "EngineeringTable",
+  "Equipment",
   "EstimatePolicy",
   "EvaluationPanel",
   "FoodMerge",
@@ -252,8 +248,11 @@ const NEW_PANELS = [
   "RecipeLibrary",
   "RefreshPanel",
   "RegenerateStage",
+  "ScheduleForm",
   "SignIn",
   "SpanReviewPanel",
+  "TaskActions",
+  "Timeline",
   "TrainingExport",
   "VerticalStages",
   "diagramReading",

@@ -9634,10 +9634,7 @@ export interface components {
             read_at: string;
             /** Remaining Minutes */
             remaining_minutes: number | null;
-            /** Schedule */
-            schedule: {
-                [key: string]: unknown;
-            } | null;
+            schedule: components["schemas"]["SavedSchedule"] | null;
             /** Schedule Version */
             schedule_version: number | null;
             snapshot: components["schemas"]["CookSnapshot"];
@@ -10466,10 +10463,7 @@ export interface components {
             id: string;
             /** Paused At */
             paused_at: string | null;
-            /** Schedule */
-            schedule?: {
-                [key: string]: unknown;
-            };
+            schedule?: components["schemas"]["SavedSchedule"];
             /** Schedule Version */
             schedule_version: number | null;
             /**
@@ -11181,6 +11175,59 @@ export interface components {
             /** Unmatched Food Count */
             unmatched_food_count: number;
         };
+        /**
+         * SavedSchedule
+         * @description Null is not known. A finish is there only when every task has a time.
+         */
+        SavedSchedule: {
+            /** Conflicts */
+            conflicts: components["schemas"]["ToolOverlap"][];
+            /** Dishes */
+            dishes: components["schemas"]["ScheduledDish"][];
+            /** Earliest Finish At */
+            earliest_finish_at: string | null;
+            /** Equipment Answers */
+            equipment_answers: components["schemas"]["SavedToolAnswer"][];
+            /** Estimate */
+            estimate: boolean;
+            /** Finish At */
+            finish_at: string | null;
+            /** From At */
+            from_at: string;
+            /** Late Minutes */
+            late_minutes: string | null;
+            /** Latest Start At */
+            latest_start_at: string | null;
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "start_now" | "ready_by";
+            /** Outcome */
+            outcome: ("met" | "impossible" | "unproven") | null;
+            /** Plating Minutes */
+            plating_minutes: string;
+            /** Preview Digest */
+            preview_digest: string;
+            /** Ready By At */
+            ready_by_at: string | null;
+            /** Saved At */
+            saved_at: string;
+            /** Slack Minutes */
+            slack_minutes: string | null;
+            /** Start At */
+            start_at: string | null;
+            /** Takes Turns */
+            takes_turns: components["schemas"]["TakesTurns"][];
+            /** Tasks */
+            tasks: components["schemas"]["ScheduledTask"][];
+            /** Time Zone */
+            time_zone: string;
+            /** Unclear Task Ids */
+            unclear_task_ids: string[];
+            /** Version */
+            version: number;
+        };
         /** SavedSize */
         SavedSize: {
             /** Basis */
@@ -11209,6 +11256,23 @@ export interface components {
             source_id: string;
             /** Version */
             version: number;
+        };
+        /**
+         * SavedToolAnswer
+         * @description What the cook said about one tool that these tasks need: one at a time, or room for all at once.
+         */
+        SavedToolAnswer: {
+            /** Task Ids */
+            task_ids: string[];
+            /** Temperature */
+            temperature: string | null;
+            /** Tool */
+            tool: string;
+            /**
+             * Use
+             * @enum {string}
+             */
+            use: "exclusive" | "shared";
         };
         /** SavedVerdict */
         SavedVerdict: {
@@ -11282,6 +11346,98 @@ export interface components {
             time_zone: string;
             /** Version */
             version: number;
+        };
+        /**
+         * ScheduledCook
+         * @description With the schedule that this write saved.
+         */
+        ScheduledCook: {
+            /** Checks */
+            checks: components["schemas"]["CookCheck"][];
+            /** Checks Version */
+            checks_version: number;
+            /** Cook Records */
+            cook_records: components["schemas"]["CookRecordParts"][];
+            /**
+             * Guidance
+             * @enum {string}
+             */
+            guidance: "self_paced" | "guided";
+            /** Id */
+            id: string;
+            /** Paused At */
+            paused_at: string | null;
+            schedule: components["schemas"]["SavedSchedule"];
+            /** Schedule Version */
+            schedule_version: number | null;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "active" | "completed" | "abandoned";
+            /** Task Progress */
+            task_progress: components["schemas"]["TaskProgress"][];
+            /** Timers */
+            timers: components["schemas"]["CookTimer"][];
+            /** Version */
+            version: number;
+        };
+        /** ScheduledDish */
+        ScheduledDish: {
+            /** Behind Minutes */
+            behind_minutes: string | null;
+            /** Dish Id */
+            dish_id: string;
+            /** Hold Minutes */
+            hold_minutes: string | null;
+            /** Ready At */
+            ready_at: string | null;
+        };
+        /**
+         * ScheduledTask
+         * @description Hands-on minutes come first. They are exact, such as "5/2", or null when the recipe has none. Without a `reason`
+         *     its times are sure. With one they are only the earliest.
+         */
+        ScheduledTask: {
+            /** Active Minutes */
+            active_minutes: string | null;
+            /** Behind Minutes */
+            behind_minutes: string | null;
+            /** Completed At */
+            completed_at: string | null;
+            /** Cue */
+            cue: string | null;
+            /** Depends On */
+            depends_on: string[];
+            /** Equipment */
+            equipment: string | null;
+            /** Finish At */
+            finish_at: string | null;
+            /** Id */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "action" | "step" | "component" | "recipe" | "plating";
+            /** Label */
+            label: string;
+            /** Line Id */
+            line_id: string | null;
+            /** Optional */
+            optional: boolean;
+            /** Passive Minutes */
+            passive_minutes: string | null;
+            /** Reason */
+            reason: ("not_worked_out" | "no_time" | "incomplete_graph" | "no_consuming_action" | "waits" | "after_untimed_step") | null;
+            /** Scope Id */
+            scope_id: string | null;
+            /** Start At */
+            start_at: string | null;
+            /** Started At */
+            started_at: string | null;
+            /** Temperature */
+            temperature: string | null;
         };
         /** ScopedAction */
         ScopedAction: {
@@ -12314,6 +12470,19 @@ export interface components {
             /** Removed Item Ids */
             removed_item_ids: string[];
         };
+        /**
+         * TakesTurns
+         * @description Tasks that the plan keeps apart, because the cook said so or because one oven cannot have both temperatures.
+         */
+        TakesTurns: {
+            /**
+             * Because
+             * @enum {string}
+             */
+            because: "answer" | "temperature";
+            /** Task Ids */
+            task_ids: string[];
+        };
         /** TaskProgress */
         TaskProgress: {
             /** Added Active Minutes */
@@ -12407,6 +12576,25 @@ export interface components {
             p95: number | null;
             /** Unknown */
             unknown: number;
+        };
+        /**
+         * ToolOverlap
+         * @description Tasks that need one tool at one moment, which no answer covers. The times are when all of them do.
+         */
+        ToolOverlap: {
+            /**
+             * Cause
+             * @enum {string}
+             */
+            cause: "temperature" | "unclear_temperature" | "capacity" | "same_tool";
+            /** Dish Ids */
+            dish_ids: string[];
+            /** Finish At */
+            finish_at: string | null;
+            /** Start At */
+            start_at: string | null;
+            /** Task Ids */
+            task_ids: string[];
         };
         /** Total */
         Total: {
@@ -15224,7 +15412,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ScheduledCook"];
                 };
             };
             /** @description Validation Error */
@@ -15299,7 +15487,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ScheduledCook"];
                 };
             };
             /** @description Validation Error */
@@ -15337,7 +15525,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ScheduledCook"];
                 };
             };
             /** @description Validation Error */
@@ -15375,7 +15563,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ScheduledCook"];
                 };
             };
             /** @description Validation Error */
@@ -15413,7 +15601,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ScheduledCook"];
                 };
             };
             /** @description Validation Error */
