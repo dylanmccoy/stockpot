@@ -70,6 +70,10 @@ const WEEK = [
   food("Water", [], { mode: "always" }),
 ];
 
+/** A message can show just before the fields of its food take the next change. */
+const isFree = (control: () => HTMLElement) =>
+  waitFor(() => expect(control()).toBeEnabled());
+
 test("order and plenty left", async () => {
   const { user } = openStock(kitchen(...WEEK));
   expect(await rows()).toEqual(["Egg", "Basil", "Rice", "Bread", "Dill"]);
@@ -217,7 +221,8 @@ test("no Undo of a first count says that the food is out", async () => {
   await user.click(await row("Lemon"));
   const count = within(screen.getByRole("form", { name: "Count Lemon" }));
   for (const amount of ["3", "4"]) {
-    await user.type(await screen.findByLabelText("How much"), amount);
+    await isFree(() => screen.getByLabelText("How much"));
+    await user.type(screen.getByLabelText("How much"), amount);
     if (amount === "3")
       await user.selectOptions(count.getByLabelText("Unit"), "pieces");
     await user.click(button("Save"));
@@ -765,6 +770,7 @@ test("a part of a package keeps what was filled in", async () => {
   expect(screen.getByLabelText("This is an estimate")).toBeChecked();
   // It fits the stock that the press made, so nothing was changed meanwhile.
   expect(screen.queryByText(/was changed meanwhile/)).toBeNull();
+  await isFree(() => screen.getByLabelText("Amount"));
   await user.type(screen.getByLabelText("Amount"), "240");
   await user.click(button("Save change"));
   await screen.findByText("Oats was set to about 240 g.");
@@ -784,6 +790,7 @@ test("Exact change stays open after a save and after Discard", async () => {
   await user.click(button("Save change"));
   await screen.findByText("Butter was set to 400 g.");
   expect(part).toHaveAttribute("open");
+  await isFree(() => screen.getByLabelText("Amount"));
   await user.type(screen.getByLabelText("Amount"), "300");
   await user.click(button("Discard"));
   expect(part).toHaveAttribute("open");
@@ -1263,9 +1270,14 @@ test("a search says where the names are, and nothing of their stock", async () =
   expect(await row("Water")).toHaveTextContent("Water Always on hand");
   await user.clear(box);
   await user.type(box, "kiwi");
-  // Behind “Show 5 more”.
   stocked.set("kiwi-24", { recorded: true, balances: [balance("3")] });
   await comesBackAfterAWhile(stocked);
+  // It has stock, and is not among the first 20.
+  expect(screen.getByText(below)).toBeVisible();
+  await user.click(button("Show 5 more"));
+  await waitFor(async () =>
+    expect(await row("Kiwi 24")).toHaveTextContent("Kiwi 24 3 g"),
+  );
   expect(screen.getByText(below)).toBeVisible();
   await user.clear(box);
   await user.type(box, "scallions");
@@ -1792,6 +1804,7 @@ test("a late reply from an earlier visit takes nothing that was typed since", as
   await screen.findByText("Butter was set to 20 g.");
   await user.click(screen.getByRole("button", { name: /^Show 1 more/ }));
   await user.click(await row("Butter"));
+  await isFree(() => screen.getByLabelText("How much"));
   await user.type(screen.getByLabelText("How much"), "77");
   await slow.answer(stocked.change);
   expect(screen.getByLabelText("How much")).toHaveValue("77");
@@ -1882,6 +1895,7 @@ test("an Undo that has to wait says so and can be pressed again", async () => {
   await user.click(await row("Soy sauce"));
   await user.click(level("Full"));
   await screen.findByText("Soy sauce was set to Full.");
+  await isFree(() => level("Out"));
   await user.click(level("Out"));
   await user.click(button("Undo"));
   expect(
@@ -2018,6 +2032,7 @@ test("an Undo while a refused change is read again is sent", async () => {
   await screen.findByText("Soy sauce was set to Full.");
   await waitFor(() => expect(sent(calls, STOCK)).toHaveLength(2));
   stocked.set("soy-sauce", { balances: [presence("low", { version: 9 })] });
+  await isFree(() => level("Out"));
   await user.click(level("Out"));
   await waitFor(() => expect(sent(calls, STOCK)).toHaveLength(3));
   await user.click(button("Undo"));
