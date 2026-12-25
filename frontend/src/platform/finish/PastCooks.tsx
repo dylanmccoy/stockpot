@@ -252,7 +252,7 @@ function OldCook({
                       {measured(change.after, change.unit)}
                     </p>
                   ))}
-                  <p>{whyWords(effect.reason)}</p>
+                  <p>{whyWords(effect.reason, !effect.changes.length)}</p>
                   {effect.note && <p>Note: {effect.note}</p>}
                 </div>
               </li>

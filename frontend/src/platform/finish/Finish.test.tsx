@@ -257,11 +257,14 @@ test("an untouched line sends no edit", async () => {
 });
 
 test("the list says what each line takes and why it is less", async () => {
+  const reason = "Current stock limited deduction";
   finishing({
     lines: {
       curry: [
-        lineOf("Butter", "50", { taken: "20", available: "20" }),
-        lineOf("Salt", "5", { available: "0", taken: "0", on_hand: [] }),
+        lineOf("Butter", "50", { taken: "20", available: "20", reason }),
+        lineOf("Salt", "5", {
+          ...{ available: "0", taken: "0", on_hand: [], reason },
+        }),
         lineOf("Water", "5", {
           ...{ available: null, requested: null, taken: "0" },
           reason: "Not tracked in stock",
@@ -272,7 +275,7 @@ test("the list says what each line takes and why it is less", async () => {
   await open();
   expect(main()).toContain("Butter 20 g");
   expect(main()).toContain("That is all there was");
-  expect(main()).toContain("None counted in stock");
+  expect(main()).toContain("Nothing counted in stock for this");
   expect(main()).toContain("Not tracked in stock");
   expect(stock()).toContain("1 amount leaves stock");
 });

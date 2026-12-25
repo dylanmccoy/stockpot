@@ -208,7 +208,7 @@ function Recorded({ line }: { line: RecordLine }) {
             {measured(change.after, change.unit)}
           </p>
         ))}
-        {short && <p>{whyWords(line.reason)}</p>}
+        {short && <p>{whyWords(line.reason, !changes.length)}</p>}
         {line.unused.length > 0 && <p>{unusedText(line, true)}</p>}
         {note && <p>Note: {note}</p>}
       </div>

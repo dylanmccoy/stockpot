@@ -52,15 +52,24 @@ export function questionOf(titles: string[], others: string[]) {
   return `How ${many ? "were" : "was"} the ${dish}?`;
 }
 
-export const ALL = "That is all there was";
+const LIMITED = "Current stock limited deduction";
 const WHY: Record<string, string> = {
-  "Current stock limited deduction": ALL,
   "Current stock is estimated; approval required":
     "It is an estimate that nobody accepted",
   "Recorded without deduction": "Not taken from stock",
 };
-/** The server's reason for an amount. Records keep the words from when they were made. */
-export const whyWords = (reason: string) => WHY[reason] ?? reason;
+/**
+ * The server's reason for an amount. Records keep the words from when they were made. With `none`
+ * the line takes nothing, and a food that nobody counted has a 0 too, so no words say that it is gone.
+ */
+export const whyWords = (reason: string, none: boolean) =>
+  reason === LIMITED
+    ? none
+      ? "Nothing counted in stock for this"
+      : "That is all there was"
+    : (WHY[reason] ?? reason);
+/** The same where stock is all that limits a line. */
+export const shortWords = (none: boolean) => whyWords(LIMITED, none);
 
 /** Why a request failed. Without a reply the browser has only words of its own. */
 export const failedWords = (e: unknown) =>
