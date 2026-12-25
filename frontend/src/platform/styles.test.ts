@@ -260,8 +260,9 @@ const NEW_PANELS = [
 ];
 const parts = Object.entries(everything).filter(
   ([path]) =>
-    /^\.\/(parts(-page)?|dish|pages|foods|recipes?)\/.*\.tsx?$/.test(path) ||
-    NEW_PANELS.some((name) => path === `./${name}.tsx`),
+    /^\.\/(parts(-page)?|dish|pages|foods|recipes?|review)\/.*\.tsx?$/.test(
+      path,
+    ) || NEW_PANELS.some((name) => path === `./${name}.tsx`),
 );
 
 /** What is wrong with the classes and styles in a file of parts or a page. */

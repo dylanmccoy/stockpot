@@ -1892,6 +1892,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/imports/{import_id}/reasons": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Read Reasons */
+        post: operations["read_reasons_api_imports__import_id__reasons_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/imports/{import_id}/regenerate": {
         parameters: {
             query?: never;
@@ -4176,15 +4193,11 @@ export interface components {
                 [key: string]: unknown;
             };
             /** Doubts */
-            doubts: {
-                [key: string]: unknown;
-            }[];
+            doubts: components["schemas"]["ShownDoubt"][];
             /** Draft Id */
             draft_id: string;
-            /** Evidence */
-            evidence: {
-                [key: string]: unknown;
-            };
+            drawing: components["schemas"]["DrawingWords"] | null;
+            evidence: components["schemas"]["ImportEvidence"];
             /** Id */
             id: string;
             /** Original Document */
@@ -4193,6 +4206,13 @@ export interface components {
             };
             /** Original Revision */
             original_revision: string;
+            /**
+             * Reason Lines
+             * @description The IDs of the lines that a reason is about.
+             */
+            reason_lines: {
+                [key: string]: string[];
+            };
             /** Recipe Id */
             recipe_id: string | null;
             /** Recipe Removed */
@@ -4201,10 +4221,17 @@ export interface components {
             review_reasons: string[];
             source: components["schemas"]["ImportSource"];
             /**
+             * Split Lines
+             * @description By the ID of a doubt about several foods.
+             */
+            split_lines: {
+                [key: string]: string[] | null;
+            };
+            /**
              * State
              * @enum {string}
              */
-            state: "review" | "approved";
+            state: "review" | "approved" | "rejected";
             /** Unmatched Food Count */
             unmatched_food_count?: number;
         };
@@ -4453,6 +4480,26 @@ export interface components {
             line_id: string;
             /** Scope Id */
             scope_id: string;
+        };
+        /** CheckAttempt */
+        CheckAttempt: {
+            /** Attempt */
+            attempt: number;
+            /** Cancelling */
+            cancelling: boolean;
+            /** Done */
+            done: boolean;
+            /** Job Id */
+            job_id: string;
+            /** Problem */
+            problem: string | null;
+            /** Reason */
+            reason: string | null;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "queued" | "sending" | "submitted" | "uncertain" | "needs_attention" | "complete" | "failed" | "cancelled" | "superseded";
         };
         /** CheckedBundle */
         CheckedBundle: {
@@ -5083,6 +5130,15 @@ export interface components {
             /** Version */
             version: number;
         };
+        /** DrawingWords */
+        DrawingWords: {
+            /** Color */
+            color: string;
+            /** Dish Type */
+            dish_type: string;
+            /** Ingredients */
+            ingredients: string[];
+        };
         /** DrawnDish */
         DrawnDish: {
             /**
@@ -5097,6 +5153,13 @@ export interface components {
             dish_type: "soup" | "stew" | "curry" | "stir_fry" | "salad" | "pasta" | "noodles" | "rice" | "bowl" | "plate" | "roast" | "casserole" | "skewers" | "sandwich" | "burger" | "taco" | "wrap" | "pizza" | "dumplings" | "eggs" | "vegetables" | "pie" | "bread" | "flatbread" | "pancakes" | "muffins" | "cake" | "cookies" | "bars" | "pudding" | "ice_cream" | "porridge" | "dip" | "sauce" | "jar" | "drink";
             /** Ingredients */
             ingredients: ("beef" | "pork" | "chicken" | "bacon" | "sausage" | "fish" | "salmon" | "shrimp" | "shellfish" | "tofu" | "egg" | "tomato" | "onion" | "scallion" | "garlic" | "carrot" | "potato" | "sweet_potato" | "squash" | "beet" | "bell_pepper" | "chili" | "cucumber" | "zucchini" | "eggplant" | "broccoli" | "cauliflower" | "cabbage" | "leafy_greens" | "asparagus" | "celery" | "radish" | "mushroom" | "corn" | "peas" | "green_beans" | "beans" | "chickpeas" | "lentils" | "avocado" | "olives" | "rice" | "pasta" | "noodles" | "bread" | "cheese" | "cream" | "butter" | "apple" | "banana" | "orange" | "lemon" | "lime" | "strawberry" | "blueberry" | "raspberry" | "cherry" | "peach" | "pear" | "pineapple" | "mango" | "grapes" | "coconut" | "raisins" | "herbs" | "seeds" | "nuts" | "chocolate" | "syrup")[];
+        };
+        /**
+         * Edited
+         * @description A draft as a person changed it so far.
+         */
+        Edited: {
+            document: components["schemas"]["WholeDocument"];
         };
         /** Engineering */
         Engineering: {
@@ -5455,6 +5518,57 @@ export interface components {
             /** Version */
             version: number;
         };
+        /** ImportCheck */
+        ImportCheck: {
+            /** Attempts */
+            attempts: components["schemas"]["CheckAttempt"][];
+            check: components["schemas"]["ImportStage"] | null;
+            /** Configured */
+            configured: boolean;
+            guards: components["schemas"]["StageGuards"];
+            notes: components["schemas"]["ImportStage"] | null;
+            notes_guards: components["schemas"]["StageGuards"];
+            /** Skip Reason */
+            skip_reason: ("regenerated" | "confident_draft") | null;
+            /** Verification */
+            verification: string | null;
+            worker: components["schemas"]["QueueWorker"];
+        };
+        /** ImportEvidence */
+        ImportEvidence: {
+            /** Candidates */
+            candidates?: components["schemas"]["SourceRecipe"][];
+            /** Ingredients */
+            ingredients: unknown[];
+            /** Recheck Of */
+            recheck_of?: string;
+            /** Refresh Of */
+            refresh_of?: string;
+            /** Regeneration */
+            regeneration?: {
+                [key: string]: unknown;
+            };
+            /** Selected */
+            selected?: number;
+            /** Snapshot */
+            snapshot?: string;
+            /** Spans */
+            spans: components["schemas"]["SourceText"][];
+            /** Steps */
+            steps: unknown[];
+            /** Structured Sources */
+            structured_sources?: unknown[];
+            /** Unassigned */
+            unassigned: number[];
+            /** Url Identity */
+            url_identity?: {
+                [key: string]: unknown;
+            };
+            /** Version */
+            version: string;
+            /** Warnings */
+            warnings: string[];
+        };
         /** ImportLink */
         ImportLink: {
             /** Cancelling */
@@ -5523,6 +5637,76 @@ export interface components {
             origin: string | null;
             /** Source Id */
             source_id: string;
+        };
+        /** ImportStage */
+        ImportStage: {
+            /** Attempt */
+            attempt: number;
+            /** Cancelling */
+            cancelling: boolean;
+            /** Card */
+            card: number | null;
+            /** Comparison */
+            comparison: {
+                [key: string]: unknown;
+            } | null;
+            /** Comparison Spans */
+            comparison_spans: {
+                [key: string]: unknown;
+            }[];
+            /** Created At */
+            created_at: string;
+            /** Decisions */
+            decisions: {
+                [key: string]: unknown;
+            } | null;
+            /** Done */
+            done: boolean;
+            /** Execution */
+            execution: {
+                [key: string]: unknown;
+            };
+            /** External Id */
+            external_id: string | null;
+            /** Input Changed */
+            input_changed: boolean;
+            /** Input Digest */
+            input_digest: string;
+            /** Input Draft Id */
+            input_draft_id: string;
+            /** Job Id */
+            job_id: string;
+            /** Output Kind */
+            output_kind: string | null;
+            /** Problem */
+            problem: string | null;
+            /** Provider Status */
+            provider_status: string | null;
+            /** Reason */
+            reason: string | null;
+            /** Requested */
+            requested: {
+                [key: string]: unknown;
+            };
+            /** Result */
+            result: {
+                [key: string]: unknown;
+            } | null;
+            /** Stale */
+            stale: boolean;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "queued" | "sending" | "submitted" | "uncertain" | "needs_attention" | "complete" | "failed" | "cancelled" | "superseded";
+            /** Task */
+            task: string;
+            /** Task Digest */
+            task_digest: string;
+            /** Versions */
+            versions: {
+                [key: string]: unknown;
+            };
         };
         /** ImportedDataset */
         ImportedDataset: {
@@ -7045,6 +7229,11 @@ export interface components {
             /** Workflow */
             workflow: string | null;
         };
+        /** QueueWorker */
+        QueueWorker: {
+            /** Alive */
+            alive: boolean;
+        };
         /** QueuedRun */
         QueuedRun: {
             /** Attempts */
@@ -7069,6 +7258,20 @@ export interface components {
             job_id?: string | null;
             /** Operation Id */
             operation_id: string;
+        };
+        /** ReasonsNow */
+        ReasonsNow: {
+            /**
+             * Doubt Ids
+             * @description The doubts of the saved draft that still hold.
+             */
+            doubt_ids: string[];
+            /** Reason Lines */
+            reason_lines: {
+                [key: string]: string[];
+            };
+            /** Review Reasons */
+            review_reasons: string[];
         };
         /** Recalibrate */
         Recalibrate: {
@@ -8047,6 +8250,33 @@ export interface components {
             /** Target */
             target: string;
         };
+        /** ShownDoubt */
+        ShownDoubt: {
+            /** After Line Id */
+            after_line_id: string | null;
+            /** Answers */
+            answers: ("page" | "data" | "keep" | "remove" | "add" | "leave_out" | "split")[];
+            /** Data Text */
+            data_text: string | null;
+            /**
+             * Field
+             * @enum {string}
+             */
+            field: "ingredients" | "steps";
+            /** Id */
+            id: string;
+            /** Line Id */
+            line_id: string | null;
+            /** More Line Ids */
+            more_line_ids: string[];
+            /** Page Text */
+            page_text: string | null;
+            /**
+             * Rule
+             * @enum {string}
+             */
+            rule: "no_step_uses" | "two_foods" | "texts_differ" | "local_check";
+        };
         /** ShownRecipe */
         ShownRecipe: {
             /** Archived */
@@ -8076,6 +8306,33 @@ export interface components {
             /** Step Details */
             step_details: components["schemas"]["StepDetails"][];
         };
+        /** SourceRecipe */
+        SourceRecipe: {
+            /** Conflicts */
+            conflicts?: {
+                [key: string]: unknown;
+            }[];
+            /** Document */
+            document: {
+                [key: string]: unknown;
+            };
+            /** Lines Missing */
+            lines_missing?: boolean;
+            /** Locators */
+            locators?: unknown[];
+            /** Perhaps Tools */
+            perhaps_tools?: string[];
+            /** Steps Run Together */
+            steps_run_together?: boolean;
+            /** Structured Source */
+            structured_source?: {
+                [key: string]: unknown;
+            } | null;
+            /** Title */
+            title: string;
+            /** Two Recipes */
+            two_recipes?: boolean;
+        };
         /** SourceScores */
         SourceScores: {
             baseline: components["schemas"]["SetScores"];
@@ -8086,6 +8343,21 @@ export interface components {
             changed_cases: string[];
             /** Source Family */
             source_family: string;
+        };
+        /** SourceText */
+        SourceText: {
+            /** Item */
+            item?: number | null;
+            /** Kind */
+            kind: string;
+            /** Level */
+            level?: number | null;
+            /** List */
+            list?: number | null;
+            /** Locator */
+            locator: number;
+            /** Text */
+            text: string;
         };
         /** SplitChange */
         SplitChange: {
@@ -8100,6 +8372,30 @@ export interface components {
             case_count: number;
             /** Sources */
             sources: components["schemas"]["SourceScores"][];
+        };
+        /** StageGuards */
+        StageGuards: {
+            /** Active Limit Seconds */
+            active_limit_seconds: number;
+            /** Active Seconds */
+            active_seconds: number | null;
+            attempts: components["schemas"]["StageUse"];
+            calls: components["schemas"]["StageUse"];
+            /** Exhausted */
+            exhausted: string[];
+            /** Extension */
+            extension: {
+                [key: string]: number;
+            };
+            /** Measured Seconds */
+            measured_seconds: number;
+        };
+        /** StageUse */
+        StageUse: {
+            /** Limit */
+            limit: number;
+            /** Used */
+            used: number;
         };
         /**
          * Start
@@ -13805,7 +14101,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["CapturedImport"];
                 };
             };
             /** @description Validation Error */
@@ -13842,7 +14138,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["CapturedImport"];
                 };
             };
             /** @description Validation Error */
@@ -13916,7 +14212,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["CapturedImport"];
                 };
             };
             /** @description Validation Error */
@@ -13953,7 +14249,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["CapturedImport"];
                 };
             };
             /** @description Validation Error */
@@ -13986,7 +14282,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ImportCheck"];
                 };
             };
             /** @description Validation Error */
@@ -14023,7 +14319,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ImportCheck"];
                 };
             };
             /** @description Validation Error */
@@ -14060,7 +14356,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ImportCheck"];
                 };
             };
             /** @description Validation Error */
@@ -14098,6 +14394,43 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_reasons_api_imports__import_id__reasons_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                import_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Edited"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReasonsNow"];
                 };
             };
             /** @description Validation Error */
@@ -14208,7 +14541,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["CapturedImport"];
                 };
             };
             /** @description Validation Error */

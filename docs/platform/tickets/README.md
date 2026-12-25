@@ -2,7 +2,7 @@
 
 [Planning index](../README.md) · [Dependency graph](dependency-graph.html) · [Parallel plan](parallel-plan.md) · [Implementation](../implementation.md) · [Testing](../testing.md) · [Acceptance criteria](../acceptance.md) · [Decisions and gaps](../followups.md)
 
-At `origin/main` `89a7de1`, **120 of 150 tickets merged**. None is in progress, 23 tickets are planned and seven are deferred. **[U14](U14.md), [U15](U15.md), [U05B](U05B.md), [U06A](U06A.md), [U06B](U06B.md), [U07](U07.md), [U08A](U08A.md), [U09A](U09A.md) and [U10](U10.md) are ready.**
+At `origin/main` `5fe363d`, **121 of 151 tickets merged**. None is in progress, 23 tickets are planned and seven are deferred. **[U14](U14.md), [U15](U15.md), [U05B](U05B.md), [B15](B15.md), [U06A](U06A.md), [U06B](U06B.md), [U07](U07.md), [U09A](U09A.md), [U10](U10.md) and [U08B](U08B.md) are ready.**
 
 Merged records a landed PR or merge commit. Check the linked handoffs for unfinished acceptance, including [P07 limitations](P07.md#limitations). `E02A` merge `056b8b7` added legacy/v1 coverage only (`frontend/src/pages/` and `frontend/e2e/`); platform slices [E02A1](E02A1.md) to [E02A4](E02A4.md) have since merged. Ready means all direct prerequisites merged. Deferred rows require their individual triggers. On merge the [ticket sync](../testing.md#after-a-merge) updates the ticket header, its row, the snapshot SHA, the counts, the ready list and the [graph data](dependency-graph.html).
 
@@ -186,7 +186,7 @@ Dylan will use only the platform, as soon as it is ready. These tickets cover wh
 
 ## Release design
 
-Dylan approved these on 2026-12-23. They rebuild every screen, and add the work behind the screens and dev mode. Read the [release design](../release-design.md) first: it holds the waves, the coverage and what is left out. B tickets have no screen of their own. U tickets are the screens. Only B01 changes tables, and only B01 and B12 change the schema identity, so both land before [H02](H02.md). [R01B1](R01B1.md) waits for U18, B13 and B14. Dylan added [B14](B14.md) on 2026-12-24.
+Dylan approved these on 2026-12-23. They rebuild every screen, and add the work behind the screens and dev mode. Read the [release design](../release-design.md) first: it holds the waves, the coverage and what is left out. B tickets have no screen of their own. U tickets are the screens. Only B01 changes tables, and only B01 and B12 change the schema identity, so both land before [H02](H02.md). [R01B1](R01B1.md) waits for U18, B13 and B14. Dylan added [B14](B14.md) on 2026-12-24. [B15](B15.md) was split from [U06A](U06A.md) on 2026-12-25, and U18 waits for it.
 
 | Ticket | Direct prerequisites | Status |
 | --- | --- | --- |
@@ -219,10 +219,11 @@ Dylan approved these on 2026-12-23. They rebuild every screen, and add the work 
 | [U15 — Stock](U15.md) | U03A, B08, B11B, B12, H07, U16 | Planned |
 | [U17A — Dev mode: runs and comparing models](U17A.md) | U03B | Merged · #424 · `1b0a4c9` |
 | [U05B — Change picture](U05B.md) | U05A, H05 | Planned |
+| [B15 — Reading odd ingredient lines](B15.md) | None | Planned |
 | [U06A — Tapping an ingredient](U06A.md) | U05A | Planned |
 | [U06B — Kitchen view, print and history](U06B.md) | U05A | Planned |
 | [U07 — Editing a recipe](U07.md) | U05A, B02, B03A | Planned |
-| [U08A — Checking an import from a link or text](U08A.md) | U04B, B03B | Planned |
+| [U08A — Checking an import from a link or text](U08A.md) | U04B, B03B | Merged · #426 · `5fe363d` |
 | [U09A — Reading the diagram](U09A.md) | U05A | Planned |
 | [U10 — Cooking](U10.md) | U05A, B07 | Planned |
 | [U17B — Dev mode: cases, training and challenges](U17B.md) | U17A | Merged · #430 · `89a7de1` |
@@ -233,7 +234,7 @@ Dylan approved these on 2026-12-23. They rebuild every screen, and add the work 
 | [U13 — Meals](U13.md) | U04B, U10, U14, B11A, B11B, H06 | Planned |
 | [U11A — Change what is used](U11A.md) | U10, U12, U14 | Planned |
 | [U17C — Dev mode: the recipe tools](U17C.md) | U07, U08A, U09B | Planned |
-| [U18 — Motion and the final check](U18.md) | U05B, U06A, U06B, U08B, U11A, U11B, U12, U13, U15, U16, U17B, U17C | Planned |
+| [U18 — Motion and the final check](U18.md) | U05B, U06A, U06B, U08B, U11A, U11B, U12, U13, U15, U16, U17B, U17C, B15 | Planned |
 
 ## Developer tools
 

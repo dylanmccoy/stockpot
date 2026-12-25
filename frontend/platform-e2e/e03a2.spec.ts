@@ -4,6 +4,7 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 import { apiUrl } from "./api-url";
 import { pressEnter } from "./keyboard";
 import { onEachDevice, openLibrary, devMode, signOut } from "./fixtures";
+import { saveImport } from "./imports";
 import { recipeLoaded } from "./loaded";
 
 // Run with PLATFORM_TEST_PROVIDER=off to prove these journeys need no provider or worker.
@@ -195,9 +196,8 @@ test("prompt to recipe: paste, review, export, answer and approve", async ({
         "<h2>Directions</h2><ol><li>Melt 60 g butter.</li><li>Stir in the rest.</li></ol>",
     );
   await page.getByRole("button", { name: "Capture for review" }).click();
-  await page.getByRole("button", { name: "Approve and save recipe" }).click();
-  await expect(page.getByText("Status · approved")).toBeVisible();
-  await page.getByRole("button", { name: "Back to library" }).click();
+  await saveImport(page);
+  await openLibrary(page);
   await page.getByRole("button", { name: "Pasted butter" }).click();
   await page.getByRole("button", { name: "Convert to engineering" }).click();
 

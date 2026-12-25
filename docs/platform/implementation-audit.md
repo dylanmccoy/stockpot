@@ -68,6 +68,7 @@ The counts include the screen rules at the end of each screen ticket.
 | [U15](tickets/U15.md) · Stock | Guided | 14 | Never let a bar be the only sign of a level. Search 200 foods on a phone. |
 | [U17A](tickets/U17A.md) · Dev mode: runs and comparing models | Guided | 11 | Hide the tools in chef mode, also by address. |
 | [U05B](tickets/U05B.md) · Change picture | Guided | 14 | Crop by touch, mouse and keyboard, and send only the crop. |
+| [B15](tickets/B15.md) · Reading odd ingredient lines | Expert | 15 | Accept only wording that proves the reading. Measure on the real lines after each rule, and leave a doubt where nobody can tell. |
 | [U06A](tickets/U06A.md) · Tapping an ingredient | Guided | 12 | Count the taps to choose a food, and update the missing line without a reload. |
 | [U06B](tickets/U06B.md) · Kitchen view, print and history | Guided | 12 | Keep saved kitchen settings and the fit of print, in light colours from a dark device. |
 | [U07](tickets/U07.md) · Editing a recipe | Expert | 13 | Keep every field of today’s review, unsaved edits and the choice after a conflict. |

@@ -31,7 +31,7 @@ Every new screen is made of these parts. To see them all, run `npx vite --config
 
 | Need | Part |
 | --- | --- |
-| A press | [Button](Button.tsx) · `look` is `main`, `plain`, `bare`, `danger`, `bar` or `inline`. `busy="Saving…"` while it works. A link takes `buttonLook()` |
+| A press | [Button](Button.tsx) · `look` is `main`, `plain`, `bare`, `danger`, `bar`, `inline` or `link`. `busy="Saving…"` while it works. A link takes `buttonLook()` |
 | A text, several lines, an exact amount, a list | [Input, TextArea, AmountInput, Select](Field.tsx) · Each needs a `label`. `error` says what is wrong |
 | One of a few answers | [Radio](Radio.tsx) · Inside a `<fieldset>` with a `<legend>` |
 | On or off | [Checkbox](Checkbox.tsx), or [Chip](Chip.tsx) in a row of `Chips` to filter |
