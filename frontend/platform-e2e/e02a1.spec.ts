@@ -324,7 +324,8 @@ for (const screen of [
 
       // Reordering in the editor moves the rows; actions keep their ingredient.
       await press(page.getByRole("button", { name: /Edit recipe/ }));
-      await pressEnter(page.getByRole("button", { name: "Move up" }).nth(1));
+      await pressEnter(button(/^Details of /).nth(1));
+      await pressEnter(button(/^Move up/));
       await pressEnter(page.getByRole("button", { name: "Save recipe" }));
       await recipeLoaded(page);
       if (screen.touch) await press(button("Table"));

@@ -13,6 +13,7 @@ import {
   type Sourcing,
   type Supply,
 } from "./PreparedStock";
+import "./PlanBatches.css";
 
 export type PlanSelection = {
   choice_id: string;

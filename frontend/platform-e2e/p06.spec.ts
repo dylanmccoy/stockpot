@@ -1,5 +1,12 @@
 import { expect, type Page } from "@playwright/test";
-import { SCREENS, register, test, openLibrary, openMore } from "./fixtures";
+import {
+  openRarer,
+  SCREENS,
+  register,
+  test,
+  openLibrary,
+  openMore,
+} from "./fixtures";
 import { pressEnter } from "./keyboard";
 
 const keepHistory = async ({ signedInPage: page }: { signedInPage: Page }) => {
@@ -12,6 +19,7 @@ const keepHistory = async ({ signedInPage: page }: { signedInPage: Page }) => {
   await expect(page.getByText("Revision 1")).toBeVisible();
   await page.getByRole("button", { name: "Edit recipe" }).click();
   await page.getByLabel("Ingredient 1").fill("2 cup salt");
+  await openRarer(page);
   await page.getByLabel("Revision reason").fill("More servings");
   await page.getByRole("button", { name: "Save recipe" }).click();
   await page.getByRole("button", { name: "History and lifecycle" }).click();

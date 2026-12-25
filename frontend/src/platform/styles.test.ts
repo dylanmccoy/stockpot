@@ -89,7 +89,6 @@ const KNOWN = [
   "LocalConversionPanel local-request",
   "MealReference meal-flag",
   "MealTotals meal-flag",
-  "PlanBatches component-revisions",
   "PlanBatches meal-flag",
   "RecipeDiagram repair-link",
   "RecipeProse as-written",
@@ -242,14 +241,17 @@ const NEW_PANELS = [
   "ChallengeExport",
   "ChallengePanel",
   "ChoicePicker",
+  "ComponentLinks",
   "DinnerTime",
   "EvaluationPanel",
   "FoodMerge",
   "FoodMergeUndo",
   "FoodSplit",
+  "IngredientReview",
   "PreferencesPanel",
   "QualificationReport",
   "QueuedRun",
+  "RecipeEditor",
   "RecipeLibrary",
   "SignIn",
   "TrainingExport",
@@ -258,7 +260,7 @@ const NEW_PANELS = [
 // U09A redraws `RecipeDiagram`, which has the classes of the old diagram until then.
 const parts = Object.entries(everything).filter(
   ([path]) =>
-    /^\.\/(parts(-page)?|dish|pages|foods|recipes?|review)\/(?!RecipeDiagram).*\.tsx?$/.test(
+    /^\.\/(parts(-page)?|dish|pages|editor|foods|recipes?|review)\/(?!RecipeDiagram).*\.tsx?$/.test(
       path,
     ) || NEW_PANELS.some((name) => path === `./${name}.tsx`),
 );

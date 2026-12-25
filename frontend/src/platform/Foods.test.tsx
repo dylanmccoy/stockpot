@@ -310,7 +310,7 @@ test("a food chosen for a line saves as the recipe editor saves it", async () =>
     <IngredientReview line={soup.document.ingredients[0]} onApply={apply} />,
   );
   await user.click(button("Review interpretation"));
-  await user.click(await screen.findByText("Resolve with catalog"));
+  await user.click(await screen.findByText("Choose from your foods"));
   await user.click(button("Find foods"));
   await chosen(user);
   await user.click(button("Apply interpretation"));

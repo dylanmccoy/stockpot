@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { typedAmount } from "./readableAmount";
-import { AmountFields, type Amount } from "./IngredientReview";
+import { AmountFields } from "./editor/ReadingFields";
+import type { Amount } from "./IngredientReview";
 import { FoodPicker } from "./Catalog";
 import {
   type Basis,

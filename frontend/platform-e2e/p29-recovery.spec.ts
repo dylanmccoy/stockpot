@@ -80,7 +80,8 @@ test("lines saved by a request whose reply was lost are not saved twice", async 
   await expect(page.getByRole("alert")).toBeVisible();
   await page.getByRole("button", { name: "Add ingredient" }).click();
   await page.getByLabel("Ingredient 2").fill("Pepper");
-  await page.getByRole("button", { name: "Move up" }).nth(1).click();
+  await page.getByRole("button", { name: "Details of Pepper" }).click();
+  await page.getByRole("button", { name: "Move up: Pepper" }).click();
   await page.reload();
   // The address opens the editor again, which settles the lost save.
   await page

@@ -383,8 +383,9 @@ def test_saved_documents_name_every_field_and_reopen_as_they_were(client, app):
 
 def test_a_fork_or_restore_records_no_ingredient_food_choice(client, app):
     auth = register(client)
-    line = {"text": "1 clove garlic", "interpretation": {"requirements": [
-        {"choices": [{"food": "Garlic", "food_id": "food:garlic"}]}]}}
+    # Not the food that the app finds for these words, which nobody chose (U07-S33).
+    line = {"text": "1 onion", "interpretation": {"requirements": [
+        {"choices": [{"food": "Shallot", "food_id": "food:shallot"}]}]}}
     first = create(client, auth, "first", {"title": "Sauce", "ingredients": [line]})
     bare = {"title": "Sauce", "ingredients": [{"id": first["document"]["ingredients"][0]["id"], "text": "Salt"}]}
     second = edit(client, auth, first, "bare", bare).json()

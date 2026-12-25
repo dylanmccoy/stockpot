@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import { typedAmount } from "./readableAmount";
 import { RequestError, type Document, type Recipe } from "./api";
-import { AMOUNT, AmountInput, yieldText } from "./ComponentLinks";
+import { AmountInput, isAmount, yieldText } from "./ComponentLinks";
 import { errorText, usePanelRequest, whyRefused } from "./usePanelRequest";
 
 type Measure = { amount: string; unit: string };
@@ -40,9 +40,8 @@ const FIELDS = [
   ["ingredients", "ingredient_groups", "Ingredients"],
   ["steps", "instruction_groups", "Steps"],
 ] as const;
-const amount = new RegExp("^(?:" + AMOUNT + ")$");
 const complete = (measure: Measure) =>
-  amount.test(measure.amount) && !!measure.unit.trim();
+  isAmount(measure.amount) && !!measure.unit.trim();
 
 /** What the selected step groups make, and which of it the rest of the recipe takes. */
 function analyze(doc: Document, stepGroups: string[]) {

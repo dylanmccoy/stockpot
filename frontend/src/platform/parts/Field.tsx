@@ -10,6 +10,12 @@ type Words = {
   error?: ReactNode;
   /** Only for its place: margin, width or grid. */
   className?: string;
+  /** `line` is one of many short texts below each other, such as an ingredient. */
+  look?: "box" | "line";
+};
+const LOOKS = {
+  box: "min-h-12 rounded-lg bg-card px-4 ",
+  line: "block min-h-11 resize-none rounded-md bg-transparent px-3 field-sizing-content ",
 };
 type Control = {
   id: string;
@@ -24,6 +30,7 @@ function Field({
   hint,
   error,
   className = "",
+  look = "box",
   children,
 }: Words & { children: (control: Control) => ReactNode }) {
   const id = useId();
@@ -39,8 +46,13 @@ function Field({
       {children({
         id,
         className:
-          "min-h-12 w-full rounded-lg border bg-card px-4 py-2 text-ink disabled:cursor-not-allowed disabled:border-dashed disabled:text-quiet " +
-          (error ? "border-2 border-bad" : "border-edge"),
+          LOOKS[look] +
+          "w-full border py-2 text-ink disabled:cursor-not-allowed disabled:border-dashed disabled:text-quiet " +
+          (error
+            ? "border-2 border-bad"
+            : look === "line"
+              ? "border-line hover:border-edge"
+              : "border-edge"),
         "aria-describedby": about.join(" ") || undefined,
         "aria-invalid": error ? true : undefined,
       })}
@@ -59,8 +71,8 @@ function Field({
 }
 
 function apart<P extends Words>(all: P) {
-  const { label, hideLabel, hint, error, className, ...props } = all;
-  return [{ label, hideLabel, hint, error, className }, props] as const;
+  const { label, hideLabel, hint, error, className, look, ...props } = all;
+  return [{ label, hideLabel, hint, error, className, look }, props] as const;
 }
 
 /** The caller's own description and mark stay beside those of the field. */
