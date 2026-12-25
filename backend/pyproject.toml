@@ -34,7 +34,10 @@ addopts = "-q"
 # Temporary files are in memory (`tests/conftest.py`), so keep only what a failure needs.
 tmp_path_retention_policy = "failed"
 tmp_path_retention_count = 1
-markers = ["alone: checks a time that tests running beside it would spoil, so CI runs it by itself"]
+markers = [
+    "alone: checks a time that tests running beside it would spoil, so CI runs it by itself",
+    "long: takes over 15 s in CI, so each worker starts with its share of these",
+]
 filterwarnings = [
     # Upstream: Starlette's TestClient still imports httpx. Not our warning to fix.
     "ignore:Using `httpx` with `starlette.testclient`:UserWarning",

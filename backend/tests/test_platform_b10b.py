@@ -863,7 +863,7 @@ def test_an_item_that_done_took_by_its_name_was_bought(platform, mode, when):
     """Nobody chose a food for it, so nothing but its name says what it is."""
     client = platform.register()
     track(client, BUTTER, mode)
-    add(client, " BUTTER ")
+    add(client, {"name": " BUTTER ", "food_id": None})
     name, = [item["name"] for item in shopping(client)["items"]]
     record = butter_gone(client, ran_out=[BUTTER])
     assert record["ran_out"][0]["shopping_item_id"] is None
@@ -907,7 +907,7 @@ def test_a_merged_food_is_bought_by_either_name(splitting, name):
         splitting.track(food, "untracked")
     client = splitting.client
     copy = undone(client, pressed(splitting, (a, "20"), ran_out=[a]))
-    add(client, name)
+    add(client, {"name": name, "food_id": None})
     splitting.merge(a, b)
     assert offered(client, copy) == [b]
     # The list has it already, so Done adds no second one.

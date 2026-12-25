@@ -162,7 +162,8 @@ def review_dish(connection, actor, multiplier, dish, inclusion):
         for line, requirement in requirements(document)]
     result["incompatible"] = [identity for identity, selection in dish.selections.items()
                               if not fits(document, identity, selection)]
-    result["incompatible_components"] = component_batches.misfits(connection, actor, document, choices)
+    result["incompatible_components"] = component_batches.misfits(
+        component_batches.Household(connection, actor), document, choices)
     return result
 
 
@@ -180,14 +181,24 @@ def review(connection, actor, plan):
 
 def stored(connection, actor, identity):
     """The meal as it was saved. A cook's pick can name a food that was merged into another since."""
-    meal = one(connection, "SELECT id, version, name, multiplier FROM meals WHERE id=:id AND household_id=:household",
-               id=identity, household=actor["household_id"])
+    meal = every(connection, actor, [identity]).get(identity)
     if not meal:
         raise HTTPException(404, "Meal not found")
-    rows = execute(connection, """SELECT id, recipe_id, revision_id, included, factor, selections, component_choices
-        FROM meal_dishes WHERE meal_id=:id ORDER BY position""", id=identity).mappings()
-    return {**meal, "dishes": [{**row, "included": bool(row["included"]), "selections": json.loads(row["selections"]),
-                                "component_choices": json.loads(row["component_choices"])} for row in rows]}
+    return meal
+
+
+def every(connection, actor, identities):
+    """These meals of the household as they were saved, by ID, in two queries."""
+    asked = {"ids": encode([*identities]), "household": actor["household_id"]}
+    found = {row["id"]: {**row, "dishes": []} for row in execute(connection, """SELECT id, version, name, multiplier FROM meals
+        WHERE household_id=:household AND id IN (SELECT value FROM json_each(:ids))""", **asked).mappings()}
+    for row in execute(connection, """SELECT d.meal_id, d.id, d.recipe_id, d.revision_id, d.included, d.factor, d.selections,
+            d.component_choices FROM meal_dishes d JOIN meals m ON m.id=d.meal_id WHERE m.household_id=:household
+            AND d.meal_id IN (SELECT value FROM json_each(:ids)) ORDER BY d.meal_id, d.position""", **asked).mappings():
+        dish = {**row, "included": bool(row["included"]), "selections": json.loads(row["selections"]),
+                "component_choices": json.loads(row["component_choices"])}
+        found[dish.pop("meal_id")]["dishes"].append(dish)
+    return found
 
 
 def check_version(meal, version):

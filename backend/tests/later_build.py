@@ -26,12 +26,17 @@ NOTE = "note TEXT NOT NULL DEFAULT 'none'"
 RENAMED = ("food:garlic", "Garlic", "Garlic bulb")
 
 
-def _next():
-    """Every table gets other SQL text, `join_codes` a column. A table, index, trigger and food are new."""
+# Enough for a break at every point: a new column, a numbered table, and tables with records. A point is a place in
+# the code, so more tables add none. Rebuilding all of them took most of the time of those tests.
+FEW = frozenset({"join_codes", "stock_changes", "learning_observation_order", "users", "recipes", "revisions"})
+
+
+def _next(only=None):
+    """Every table, or `only` these, gets other SQL text, `join_codes` a column. A table, index, trigger and food are new."""
     def changed(sql):
         if sql.startswith("CREATE TABLE join_codes ("):
             sql = sql.replace("(", f"({NOTE},", 1)
-        if sql.startswith("CREATE TABLE "):
+        if sql.startswith("CREATE TABLE ") and (only is None or sql.split()[2].strip('"(') in only):
             return sql[:sql.rindex(")")] + "/* next */" + sql[sql.rindex(")"):]
         return sql.replace("Cook records are immutable", "A cook record never changes")
 
@@ -61,9 +66,10 @@ def _after_next():
 
 
 def _to_next(move):
-    for name in schema.definitions(NOW.features):
+    later = schema.definitions(migrations.versions()[NOW.number].features)
+    for name, sql in schema.definitions(NOW.features).items():
         kind, table = name.split(" ", 1)
-        if kind == "table" and table != "platform_version":
+        if kind == "table" and sql != later[name]:
             move.rebuild(table)
     _pause("step")
 
@@ -81,10 +87,10 @@ def _pause(where):
             time.sleep(0.02)
 
 
-def install(ahead, patch=setattr):
-    """Make this process the build that is one or two versions ahead."""
+def install(ahead, patch=setattr, only=None):
+    """Make this process the build that is one or two versions ahead. `only` these tables change in the first."""
     known, steps = migrations.versions(), dict(migrations.STEPS)
-    for feature, step in ((_next(), _to_next), (_after_next(), _to_after_next))[:ahead]:
+    for feature, step in ((_next(only), _to_next), (_after_next(), _to_after_next))[:ahead]:
         number = len(known) + 1
         known, steps[number] = (*known, Version(number, schema.identity_of((feature,)), (feature,))), step
     patch(database, "FEATURES", known[-1].features)
@@ -191,7 +197,7 @@ def check(place, path, before, expected):
 def main():
     ahead, module, *arguments = sys.argv[1:]
     if int(ahead):
-        install(int(ahead))
+        install(int(ahead), only=FEW if module == "break" else None)
     link = os.link
 
     def pausing(source, target):

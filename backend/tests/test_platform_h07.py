@@ -148,7 +148,7 @@ def test_a_read_returns_open_items_and_the_latest_bought(platform):
 
 def test_only_a_change_of_what_to_buy_counts_as_edited(platform):
     alice = platform.register()
-    [item] = add(alice, {"name": "Milk", "amount": "2", "unit": "l"})
+    [item] = add(alice, {"name": "Milk", "food_id": None, "amount": "2", "unit": "l"})
     item = done(tick(alice, item))
     item = done(change(alice, item, "rename", name="Oat milk"))
     assert item["amount_edited"] is False
@@ -206,7 +206,7 @@ def test_two_items_for_one_food_keep_their_reasons(platform):
 def test_an_item_keeps_why_it_was_added(platform):
     alice = platform.register()
     [item] = add(alice, "Milk")
-    # No route takes a reason.
+    # A request can only name an offer of B11B, and no change can.
     refused(post(alice, {"name": "Tea", "added_from": "recipe"}, key="reason"), 422, "invalid_request")
     refused(change(alice, item, added_from="usual"), 422, "invalid_request")
     engine = platform.app.state.engine
@@ -533,7 +533,7 @@ def shown(kitchen):
 
 def test_a_merged_food_shows_as_the_food_in_use(kitchen, pair):
     a, b = pair
-    first, _, _ = add(kitchen.client, {"name": "for me", "food_id": a}, {"name": "for you", "food_id": b}, "Milk")
+    first, _, _ = add(kitchen.client, {"name": "for me", "food_id": a}, {"name": "for you", "food_id": b}, {"name": "Milk", "food_id": None})
     before = kitchen.preview(a, b)
     row = only(category(before, "shopping_item")["rows"])
     assert (row["id"], row["name"], row["version"], row["group"], row["treatment"]) == (first["id"], "for me", 1, "editable", "resolve")

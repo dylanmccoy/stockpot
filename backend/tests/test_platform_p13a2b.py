@@ -801,6 +801,7 @@ def full_kitchen(kitchen, mia):
     return a, c
 
 
+@pytest.mark.long
 def test_a_failure_at_any_write_changes_nothing(kitchen, mia, tmp_path):
     """Each statement that the merge runs is made to fail once, from the first transfer to the saved reply."""
     a, c = full_kitchen(kitchen, mia)

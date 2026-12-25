@@ -301,19 +301,40 @@ def snapshot(connection, actor, identity):
 
 
 def dishes_recorded(connection, actor, identity):
-    """What a planned meal asks of a cook session: its state, whether it was taken back, its saved meal and, for the
-    recipe of each dish, whether every dish of it is recorded. A batch of a linked recipe is no dish."""
-    row = one(connection, """SELECT state, json_extract(snapshot, '$.meal.id') AS meal_id,
-            json_extract(snapshot, '$.scopes') AS scopes, EXISTS (SELECT 1 FROM meal_cook_undos u
-                JOIN meal_cook_records r ON r.id = u.record_id WHERE r.cook_session_id = cook_sessions.id) AS undone
-        FROM cook_sessions WHERE id=:id AND household_id=:household""", id=identity, household=actor["household_id"])
-    if not row:
+    """What a planned meal asks of one cook session, as `progress_of` says it, or a refusal."""
+    found = progress_of(connection, actor, [identity]).get(identity)
+    if not found:
         raise HTTPException(404, "Cook session not found")
-    made, dishes = set() if row["undone"] else recorded(connection, identity), {}
-    for scope in json.loads(row["scopes"]):
-        if not scope["batch_id"]:
-            dishes[scope["recipe_id"]] = dishes.get(scope["recipe_id"], True) and scope["scope_id"] in made
-    return {"state": row["state"], "undone": bool(row["undone"]), "meal_id": row["meal_id"], "dishes": dishes}
+    return found
+
+
+def progress_of(connection, actor, identities):
+    """What a planned meal asks of these cook sessions, by ID, in one query.
+
+    Each has its state, whether it was taken back, its saved meal and, in `dishes`, for the recipe of each dish whether
+    every dish of it is recorded. A batch of a linked recipe is no dish.
+    """
+    found = {}
+    for row in execute(connection, """SELECT s.id, s.state, json_extract(s.snapshot, '$.meal.id') AS meal_id,
+            json_extract(s.snapshot, '$.scopes') AS scopes,
+            (SELECT json_group_array(p.scope_id) FROM meal_cook_scopes p WHERE p.cook_session_id = s.id) AS recorded,
+            EXISTS (SELECT 1 FROM meal_cook_undos u JOIN meal_cook_records r ON r.id = u.record_id WHERE r.cook_session_id = s.id) AS undone
+        FROM cook_sessions s WHERE s.household_id=:household AND s.id IN (SELECT value FROM json_each(:ids))""",
+            household=actor["household_id"], ids=encode(sorted(identities))).mappings():
+        made, dishes = set() if row["undone"] else set(json.loads(row["recorded"])), {}
+        for scope in json.loads(row["scopes"]):
+            if not scope["batch_id"]:
+                dishes[scope["recipe_id"]] = dishes.get(scope["recipe_id"], True) and scope["scope_id"] in made
+        found[row["id"]] = {"state": row["state"], "undone": bool(row["undone"]), "meal_id": row["meal_id"], "dishes": dishes}
+    return found
+
+
+def under_way(connection, actor, identities):
+    """The snapshot of each of these cook sessions and the scopes it recorded, by ID, in one query."""
+    return {row["id"]: (json.loads(row["snapshot"]), frozenset(json.loads(row["recorded"]))) for row in execute(connection, """
+        SELECT s.id, s.snapshot, (SELECT json_group_array(p.scope_id) FROM meal_cook_scopes p WHERE p.cook_session_id = s.id) AS recorded
+        FROM cook_sessions s WHERE s.household_id = :household AND s.id IN (SELECT value FROM json_each(:ids))""",
+        household=actor["household_id"], ids=encode(sorted(identities))).mappings()}
 
 
 def _planned(connection, identity):
