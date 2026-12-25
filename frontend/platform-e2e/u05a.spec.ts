@@ -161,7 +161,7 @@ test("amounts against the real server", async ({ page }) => {
       "salt, to taste",
     ]);
   await expect(steps(page)).toContainText("Beat 1½ eggs for 25 minutes.");
-  await expect(steps(page)).toContainText("Add ½ tsp (not scaled) pepper.");
+  await expect(steps(page)).toContainText("Add 1/2 tsp (not scaled) pepper.");
 });
 
 test("servings change what is missing", async ({ page }) => {
@@ -605,6 +605,7 @@ test("no ID in chef mode", async ({ page }) => {
   await button(page, "More actions").click();
   expect(await words()).not.toMatch(technical);
   await page.keyboard.press("Escape");
+  await expect(page.getByRole("menu")).toHaveCount(0);
   await fromMenu(page, "How this recipe opens");
   expect(await words()).not.toMatch(technical);
   await openLine(page, "butter");
