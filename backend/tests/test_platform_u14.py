@@ -163,6 +163,25 @@ def test_two_items_without_an_amount_stay(platform):
 # What the page reads
 
 
+def test_a_plan_does_not_add_a_second_food_for_one_line(platform):
+    """`forList` in `CookPlanPanel.tsx` sends a food that stock picked as the first one, not chosen by the cook."""
+    alice = platform.register()
+    recipe = cook(alice, "Rice", line("100 g butter or rice", choice("butter", BUTTER, "100"), choice("rice", "food:rice", "100")))
+    count(alice, BUTTER, "0", operation="no butter")
+    count(alice, "food:rice", "80", operation="some rice")
+    add_recipes(alice, asked(recipe), key="from the recipe page")
+    # By the time the plan is opened, there is butter and no rice.
+    count(alice, BUTTER, "80", version=1, operation="some butter")
+    count(alice, "food:rice", "0", version=1, operation="no rice")
+    plan = alice.get(f"/api/recipes/{recipe['id']}/cooking-plan").json()
+    [need] = plan["requirements"]
+    assert (need["food"], need["explicit"]) == ("butter", False)
+    first = {"choice_id": need["choices"][0]["id"], "stock_food_id": None, "inclusion_explicit": True}
+    shown = {key: {**chosen, **first} for key, chosen in plan["selections"].items()}
+    add_recipes(alice, asked(recipe, selections=shown), key="from the plan")
+    assert [(item["food"]["id"], item["amount"]) for item in listed(alice)["items"]] == [("food:rice", "100")]
+
+
 def test_the_replies_are_described(platform):
     """Every reply of the list, its purchases, its recipes and what the details of a line read."""
     alice = platform.register()

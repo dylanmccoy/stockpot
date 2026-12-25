@@ -6,11 +6,13 @@ import { RequestError } from "./api";
 import {
   inTurn,
   job,
+  refuse,
   renderPanel,
   scripted,
   sent,
   serve as serveRoutes,
 } from "./fakeServer";
+import { renderEvaluations } from "./renderEvaluations";
 
 const noNamespaces = { namespaces: [], namespaces_truncated: false };
 const request = scripted({ "/evaluation-namespaces": noNamespaces });
@@ -1651,7 +1653,7 @@ test("an imported namespace is offered offline only", async () => {
   const saved = { ...reply, byte_size: 9, created_at: "2026-12-23T10:00:00Z" };
   const started = { ...summary("new00000"), manifest_id: id };
   const calls = serveRoutes({
-    "GET /evaluation-runs": inTurn(listing(), listing(started)),
+    "GET /evaluation-runs": inTurn(listing(), listing(), listing(started)),
     "GET /evaluation-namespaces": inTurn(noNamespaces, noNamespaces, {
       namespaces: [saved],
       namespaces_truncated: false,
@@ -1669,7 +1671,7 @@ test("an imported namespace is offered offline only", async () => {
     }),
   });
   const user = userEvent.setup();
-  mount();
+  renderEvaluations();
   await user.click(await screen.findByRole("button", { name: "Import cases" }));
   const file = new File(["bundle"], "bundle.json");
   file.arrayBuffer = async () => new TextEncoder().encode("bundle").buffer;
@@ -1677,9 +1679,11 @@ test("an imported namespace is offered offline only", async () => {
   await user.click(
     await screen.findByRole("button", { name: "Import 2 cases" }),
   );
+  await screen.findByText(/^Imported shared-1/);
+  await user.click(screen.getByRole("button", { name: "Close import" }));
 
   const name = "Imported shared-1, 2 cases, 0a1b2c3d";
-  const offline = screen.getByLabelText("Manifest");
+  const offline = await screen.findByLabelText("Manifest");
   await user.selectOptions(
     offline,
     await within(offline).findByRole("option", { name }),
@@ -2111,4 +2115,18 @@ test("a run that cannot be read again says so and keeps its state", async () => 
   expect(await within(opened).findByText("State: Complete")).toBeVisible();
   expect(within(opened).queryByRole("alert")).toBeNull();
   vi.useRealTimers();
+});
+
+test("says when the imported cases cannot be listed", async () => {
+  serveRoutes({
+    "GET /evaluation-runs": listing(),
+    "GET /evaluation-namespaces": inTurn(refuse(503), noNamespaces),
+  });
+  const user = userEvent.setup();
+  mount();
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "The imported cases could not be listed.",
+  );
+  await user.click(await screen.findByRole("button", { name: "Refresh runs" }));
+  await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
 });

@@ -9,9 +9,9 @@ from platform_app import import_links, import_saving, operations, refresh, stage
 from platform_app.capture import MAX_BYTES
 from platform_app.database import read_transaction
 from platform_app.imports import (
-    Approval, Candidate, CapturedImport, Correction, ImportList, Rejection, capture, capture_identity, delete_import, existing_url_matches, for_review,
-    imported_before, list_imports,
-    read_import, record_url_failure, review, select_candidate, saved_url_reply, source_bytes,
+    Approval, Candidate, CapturedImport, Correction, Edited, ImportList, ReasonsNow, Rejection, capture, capture_identity, delete_import,
+    existing_url_matches, for_review, imported_before, list_imports, read_import, reasons_now,
+    record_url_failure, review, select_candidate, saved_url_reply, source_bytes,
 )
 from platform_app.public_url import FetchError, destination, fetch_public
 from platform_app.recipes import StrictModel
@@ -94,7 +94,7 @@ def install(app, authenticate, engine, path, inference, clock):
         with read_transaction(engine) as connection:
             return {"imports": list_imports(connection, actor)}
 
-    @app.get("/api/imports/{import_id}")
+    @app.get("/api/imports/{import_id}", responses={200: {"model": CapturedImport}})
     def import_detail(import_id: str, actor=Depends(authenticate)):
         with read_transaction(engine) as connection:
             view = read_import(connection, actor, import_id)
@@ -108,21 +108,25 @@ def install(app, authenticate, engine, path, inference, clock):
             "Content-Disposition": 'attachment; filename="source.bin"',
             "X-Content-Type-Options": "nosniff", "Cache-Control": "no-store"})
 
-    @app.post("/api/imports/{import_id}/candidate")
+    @app.post("/api/imports/{import_id}/candidate", responses={200: {"model": CapturedImport}})
     def choose_candidate(import_id: str, payload: Candidate, actor=Depends(authenticate)):
         return select_candidate(engine, actor, import_id, payload, inference=inference)
 
-    @app.put("/api/imports/{import_id}")
+    @app.post("/api/imports/{import_id}/reasons", responses={200: {"model": ReasonsNow}})
+    def read_reasons(import_id: str, payload: Edited, actor=Depends(authenticate)):
+        return reasons_now(engine, actor, import_id, payload.document)
+
+    @app.put("/api/imports/{import_id}", responses={200: {"model": CapturedImport}})
     def correct_import(import_id: str, payload: Correction, actor=Depends(authenticate)):
         return review(engine, actor, import_id, payload, "edit")
 
-    @app.post("/api/imports/{import_id}/approve")
+    @app.post("/api/imports/{import_id}/approve", responses={200: {"model": CapturedImport}})
     def approve_import(import_id: str, payload: Approval, actor=Depends(authenticate)):
         if payload.doubts is None:
             return review(engine, actor, import_id, payload, "approve", inference)
         return import_saving.approve(engine, actor, import_id, payload, inference)
 
-    @app.post("/api/imports/{import_id}/reject")
+    @app.post("/api/imports/{import_id}/reject", responses={200: {"model": CapturedImport}})
     def reject_import(import_id: str, payload: Rejection, actor=Depends(authenticate)):
         return review(engine, actor, import_id, payload, "reject")
 
@@ -140,16 +144,16 @@ def install(app, authenticate, engine, path, inference, clock):
         return {**view, "configured": inference is not None and inference.verification != "disabled",
                 "verification": inference.verification if inference else None, "worker": worker_status(path)}
 
-    @app.get("/api/imports/{import_id}/check")
+    @app.get("/api/imports/{import_id}/check", responses={200: {"model": stages.ImportCheck}})
     def read_import_check(import_id: str, actor=Depends(authenticate)):
         return check_view(actor, import_id)
 
-    @app.post("/api/imports/{import_id}/check")
+    @app.post("/api/imports/{import_id}/check", responses={200: {"model": stages.ImportCheck}})
     def request_import_check(import_id: str, payload: stages.Request, actor=Depends(authenticate)):
         stages.request_check(engine, actor, import_id, payload, inference)
         return check_view(actor, import_id)
 
-    @app.post("/api/imports/{import_id}/check/cancel")
+    @app.post("/api/imports/{import_id}/check/cancel", responses={200: {"model": stages.ImportCheck}})
     def cancel_import_check(import_id: str, payload: stages.Cancel, actor=Depends(authenticate)):
         stages.cancel_check(engine, actor, import_id, payload)
         return check_view(actor, import_id)

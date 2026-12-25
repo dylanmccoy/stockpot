@@ -17,6 +17,7 @@ import { VisitProvider } from "./pages/visit";
 import { Band } from "./parts/Band";
 import { Problem } from "./parts/Section";
 import { useDeviceTheme } from "./parts/useDeviceTheme";
+import { EditsProvider } from "./shopping/EditsProvider";
 import { ShoppingListProvider } from "./shopping/ShoppingList";
 import { SignIn, type SignInInput } from "./SignIn";
 import {
@@ -85,9 +86,11 @@ export function App() {
           <VisitProvider signOut={signOut}>
             <ModeProvider>
               <ShoppingListProvider>
-                <Frame>
-                  <Pages />
-                </Frame>
+                <EditsProvider>
+                  <Frame>
+                    <Pages />
+                  </Frame>
+                </EditsProvider>
               </ShoppingListProvider>
             </ModeProvider>
           </VisitProvider>

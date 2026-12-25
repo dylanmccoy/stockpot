@@ -29,6 +29,8 @@ describe("the title of a line", () => {
     expect(titleOf([pack("Canned diced tomatoes", 2, "14", "oz")])).toBe(
       "2 × 14 oz canned diced tomatoes",
     );
+    expect(titleOf([pack("Egg", 2, "6", "unit")])).toBe("2 × 6 eggs");
+    expect(titleOf([pack("Melon", 2, "1", "unit")])).toBe("2 × 1 melon");
     expect(of("Garlic", ["2", "clove"])).toBe("2 cloves garlic");
   });
 
@@ -75,6 +77,12 @@ describe("the title of a line", () => {
     expect(
       titleOf([item("candles", { of: null, amount: "2", unit: "box" })]),
     ).toBe("candles, 2 boxes");
+    // The recipe's own words say an amount of their own.
+    expect(
+      titleOf([
+        item("225 g potatoes", { of: null, amount: "1350", unit: "g" }),
+      ]),
+    ).toBe("225 g potatoes, buy 1350 g");
   });
 
   test("has a plural for the usual names", () => {
@@ -172,6 +180,19 @@ test("one line for each food, in the order of the shop and of time", () => {
     ["Pets", "Dog food"],
     ["Other things", "candles", "Kelp", "candles"],
   ]);
+});
+
+test("the sections stand in the order of the ticket", () => {
+  const order = [
+    ...["produce", "protein", "dairy", "pantry", "baking", "oils", "sauces"],
+    "herbs",
+  ].map((name) => "category:" + name);
+  const items = [...order].reverse().map((id) =>
+    item(id, {
+      food: { id, name: id, category: { id, name: id } },
+    }),
+  );
+  expect(aislesOf(linesOf(items)).map(({ name }) => name)).toEqual(order);
 });
 
 test("a partly ticked line says what is open", () => {

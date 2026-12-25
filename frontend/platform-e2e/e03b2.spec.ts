@@ -116,7 +116,7 @@ test.describe("with the local queue", () => {
       "35 minutes",
     );
     const next = page.getByLabel("Text that would replace it", { exact: true });
-    expect(await next.textContent()).toBe(accepted);
+    await expect.poll(() => next.textContent()).toBe(accepted);
     await page.screenshot({ path: shot("decided-desktop"), fullPage: true });
     await button(page, "Accept this reading").click();
     await expect(page.getByText("Accepted as text version 2.")).toBeVisible();
@@ -130,7 +130,9 @@ test.describe("with the local queue", () => {
     await expect(page.getByText(/Nothing is saved/)).toHaveCount(0);
     await page.screenshot({ path: shot("approved"), fullPage: true });
     await button(page, "Open recipe").click();
-    await expect(page.getByText("[unreadable] cup milk")).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "[unreadable] cup milk" }),
+    ).toBeVisible();
     await recipeLoaded(page);
     await expect(
       page.getByRole("region", { name: "Image source" }),

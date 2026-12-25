@@ -2,13 +2,11 @@ import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { beforeEach, expect, test, vi } from "vitest";
-import {
-  ComponentLinks,
-  ComponentSummary,
-  type LinkState,
-} from "./ComponentLinks";
+import { ComponentLinks, type LinkState } from "./ComponentLinks";
 import { RequestError, type Document, type Recipe } from "./api";
 import { renderPanel, scripted } from "./fakeServer";
+import { LinkedRecipes } from "./recipe/LinkedRecipes";
+import { marksOf } from "./recipe/marks";
 import { listed } from "./recipes.fixture";
 
 const request = scripted();
@@ -120,6 +118,27 @@ beforeEach(() => {
     throw new Error("Unexpected request " + path);
   });
 });
+
+/** The links as the recipe page shows them, before its amounts are in. */
+const ComponentSummary = ({
+  document,
+  onOpen,
+}: {
+  document: Document;
+  onOpen: (id: string) => void;
+}) => (
+  <LinkedRecipes
+    recipe={{ ...sauce, id: "parent", document }}
+    amounts={{ shown: AS_WRITTEN, loading: false, retry: vi.fn() }}
+    marks={marksOf(null)}
+    kitchen={false}
+    onOpen={onOpen}
+  />
+);
+const AS_WRITTEN = {
+  ...{ scale: "1", steps: null, summary: null, summaryError: "" },
+  ...{ plan: null, linked: null, linkedError: "", note: null },
+};
 
 let saved: Document;
 function Editor({ initial }: { initial: Document }) {

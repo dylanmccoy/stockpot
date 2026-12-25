@@ -1185,6 +1185,7 @@ def test_a_killed_process_leaves_one_import(home, site, step, left, asked):
     assert "privatequery" not in home.with_name(home.name + ".log").read_text()
 
 
+@pytest.mark.alone
 def test_starting_and_stopping_wait_for_no_page(home, site):
     """As an update stops the app. The page is still loading when the process ends, and is read by the next one."""
     add(home, LINK)

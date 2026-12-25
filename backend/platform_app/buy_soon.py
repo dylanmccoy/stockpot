@@ -522,7 +522,7 @@ class LackedFood(TypedDict):
     name: str
 
 
-class Doubt(TypedDict):
+class UnsureLine(TypedDict):
     text: str
 
 
@@ -535,7 +535,7 @@ class PlanLacks(TypedDict):
     missing_count: int | None
     unsure_count: int | None
     missing: list[LackedFood]
-    unsure: list[Doubt]
+    unsure: list[UnsureLine]
     problem: str | None
     reason: str | None
 

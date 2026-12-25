@@ -58,7 +58,6 @@ test("previews, imports and replays two cases by keyboard", async ({
 
   // A reload shows what was imported, and it can be read and replayed.
   await page.reload();
-  await press("Import cases");
   await press(new RegExp("^Open " + NAME.source));
   const input = page.getByRole("region", {
     name: "Imported input of rep_grouped_bread",
@@ -140,6 +139,7 @@ test("works by touch at 390 px", async ({ browser }) => {
   ).toBeVisible();
   expect(await fits(page)).toBe(true);
 
+  await button(page, "Close import").tap();
   const imported = page
     .getByRole("combobox", { name: "Manifest", exact: true })
     .getByRole("option", { name: /^Imported/ });

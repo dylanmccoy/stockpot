@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { ReactNode, RefObject } from "react";
 import type { Reply } from "../api";
 import { DishDrawing } from "../dish/DishDrawing";
 import { useLoad } from "../pages/useLoad";
@@ -9,6 +9,7 @@ import { plainName } from "../recipes/words";
 import { useMedia } from "../useMedia";
 import { listed } from "./lines";
 import { useShoppingList } from "./ShoppingList";
+import { useNextFocus } from "./useNextFocus";
 import type { useOffers } from "./useOffers";
 
 const NAMED = 3;
@@ -21,7 +22,14 @@ function recipesText(titles: string[]) {
 }
 
 /** What else is worth buying, above the list. An offer goes at once when it is pressed. */
-export function Offers({ offers }: { offers: ReturnType<typeof useOffers> }) {
+export function Offers({
+  offers,
+  title,
+}: {
+  offers: ReturnType<typeof useOffers>;
+  /** Takes the focus once the last offer is gone. */
+  title: RefObject<HTMLElement | null>;
+}) {
   const { items, waiting, add } = useShoppingList();
   const { data, error, again } = offers;
   // The reply can be older than the list.
@@ -33,7 +41,7 @@ export function Offers({ offers }: { offers: ReturnType<typeof useOffers> }) {
   ]);
   const free = <T extends { food: { id: string } }>(all: T[] = []) =>
     all.filter(({ food }) => !taken.has(food.id));
-  const tooMany = free(data?.buy_too).slice(0, NAMED);
+  const alsoBuy = free(data?.buy_too).slice(0, NAMED);
   const usual = free(data?.usual);
   const press = (
     { id, name }: { id: string; name: string },
@@ -41,18 +49,19 @@ export function Offers({ offers }: { offers: ReturnType<typeof useOffers> }) {
   ) => add([{ name, food_id: id, added_from }]);
   return (
     <>
-      {tooMany.length > 0 && (
+      {alsoBuy.length > 0 && (
         <Card
           tone="notice"
           role="region"
           aria-label="Buy this too"
           className="grid gap-4 p-4"
         >
-          {tooMany.map(({ food, recipes }) => (
+          {alsoBuy.map(({ food, recipes }) => (
             <Offer
               key={food.id}
               name={plainName(food.name)}
               recipe={recipes[0].id}
+              title={title}
               onAdd={() => press(food, "buy_too")}
             >
               Then you can also make {recipesText(recipes.map((r) => r.title))}
@@ -65,9 +74,13 @@ export function Offers({ offers }: { offers: ReturnType<typeof useOffers> }) {
           <p className="text-sm text-quiet">You usually buy</p>
           <Chips label="You usually buy">
             {usual.map(({ food }) => (
-              <Chip key={food.id} onClick={() => press(food, "usual")}>
+              <Usual
+                key={food.id}
+                title={title}
+                onAdd={() => press(food, "usual")}
+              >
                 + {food.name}
-              </Chip>
+              </Usual>
             ))}
           </Chips>
         </div>
@@ -84,22 +97,36 @@ export function Offers({ offers }: { offers: ReturnType<typeof useOffers> }) {
   );
 }
 
+type OfferProps = {
+  title: RefObject<HTMLElement | null>;
+  onAdd: () => void;
+  children: ReactNode;
+};
+function Usual({ title, onAdd, children }: OfferProps) {
+  const chip = useNextFocus<HTMLButtonElement>(title);
+  return (
+    <Chip ref={chip} onClick={onAdd}>
+      {children}
+    </Chip>
+  );
+}
+
 function Offer({
   name,
   recipe,
+  title,
   onAdd,
   children,
-}: {
+}: OfferProps & {
   name: string;
   /** The one that is drawn. */
   recipe: string;
-  onAdd: () => void;
-  children: ReactNode;
 }) {
+  const offer = useNextFocus<HTMLDivElement>(title);
   // As theme.css sets `md:`.
   const desktop = useMedia("(min-width: 44rem)");
   return (
-    <div className="flex flex-wrap items-center gap-4">
+    <div ref={offer} className="flex flex-wrap items-center gap-4">
       {desktop && <Drawing key={recipe} recipe={recipe} />}
       <div className="grow basis-40">
         <h2 className="font-bold">Buy {name} too?</h2>

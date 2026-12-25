@@ -22,6 +22,7 @@ import {
   tap,
   openCooks,
 } from "./fixtures";
+import { saveImport } from "./imports";
 import { recipeLoaded } from "./loaded";
 
 // Release journeys that cross features: a nested meal, one dinner's times, a guided cook
@@ -300,7 +301,7 @@ const guidedCook = async (page: Page, other: Page) => {
     await expect(amount).toBeVisible();
     await expect(checked).toBeChecked();
     await expect(button(page, "Pause Simmer")).toBeVisible();
-    expect(await running.innerText()).toBe(task);
+    await expect.poll(() => running.innerText()).toBe(task);
     expect(await progress()).toEqual(before);
     await fits(page);
   };
@@ -606,8 +607,7 @@ const urlConversion = async (page: Page) => {
   await button(page, "Import recipe").tap();
   await page.getByLabel("Public recipe URL").fill(SOUP);
   await button(page, "Fetch URL for review").tap();
-  await button(page, "Approve and save recipe").tap();
-  await expect(page.getByText("Status · approved")).toBeVisible();
+  await saveImport(page, tap);
   await openRecipe(page, "Soup");
   const document = async () => {
     const { recipes } = await call<{ recipes: Seeded[] }>(

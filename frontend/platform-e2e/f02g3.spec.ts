@@ -39,6 +39,8 @@ const HELD = {
   "cooking plan": "/cooking-plan$",
   "linked recipes": "/meals/preview",
   "linked comparison": "/components/review",
+  "what is missing": "/recipe-summaries/",
+  "scaled steps": "/api/recipes/[^/]+\\?scale=",
 };
 const WIDTHS = [390, 768, 1280];
 
@@ -367,7 +369,7 @@ for (const width of WIDTHS)
     test("past the time limit a late reply neither misplaces a tap nor moves the button used", async ({
       page,
     }) => {
-      test.slow(); // It opens the page eight times, which takes over 20 s on a busy machine.
+      test.slow(); // It opens the page twelve times, which takes over 20 s on a busy machine.
       await start(page, width);
       const plan = page.getByRole("button", {
         name: /^(Open|Close) cooking plan$/,
@@ -426,9 +428,9 @@ for (const width of WIDTHS)
       }
       await page.evaluate(() => window.probe.let_go());
       await expect(history(page)).toBeVisible();
-      await page
-        .getByRole("button", { name: "Traditional", exact: true })
-        .focus();
+      // The panel of the other tab is hidden at once, and leaves the page a little later.
+      await expect(page.locator("[role=tabpanel]")).toHaveCount(1);
+      await page.getByRole("tab", { name: "Diagram" }).focus();
       const order = [await focused()];
       while (order[order.length - 1] !== -1 && order.length < 200) {
         await page.keyboard.press("Tab");
@@ -501,16 +503,19 @@ for (const width of WIDTHS)
               page.getByRole("button", { name: "Reload settings" }),
             ).toBeVisible();
           // Every word and control is there from the start, and stays where it is.
-          await expect(page.getByText("500 g flour").first()).toBeVisible();
+          // The recipe opens at the plan's size, and the meal at its own.
+          await expect(
+            page.getByText(/(500|1000) g flour/).first(),
+          ).toBeVisible();
           if (end === "time limit") return;
           await page.evaluate(() => (window.probe.places = {}));
           await frames(page);
           await settingsLoaded(page);
           await frames(page);
           expect(await moved(page)).toEqual([]);
-          expect(
-            await page.locator("main").getByRole("button").count(),
-          ).toBeGreaterThan(4);
+          await expect
+            .poll(() => page.locator("main").getByRole("button").count())
+            .toBeGreaterThan(4);
         });
 
     test("kitchen view leaves no room behind", async ({ page }) => {
@@ -604,3 +609,50 @@ for (const width of WIDTHS)
       ).toBeLessThanOrEqual(1);
     });
   });
+
+test("nine missing foods come after the page in chef mode", async ({
+  page,
+}) => {
+  const foods = "butter flour salt milk rice honey sugar eggs cream"
+    .split(" ")
+    .map((food) => ({
+      ...line("temp:" + food, "100", "g", food),
+    }));
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.addInitScript(install, [CONTROLS, OPENING_LIMIT_MS] as [
+    string,
+    number,
+  ]);
+  await register(page, { chef: true });
+  await call(page, "POST", "/recipes", {
+    document: { title: "Dinner", servings: 4, ingredients: foods, steps: [] },
+  });
+  const used = page.getByRole("button", { name: "100 g butter" });
+  const strip = page.getByText(/^(Missing|Not sure)/).first();
+  for (const during of ["pointerdown", "pointerup"])
+    await test.step(during, async () => {
+      await openDinner(page, HELD["what is missing"]);
+      await page.evaluate(() => window.probe.expire());
+      await expect(page.getByText("Looking at what you have…")).toBeVisible();
+      await settled(page);
+      await used.scrollIntoViewIfNeeded();
+      const before = (await used.boundingBox())!.y;
+      // The reply comes while the finger is on the line, and the click still finds it.
+      await page.evaluate((type) => (window.probe.on = type), during);
+      await used.hover();
+      await page.mouse.down();
+      await frames(page);
+      expect((await used.boundingBox())!.y).toBe(before);
+      await page.mouse.up();
+      const sheet = page.getByRole("dialog", { name: "100 g butter" });
+      await expect(sheet).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(sheet).toHaveCount(0);
+      await expect(strip).toBeVisible();
+      await frames(page);
+      await expect(used).toBeFocused();
+      expect(
+        Math.abs((await used.boundingBox())!.y - before),
+      ).toBeLessThanOrEqual(1);
+    });
+});

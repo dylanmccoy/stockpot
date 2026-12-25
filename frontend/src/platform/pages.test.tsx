@@ -11,7 +11,8 @@ import { afterEach, expect, test, vi } from "vitest";
 import { App } from "./App";
 import type { Recipe } from "./api";
 import { held, inTurn, lost, refuse, sent, serve } from "./fakeServer";
-import { listed, summarized } from "./recipes.fixture";
+import { summarized } from "./recipes.fixture";
+import { bundleFile, NO_RUNS } from "./renderEvaluations";
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -41,16 +42,6 @@ const press = (name: string) =>
 const goTo = (name: string) =>
   userEvent.click(screen.getByRole("link", { name }));
 const move = (by: () => void) => act(async () => by());
-const list = (id: string, changes: object = {}) => ({
-  id,
-  recipe_id: "soup",
-  revision_id: "soup1",
-  plan_version: 1,
-  version: 1,
-  created_at: "2026-12-24T10:00:00Z",
-  meal: null,
-  ...changes,
-});
 
 test("a fault in one page leaves the menu working", async () => {
   vi.spyOn(console, "error").mockImplementation(() => undefined);
@@ -109,62 +100,6 @@ test("Recipes shows each of its states", async () => {
   expect(screen.getByRole("link", { name: "Soup" })).toBeVisible();
 });
 
-test("Shopping shows each of its states and names each list", async () => {
-  const slow = held();
-  visit("/shopping", {
-    "GET /recipes?include_archived=true": { recipes: [listed(soup)] },
-    "GET /groceries": inTurn(
-      slow.route,
-      lost,
-      { grocery_lists: [] },
-      {
-        grocery_lists: [
-          list("dinner", {
-            recipe_id: null,
-            meal: {
-              id: "m",
-              version: 1,
-              name: "Sunday",
-              dish_titles: ["Soup"],
-            },
-          }),
-          list("unnamed", {
-            recipe_id: null,
-            meal: {
-              id: "n",
-              version: 1,
-              name: null,
-              dish_titles: ["Soup", "Stew"],
-            },
-          }),
-          list("one"),
-          list("gone", { recipe_id: "removed" }),
-        ],
-      },
-    ),
-  });
-  expect(await screen.findByText("Loading your shopping lists…")).toBeVisible();
-  await slow.answer(refuse(500, "Not today"));
-  expect(await screen.findByRole("alert")).toHaveTextContent("Not today");
-  await press("Try again");
-  expect(await screen.findByText(OFFLINE)).toBeVisible();
-  await press("Retry connection");
-  expect(
-    await screen.findByText("You have no shopping lists yet"),
-  ).toBeVisible();
-  await goTo("Shopping");
-  await screen.findByRole("link", { name: "Sunday" });
-  const names = within(screen.getByRole("main"))
-    .getAllByRole("link")
-    .map((link) => [link.textContent, link.getAttribute("href")]);
-  expect(names).toEqual([
-    ["Sunday", "/shopping/dinner"],
-    ["Soup, Stew", "/shopping/unnamed"],
-    ["Soup", "/shopping/one"],
-    ["Shopping list", "/shopping/gone"],
-  ]);
-});
-
 test("a device without a connection says so", async () => {
   visit("/recipes");
   await screen.findByRole("link", { name: "Soup" });
@@ -181,7 +116,6 @@ test("a record that is gone or of another household says it was not found", asyn
   for (const [path, route] of [
     ["/recipes/x", "/recipes/x"],
     ["/recipes/x/edit", "/recipes/x"],
-    ["/shopping/x", "/groceries/x"],
     ["/meals/x", "/meals/x"],
     ["/imports/x", "/imports/x"],
     ["/images/x", "/image-sources/x"],
@@ -192,7 +126,6 @@ test("a record that is gone or of another household says it was not found", asyn
       "GET /image-sources/x/transcript": refuse(404, "Not found"),
       "GET /image-sources/x/image": refuse(404, "Not found"),
       "GET /meals": { meals: [] },
-      "GET /groceries?kind=meal": { grocery_lists: [] },
     });
     expect(
       await screen.findByRole("heading", { name: "Page not found" }),
@@ -373,17 +306,13 @@ test("an export follows a late save", async () => {
   expect(await screen.findByText(/title: Soup verde/)).toBeVisible();
 });
 
-test("a recipe and a shopping list that cannot load say so", async () => {
-  for (const [path, route, title] of [
-    ["/recipes/soup", "GET /recipes/soup", /could not load/],
-    ["/shopping/l", "GET /groceries/l", "This shopping list could not load."],
-  ] as const) {
-    const { unmount } = visit(path, { [route]: refuse(500, "Out of order") });
-    expect(await screen.findByText(title)).toBeVisible();
-    expect(screen.getByText("Out of order")).toBeVisible();
-    expect(screen.getByRole("button", { name: "Try again" })).toBeVisible();
-    unmount();
-  }
+test("a recipe that cannot load says so", async () => {
+  visit("/recipes/soup", {
+    "GET /recipes/soup": refuse(500, "Out of order"),
+  });
+  expect(await screen.findByText(/could not load/)).toBeVisible();
+  expect(screen.getByText("Out of order")).toBeVisible();
+  expect(screen.getByRole("button", { name: "Try again" })).toBeVisible();
 });
 
 test("a new recipe that was saved after leaving is not in the next new recipe", async () => {
@@ -877,7 +806,23 @@ const DEV_ONLY = /show only in dev mode/;
 const TOOLS = [
   ["/evaluations", "Evaluation runs"],
   ["/evaluations/compare", "Compare two models"],
+  ["/evaluations/export", "Evaluation bundle"],
+  ["/evaluations/import", "Import evaluation bundle"],
+  ["/evaluations/training", "Training examples"],
+  ["/evaluations/challenges", "Challenge cases"],
 ];
+const CASE_TOOLS = [
+  ["Export cases", "/evaluations/export", "/evaluation-bundles/choices"],
+  ["Import cases", "/evaluations/import", "/evaluation-namespaces"],
+  [
+    "Export training examples",
+    "/evaluations/training",
+    "/training-exports/choices",
+  ],
+  ["Review challenge cases", "/evaluations/challenges", "/challenges"],
+];
+const technical = ({ path }: { path: string }) =>
+  /^\/(evaluation|training|challenges)/.test(path);
 test.each(
   TOOLS.flatMap(([address, name]) => [
     ["chef", chef, address, name] as const,
@@ -901,9 +846,7 @@ test.each(
     if (mode === dev) expect(await screen.findByLabelText(name)).toBeVisible();
     else {
       expect(await screen.findByText(DEV_ONLY)).toBeVisible();
-      expect(calls.filter(({ path }) => path.includes("evaluation"))).toEqual(
-        [],
-      );
+      expect(calls.filter(technical)).toEqual([]);
     }
   },
 );
@@ -943,4 +886,126 @@ test("late replies never reach the next person", async () => {
   await time.answer(dinner(9, "21:00"));
   expect(await devMode()).not.toBeChecked();
   expect(await dinnerField()).toHaveValue("18:30");
+});
+
+async function signInAs(name: string) {
+  await goTo("Settings");
+  await press("Sign out");
+  await userEvent.type(await screen.findByLabelText("Username"), name);
+  await userEvent.type(screen.getByLabelText("Password"), "password123");
+  await press("Sign in");
+  await screen.findByRole("link", { name: "Soup" });
+}
+const SESSIONS = {
+  "POST /logout": { ok: true },
+  "POST /login": { token: "bob" },
+};
+
+test("the tools open while the runs cannot load", async () => {
+  visit("/evaluations", {
+    "GET /evaluation-runs": refuse(500, "No runs today"),
+  });
+  await screen.findByText(/No runs today/);
+  for (const [opener, at] of CASE_TOOLS) {
+    await press(opener);
+    expect(address()).toBe(at);
+    await press(screen.getByRole("button", { name: /^Close / }).textContent!);
+    expect(address()).toBe("/evaluations");
+    expect(await screen.findByRole("button", { name: opener })).toHaveFocus();
+  }
+});
+
+test.each(CASE_TOOLS)(
+  "each tool asks only for its own · %s",
+  async (_opener, at, path) => {
+    const { calls } = visit(at);
+    await screen.findAllByRole("alert");
+    expect(calls.filter(technical).map((call) => call.path)).toEqual([path]);
+  },
+);
+
+test.each(CASE_TOOLS)(
+  "a late list never reaches the next person · %s",
+  async (opener, at, path) => {
+    const slow = held();
+    visit(at, {
+      ...SESSIONS,
+      ["GET " + path]: inTurn(slow.route, refuse(500, "Only for bob")),
+    });
+    await waitFor(() =>
+      expect(vi.mocked(fetch)).toHaveBeenCalledWith(
+        "/api" + path,
+        expect.anything(),
+      ),
+    );
+    await signInAs("bob");
+    await goTo("Settings");
+    await userEvent.click(await screen.findByRole("link", { name: opener }));
+    await screen.findByText(/Only for bob/);
+    await slow.answer(refuse(500, "Only for alice"));
+    expect(screen.queryByText(/Only for alice/)).toBeNull();
+    expect(screen.getByText(/Only for bob/)).toBeVisible();
+  },
+);
+
+const IMPORT = "POST /evaluation-bundles/import";
+const importing = {
+  ...SESSIONS,
+  "GET /evaluation-namespaces": NO_RUNS["GET /evaluation-namespaces"],
+  [IMPORT + "/preview"]: {
+    dataset_version: "p09-1",
+    byte_size: 1,
+    case_count: 2,
+    attachment_count: 0,
+    split_counts: {},
+    cases: [],
+  },
+  [IMPORT]: lost,
+};
+async function importOnce() {
+  await userEvent.upload(
+    await screen.findByLabelText(/^Bundle file/),
+    bundleFile("a"),
+  );
+  await userEvent.click(
+    await screen.findByRole("button", { name: "Import 2 cases" }),
+  );
+  await screen.findByText(/could not be imported/);
+}
+const importKeys = () =>
+  vi
+    .mocked(fetch)
+    .mock.calls.filter(([url]) => url === "/api/evaluation-bundles/import")
+    .map(
+      ([, init]) =>
+        (init!.headers as Record<string, string>)["X-Operation-Key"],
+    );
+
+test("an import without an answer keeps its key on other pages", async () => {
+  visit("/evaluations/import", importing);
+  await importOnce();
+  await goTo("Recipes");
+  await screen.findByRole("link", { name: "Soup" });
+  await move(() => window.history.back());
+  await importOnce();
+  const [first, second] = importKeys();
+  expect(first).toMatch(/.{36}/);
+  expect(second).toBe(first);
+  expect(JSON.stringify(sessionStorage) + JSON.stringify(localStorage))
+    .not // Only in memory.
+    .toContain(first);
+});
+
+test("the next person gets a new key", async () => {
+  visit("/evaluations/import", importing);
+  await importOnce();
+  await signInAs("bob");
+  await goTo("Settings");
+  await userEvent.click(
+    await screen.findByRole("link", { name: "Import cases" }),
+  );
+  await importOnce();
+  const [first, second] = importKeys();
+  expect(second).toMatch(/.{36}/);
+  expect(second).not.toBe(first);
 });

@@ -10,7 +10,7 @@ import {
   type RefObject,
 } from "react";
 import { useLocation } from "react-router-dom";
-import { RequestError, type Reply } from "../api";
+import { RequestError, type Body, type Reply } from "../api";
 import { sameValue } from "../draftMerge";
 import { useOnline, useVisible } from "../pages/useOnline";
 import { useVisit } from "../pages/visit";
@@ -204,10 +204,10 @@ export function ShoppingListProvider({ children }: { children: ReactNode }) {
   }, [readList, show]);
 
   /** Says why something was refused, where it was pressed or else in a message. */
-  const refused = useCallback((id: string, why: string) => {
+  const refused = useCallback((id: string, why: string, about = "") => {
     const tell = refusals.current.get(id);
     refusals.current.delete(id);
-    if (!tell || tell(why) === false) say(why);
+    if (!tell || tell(why) === false) say(about + why);
   }, []);
   const undoOf = useRef<(ask: Ask) => void>(() => undefined);
 
@@ -251,8 +251,9 @@ export function ShoppingListProvider({ children }: { children: ReactNode }) {
           const { received_purchase_id, bought_items, left_items } =
             reply as PutInStock;
           const ids = new Set(bought_items.map(({ id }) => id));
+          const asked = new Set(sent.items.map(({ id }) => id));
           const others = (known.current?.items ?? []).filter(
-            ({ id }) => !sent.items.some((item) => item.id === id),
+            ({ id }) => !asked.has(id),
           );
           patch((now) => ({
             items: now.items.filter(({ id }) => !ids.has(id)),
@@ -261,7 +262,13 @@ export function ShoppingListProvider({ children }: { children: ReactNode }) {
               ...now.bought_items.filter(({ id }) => !ids.has(id)),
             ],
           }));
-          setLeft(left_items);
+          setLeft((before) => [
+            // An amount is asked for again with the next press.
+            ...before.filter(
+              ({ id, problem }) => !asked.has(id) && problem === "needs_count",
+            ),
+            ...left_items,
+          ]);
           if (!received_purchase_id) return;
           const lines = linesOf(
             [...sent.items, ...others].map((item) => ({
@@ -335,13 +342,25 @@ export function ShoppingListProvider({ children }: { children: ReactNode }) {
           const same =
             items.length === sent.items.length &&
             items.every((item, i) => sameToBuy(item, sent.items[i]));
-          if (same && items.every((item) => (item.ticked_by !== null) === on))
-            return null;
+          const asAsked = items.every(
+            (item) => (item.ticked_by !== null) === on,
+          );
+          if (same && asAsked) return null;
           if (same && !again) return { kind: "tick", on, items, again: true };
+          // A later press on it decides, and says what there is to say.
+          const pressed = latest().some(
+            (each) =>
+              each.kind === "tick" &&
+              each.id !== sent.id &&
+              each.items.some(({ id }) =>
+                sent.items.some((item) => item.id === id),
+              ),
+          );
+          if (pressed) return null;
           say(
             [
               changedText(sent.items, now),
-              items.length > 0 &&
+              !asAsked &&
                 (on
                   ? "Tick it again if you have that much."
                   : "Press it again to untick it."),
@@ -365,16 +384,16 @@ export function ShoppingListProvider({ children }: { children: ReactNode }) {
       const dish =
         sent.kind === "recipes" &&
         sent.dishes.find((each) => each.sent.recipe_id === recipe_id);
-      const what =
-        sent.kind === "add" && !refusals.current.has(sent.id)
+      refused(
+        sent.id,
+        (dish ? dish.title + ": " : "") + errorText(e),
+        sent.kind === "add"
           ? `“${listed(sent.items.map(({ name }) => name))}” was not added. `
-          : dish
-            ? dish.title + ": "
-            : "";
-      refused(sent.id, what + errorText(e));
+          : "",
+      );
       return null;
     },
-    [readList, show, look, refused],
+    [readList, show, look, latest, refused],
   );
 
   const without = useCallback(
@@ -389,9 +408,10 @@ export function ShoppingListProvider({ children }: { children: ReactNode }) {
         const [{ id, version, title, key }, ...rest] = left;
         let end: (typeof said)[number]["end"] = "taken";
         try {
+          const body: Body<"Versioned"> = { version };
           const reply = await write("/shopping-list/items/" + id, "DELETE", {
             operation_id: key,
-            version,
+            ...body,
           });
           if (!reply) return false;
         } catch (e) {
@@ -565,10 +585,21 @@ export function ShoppingListProvider({ children }: { children: ReactNode }) {
 
   const wrote = useCallback(
     (path: string) => {
-      if (CHANGES_LIST.test(path)) void look();
+      if (!CHANGES_LIST.test(path)) return;
+      // A read on its way began before this.
+      changes.current++;
+      void look();
     },
     [look],
   );
+  const follow = useCallback((where: RefObject<HTMLElement | null>) => {
+    room.current = where;
+    setFollowing(true);
+    return () => {
+      room.current = null;
+      setFollowing(false);
+    };
+  }, []);
   const shopping = useMemo<Shopping>(() => {
     const items = list && shownItems(list.items, waiting);
     return {
@@ -584,14 +615,7 @@ export function ShoppingListProvider({ children }: { children: ReactNode }) {
       forgetLeft: (which) =>
         setLeft((all) => all.filter(({ problem }) => problem !== which)),
       look,
-      follow: (where) => {
-        room.current = where;
-        setFollowing(true);
-        return () => {
-          room.current = null;
-          setFollowing(false);
-        };
-      },
+      follow,
       add: (items, onRefused) => ask({ kind: "add", items }, onRefused),
       addRecipes: (about, dishes, onRefused) =>
         ask({ kind: "recipes", about, dishes }, onRefused),
@@ -600,7 +624,7 @@ export function ShoppingListProvider({ children }: { children: ReactNode }) {
         ask({ kind: "receive", items, bought }, onRefused),
       giveBack: (purchase) => ask({ kind: "return", purchase }),
     };
-  }, [list, waiting, problem, left, look, ask]);
+  }, [list, waiting, problem, left, look, follow, ask]);
   return (
     <ShoppingContext.Provider value={shopping}>
       <WroteContext.Provider value={wrote}>{children}</WroteContext.Provider>

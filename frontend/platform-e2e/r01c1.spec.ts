@@ -3,6 +3,7 @@ import { BUTTER, button, call, line, seed } from "./dinners";
 import { SCREENS, test, openLibrary, openCooks } from "./fixtures";
 import { pressEnter } from "./keyboard";
 import { recipeLoaded } from "./loaded";
+import { inStock, openShopping, said, tick } from "./shopping";
 
 // Release journeys that cross features. Each feature's own journeys are in its own file.
 
@@ -79,30 +80,34 @@ for (const [screen, viewport] of Object.entries(SCREENS))
       await page.getByLabel("Include optional Wheat flour").uncheck();
       await press(page, "Save cooking plan");
       await expect(page.getByText("Cooking plan saved.")).toBeVisible();
-      await press(page, "Create or open grocery list");
-      const list = page.getByLabel("Grocery list");
-      await expect(list.getByText(/^Shortfall/)).toHaveText("Shortfall 160 g");
-      await expect(list).not.toContainText("Olive oil");
-      await expect(list).not.toContainText("Wheat flour");
+      await press(page, "Add to shopping list");
+      await openShopping(page, pressEnter);
+      const butter = tick(page, "160 g butter");
+      await expect(butter).toBeVisible();
+      const list = page.locator("main");
+      await expect(list).not.toContainText(/olive oil/i);
+      await expect(list).not.toContainText(/wheat flour/i);
 
-      await list.getByLabel("Mark for purchase").check();
-      await press(page, "Save grocery list");
-      await expect(list.getByText("Grocery list saved.")).toBeVisible();
+      await butter.check();
       // The purchase is saved, but its reply is lost.
       const sent: string[] = [];
-      await page.route(/\/groceries\/.*receive/, async (route) => {
+      let answers = false;
+      await page.route(/\/shopping-list\/receive$/, async (route) => {
         sent.push(route.request().postDataJSON().operation_id);
-        if (sent.length > 1) return route.fallback();
+        if (answers) return route.fallback();
         expect((await route.fetch()).ok()).toBe(true);
         await route.abort("failed");
       });
-      await press(page, "Receive checked purchases");
-      await expect(page.getByRole("alert")).toBeVisible();
+      await pressEnter(inStock(page));
+      await expect(
+        page.getByText("This is not saved yet. It is sent again by itself."),
+      ).toBeVisible();
       expect(await balances()).toEqual(["160", "0"]);
       await recount(2, "90");
-      await press(page, "Receive checked purchases");
-      await expect(list.getByText(/^Purchases received/)).toBeVisible();
-      expect(sent[1]).toBe(sent[0]);
+      answers = true;
+      await expect(said(page, "Bought 1 thing")).toBeVisible();
+      expect(new Set(sent).size).toBe(1);
+      expect(sent.length).toBeGreaterThan(1);
       expect(await balances()).toEqual(["90", "160", "0"]);
     });
 

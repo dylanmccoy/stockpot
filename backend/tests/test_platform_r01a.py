@@ -523,6 +523,7 @@ def test_restart_delay_is_capped():
     assert waits == [2, 4, 8, 16, 32, 60, 60, 60]
 
 
+@pytest.mark.alone
 def test_stop_interrupts_backoff(installation):
     installation.start()
     for delay in (2, 4, 8):

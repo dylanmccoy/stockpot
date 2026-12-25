@@ -48,6 +48,7 @@ UNKEYED = {
     "POST /api/interchange/preview": "read only",
     "POST /api/evaluation-runs/compare": "read only",
     "POST /api/imports/{import_id}/regenerate/preview": "read only",
+    "POST /api/imports/{import_id}/reasons": "read only",
     "POST /api/recipes/{recipe_id}/prompt-exchanges/preview": "read only",
     "POST /api/engineering-conversions/{engineering_conversion_id}/transfer/preview": "read only",
     "POST /api/engineering-conversions/{engineering_conversion_id}/availability": "read only, one question to the local queue",
@@ -1215,14 +1216,13 @@ def _(k):
 
 def answered(k, answer, done):
     """Let a worker give this answer to every request until `done()`."""
-    clock = fixtures.Clock()
-    clock.value = time.time()
+    ahead = fixtures.Clock()
     with closing(FakeQueue()) as queue:
-        worker = Worker(k.client.app.state.engine, Provider(queue.url, images=True), clock=clock)
+        worker = Worker(k.client.app.state.engine, Provider(queue.url, images=True), clock=lambda: time.time() + ahead())
         for _ in range(40):
             if done():
                 return
-            clock.advance(120)
+            ahead.advance(120)
             worker.tick()
             for number, job in enumerate(queue.jobs.values()):
                 if job["status"] == "queued":

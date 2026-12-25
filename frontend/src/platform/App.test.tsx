@@ -5,6 +5,7 @@ import { App } from "./App";
 import { carbonara } from "./connections.fixture";
 import { pancakes } from "./placements.fixture";
 import type { Document } from "./api";
+import { summaryOf } from "./recipePage.fixture";
 import { summarized } from "./recipes.fixture";
 import {
   ALWAYS,
@@ -45,7 +46,9 @@ function stubFetch(answer: (url: string, init: RequestInit) => unknown) {
   const apart = (url: string, method = "GET") =>
     url.includes("/preferences/diagram-layout")
       ? layout
-      : ALWAYS[method + " " + url.replace(/^\/api/, "")];
+      : url.includes("/recipe-summaries/")
+        ? summaryOf()
+        : ALWAYS[method + " " + url.replace(/^\/api/, "")];
   vi.stubGlobal("fetch", (url: string, init: RequestInit) => {
     const body = apart(url, init?.method);
     return body
@@ -202,6 +205,7 @@ test("grouped ordinary-editor conflict merge clears dangling removed group refs"
     id: "r1",
     revision_id: "rev1",
     number: 1,
+    step_details: [],
     document: {
       version: 1,
       title: "Soup",
@@ -215,6 +219,7 @@ test("grouped ordinary-editor conflict merge clears dangling removed group refs"
     id: "r1",
     revision_id: "rev2",
     number: 2,
+    step_details: [],
     document: {
       version: 1,
       title: "Soup",
@@ -743,6 +748,7 @@ test("kitchen view opens and closes while another request is unanswered", async 
         return json({ recipes: [summarized(recipe)] });
       if (url === "/api/recipes/r1") return json(recipe);
       if (url === "/api/cook-sessions") return new Promise(() => {});
+      if (url.includes("/recipe-summaries/")) return json(summaryOf());
       if (url.includes("kitchen-view"))
         return json({
           version: 0,
@@ -751,7 +757,7 @@ test("kitchen view opens and closes while another request is unanswered", async 
           theme: "device",
           monochrome: false,
         });
-      return json({ version: 0, format: "traditional" });
+      return json({ version: 0, format: "traditional", mode: "dev" });
     }),
   );
   const user = userEvent.setup();
@@ -876,6 +882,8 @@ test("leaving the recipe with Back ends kitchen view", async () => {
       if (url === "/api/recipe-summaries")
         return Promise.resolve(json({ recipes: [summarized(recipe)] }));
       if (url === "/api/recipes/r1") return Promise.resolve(json(recipe));
+      if (url.includes("/recipe-summaries/"))
+        return Promise.resolve(json(summaryOf()));
       if (url.includes("kitchen-view"))
         return Promise.resolve(
           json({
@@ -886,7 +894,9 @@ test("leaving the recipe with Back ends kitchen view", async () => {
             monochrome: false,
           }),
         );
-      return Promise.resolve(json({ version: 0, format: "traditional" }));
+      return Promise.resolve(
+        json({ version: 0, format: "traditional", mode: "dev" }),
+      );
     }),
   );
   const user = userEvent.setup();
@@ -1470,42 +1480,6 @@ async function openDinner(routes: Record<string, unknown> = {}) {
       incompatible_components: [],
     })),
   });
-  const list = {
-    id: "list",
-    recipe_id: null,
-    revision_id: null,
-    plan_version: null,
-    version: 1,
-    created_at: "2026-12-23T10:00:00Z",
-    meal: {
-      id: "dinner",
-      version: 1,
-      name: "Steak dinner",
-      multiplier: "1",
-      dishes: [{ ...saved, position: 1 }],
-      recipes: [{ recipe_id: "steak", ...revision }],
-    },
-    lines: [
-      {
-        id: "butter",
-        food_id: "food:butter",
-        food: "Butter",
-        original: "10 g butter",
-        unit: "g",
-        shortfall: "30",
-        package_size: null,
-        packages: null,
-        purchase_amount: "30",
-        default_version: 0,
-        tracking: "quantity",
-        selected: false,
-        optional: false,
-        estimated: false,
-        uncertain: false,
-        contributions: [],
-      },
-    ],
-  };
   const calls = serve({
     "GET /recipes": { recipes: [] },
     "GET /meals": {
@@ -1513,8 +1487,6 @@ async function openDinner(routes: Record<string, unknown> = {}) {
         { id: "dinner", version: 1, name: "Steak dinner", dish_count: 1 },
       ],
     },
-    "GET /groceries?kind=meal": { grocery_lists: [] },
-    "POST /meals/groceries": list,
     "GET /meals/dinner": {
       ...review({}),
       id: "dinner",
@@ -1630,25 +1602,16 @@ test("kitchen view for a meal needs it open to read, names it and hides its cont
   expect(screen.getByRole("button", { name: "Save meal" })).toBeVisible();
 });
 
-test("leaving kitchen view keeps portion and grocery edits", async () => {
+test("leaving kitchen view keeps portion edits", async () => {
   const { user, click } = await openDinner();
-  await user.type(
-    screen.getByLabelText("Factor for dish 1: Steak"),
-    "{Backspace}6",
-  );
-  await click("Show totals");
-  const create = screen.getByRole("button", { name: "Create grocery list" });
-  await waitFor(() => expect(create).toBeEnabled());
-  await user.click(create);
-  const bought = await screen.findByLabelText(/^Purchase amount/);
-  await user.type(bought, "5");
+  const factor = screen.getByLabelText("Factor for dish 1: Steak");
+  await user.type(factor, "{Backspace}6");
   await read(click);
   await click("Kitchen view");
-  expect(bought).not.toBeVisible();
+  expect(factor).not.toBeVisible();
   await click("Exit kitchen view");
-  expect(screen.getByLabelText("Factor for dish 1: Steak")).toHaveValue("6");
-  expect(screen.getByLabelText(/^Purchase amount/)).toBe(bought);
-  expect(bought).toHaveValue("305");
+  expect(screen.getByLabelText("Factor for dish 1: Steak")).toBe(factor);
+  expect(factor).toHaveValue("6");
 });
 
 test.each([

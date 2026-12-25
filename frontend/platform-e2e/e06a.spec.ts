@@ -34,7 +34,9 @@ async function openRecipe(
   await openLibrary(page, act);
   await act(button(page, title));
   await recipeLoaded(page);
-  await act(button(page, "Engineering"));
+  // By keyboard the arrow keys go from one tab to the other.
+  await act(page.getByRole("tab", { name: "Recipe" }));
+  await page.keyboard.press("ArrowRight");
 }
 /** Opens a saved meal in Engineering, the format that this ticket is about. */
 async function openMeal(
@@ -216,17 +218,23 @@ test("a plan for an earlier revision draws the recipe as written", async ({
   await openRecipe(page, "Better pasta");
   // Neither the earlier scale nor the unsalted butter on hand shows.
   await expect(page.getByText(/plan is for an earlier revision/)).toBeVisible();
-  await expect(action(page, "Fry")).toBeVisible();
-  await expect(
-    page.getByRole("rowheader").filter({ hasText: "10 g butter or olive oil" }),
-  ).not.toContainText("Plan:");
-  await expect(page.getByText(/need a cooking plan for this/)).toBeVisible();
-
+  await expect(action(page, "Fry (Better pasta)")).toBeVisible();
   const melt = action(page, "Melt the butter (Sauce for Better pasta)");
-  await expect(melt).toHaveCount(0);
+  await expect(melt).toBeVisible();
+  const rows = page.getByRole("rowheader");
+  for (const [own, amount] of [
+    ["10 g butter or olive oil", "10 g ·"],
+    ["30 g butter or olive oil", "30 g ·"],
+  ]) {
+    await expect(rows.filter({ hasText: own })).toContainText(amount);
+    await expect(rows.filter({ hasText: own })).not.toContainText("Plan:");
+  }
   await button(page, "Open cooking plan").click();
   await button(page, "Discard saved plan").click();
   await button(page, "Confirm discard plan").click();
+  await expect(page.getByText(/plan is for an earlier revision/)).toHaveCount(
+    0,
+  );
   await expect(melt).toBeVisible();
 });
 
@@ -338,8 +346,7 @@ test("availability on phone and desktop", async ({ signedInPage: page }) => {
   const asked: string[] = [];
   page.on("request", (request) => {
     const path = new URL(request.url()).pathname;
-    // The meals screen itself lists the saved grocery lists.
-    if (/\/(stock|preview|groceries\/)/.test(path)) asked.push(path);
+    if (/\/(stock|preview|groceries)/.test(path)) asked.push(path);
   });
   for (const size of [
     { width: 1280, height: 900 },

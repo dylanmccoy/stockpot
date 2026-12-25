@@ -236,10 +236,16 @@ export function LocalCheckPanel({
   importId,
   draftId,
   importState,
+  onCheck,
+  paused = false,
 }: {
   importId: string;
   draftId: string;
   importState: string;
+  /** Told of the core check with every reply, for a page that shows what it found. */
+  onCheck?: (check: Stage | null) => void;
+  /** Nobody can see the page now, or the server cannot be reached. */
+  paused?: boolean;
 }) {
   const stored = `check-extension:${importId}`;
   const { dev } = useMode();
@@ -262,11 +268,12 @@ export function LocalCheckPanel({
 
   // Each action asks again at once, since its reply may have been lost.
   usePoll({
-    watch: version + tick,
+    watch: paused ? null : version + tick,
     now: true,
     ask: () => read<Check>(path),
     show: (value) => {
       setCheck(value);
+      onCheck?.(value.check);
       setLoadError("");
       return [value.check, value.notes].some((stage) => stage?.done === false);
     },

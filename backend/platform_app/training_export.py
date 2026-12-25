@@ -7,7 +7,7 @@ docs/platform/tickets/P23B3.md#eligibility-table.
 from datetime import datetime, timezone
 import hashlib
 import json
-from typing import Annotated, Any, NamedTuple
+from typing import Annotated, Any, Literal, NamedTuple, TypedDict
 
 from fastapi import Depends, HTTPException, Response
 from pydantic import AfterValidator, Field, ValidationInfo, field_validator
@@ -363,22 +363,105 @@ def choices(engine, actor):
             "byte_limit": evaluation_bundle.BYTE_LIMIT}
 
 
+# --- Replies ----------------------------------------------------------------------
+
+class TrainingReason(TypedDict):
+    code: str
+    message: str
+
+
+class TrainingConsent(TypedDict):
+    """The newest decision of the household about one case."""
+    state: Literal["allowed", "revoked"]
+    version: int
+    decided_by: str
+    decided_at: str
+    reason: str | None
+
+
+class TrainingCase(TypedDict):
+    case_id: str
+    split: str
+    title: str | None
+    source_family: str
+    license: str | None
+    consent: TrainingConsent | None
+    reasons: list[TrainingReason]
+
+
+class TrainingDataset(TypedDict):
+    manifest_id: str
+    dataset_version: str
+    sealed_count: int
+    cases: list[TrainingCase]
+    cases_truncated: bool
+
+
+class TrainingChoices(TypedDict):
+    manifests: list[TrainingDataset]
+    case_limit: int
+    byte_limit: int
+
+
+class SavedConsent(TypedDict):
+    manifest_id: str
+    case_id: str
+    consent: TrainingConsent
+
+
+class Abstention(TypedDict):
+    reason: str
+
+
+class TrainingExample(TypedDict):
+    """One line of the file. It has a target or an abstention."""
+    schema: str
+    case_id: str
+    dataset_version: str
+    redaction: str
+    input: evaluation_bundle.CaseInput
+    target: evaluation_bundle.ReviewedRecipe | None
+    abstention: Abstention | None
+    provenance: str | None
+    license: str
+
+
+class TrainingRemoval(TypedDict):
+    case_id: str
+    path: str
+    categories: list[str]
+    count: int
+
+
+class TrainingLeftOut(TypedDict):
+    case_id: str
+    reasons: list[TrainingReason]
+
+
+class TrainingPreview(TypedDict):
+    lines: list[TrainingExample]
+    byte_size: int
+    preview_digest: str | None
+    removals: list[TrainingRemoval]
+    exclusions: list[TrainingLeftOut]
+
+
 def install(app, authenticate, engine):
-    @app.get("/api/training-exports/choices")
+    @app.get("/api/training-exports/choices", responses={200: {"model": TrainingChoices}})
     def training_choices(actor=Depends(authenticate)):
         return choices(engine, actor)
 
-    @app.post("/api/training-consents/allow")
+    @app.post("/api/training-consents/allow", responses={200: {"model": SavedConsent}})
     def allow_training(payload: AllowRequest, actor=Depends(authenticate)):
         return operations.run(engine, actor, payload.operation_id, "training.allow", operations.sent(payload),
                               lambda connection: allow(connection, actor, payload), about=[])
 
-    @app.post("/api/training-consents/revoke")
+    @app.post("/api/training-consents/revoke", responses={200: {"model": SavedConsent}})
     def revoke_training(payload: RevokeRequest, actor=Depends(authenticate)):
         return operations.run(engine, actor, payload.operation_id, "training.revoke", operations.sent(payload),
                               lambda connection: revoke(connection, actor, payload), about=[])
 
-    @app.post("/api/training-exports/preview")
+    @app.post("/api/training-exports/preview", responses={200: {"model": TrainingPreview}})
     def preview_training(payload: CaseSelection, actor=Depends(authenticate)):
         return preview(engine, actor, payload)
 

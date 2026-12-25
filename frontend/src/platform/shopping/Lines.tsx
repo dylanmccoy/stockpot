@@ -93,7 +93,8 @@ function Line({
   return (
     <li ref={box} className="flex items-center border-b border-line">
       <Checkbox
-        className="min-h-18 grow pl-1"
+        row
+        className="grow"
         aria-label={"Tick " + titleOf(items)}
         aria-describedby={about}
         checked={ticked}

@@ -3,7 +3,6 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
 import { QuickQuantity } from "./QuickQuantity";
 import { CookPlanPanel } from "./CookPlanPanel";
-import { GroceryDraftPanel } from "./GroceryDraftPanel";
 import {
   clearPrivateDrafts,
   readPrivateDraft,
@@ -290,81 +289,6 @@ test("same-requirement edits merge and competing values require acknowledgment a
   );
 });
 
-test("stale grocery edits require an explicit comparison before a new save", async () => {
-  sessionStorage.setItem("platform-token", "alice");
-  const draft = {
-    id: "g",
-    recipe_id: "r",
-    revision_id: "v1",
-    plan_version: 1,
-    meal: null,
-    version: 1,
-    lines: [
-      {
-        id: "l",
-        food_id: null,
-        food: "Milk",
-        original: "1 cup milk",
-        unit: "ml",
-        shortfall: "250",
-        package_size: null,
-        packages: null,
-        purchase_amount: "250",
-        selected: true,
-        optional: false,
-        estimated: false,
-        uncertain: false,
-      },
-    ],
-  };
-  let saves = 0;
-  request.mockImplementation(async (_path, method) => {
-    if (method === "PUT") {
-      if (++saves === 1)
-        throw new RequestError("Draft changed", 409, {
-          code: "grocery_list_changed",
-        });
-      return { ...draft, version: 3 };
-    }
-    return {
-      ...draft,
-      version: 2,
-      lines: [{ ...draft.lines[0], selected: false }],
-    };
-  });
-  const user = userEvent.setup();
-  renderPanel(
-    <GroceryDraftPanel initial={draft} onChange={vi.fn()} onClose={vi.fn()} />,
-  );
-  await user.clear(screen.getByLabelText("Purchase amount (ml)"));
-  await user.type(screen.getByLabelText("Purchase amount (ml)"), "300");
-  await user.click(screen.getByRole("button", { name: "Save grocery list" }));
-  await user.click(
-    await screen.findByRole("button", { name: "Compare latest list" }),
-  );
-  await user.click(
-    await screen.findByRole("button", {
-      name: "Keep my edits against latest list",
-    }),
-  );
-  expect(screen.getByLabelText("Purchase amount (ml)")).toHaveValue("300");
-  expect(
-    screen.getByRole("checkbox", { name: /^Mark for purchase/ }),
-  ).not.toBeChecked();
-  await user.click(screen.getByRole("button", { name: "Save grocery list" }));
-  await screen.findByText("Grocery list saved.");
-  expect(request).toHaveBeenLastCalledWith(
-    "/groceries/g",
-    "PUT",
-    expect.objectContaining({
-      version: 2,
-      lines: [
-        expect.objectContaining({ purchase_amount: "300", selected: false }),
-      ],
-    }),
-  );
-});
-
 test("closing quantity details with Escape returns focus to the quantity control", async () => {
   sessionStorage.setItem("platform-token", "alice");
   request.mockResolvedValue({
@@ -417,7 +341,7 @@ test("closing quantity details with Escape returns focus to the quantity control
     <QuickQuantity line={line} index={0} recipe={recipe} onRefresh={vi.fn()} />,
   );
   const control = screen.getByRole("button", {
-    name: "Convert quantity for 1 cup milk (ingredient 1)",
+    name: /Convert quantity for 1 cup milk \(ingredient 1\)$/,
   });
   await user.click(control);
   expect(await screen.findByText("Milk · 250 ml")).toBeVisible();
@@ -478,7 +402,7 @@ test("a second Escape after closing quantity details leaves it closed", async ()
     <QuickQuantity line={line} index={0} recipe={recipe} onRefresh={vi.fn()} />,
   );
   const control = screen.getByRole("button", {
-    name: "Convert quantity for 1 cup milk (ingredient 1)",
+    name: /Convert quantity for 1 cup milk \(ingredient 1\)$/,
   });
   await user.click(control);
   expect(await screen.findByText("Milk · 250 ml")).toBeVisible();
@@ -537,7 +461,7 @@ test("a late conversion from a previous session does not update the current one"
   );
   await user.click(
     screen.getByRole("button", {
-      name: "Convert quantity for 1 cup milk (ingredient 1)",
+      name: /Convert quantity for 1 cup milk \(ingredient 1\)$/,
     }),
   );
   sessionStorage.setItem("platform-token", "bob");

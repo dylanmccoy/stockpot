@@ -9,6 +9,7 @@ import {
   written,
   type Exact,
 } from "../recipe/exact";
+import { listed } from "../recipe/shoppingWords";
 import { plainName } from "../recipes/words";
 import { readable } from "../readableAmount";
 
@@ -181,13 +182,24 @@ export function lineName({ food, items }: Pick<Line, "food" | "items">) {
 }
 
 /**
+ * A thing without a food, by the words it came with, and then how much. Those words can say an
+ * amount too, and at another scale a different one, so `verb` then says what this one is.
+ */
+export const ownWords = (name: string, amount: string, verb = "buy") =>
+  !amount
+    ? name
+    : wordsIn(name).some((word) => /^\d/.test(word))
+      ? `${name}, ${verb} ${amount}`
+      : `${name}, ${amount}`;
+
+/**
  * What a line asks for, such as “3 lemons” or “500 g dry rice + 200 g cooked”. Without an amount
  * it is a name, which `headingOf` starts with a capital.
  */
 export function titleOf(items: Item[]): string {
   const [first] = items;
   const { food } = first;
-  if (!food) return [first.name, itemAmount(first)].filter(Boolean).join(", ");
+  if (!food) return ownWords(first.name, itemAmount(first));
   const name = plainName(food.name);
   const packed = items.length === 1 && !!first.packages;
   const { parts, some } = partsOf(items);
@@ -200,8 +212,10 @@ export function titleOf(items: Item[]): string {
     const amount = packed ? itemAmount(first) : amountText(value, unit);
     if (i) return spaced(amount, state);
     const counted = unit === "unit" || unit === "dozen";
-    const many = counted && (unit === "dozen" || isMore(value));
-    return spaced(amount, state, many && !packed ? plural(name) : name);
+    // Of packages, what one of them holds.
+    const each = packed ? exact(first.package_size!) : value;
+    const many = counted && (unit === "dozen" || isMore(each));
+    return spaced(amount, state, many ? plural(name) : name);
   });
   return [...words, some && "some"].filter(Boolean).join(" + ");
 }
@@ -365,11 +379,7 @@ export const sameToBuy = (a: Item, b: Item) =>
 /** “1 thing”, “3 things”. */
 export const things = (count: number) =>
   `${count} thing${count === 1 ? "" : "s"}`;
-/** “a, b and c”. */
-export const listed = (names: string[]) =>
-  names.length < 2
-    ? names.join("")
-    : names.slice(0, -1).join(", ") + " and " + names[names.length - 1];
+export { listed };
 
 /** What stock counts it in: grams, milliliters or pieces. Null for a cup, a jar or a word. */
 export function counted(amount: string, unit: string) {

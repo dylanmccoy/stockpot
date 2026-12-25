@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { Body, Reply } from "../api";
 import { FoodPicker } from "../Catalog";
 import { sameValue } from "../draftMerge";
@@ -10,12 +10,18 @@ import { AmountInput, Input } from "../parts/Field";
 import { Radio } from "../parts/Radio";
 import { Problem } from "../parts/Section";
 import { say } from "../parts/Toast";
-import { usePanelRequest, whyRefused } from "../usePanelRequest";
+import { isFinal, usePanelRequest, whyRefused } from "../usePanelRequest";
 import {
   asNew,
   changesOf,
   fieldsOf,
+  fits,
+  isSettled,
+  movedOnto,
   problemsOf,
+  says,
+  typedSince,
+  wasDone,
   type Edit,
   type Fields,
 } from "./edits";
@@ -23,15 +29,12 @@ import {
   counted,
   headingOf,
   reasonOf,
-  sameToBuy,
   titleOf,
   type Item,
   type ShownItem,
 } from "./lines";
 import { useShoppingList } from "./ShoppingList";
 import { offered, sizeFor, useSizes } from "./useSizes";
-
-const isEmpty = (changes: object) => !Object.keys(changes).length;
 
 /**
  * One item of a line, to change or remove. An edit stays in this tab until it is saved, also
@@ -67,22 +70,31 @@ export function ItemPart({
   const fields = edit?.fields ?? (item && fieldsOf(item));
   const { sizes, look: lookAtSizes } = useSizes(fields?.food?.id);
 
-  // A tick, or someone who changed it to the same, leaves nothing to choose.
-  const moved = !!edit && !!item && item.version !== edit.base.version;
-  const same = moved && sameToBuy(item, edit.base);
-  const done = moved && !same && isEmpty(changesOf(item, edit.fields));
+  const newest = useRef(edit);
+  newest.current = edit;
+
+  // The list can also be older than what was just saved here.
+  const moved = !!edit && !!item && item.version > edit.base.version;
+  // A tick, this tab's own save or someone who changed it to the same leaves nothing to choose.
+  const settled = moved && isSettled(item, edit);
+  const buyer =
+    !item && base ? bought.find(({ id }) => id === base.id) : undefined;
+  // `EditsProvider` drops it before anything is drawn.
+  const over = !item && !!edit && wasDone(edit, buyer);
+
+  const top = useRef<HTMLHeadingElement>(null);
+  const answered = useRef(false);
   useEffect(() => {
-    if (same) onEdit({ ...edit, base: item });
-    else if (done) onEdit(null);
-  }, [same, done, edit, item, onEdit]);
-  if (!base || !fields) return null;
+    if (!answered.current || !top.current) return;
+    answered.current = false;
+    top.current.focus();
+  });
+  const picker = useRef<HTMLButtonElement>(null);
+  if (!base || !fields || over) return null;
 
   const change = (next: Partial<Fields>) => {
     setError("");
-    const now = { ...fields, ...next };
-    onEdit(
-      sameValue(now, fieldsOf(base)) ? null : { ...edit, base, fields: now },
-    );
+    onEdit({ ...edit, base, fields: { ...fields, ...next } });
   };
   const problems = tried ? problemsOf(fields) : {};
   const { food, how } = fields;
@@ -109,29 +121,72 @@ export function ItemPart({
     };
     return !!(await write("/groceries/purchase-defaults", "POST", body));
   }
+  const send = ({ key, body }: NonNullable<Edit["sent"]>) =>
+    write<Reply<"ListedItem">>("/shopping-list/items/" + base.id, "PATCH", {
+      operation_id: key,
+      ...body,
+    });
+  /** Ahead of `newest` between a change and its render. */
+  const put = (next: Edit | null) => {
+    newest.current = next ?? undefined;
+    onEdit(next);
+  };
   const save = () =>
     run(async () => {
       setTried(true);
-      if (!isEmpty(problemsOf(fields))) return;
-      const changes = changesOf(base, fields);
-      let saved: Item = base;
-      if (!isEmpty(changes)) {
-        const body = { version: base.version, ...changes };
-        // The same save keeps its key, also after a reload.
-        const key =
-          edit?.sent && sameValue(edit.sent.body, body)
-            ? edit.sent.key
-            : crypto.randomUUID();
-        onEdit({ base, fields, sent: { key, body } });
+      if (!fits(fields)) return;
+      let now: Edit = { ...edit, base, fields };
+      /** Keeps what was typed while a request was under way. */
+      const move = (to: (fields: Fields) => Edit) => {
+        now = to(now.fields);
+        if (newest.current) put(to(newest.current.fields));
+      };
+      /** Returns what was saved. The list can have shown a later state of it by now. */
+      const got = (reply: Item, sent: Fields) => {
+        const shown = newest.current;
+        // What was typed after the press waits for the next one.
+        if (shown && shown.base.version > reply.version)
+          now = typedSince(shown.base, sent, now.fields);
+        else move((typed) => typedSince(reply, sent, typed));
+        return now.base;
+      };
+      if (now.sent && !sameValue(now.sent.fields, fields)) {
+        // What was typed since is a change of what this save made, if it was made.
+        const { sent } = now;
         try {
-          const reply = await write<Reply<"ListedItem">>(
-            "/shopping-list/items/" + base.id,
-            "PATCH",
-            { operation_id: key, ...body },
-          );
+          const reply = await send(sent);
           if (!reply) return;
-          saved = reply;
+          got(reply, sent.fields);
         } catch (e) {
+          if (!isFinal(e)) throw e;
+          move((typed) => ({ base, fields: typed }));
+          if (says(base, fields)) {
+            await look();
+            throw e;
+          }
+        }
+        // It was given up meanwhile.
+        if (!newest.current) return;
+      }
+      let saved = now.base;
+      const goOn = async () => {
+        say(`Saved ${titleOf([saved])}`);
+        await look();
+      };
+      if (now.sent || !says(saved, now.fields)) {
+        const sent = now.sent ?? {
+          key: crypto.randomUUID(),
+          body: { version: saved.version, ...changesOf(saved, now.fields) },
+          fields: now.fields,
+        };
+        put({ ...now, fields: newest.current?.fields ?? now.fields, sent });
+        try {
+          const reply = await send(sent);
+          if (!reply) return;
+          saved = got(reply, sent.fields);
+        } catch (e) {
+          if (isFinal(e) && newest.current)
+            put({ ...newest.current, sent: undefined });
           const why = whyRefused(e);
           // The list says what is there now, and this part then offers what to do. The reason stands
           // for a mere tick, after which another press saves.
@@ -142,13 +197,21 @@ export function ItemPart({
             await look();
           throw e;
         }
+        if (newest.current && !says(saved, newest.current.fields))
+          return goOn();
+        now = newest.current ?? now;
       }
-      if (fields.usual && saved.food && how === "packages") {
+      if (now.fields.usual && saved.food && now.fields.how === "packages") {
         // Only this is left if it fails.
-        onEdit({ base: saved, fields: { ...fieldsOf(saved), usual: true } });
-        if (!(await saveSize(saved, fields))) return;
+        put({ base: saved, fields: now.fields });
+        if (!(await saveSize(saved, now.fields))) return;
+        if (newest.current && !says(saved, newest.current.fields)) {
+          const { fields } = newest.current;
+          put({ base: saved, fields: { ...fields, usual: false } });
+          return goOn();
+        }
       }
-      onEdit(null);
+      put(null);
       // Before the next wait, after which someone else can be signed in.
       say(`Saved ${titleOf([saved])}`);
       await look();
@@ -156,7 +219,7 @@ export function ItemPart({
     });
 
   if (!item) {
-    const buyer = bought.find(({ id }) => id === base.id)?.received_by;
+    const by = buyer?.received_by;
     return (
       <Card
         tone="notice"
@@ -167,8 +230,8 @@ export function ItemPart({
         <p>
           <strong className="font-bold">
             “{titleOf([base])}”{" "}
-            {buyer
-              ? `was bought by ${buyer === me ? "you" : buyer}`
+            {by
+              ? `was bought by ${by === me ? "you" : by}`
               : "is no longer on the list"}
             .
           </strong>{" "}
@@ -179,7 +242,7 @@ export function ItemPart({
             look="main"
             onClick={() => {
               setTried(true);
-              if (!isEmpty(problemsOf(fields))) return;
+              if (!fits(fields)) return;
               add([asNew(fields)]);
               onEdit(null);
               onDone();
@@ -199,7 +262,8 @@ export function ItemPart({
       </Card>
     );
   }
-  if (moved && !same && !done)
+  if (moved && !settled) {
+    const mine = movedOnto(item, edit);
     return (
       <Card
         tone="notice"
@@ -209,21 +273,30 @@ export function ItemPart({
       >
         <p className="font-bold">Someone else changed this.</p>
         <p>Theirs: {titleOf([item])}</p>
-        <p>Yours: {titleOf([asShown(item, fields)])}</p>
+        <p>Yours: {titleOf([asShown(item, mine.fields)])}</p>
         <div className="flex flex-wrap gap-2">
           <Button
             look="main"
             onClick={() => {
               setError("");
-              onEdit({ base: item, fields });
+              answered.current = true;
+              onEdit(mine);
             }}
           >
             Keep mine
           </Button>
-          <Button onClick={() => onEdit(null)}>Use theirs</Button>
+          <Button
+            onClick={() => {
+              answered.current = true;
+              onEdit(null);
+            }}
+          >
+            Use theirs
+          </Button>
         </div>
       </Card>
     );
+  }
   const name = headingOf([item]);
   return (
     <section
@@ -232,6 +305,8 @@ export function ItemPart({
     >
       <div>
         <h3
+          ref={top}
+          tabIndex={-1}
           id={heading}
           className={alone ? "sr-only" : "text-lg leading-snug font-bold"}
         >
@@ -261,13 +336,19 @@ export function ItemPart({
           </p>
           <div className="flex flex-wrap gap-2">
             <Button
+              ref={picker}
               aria-expanded={picking}
               onClick={() => setPicking((now) => !now)}
             >
               {food ? "Another food" : "Choose a food"}
             </Button>
             {food && (
-              <Button onClick={() => change({ food: null, usual: false })}>
+              <Button
+                onClick={() => {
+                  change({ food: null, usual: false });
+                  picker.current?.focus();
+                }}
+              >
                 No food
               </Button>
             )}
@@ -398,7 +479,7 @@ export function ItemPart({
 /** The item as it would be with these boxes, for its title. */
 function asShown(item: Item, fields: Fields): Item {
   const { how, food } = fields;
-  if (!isEmpty(problemsOf(fields))) return { ...item, name: fields.name };
+  if (!fits(fields)) return { ...item, name: fields.name };
   const packed = how === "packages";
   return {
     ...item,
@@ -431,9 +512,12 @@ function RemoveItem({
   const remove = () =>
     run(async () => {
       try {
-        const gone = await write("/shopping-list/items/" + item.id, "DELETE", {
-          version: item.version,
-        });
+        const body: Body<"Versioned"> = { version: item.version };
+        const gone = await write(
+          "/shopping-list/items/" + item.id,
+          "DELETE",
+          body,
+        );
         if (!gone) return;
       } catch (e) {
         if (whyRefused(e)?.code !== "not_found") {
@@ -443,8 +527,8 @@ function RemoveItem({
       }
       say(`Removed ${titleOf([item])}`);
       onRemoved();
-      await look();
       setOpen(false);
+      await look();
       onDone();
     });
   return (

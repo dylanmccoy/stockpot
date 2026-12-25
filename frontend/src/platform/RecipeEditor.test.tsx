@@ -144,3 +144,29 @@ test("scrolling the page over a number leaves it alone", async () => {
   fireEvent.wheel(servings);
   expect(servings).not.toHaveFocus();
 });
+
+test("a line that nobody was sure about", async () => {
+  const line = (id: string, text: string) => ({ id, text, unresolved: true });
+  const { user, save, saves } = await edit(
+    soup(1, {
+      ingredients: [
+        line("i1", "2 cups flour"),
+        line("i2", "3 cups milk"),
+        line("i3", "1 egg"),
+      ],
+    }),
+  );
+  await user.click(
+    screen.getByRole("button", { name: "This line is right: 2 cups flour" }),
+  );
+  expect(screen.getByLabelText("Ingredient 1")).toHaveFocus();
+  await user.type(screen.getByLabelText("Ingredient 2"), "!");
+  // The old words again, so nothing was settled.
+  await user.type(screen.getByLabelText("Ingredient 3"), "s{Backspace}");
+  expect(screen.getAllByText("This line is right")).toHaveLength(1);
+  await save();
+  await waitFor(() => expect(saves()).toHaveLength(1));
+  expect(
+    saves()[0].document.ingredients.map(({ unresolved }) => unresolved),
+  ).toEqual([false, false, true]);
+});

@@ -15,7 +15,7 @@ import {
   test,
 } from "./fixtures";
 import { pressEnter } from "./keyboard";
-import { recipeLoaded } from "./loaded";
+import { fromMenu, recipeLoaded } from "./loaded";
 import { expectNoSideways, expectReadable, expectTouchable } from "./looks";
 
 const DAL = "https://kitchen.example/dal";
@@ -217,7 +217,7 @@ test("an import goes on while its page is left", async ({ page }) => {
   await page.reload();
   await expect(card(page, "Coconut dal is saved")).toBeVisible();
   await card(page, "Beef stew").getByRole("link").click();
-  await expect(page.getByLabel("Reviewed title")).toHaveValue("Beef stew");
+  await expect(page.getByRole("heading", { name: "Beef stew" })).toBeVisible();
   expect(at(page)).toMatch(/^\/imports\/.+/);
 });
 
@@ -242,7 +242,7 @@ test("a pasted text saves itself or opens its check", async ({ page }) => {
   await expect(
     page
       .getByText("Pan bread is saved")
-      .or(page.getByLabel("Reviewed title"))
+      .or(page.getByRole("heading", { name: "Pan bread" }))
       .first(),
   ).toBeVisible();
   await openLibrary(page);
@@ -258,7 +258,7 @@ test("a pasted text saves itself or opens its check", async ({ page }) => {
     ),
   });
   await button(page, "Import").click();
-  await expect(page.getByLabel("Reviewed title")).toHaveValue("Bread");
+  await expect(page.getByRole("heading", { name: "Bread" })).toBeVisible();
   await page.goBack();
   await expect(card(page, "Bread")).toContainText("Waiting to be checked");
 });
@@ -353,10 +353,12 @@ test("Undo after an edit", async ({ page }) => {
   await paste(page, DAL);
   await recipe(page, "Coconut dal").click();
   await recipeLoaded(page);
-  await button(page, "Edit recipe").click();
+  await fromMenu(page, "Edit recipe");
   await page.getByLabel("Title").fill("Red dal");
   await button(page, "Save recipe").click();
-  await expect(page.getByText("Revision 2")).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Red dal", level: 1 }),
+  ).toBeVisible();
   await openLibrary(page);
   await control(page, /^Undo/).click();
   await expect(card(page, /is saved$/)).toContainText(

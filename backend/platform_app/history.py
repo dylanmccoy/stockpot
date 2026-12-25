@@ -5,6 +5,7 @@ from difflib import SequenceMatcher
 import hashlib
 import json
 import re
+from typing import Any, NotRequired, TypedDict
 
 from fastapi import HTTPException
 from pydantic import Field
@@ -186,6 +187,51 @@ def related(connection, actor, recipe_id):
       JOIN revisions v ON v.id = r.head_id WHERE r.household_id = :household ORDER BY r.id""",
       id=recipe_id, household=actor["household_id"]).mappings().all()
     return [{"id": row["id"], "archived": bool(row["archived"]), "title": json.loads(row["document"])["title"]} for row in rows]
+
+
+class _Named(TypedDict):
+    id: str
+    title: str
+
+
+class DependentRecipe(_Named):
+    current: bool
+
+
+class DependentMeal(TypedDict):
+    id: str
+    name: str
+
+
+class UnfinishedExchange(TypedDict):
+    id: str
+    state: str
+
+
+class RecipeDependencies(TypedDict):
+    """What still uses a recipe. It only documents, as in measurement_evidence.py. What nothing uses is left out."""
+    recipe_id: str
+    head: str
+    variants: list[str]
+    preserved_imports: list[str]
+    dependent_prompt_exchanges: list[UnfinishedExchange]
+    picture: NotRequired[dict[str, Any]]
+    planned_meal_count: NotRequired[int]
+    shopping_item_count: NotRequired[int]
+    dependent_engineering_conversion_count: NotRequired[int]
+    dependent_recipes: NotRequired[list[DependentRecipe]]
+    dependent_meals: NotRequired[list[DependentMeal]]
+    dependent_cook_session_count: NotRequired[int]
+    abandoned_cook_session_count: NotRequired[int]
+    dependent_cooking_plan_count: NotRequired[int]
+    dependent_cook_record_count: NotRequired[int]
+    dependent_cook_review_count: NotRequired[int]
+    dependent_grocery_list_count: NotRequired[int]
+    preserved_image_count: NotRequired[list[str]]
+    food_proposal_count: NotRequired[int]
+    challenge_candidate_count: NotRequired[int]
+    challenge_review_count: NotRequired[int]
+    finished_prompt_exchange_count: NotRequired[int]
 
 
 def dependencies(connection, actor, recipe_id):

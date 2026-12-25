@@ -10,7 +10,6 @@ import json
 import re
 from pathlib import Path
 import sqlite3
-import time
 
 import pytest
 from fastapi import HTTPException
@@ -121,7 +120,6 @@ class Reviews(Bench):
 
 @pytest.fixture
 def bench(tmp_path, queue, clock, unread_lines):
-    clock.value = time.time()
     with fixtures.installation(tmp_path / "platform.sqlite", inference=Provider(queue.url)) as platform:
         yield Reviews(platform, queue, clock)
 
@@ -832,7 +830,6 @@ def test_without_a_provider(tmp_path, queue, clock):
     ):
         with fixtures.installation(tmp_path / f"{name}.sqlite", inference=provider) as platform:
             bench = Reviews(platform, queue, clock)
-            clock.value = time.time()
             recipe = bench.recipe(GLUGS)
             line = recipe["document"]["ingredients"][0]
             listed = bench.alice.get(f"/api/recipes/{recipe['id']}/food-proposals",

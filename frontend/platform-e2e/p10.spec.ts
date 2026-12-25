@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { pressEnter } from "./keyboard";
 import { devMode, openLibrary } from "./fixtures";
+import { saveImport } from "./imports";
 
 test("review ingredient fields, preserve wording and reopen on a phone", async ({
   page,
@@ -11,6 +12,7 @@ test("review ingredient fields, preserve wording and reopen on a phone", async (
   await page.getByLabel("Password").fill("password123");
   await page.getByLabel("Registration code").fill("p01-fixture");
   await page.getByRole("button", { name: "Register" }).click();
+  await devMode(page);
   await page.getByRole("button", { name: "New recipe" }).click();
   await page.getByLabel("Title").fill("Butter toast");
   await page.getByRole("button", { name: "Add ingredient" }).click();
@@ -23,7 +25,9 @@ test("review ingredient fields, preserve wording and reopen on a phone", async (
   await page.getByRole("button", { name: "Save recipe" }).click();
   // The editor shows the same wording, so wait for the saved recipe before the reload.
   await expect(page.getByText("Revision 1")).toBeVisible();
-  await expect(page.getByText("100 g butter, divided")).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "100 g butter, divided" }),
+  ).toBeVisible();
   await page.reload();
   await openLibrary(page);
   await page.getByRole("button", { name: "Butter toast" }).click();
@@ -55,14 +59,14 @@ test("review imported ingredients before approval and retain corrected fields", 
       "<h1>Garlic soup</h1><h2>Ingredients</h2><ul><li>2 cloves garlic</li></ul><h2>Directions</h2><ol><li>Simmer</li></ol>",
     );
   await page.getByRole("button", { name: "Capture for review" }).click();
+  await page.getByRole("button", { name: "Edit 2 cloves garlic" }).click();
   await page.getByRole("button", { name: "Review interpretation" }).click();
   await page.getByLabel("Food", { exact: true }).fill("Fresh garlic");
-  await page.getByRole("button", { name: "Approve and save recipe" }).click();
+  await page.getByRole("button", { name: "Save recipe" }).click();
   await expect(page.getByRole("alert")).toContainText("Apply or cancel");
   await page.getByRole("button", { name: "Apply interpretation" }).click();
-  await page.getByRole("button", { name: "Approve and save recipe" }).click();
-  await expect(page.getByText("Status · approved")).toBeVisible();
-  await page.getByRole("button", { name: "Back to library" }).click();
+  await saveImport(page);
+  await openLibrary(page);
   await page.getByRole("button", { name: "Garlic soup" }).click();
   await page.getByRole("button", { name: "Edit recipe" }).click();
   await page.getByRole("button", { name: "Review interpretation" }).click();
@@ -79,6 +83,7 @@ test("open reviews survive attempts to remove or move another new line", async (
   await page.getByLabel("Password").fill("password123");
   await page.getByLabel("Registration code").fill("p01-fixture");
   await page.getByRole("button", { name: "Register" }).click();
+  await devMode(page);
   await page.getByRole("button", { name: "New recipe" }).click();
   await page.getByLabel("Title").fill("Soup");
   await page.getByRole("button", { name: "Add ingredient" }).click();

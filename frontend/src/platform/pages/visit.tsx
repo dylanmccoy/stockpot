@@ -9,7 +9,8 @@ import {
   type RefObject,
 } from "react";
 import type { Recipe } from "../api";
-import type { CookPlanView } from "../RecipeFormat";
+import type { Unsettled } from "../BundleImport";
+import type { CookPlanView } from "../recipe/planView";
 import type { ShownRecipe } from "../recipes/words";
 import type { Change } from "../stock/useCorrections";
 
@@ -55,6 +56,10 @@ type Visit = Shown & {
   saved: RefObject<Recipe | null>;
   library: RefObject<Library>;
   stockPage: RefObject<StockPage | null>;
+  /** The address of the evaluation tool that was just closed, for the focus on its button. */
+  closedTool: RefObject<string>;
+  /** Imports of evaluation cases without an answer. Sent again with its key, none is saved twice. */
+  unsettledImports: RefObject<Unsettled[]>;
   signOut: () => void;
 };
 
@@ -92,6 +97,8 @@ export function VisitProvider({
     look: null,
   });
   const stockPage = useRef<StockPage | null>(null);
+  const closedTool = useRef("");
+  const unsettledImports = useRef<Unsettled[]>([]);
   const update = useCallback(
     (change: Partial<Shown>) =>
       setShown((before) => ({ ...before, ...change })),
@@ -102,7 +109,17 @@ export function VisitProvider({
     [],
   );
   const visit = useMemo(
-    () => ({ ...shown, update, lookAgain, saved, library, stockPage, signOut }),
+    () => ({
+      ...shown,
+      update,
+      lookAgain,
+      saved,
+      library,
+      stockPage,
+      closedTool,
+      unsettledImports,
+      signOut,
+    }),
     [shown, update, lookAgain, signOut],
   );
   return (

@@ -12,6 +12,7 @@ import { Bar } from "../parts/Bar";
 import { Button, buttonLook } from "../parts/Button";
 import { Card } from "../parts/Card";
 import { Toaster } from "../parts/Toast";
+import { SavedToasts } from "../recipes/SavedToast";
 import { useLeftToBuy } from "../shopping/ShoppingList";
 import { useMedia } from "../useMedia";
 import { PageFault } from "./PageFault";
@@ -193,7 +194,9 @@ export function Frame({ children }: { children: ReactNode }) {
       )}
       {(offline || cutOff) && <CutOff />}
       <div className="flex-1">
-        <PageFault at={key}>{children}</PageFault>
+        <SavedToasts>
+          <PageFault at={key}>{children}</PageFault>
+        </SavedToasts>
       </div>
       <div
         ref={bottom}

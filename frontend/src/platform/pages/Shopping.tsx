@@ -6,9 +6,11 @@ import { useDeviceTheme } from "../parts/useDeviceTheme";
 import { AddBox, OnTheirWay } from "../shopping/AddBox";
 import { AmountSheet } from "../shopping/AmountSheet";
 import { BoughtLately } from "../shopping/BoughtLately";
+import { useEdits } from "../shopping/EditsProvider";
+import { isLeft } from "../shopping/edits";
 import { aislesOf, linesOf, type Line } from "../shopping/lines";
 import { Aisle } from "../shopping/Lines";
-import { LineSheet, LostEdits, useEdits } from "../shopping/LineSheet";
+import { LineSheet, LostEdits } from "../shopping/LineSheet";
 import { Offers } from "../shopping/Offers";
 import { NeedsCount, PutInStock } from "../shopping/PutInStock";
 import { useShoppingList } from "../shopping/ShoppingList";
@@ -36,7 +38,11 @@ export function Shopping() {
     room,
   });
   const kept = useEdits();
-  const edited = useMemo(() => new Set(Object.keys(kept.edits)), [kept.edits]);
+  const { edits } = kept;
+  const edited = useMemo(
+    () => new Set(Object.keys(edits).filter((id) => isLeft(edits[id]))),
+    [edits],
+  );
   const lines = useMemo(() => (items ? linesOf(items) : []), [items]);
   const [opened, setOpened] = useState<{ line: Line; open: boolean } | null>(
     null,
@@ -64,12 +70,12 @@ export function Shopping() {
       <Band title="Shopping" titleRef={title}>
         <AddBox />
       </Band>
+      <div ref={room} />
       <div className="mx-auto grid max-w-list gap-5 px-4 py-4 md:py-5">
-        <div ref={room} className="-mb-5" />
         <OnTheirWay />
-        <NeedsCount />
-        {!opened?.open && <LostEdits kept={kept} me={me} />}
-        <Offers offers={offers} />
+        <NeedsCount title={title} />
+        {!opened?.open && <LostEdits kept={kept} me={me} title={title} />}
+        <Offers offers={offers} title={title} />
         {!items && !problem && <Loading words="Loading your shopping list…" />}
         {!items && problem && (
           <Failed
@@ -99,9 +105,9 @@ export function Shopping() {
             onOpen={(line) => setOpened({ line, open: true })}
           />
         ))}
-        <BoughtLately me={me} />
+        <BoughtLately me={me} title={title} />
       </div>
-      <PutInStock lines={lines} />
+      <PutInStock lines={lines} title={title} />
       <LineSheet
         line={line}
         open={!!opened?.open}

@@ -2,7 +2,14 @@ import { Navigate, Route, Routes } from "react-router-dom";
 import { Cooking } from "./Cooking";
 import { ConvertRecipe } from "./ConvertRecipe";
 import { EditRecipe } from "./EditRecipe";
-import { CompareModels, Evaluations } from "./Evaluations";
+import {
+  ChallengeCases,
+  CompareModels,
+  Evaluations,
+  ExportCases,
+  ImportCases,
+  TrainingExamples,
+} from "./Evaluations";
 import { Food } from "./Food";
 import { Foods } from "./Foods";
 import { ImportText } from "./ImportText";
@@ -17,7 +24,6 @@ import { RecipeText } from "./RecipeText";
 import { Recipes } from "./Recipes";
 import { Settings } from "./Settings";
 import { Shopping } from "./Shopping";
-import { ShoppingList } from "./ShoppingList";
 import { Stock } from "./Stock";
 import { ViewRecipe } from "./ViewRecipe";
 import { WhatItLearned } from "./WhatItLearned";
@@ -42,7 +48,7 @@ export const Pages = () => (
     <Route path="/images/:id?" element={<Pictures />} />
     <Route path="/meals/:id?" element={<Meals />} />
     <Route path="/shopping" element={<Shopping />} />
-    <Route path="/shopping/:id" element={<ShoppingList />} />
+    <Route path="/shopping/:id" element={<Navigate to="/shopping" replace />} />
     <Route path="/stock" element={<Stock />} />
     <Route path="/cooking/:id?" element={<Cooking />} />
     <Route path="/foods" element={<Foods />} />
@@ -52,6 +58,10 @@ export const Pages = () => (
     <Route path="/preferences" element={<WhatItLearned />} />
     <Route path="/evaluations" element={<Evaluations />} />
     <Route path="/evaluations/compare" element={<CompareModels />} />
+    <Route path="/evaluations/export" element={<ExportCases />} />
+    <Route path="/evaluations/import" element={<ImportCases />} />
+    <Route path="/evaluations/training" element={<TrainingExamples />} />
+    <Route path="/evaluations/challenges" element={<ChallengeCases />} />
     <Route path="*" element={<NotFound />} />
   </Routes>
 );

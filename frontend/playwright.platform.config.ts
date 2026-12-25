@@ -16,6 +16,9 @@ const bundle =
 export default defineConfig({
   testDir: "./platform-e2e",
   fullyParallel: true,
+  // Twice the default. A journey stopped at 30 s on a busy runner had nothing wrong with it.
+  // What a test waits for still has five seconds to appear.
+  timeout: 60_000,
   // Playwright uses half the cores. The CI runner has four and nothing else to do.
   // More only slow each other down: they share one server.
   workers: process.env.CI ? 4 : 6,

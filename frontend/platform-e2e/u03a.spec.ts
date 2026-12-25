@@ -7,16 +7,7 @@ import {
   type Page,
 } from "@playwright/test";
 import { apiUrl } from "./api-url";
-import {
-  button,
-  butter,
-  call,
-  count,
-  dish,
-  press,
-  seed,
-  type Seeded,
-} from "./dinners";
+import { button, butter, call, count, dish, press, seed } from "./dinners";
 import {
   openCooks,
   openLibrary,
@@ -31,26 +22,22 @@ import {
 } from "./fixtures";
 import { recipeLoaded } from "./loaded";
 import { expectNoSideways, expectReadable, expectTouchable } from "./looks";
+import { details, inStock, said, tick } from "./shopping";
 
 const PLACES = ["Recipes", "Meals", "Shopping", "Stock"] as const;
 const menu = (page: Page) => page.getByRole("navigation", { name: "Pages" });
 const heading = (page: Page, name: string | RegExp) =>
   page.getByRole("heading", { name, exact: true });
-const list = (page: Page) => page.getByRole("region", { name: "Grocery list" });
+/** The one line of the shopping list, and what its button opens. */
+const BOUGHT = "90 g butter";
+const line = (page: Page) => tick(page, BOUGHT);
+const list = (page: Page) => page.getByRole("dialog", { name: BOUGHT });
 const resume = (page: Page) =>
   page.getByRole("link", { name: "Resume cooking" });
 const missing = (page: Page) => heading(page, "Page not found");
 const at = (page: Page) => page.url().replace(new URL(page.url()).origin, "");
 
-const cookPlan = (recipe: Seeded, scale = "2") => ({
-  base_revision: recipe.revision_id,
-  version: 0,
-  scale,
-  selections: {},
-  checked: [],
-  component_choices: [],
-});
-/** A recipe's list, a dinner's list, and one record behind every other address. */
+/** A shopping list with one thing, and one record behind every other address. */
 async function household(page: Page) {
   await count(page, "food:butter", "10");
   const soup = await seed(page, {
@@ -58,18 +45,9 @@ async function household(page: Page) {
     ingredients: [butter("50")],
     steps: [{ text: "Melt the butter." }],
   });
-  const plan = await call<{ version: number }>(
-    page,
-    "PUT",
-    `/recipes/${soup.id}/cooking-plan`,
-    cookPlan(soup),
-  );
-  const forSoup = await call<{ id: string }>(
-    page,
-    "POST",
-    `/recipes/${soup.id}/cooking-plan/groceries`,
-    { version: plan.version },
-  );
+  await call(page, "POST", "/shopping-list/recipes", {
+    recipes: [{ recipe_id: soup.id, scale: "2" }],
+  });
   const dishes = [
     {
       id: "a",
@@ -91,18 +69,12 @@ async function household(page: Page) {
     "/meals/preview",
     body,
   );
-  const forSunday = await call<{ id: string }>(
-    page,
-    "POST",
-    "/meals/groceries",
-    { ...body, preview_digest, name: "Sunday" },
-  );
   const cook = () =>
     call<{ id: string; version: number }>(page, "POST", "/cook-sessions", {
       ...body,
       preview_digest,
     });
-  return { soup, meal, forSoup, forSunday, cook };
+  return { soup, meal, cook };
 }
 /** A page and a picture that wait for their review. Each needs its bytes sent as they are. */
 async function sources(page: Page) {
@@ -176,7 +148,7 @@ const GROUPS = [
 type Address = [address: string, shown: (on: Page) => Locator];
 /** Every address with a page, and what shows that the page is in. */
 async function addresses(page: Page) {
-  const { soup, meal, forSoup, cook } = await household(page);
+  const { soup, meal, cook } = await household(page);
   const session = await cook();
   const { source, card } = await sources(page);
   const recipe = "/recipes/" + soup.id;
@@ -199,7 +171,7 @@ async function addresses(page: Page) {
     ],
     "imports and images": [
       ["/imports", (on) => on.getByLabel("Public recipe URL")],
-      ["/imports/" + source.id, (on) => on.getByLabel("Ingredient 1")],
+      ["/imports/" + source.id, (on) => button(on, "Edit Salt")],
       ["/images", (on) => heading(on, "Saved images")],
       ["/images/" + card.id, (on) => on.getByLabel("Transcription")],
     ],
@@ -207,8 +179,7 @@ async function addresses(page: Page) {
       ["/meals", (on) => button(on, "New meal")],
       ["/meals/new", (on) => on.getByLabel("Add a dish")],
       ["/meals/" + meal.id, (on) => on.getByLabel("Meal name")],
-      ["/shopping", (on) => on.getByRole("link", { name: "Sunday" })],
-      ["/shopping/" + forSoup.id, (on) => list(on)],
+      ["/shopping", (on) => line(on)],
     ],
     "stock and cooking": [
       ["/stock", (on) => heading(on, "Stock")],
@@ -222,9 +193,13 @@ async function addresses(page: Page) {
       ["/preferences", (on) => heading(on, "What the app learned")],
       ["/evaluations", (on) => heading(on, "Evaluation runs")],
       ["/evaluations/compare", (on) => heading(on, "Compare two models")],
+      ["/evaluations/export", (on) => heading(on, "Export cases")],
+      ["/evaluations/import", (on) => heading(on, "Import cases")],
+      ["/evaluations/training", (on) => heading(on, "Training examples")],
+      ["/evaluations/challenges", (on) => heading(on, "Challenge cases")],
     ],
   };
-  const linked = [recipe, "/meals/" + meal.id, "/shopping/" + forSoup.id];
+  const linked = [recipe, "/meals/" + meal.id];
   return { groups, linked };
 }
 
@@ -319,7 +294,7 @@ test("the start page and an unknown address", async ({
 });
 
 test("a link opens after signing in", async ({ page, browser }) => {
-  await page.goto("/shopping/x");
+  await page.goto("/meals/x");
   await expect(page.getByLabel("Username")).toBeVisible();
   await expect(menu(page)).toHaveCount(0);
   const name = "link_" + randomUUID();
@@ -337,15 +312,13 @@ test("a page of another household is not found", async ({
   signedInPage: page,
   browser,
 }) => {
-  const { soup, meal, forSoup, forSunday, cook } = await household(page);
+  const { soup, meal, cook } = await household(page);
   const session = await cook();
   const other = await stranger(browser);
   for (const address of [
     `/recipes/${soup.id}`,
     `/recipes/${soup.id}/edit`,
     `/meals/${meal.id}`,
-    `/shopping/${forSoup.id}`,
-    `/shopping/${forSunday.id}`,
     `/cooking/${session.id}`,
     "/imports/x",
     "/images/x",
@@ -430,40 +403,36 @@ test("recipes load by themselves", async ({ signedInPage: page }) => {
   await expect(page.getByText("Load library")).toHaveCount(0);
 });
 
-test("Shopping names each list and opens it", async ({
+test("Shopping shows what a recipe lacks and opens it", async ({
   signedInPage: page,
 }) => {
   await place(page, "Shopping").click();
-  await expect(page.getByText("You have no shopping lists yet")).toBeVisible();
-  const { soup, forSoup, forSunday } = await household(page);
-  // An archived recipe keeps its lists.
+  await expect(page.getByText("Nothing to buy")).toBeVisible();
+  const { soup } = await household(page);
+  // An archived recipe keeps what it put on the list.
   await call(page, "POST", `/recipes/${soup.id}/archive`, {
     base_revision: soup.revision_id,
   });
   await place(page, "Shopping").click();
-  const cards = page.getByRole("main").getByRole("link");
-  await expect(cards).toHaveText(["Sunday", "Soup"]);
-  const words = await page.getByRole("main").innerText();
-  for (const id of [soup.id, forSoup.id, forSunday.id])
-    expect(words).not.toContain(id);
-  await cards.filter({ hasText: "Soup" }).click();
-  await expect(heading(page, "Soup")).toBeVisible();
+  await expect(line(page)).toHaveAccessibleDescription("Soup");
+  await expect(page.getByRole("main")).not.toContainText(soup.id, {
+    useInnerText: true,
+  });
+  await details(page, BOUGHT).click();
   await expect(list(page)).toBeVisible();
-  expect(at(page)).toBe("/shopping/" + forSoup.id);
-  await button(page, "Close grocery list").click();
-  await expect(cards).toHaveCount(2);
-  await cards.filter({ hasText: "Sunday" }).click();
-  await expect(list(page)).toContainText("Grocery list for Sunday");
-  await button(page, "Remove grocery list").click();
-  await button(page, "Confirm remove list").click();
-  await expect(cards).toHaveText(["Soup"]);
   expect(at(page)).toBe("/shopping");
+  await button(page, "Remove " + BOUGHT).click();
+  await page
+    .getByRole("dialog", { name: `Remove ${BOUGHT}?` })
+    .getByRole("button", { name: "Remove", exact: true })
+    .click();
+  await expect(page.getByText("Nothing to buy")).toBeVisible();
 });
 
 test("leaving keeps the draft of each page that has one", async ({
   signedInPage: page,
 }) => {
-  const { soup, meal, forSoup } = await household(page);
+  const { soup, meal } = await household(page);
   const { source, card } = await sources(page);
   const away = async () => {
     await place(page, "Stock").click();
@@ -474,11 +443,13 @@ test("leaving keeps the draft of each page that has one", async ({
     ["/recipes/new", "Title", "Private stew"],
     [`/recipes/${soup.id}/edit`, "Title", "Private soup"],
     ["/meals/" + meal.id, "Meal name", "Private Sunday"],
-    ["/shopping/" + forSoup.id, /^Purchase amount/, "95"],
-    ["/imports/" + source.id, "Ingredient 1", "Private salt"],
+    ["/shopping", "Add something", "Private tea"],
+    ["/imports/" + source.id, /^Ingredient$/, "Private salt"],
     ["/images/" + card.id, "Transcription", "Private card"],
   ] as const) {
     await page.goto(address);
+    if (address.startsWith("/imports/"))
+      await button(page, "Edit Salt").click();
     await page.getByLabel(field).fill(typed);
     await away();
     await expect(page.getByLabel(field), address).toHaveValue(typed);
@@ -506,43 +477,6 @@ test("a conflict survives leaving", async ({ signedInPage: page }) => {
   await button(page, "Save recipe").click();
   await expect(page.getByText("Revision 3")).toBeVisible();
   await expect(heading(page, "Mine").first()).toBeVisible();
-});
-
-test("a list someone else changed", async ({ signedInPage: page }) => {
-  const { forSunday } = await household(page);
-  const url = "/groceries/" + forSunday.id;
-  await page.goto("/shopping/" + forSunday.id);
-  const amount = page.getByLabel(/^Purchase amount/);
-  await amount.fill("222");
-  type Line = { id: string; unit: string };
-  const { version, lines } = await call<{ version: number; lines: Line[] }>(
-    page,
-    "GET",
-    url,
-  );
-  await call(page, "PUT", url, {
-    version,
-    lines: lines.map(({ id, unit }) => ({
-      id,
-      selected: true,
-      package_size: null,
-      packages: null,
-      purchase_amount: "333",
-      unit,
-    })),
-  });
-  await button(page, "Save grocery list").click();
-  await button(page, "Compare latest list").click();
-  await place(page, "Stock").click();
-  await expect(heading(page, "Stock")).toBeVisible();
-  await page.goBack();
-  await expect(amount).toHaveValue("222");
-  await button(page, "Keep my edits against latest list").click();
-  await button(page, "Acknowledge conflict summary").click();
-  await button(page, "Save grocery list").click();
-  await expect(list(page).getByText("Grocery list saved.")).toBeVisible();
-  await page.reload();
-  await expect(amount).toHaveValue("222");
 });
 
 test("the menu and the page work while a save waits", async ({
@@ -591,48 +525,37 @@ test("two presses send one request", async ({ signedInPage: page }) => {
 test("a saved recipe and list after a reload", async ({
   signedInPage: page,
 }) => {
-  const { soup, forSoup } = await household(page);
+  const { soup } = await household(page);
   await page.goto(`/recipes/${soup.id}/edit`);
   await page.getByLabel("Title").fill("Better soup");
   await button(page, "Save recipe").click();
   await expect(page.getByText("Revision 2")).toBeVisible();
   await page.reload();
   await expect(heading(page, "Better soup").first()).toBeVisible();
-  await page.goto("/shopping/" + forSoup.id);
-  await page.getByLabel(/^Purchase amount/).fill("95");
-  await button(page, "Save grocery list").click();
-  await expect(list(page).getByText("Grocery list saved.")).toBeVisible();
+  await page.goto("/shopping");
+  await details(page, BOUGHT).click();
+  await list(page).getByRole("textbox", { name: "Amount" }).fill("95");
+  await button(page, "Save").click();
+  await expect(tick(page, "95 g butter")).toBeVisible();
   await page.reload();
-  await expect(heading(page, "Better soup")).toBeVisible();
-  await expect(page.getByLabel(/^Purchase amount/)).toHaveValue("95");
+  await expect(tick(page, "95 g butter")).toHaveAccessibleDescription("Soup");
 });
 
 test("stock is claimed only once confirmed", async ({ signedInPage: page }) => {
-  const { forSoup } = await household(page);
+  await household(page);
   await place(page, "Shopping").click();
-  await page.getByRole("link", { name: "Soup" }).click();
-  await page.getByLabel(/^Mark for purchase/).check();
-  await button(page, "Save grocery list").click();
-  await expect(list(page).getByText("Grocery list saved.")).toBeVisible();
+  await line(page).check();
+  await expect(inStock(page)).toBeVisible();
   const receive = await hold(page, "POST", /\/receive$/);
-  await button(page, "Receive checked purchases").click();
+  await inStock(page).click();
   await expect.poll(() => receive.sent.length).toBe(1);
-  const received = page.getByText(/^Purchases received/);
-  await expect(received).toHaveCount(0);
+  await expect(said(page, /Bought/)).toHaveCount(0);
   // Nothing was sent yet, so the stock is as it was.
   await place(page, "Stock").click();
   await expect(page.getByText(/10 g/).first()).toBeVisible();
   receive.release();
-  await expect
-    .poll(async () => {
-      const { lines } = await call<{
-        lines: Array<{ outstanding_amount: string }>;
-      }>(page, "GET", "/groceries/" + forSoup.id);
-      return Number(lines[0].outstanding_amount);
-    })
-    .toBe(0);
-  await page.goto("/shopping/" + forSoup.id);
-  await expect(list(page).getByText(/Received so far/)).toBeVisible();
+  await expect(said(page, "Bought 1 thing")).toBeVisible();
+  await expect(place(page, "Shopping")).toHaveAccessibleName("Shopping");
 });
 
 const DRAFTS = [
@@ -649,18 +572,14 @@ for (const draft of DRAFTS)
     const owner = "owner_" + randomUUID();
     await page.goto("/");
     await enter(page, owner, true);
-    const { soup, meal, forSoup } = await household(page);
+    const { soup, meal } = await household(page);
     const [address, label, typed] = (
       {
         "new recipe": ["/recipes/new", "Title", "Private words"],
         recipe: [`/recipes/${soup.id}/edit`, "Title", "Private words"],
         "new meal": ["/meals/new", "Meal name", "Private words"],
         meal: ["/meals/" + meal.id, "Meal name", "Private words"],
-        "shopping list": [
-          "/shopping/" + forSoup.id,
-          /^Purchase amount/,
-          "987654",
-        ],
+        "shopping list": ["/shopping", "Add something", "Private words"],
       } as const
     )[draft];
     await page.goto(address);
@@ -673,7 +592,8 @@ for (const draft of DRAFTS)
     // The next person at that address has a new record of their own, or none.
     await enter(page, "next_" + randomUUID(), true);
     await page.goto(address);
-    if (address.endsWith("/new")) await expect(field).toHaveValue("");
+    if (["/new", "/shopping"].some((end) => address.endsWith(end)))
+      await expect(field).toHaveValue("");
     else await expect(missing(page)).toBeVisible();
     await expect(page.getByText(typed)).toHaveCount(0);
     expect(await storedText(page)).not.toContain(typed);
@@ -684,13 +604,12 @@ for (const draft of DRAFTS)
 const NEW_PAGES = [
   "an error",
   "Shopping",
-  "a list",
   "no such page",
   "no such recipe",
 ] as const;
 /** `NEW_PAGES`, made of the new parts, with their address and what shows that they are in. */
 async function newPages(page: Page) {
-  const { soup, forSoup, cook } = await household(page);
+  const { soup, cook } = await household(page);
   await cook();
   // An answer that the page cannot show.
   await page.route(/\/api\/recipe-summaries$/, (route) =>
@@ -698,8 +617,7 @@ async function newPages(page: Page) {
   );
   return [
     ["/recipes", heading(page, "Something went wrong")],
-    ["/shopping", page.getByRole("link", { name: "Sunday" })],
-    ["/shopping/" + forSoup.id, list(page)],
+    ["/shopping", line(page)],
     ["/nope", missing(page)],
     ["/recipes/" + soup.id + "x", missing(page)],
   ] as const;
@@ -796,8 +714,7 @@ for (const [device, viewport] of Object.entries(SCREENS)) {
       await expect(shown).toBeVisible();
       await expect(resume(page)).toBeVisible();
       await expectReadable(page);
-      // The panel of the list keeps its old look until U14.
-      if (!address.startsWith("/shopping/")) await expectTouchable(page);
+      await expectTouchable(page);
       for (const control of await page
         .locator("a, button, input, select")
         .all())
@@ -831,19 +748,10 @@ test("by keyboard", async ({ signedInPage: page }) => {
   await press(page, button(page, "Soup"));
   await expect(button(page, "Edit recipe")).toBeVisible();
   await press(page, place(page, "Shopping"));
-  // The whole card shows the focus of its link.
-  const card = page.getByRole("link", { name: "Sunday" });
-  await expect(card).toBeVisible();
-  await expect(async () => {
-    await page.keyboard.press("Tab");
-    await expect(card).toBeFocused({ timeout: 50 });
-  }).toPass({ timeout: 5_000 });
-  await expect(page.locator("li > [data-ui]:has(a:focus)")).not.toHaveCSS(
-    "outline-style",
-    "none",
-  );
-  await page.keyboard.press("Enter");
+  await press(page, details(page, BOUGHT));
   await expect(list(page)).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(details(page, BOUGHT)).toBeFocused();
   for (const name of PLACES) {
     await press(page, place(page, name));
     await expect(place(page, name)).toHaveAttribute("aria-current", "page");
@@ -859,8 +767,9 @@ test.describe("on a phone", () => {
     await button(page, "Soup").tap();
     await recipeLoaded(page);
     await place(page, "Shopping").tap();
-    await page.getByRole("link", { name: "Sunday" }).tap();
+    await details(page, BOUGHT).tap();
     await expect(list(page)).toBeVisible();
+    await button(page, "Close").tap();
     await resume(page).tap();
     await button(page, /^Resume Soup/).tap();
     await expect(heading(page, "Cooking Soup")).toBeVisible();
@@ -895,15 +804,31 @@ test("a lost connection says so and is tried again", async ({
   await household(page);
   await openLibrary(page);
   await expect(button(page, "Soup")).toBeVisible();
+  // The list was read for the menu already.
+  await expect(
+    page.getByRole("link", { name: "Shopping, 1 to buy" }),
+  ).toBeVisible();
   await context.setOffline(true);
   await expect(page.getByText(/^Connection interrupted/)).toBeVisible();
   await place(page, "Shopping").click();
-  await expect(
-    page.getByText("Your shopping lists could not load."),
-  ).toBeVisible();
+  await expect(line(page)).toBeVisible();
+  await expect(page.getByText(/^This may not be the latest/)).toBeVisible();
+  // The server stays out of reach. Shopping asks it again by itself, Recipes does not.
+  await page.route("**/api/**", (route) => route.abort());
+  const unanswered = ["cook-sessions", "recipe-summaries", "shopping-list"].map(
+    (name) =>
+      page.waitForEvent("requestfailed", (asked) =>
+        asked.url().endsWith("/api/" + name),
+      ),
+  );
   await context.setOffline(false);
+  await place(page, "Recipes").click();
+  await Promise.all(unanswered);
+  await page.unroute("**/api/**");
   await button(page, "Retry connection").click();
-  await expect(page.getByRole("link", { name: "Sunday" })).toBeVisible();
   await expect(page.getByText(/^Connection interrupted/)).toHaveCount(0);
+  await place(page, "Shopping").click();
+  await expect(line(page)).toBeVisible();
+  await expect(page.getByText(/^This may not be the latest/)).toHaveCount(0);
   await shot(page, "shopping-1280");
 });

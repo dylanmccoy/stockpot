@@ -236,7 +236,7 @@ label:has(input[type="radio"]) {
   display: none !important;
 }
 
-/* Text shown exactly as it leaves Stockpot, in a prompt or an evaluation bundle. */
+/* Text shown exactly as it leaves Stockpot, in a prompt. */
 .exact-text {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -244,37 +244,6 @@ label:has(input[type="radio"]) {
   overflow: auto;
   border: 1px solid #8884;
   padding: 0.5rem;
-}
-
-/* A person reads here exactly what a file will hold. */
-.export-review button[aria-disabled="true"] {
-  opacity: 0.6;
-  cursor: not-allowed;
-}
-
-.export-review article {
-  border: 1px solid #8884;
-  padding: 0.75rem;
-  margin: 0.75rem 0;
-}
-
-.export-review dl > div {
-  margin: 0.25rem 0;
-}
-
-.export-review dt {
-  font-weight: 600;
-}
-
-/* Every space and line break counts, because the file holds exactly this text. */
-.export-review dd,
-.export-review article ol > li,
-.export-review article > p {
-  white-space: pre-wrap;
-}
-
-.export-review dd {
-  margin: 0;
 }
 
 .line-taking {
@@ -293,4 +262,10 @@ label:has(input[type="radio"]) {
 .controls-later
   :is(a, button, input, label, select, summary, textarea, [tabindex="0"]) {
   visibility: hidden;
+}
+
+/* What a plan changes, beside a line, a step or an amount. */
+.plan-note {
+  display: block;
+  font-weight: 600;
 }
