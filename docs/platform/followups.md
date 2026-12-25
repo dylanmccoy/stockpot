@@ -456,6 +456,7 @@ These rows are gone because the code and its tests carry the choice, the gap is 
 | U10-D7 | A timer started from a step is named after the only action of that step, such as “Cook onion”, and otherwise “Step 4 · 8 minutes”. | Always the step number | It has to be understood on every page. | [U10](tickets/U10.md) | Cooks mix timers up |
 | U10-D8 | With one recipe twice in a cook, the steps on its page follow the first pot that is not recorded. The panel shows both. | Ask which pot | It costs no extra press. | [U10](tickets/U10.md), [U13](tickets/U13.md) | Cooks do this often |
 | U10-D9 | The panel has two buttons that the design lacks, “Kitchen view” and “Checks and schedule”. The second opens the cook’s own page, which keeps the checks, named timers, schedule, pause and dropping. The bar shows “Still cooking?” in place of the name. | Leave them in the “…” menu | The pictures show no way to either, and both have to be one tap away. | [U10](tickets/U10.md), [U11B](tickets/U11B.md) | [U11B](tickets/U11B.md) adds “Finish together” to the panel |
+| U10-D10 | At other servings a number in a step says “not scaled” when nobody knows the word after it, as in “2 sachets”. Words such as “batches”, “minutes” and “bowls” are on a list of things that are no food, and so is what follows “into” or “step”. “A sachet” and “into 2 tubs” say nothing. | Mark a number only after a verb such as “add” | Too many marks are better than a wrong amount without a word. | [U10](tickets/U10.md) | Cooks see marks on numbers that are no amounts |
 
 ## Bugs and gaps
 

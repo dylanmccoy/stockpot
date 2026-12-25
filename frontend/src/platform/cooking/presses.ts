@@ -3,7 +3,7 @@ import { cookOf, type Cook } from "./cooks";
 
 /** A step of the cook that a press is for. */
 export type Step = Body<"Move">["step"];
-/** A timer to start. Its step is one of the recipe on the page. */
+/** A timer to start. Its step is the one that writes the time, also when the cook lacks it. */
 export type NewTimer = {
   label: string;
   duration_seconds: number;
@@ -25,7 +25,7 @@ export type Press = {
   before: string[];
   /** The label of the timer that it starts, if any. */
   timer?: string;
-  /** The server has done it, but this page could not read what came of it. */
+  /** The server has answered it. It goes with the next read, whatever that shows. */
   arrived?: boolean;
 };
 
@@ -68,7 +68,7 @@ export function settled(press: Press, cooks: Cook[]): boolean | "no timer" {
 const PRESSED = { start: "Cook", timer: "the time", move: "the step" };
 export const question = ({ kind, timer, arrived }: Press) =>
   arrived
-    ? "Your press arrived, but this page could not load what came of it. It shows as soon as it can."
+    ? "Your press arrived, but this page could not load what came of it."
     : `No answer came, so your last press may not have arrived. Press ${
         timer ? PRESSED.timer : PRESSED[kind]
       } again to make sure.`;

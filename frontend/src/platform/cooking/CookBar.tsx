@@ -25,14 +25,19 @@ const NOT_YET: Record<TimerAction, string> = {
   cancel: "Not cancelled yet",
 };
 
-/** Where the focus goes when a button of the bar is gone: the bar, or the page once nothing cooks. */
-function barOrPage() {
-  const bar = document.querySelector<HTMLElement>("[data-cook-bar]");
-  if (bar) return bar;
-  const title = document.querySelector<HTMLElement>("main h1, main h2");
-  if (title) title.tabIndex = -1;
-  return title;
-}
+/**
+ * When a button of the bar goes with the focus on it, the focus goes to the bar, or to the title of
+ * the page once nothing cooks. That shows only after the bar itself has gone.
+ */
+const keepFocus = () =>
+  void setTimeout(() => {
+    const now = document.activeElement;
+    if (now && now !== document.body) return;
+    const bar = document.querySelector<HTMLElement>("[data-cook-bar]");
+    const title = document.querySelector<HTMLElement>("h1, main h2");
+    if (!bar && title) title.tabIndex = -1;
+    (bar ?? title)?.focus();
+  });
 
 /** One timer: how long it still takes, or that it is done until someone stops it. */
 function TimerChip({ cook, timer }: { cook: Cook; timer: CookTimer }) {
@@ -57,7 +62,7 @@ function TimerChip({ cook, timer }: { cook: Cook; timer: CookTimer }) {
   const waiting = lost ?? (open === "acknowledge" ? open : null);
 
   // Its button goes with it, and the next key should not start at the top of the page.
-  const row = useFocusLost<HTMLLIElement>(() => barOrPage()?.focus());
+  const row = useFocusLost<HTMLLIElement>(keepFocus);
   useLayoutEffect(() => {
     // Only the bar scrolls. The page stays where the cook reads.
     const bar = row.current?.closest("[data-cook-bar]");
@@ -149,11 +154,11 @@ function Forgotten({ cook, name }: { cook: Cook; name: string }) {
   asked.current = asking;
   useLayoutEffect(
     () => () => {
-      if (asked.current) setTimeout(() => barOrPage()?.focus());
+      if (asked.current) keepFocus();
     },
     [],
   );
-  const buttons = useFocusLost<HTMLDivElement>(() => barOrPage()?.focus());
+  const buttons = useFocusLost<HTMLDivElement>(keepFocus);
   const still = async () => {
     setBusy(true);
     setError("");

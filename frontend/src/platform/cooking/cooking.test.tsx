@@ -160,6 +160,126 @@ test("a press that no read can show yet stays, and says so", async () => {
   expect(page()).not.toHaveTextContent(ARRIVED);
 });
 
+/** A list of cooks that a test can take away, and hold back. */
+const listOf = (world: () => { cooks: Cook[] }) => {
+  const net = { offline: false, hold: null as Promise<void> | null };
+  const answer = async () => {
+    const [{ offline, hold }, found] = [{ ...net }, world().cooks];
+    if (hold) await hold;
+    if (offline) return lost();
+    return { cook_sessions: found, read_at: new Date().toISOString() };
+  };
+  return { net, answer };
+};
+
+test("what arrived is no question once the page can read again", async () => {
+  const made: ReturnType<typeof household> = household({
+    cooks: [at(4)],
+    routes: {
+      "GET /cook-sessions": () => answer(),
+      [TIMERS]: () => {
+        net.offline = true;
+        return { ...readCook(at(4)), timer_id: "own" };
+      },
+      "POST /cook-sessions/c1/move": () => {
+        net.offline = true;
+        return readCook(at(6));
+      },
+    },
+  });
+  const { net, answer } = listOf(() => made.world);
+  await openPage();
+  await tapTime();
+  expect(page()).toHaveTextContent(ARRIVED);
+  // Also after a reload. Meanwhile someone stopped the timer.
+  cleanup();
+  await openPage();
+  expect(page()).toHaveTextContent(ARRIVED);
+  net.offline = false;
+  await pass(3.1);
+  expect(page()).not.toHaveTextContent(ARRIVED);
+  await tapTime();
+  const [first, second] = made.sent().map(({ body }) => body.operation_id);
+  expect(second).not.toBe(first);
+  net.offline = false;
+  await pass(3.1);
+  // Someone went on from step 6.
+  await press("Go to step 6");
+  expect(page()).toHaveTextContent(ARRIVED);
+  made.world.cooks = [at(7, { version: 3 })];
+  net.offline = false;
+  await pass(3.1);
+  expect(panel()).toHaveTextContent("Step 7 of 8");
+  expect(page()).not.toHaveTextContent(ARRIVED);
+});
+
+test("a reload before the read does not call an answered press lost", async () => {
+  const made: ReturnType<typeof household> = household({
+    cooks: [at(4)],
+    routes: {
+      "GET /cook-sessions": () => answer(),
+      [TIMERS]: () => {
+        net.hold = new Promise(() => undefined);
+        return { ...readCook(at(4, { timers: [own] })), timer_id: "own" };
+      },
+    },
+  });
+  const { net, answer } = listOf(() => made.world);
+  await openPage();
+  await tapTime();
+  cleanup();
+  net.hold = null;
+  net.offline = true;
+  await openPage();
+  expect(page()).toHaveTextContent(ARRIVED);
+  expect(page()).not.toHaveTextContent(QUESTION);
+});
+
+test("a poll that overtakes the read of a press counts for it", async () => {
+  const made: ReturnType<typeof household> = household({
+    routes: {
+      "GET /cook-sessions": () => answer(),
+      [START]: () => {
+        made.world.cooks = [at(1)];
+        net.hold = new Promise((done) => setTimeout(done, 5000));
+        setTimeout(() => (net.hold = null), 10);
+        return { ...readCook(at(1)), reused: true, timer_id: null };
+      },
+    },
+  });
+  const { net, answer } = listOf(() => made.world);
+  await openPage();
+  await press("More servings");
+  await press("More servings");
+  await press("Cook");
+  await pass(3.1);
+  expect(panel()).not.toBeNull();
+  expect(page()).not.toHaveTextContent(ARRIVED);
+  await pass(5);
+  expect(page()).toHaveTextContent("Already cooking for 4 servings");
+  expect(page()).toHaveTextContent("4 servings");
+});
+
+test("a lost step that had arrived, after the place went on", async () => {
+  let answer: () => unknown = lost;
+  const { world, sent } = household({
+    cooks: [at(4)],
+    routes: { "POST /cook-sessions/c1/move": () => answer() },
+  });
+  await openPage();
+  await press("Go to step 6");
+  expect(page()).toHaveTextContent(QUESTION);
+  world.cooks = [at(7, { version: 3 })];
+  await pass(3.1);
+  answer = () => readCook(at(6, { version: 2 }));
+  await press("Go to step 6");
+  expect(sent()[1].body).toEqual(sent()[0].body);
+  expect(panel()).toHaveTextContent("Step 7 of 8");
+  expect(page()).toHaveTextContent(
+    "Your earlier press had arrived, and the place has changed since.",
+  );
+});
+
 test("an older message does not hide that the cook ended", async () => {
   let answer: () => unknown = lost;
   const { world } = household({

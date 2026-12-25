@@ -97,10 +97,10 @@ export function useCookPresses({
           words={words}
           onStart={(duration_seconds) => {
             if (!cook && justEnded()) return say(recipe.id, NO_TIMER);
-            if (!cook || !part)
-              return void begin({ label, duration_seconds, step_id: step.id! });
+            const timer = { label, duration_seconds, step_id: step.id! };
+            if (!cook || !part) return void begin(timer);
             toTimer(
-              { label, duration_seconds },
+              timer,
               has(step) ? { scope_id: part.scope_id, step_id: step.id! } : null,
             );
           }}

@@ -191,6 +191,7 @@ test("still cooking, finish or drop it", async () => {
   press("Still cooking");
   await pass(0.1);
   // Its button is gone, and the next key goes on from the bar.
+  await pass(0.1);
   expect(bar()).toHaveFocus();
   expect(bar()).not.toHaveTextContent("Still cooking");
   expect(bar()).toHaveTextContent("Cooking Curry");
@@ -214,6 +215,18 @@ test("the focus stays in the bar when a dropped cook leaves it", async () => {
   // Once the row is gone.
   await pass(0.1);
   expect(bar()).toHaveFocus();
+});
+
+test("the focus goes to the page when the last cook ends elsewhere", async () => {
+  const { world } = household({ cooks: [listedCook({ timers: [done] })] });
+  render(around(<h1>Any page</h1>));
+  await pass(0.1);
+  screen.getByRole("button", { name: "Stop Cook onion" }).focus();
+  world.cooks = [];
+  await pass(3.1);
+  await pass(0.1);
+  expect(bar()).toBeNull();
+  expect(screen.getByRole("heading")).toHaveFocus();
 });
 
 test("a later answer to the same question is a new one", async () => {

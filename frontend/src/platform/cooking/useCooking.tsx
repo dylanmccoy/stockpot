@@ -77,7 +77,7 @@ const NOBODY = {
   startTimer: (async () => undefined) as (
     recipeId: string,
     cookId: string,
-    timer: Omit<NewTimer, "step_id">,
+    timer: NewTimer,
     step: Step | null,
   ) => Promise<void>,
   /** Makes a step the current one, unless someone else has moved meanwhile. */
@@ -147,7 +147,7 @@ export function CookingProvider({ children }: { children: ReactNode }) {
   const sinceRead = useCallback(() => Date.now() - clock.current.readAt, []);
 
   // Each request has a number. A reply to one from before the last change here is dropped.
-  const turns = useRef({ asked: 0, least: 0 });
+  const turns = useRef({ asked: 0, least: 0, shown: 0 });
   const ask = useCallback(
     async (by: typeof read) => {
       const turn = ++turns.current.asked;
@@ -156,11 +156,12 @@ export function CookingProvider({ children }: { children: ReactNode }) {
       try {
         reply = await by<Reply<"CookList">>(START);
       } catch (e) {
-        setOld(true);
+        if (turn >= turns.current.least) setOld(true);
         throw e;
       }
       if (!reply || turn < turns.current.least) return null;
       turns.current.least = turn;
+      turns.current.shown = turn;
       const took = Date.now() - asked;
       const time = Date.parse(reply.read_at);
       if (time && (took <= SLOW_MS || !clock.current.known)) {
@@ -174,9 +175,12 @@ export function CookingProvider({ children }: { children: ReactNode }) {
       setCooks((before) =>
         before && sameValue(before, found) ? before : found,
       );
+      // This was asked after the answer to a press that arrived, so what became of it shows now.
       const answers = latest()
-        .filter(({ name }) => !inFlight.current.has(name))
-        .map((press) => [press, settled(press, found)] as const)
+        .filter(({ name, arrived }) => arrived || !inFlight.current.has(name))
+        .map(
+          (press) => [press, press.arrived || settled(press, found)] as const,
+        )
         .filter(([, answer]) => answer);
       if (answers.length) {
         const names = answers.map(([{ name }]) => name);
@@ -196,15 +200,16 @@ export function CookingProvider({ children }: { children: ReactNode }) {
   const lastLook = useRef<Promise<Cook[] | null>>(undefined);
   /** What the household cooks after a change here. Null when it could not be read. */
   const look = useCallback((): Promise<Cook[] | null> => {
-    turns.current.least = turns.current.asked + 1;
+    const turn = turns.current.asked + 1;
+    turns.current.least = turn;
     const looking: Promise<Cook[] | null> = ask(read)
       .catch(() => null)
-      // A later change here asked anew, and that answer counts for both.
-      .then((found) =>
-        found || lastLook.current === looking
-          ? found
-          : (lastLook.current ?? null),
-      );
+      .then((found) => {
+        if (found) return found;
+        // A later read has overtaken this one, and it counts for both.
+        if (turns.current.shown >= turn) return latestCooks.current;
+        return lastLook.current === looking ? null : (lastLook.current ?? null);
+      });
     lastLook.current = looking;
     return looking;
   }, [ask, read]);
@@ -308,18 +313,13 @@ export function CookingProvider({ children }: { children: ReactNode }) {
             const reply = await write<T>(made.path, "POST", made.body);
             if (!reply) return null;
             learn(reply.id, reply);
-            const cooks = await look();
-            // Without a read nothing on screen shows what the press did, so it stays, and says so.
+            // It stays until the next read, so that a second press before that sends the same again.
             change((all) =>
-              all.flatMap((each) =>
-                each.name !== name
-                  ? [each]
-                  : cooks
-                    ? []
-                    : [{ ...each, arrived: true }],
+              all.map((each) =>
+                each.name === name ? { ...each, arrived: true } : each,
               ),
             );
-            return { reply, cooks, repeated: !!waiting };
+            return { reply, cooks: await look(), repeated: !!waiting };
           } catch (e) {
             pressed.delete(tap);
             if (!isFinal(e)) {
@@ -348,10 +348,7 @@ export function CookingProvider({ children }: { children: ReactNode }) {
       }
     }
     /** In one order, because the name of a press is made of it. */
-    const toldOf = ({
-      label,
-      duration_seconds,
-    }: Omit<NewTimer, "step_id">) => ({
+    const toldOf = ({ label, duration_seconds }: NewTimer) => ({
       ...{ label, duration_seconds },
     });
     const goneSince = (label: string) =>
@@ -407,7 +404,7 @@ export function CookingProvider({ children }: { children: ReactNode }) {
       const other = step && step.scope_id !== pot ? step.scope_id + " " : "";
       const tap = tapOf(
         recipeId,
-        other + (step?.step_id ?? timer.label),
+        other + timer.step_id,
         timer.duration_seconds,
       );
       const made = await send<Reply<"StartedTimer">>(
@@ -434,7 +431,7 @@ export function CookingProvider({ children }: { children: ReactNode }) {
           latestCooks.current.find(({ id }) => id === cookId)?.version ?? 1,
         checks_version: 0,
       };
-      await send<Reply<"SavedCook">>(
+      const made = await send<Reply<"SavedCook">>(
         {
           ...{ name: nameOf("move", cookId, step), recipe: recipeId },
           ...{ kind: "move", path: urlOf(cookId) + "/move" },
@@ -457,6 +454,15 @@ export function CookingProvider({ children }: { children: ReactNode }) {
           return { step, version };
         },
       );
+      if (!made?.repeated || !made.cooks) return;
+      const cook = made.cooks.find(({ id }) => id === cookId);
+      const part = cook?.parts.find((each) => each.scope_id === step.scope_id);
+      if (!cook) say(recipeId, HAS_ENDED + ".");
+      else if (part?.current_step?.step_id !== step.step_id)
+        say(
+          recipeId,
+          "Your earlier press had arrived, and the place has changed since.",
+        );
     };
 
     const move: Cooking["move"] = (...asked) =>

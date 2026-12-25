@@ -114,6 +114,13 @@ test("a number with an unknown unit says that it did not scale", () => {
     ["Top with 3 large nests.", "3 large"],
     ["Add 2 more sachets.", "2 more"],
     ["Break up 2 cubes. Heat the pan.", "2 cubes"],
+    ["Sprinkle over 2 sachets yeast.", "2 sachets"],
+    ["Pour over 2 tubs yoghurt.", "2 tubs"],
+    ["Make stock from 2 cubes.", "2 cubes"],
+    ["Stir through 2 dsp sugar.", "2 dsp"],
+    ["Sprinkle over one sachet yeast.", "one sachet"],
+    ["Add one sachet.", "one sachet"],
+    ["Fry in 2 blobs ghee.", "2 blobs"],
   ])
     expect([text, marked(text)]).toEqual([text, [amount]]);
 });
@@ -135,6 +142,9 @@ test("heat, tins, times and steps are no amounts", () => {
     "Set gas mark 4 before you start.",
     "Fold the 4 corners in and turn it 2 more times.",
     "Take 1 out and make 3 slits.",
+    "Cut into 4 wedges and fry in 2 goes.",
+    "Simmer until half cooked.",
+    "Turn it when one side is brown, then rest one minute.",
   ])
     expect([text, marked(text)]).toEqual([text, []]);
 });

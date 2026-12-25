@@ -18,31 +18,23 @@ const SOME = /^(?:handful|pinch|dash|splash|glug|knob|dollop|sprig|clove)$/i;
 /** What a cook cuts something into. */
 const PIECE = /^(?:piece|slice|block|stick|stalk|bunch|box)(?:es|s)?$/i;
 const INTO = /\bin(?:to)?\s+(?:about\s+)?$/i;
-/** What a cook does with food, so “stir in 2 sachets” is an amount although “in 2 batches” is none. */
-const ADDS = new RegExp(
-  "\\b(?:add|beat|blend|combine|crumble|dissolve|empty|fold|knead|melt|mix|pour|put|rub|sprinkle|stir|take|throw|tip|toss|use|whisk)" +
-    "(?:\\s+(?:in|together))?\\s+" +
-    "(?:(?:about|around|roughly|another|up\\s+to|the|other|remaining|rest\\s+of\\s+the|a)\\s+)*$",
-  "i",
-);
-/** What goes on with another food, as in “flour and one sachet yeast”. */
-const ALSO = /(?:\b(?:and|with|plus)|,)\s+$/i;
-/** Before a number that counts no food, as in “in 2 batches” and “step 3”. */
+/** Before a number that counts no food, as in “into 4 pieces”, “step 3” and “size 8”. */
 const PLACE =
-  /\b(?:in|into|on|onto|over|at|to|for|by|from|between|every|serves?|makes?|steps?|mark|gas|no|number|nr|part|page|level|speed|setting|heat|method|option|day|the|these|those|both|first|last|next|all)\.?\s+(?:about\s+)?$/i;
-/** What is counted but is no food: a size, a time, a heat, a tool or a part of the dish. */
+  /\b(?:into|onto|between|at|for|by|every|serves?|makes?|steps?|steps?\s+\d+\s*(?:and|or|to|,|[-–])|mark|gas|no|number|nr|part|page|level|speed|setting|heat|method|option|day|type|size)\.?\s*(?:about\s+)?$/i;
+/** What is counted but is no food: a size, a time, a heat, a tool, a turn or a part of the dish. */
 const OTHER_THING =
-  /^(?:°?[cf]|degrees?|fan|mm|cms?|centi?met(?:er|re)s?|met(?:er|re)s?|inch(?:es)?|times?|secs?|seconds?|mins?|minutes?|hrs?|hours?|days?|nights?|weeks?|months?|steps?|sides?|corners?|edges?|ends?|folds?|turns?|cuts?|slits?|holes?|wells?|circles?|rounds?|quarters?|thirds?|halves|half|layers?|rows?|batch(?:es)?|parts?|portions?|servings?|guests?|people|persons?|hands?|ingredients?|mixtures?|plates?|bowls?|dish(?:es)?|pots?|pans?|tins?|trays?|sheets?|racks?|burners?|ramekins?|mou?lds?|skewers?|forks?|spoons?)$/i;
+  /^(?:°?[cf]|degrees?|celsius|fahrenheit|fan|conventional|convection|mm|cms?|centi?met(?:er|re)s?|met(?:er|re)s?|inch(?:es)?|times?|secs?|seconds?|mins?|minutes?|hrs?|hours?|days?|nights?|weeks?|months?|stages?|intervals?|go(?:es)?|lots|additions?|stirs?|shakes?|strokes?|steps?|sides?|corners?|edges?|ends?|folds?|turns?|cuts?|slits?|holes?|wells?|circles?|rounds?|quarters?|thirds?|halves|half|layers?|rows?|batch(?:es)?|parts?|portions?|servings?|guests?|people|persons?|hands?|ingredients?|mixtures?|plates?|bowls?|dish(?:es)?|pots?|pans?|tins?|trays?|sheets?|racks?|burners?|notch(?:es)?|ramekins?|mou?lds?|nozzles?|skewers?|forks?|spoons?)$/i;
 /** The sentence goes on, so the number has no unit. */
 const NO_UNIT =
-  /^(?:remaining|other|last|at|by|to|or|and|of|for|then|the|each|in|on|with|if|until|till|before|after|while|when|as|is|are|so|but|from|over|under|out|off|back|aside|together|again|once|twice|x)$/i;
-const PLURAL = /[^s]s$|^(?:leaves|loaves)$/i;
-/** One or less, which takes a word in the singular. */
-const SINGLE = /^(?:1|0?[.,]\d+)$|\/\d+$|[¼½¾⅓⅔⅛⅜⅝⅞]$/;
+  /^(?:remaining|other|another|last|at|by|to|or|and|of|for|then|the|each|in|on|with|if|until|till|before|after|while|when|as|is|are|so|but|from|over|under|out|off|back|aside|together|again|once|twice|[ap]m|o|x|(?!jelly$)[a-z]+ly)$/i;
+/** Where “one” may well stand for something named before, as in “one goes in the oven”. */
+const CLAUSE =
+  /(?:^|[.,;:!?(]|\b(?:and|with|plus|then|when|while|if|as|but))\s*$/i;
 
 /**
  * Whether a word that names no known unit still counts food, such as sachets, so that its number is
- * an amount. Too much said about a number is better than a wrong amount without a word.
+ * an amount. Everything does that is not known to count something else. A word too much is better
+ * than a wrong amount without one.
  */
 function countsFood(
   before: string,
@@ -52,16 +44,17 @@ function countsFood(
 ): boolean {
   if (/^(?:more|extra)$/i.test(unit))
     return countsFood(before, count, next, "");
-  if (!unit || OTHER_THING.test(unit) || NO_UNIT.test(unit)) return false;
-  // In “2 large nests” the word after it counts.
-  const plural = PLURAL.test(unit) || PLURAL.test(next);
-  if (!PLURAL.test(unit) && OTHER_THING.test(next)) return false;
-  if (ADDS.test(before)) return true;
+  const counts = (word: string) =>
+    !!word && !OTHER_THING.test(word) && !NO_UNIT.test(word);
+  // “2 large bowls” are bowls.
+  if (!counts(unit) || (!/s$/i.test(unit) && OTHER_THING.test(next)))
+    return false;
   if (PLACE.test(before)) return false;
-  // “One goes in the oven” counts nothing.
-  if (/^(?:one|half)\b/i.test(count))
-    return ALSO.test(before) && !!next && !NO_UNIT.test(next);
-  return SINGLE.test(count) || plural;
+  // “Until half cooked” counts nothing.
+  if (/^half\s+(?!an?\b)/i.test(count)) return counts(next);
+  if (/^one\b/i.test(count) && CLAUSE.test(before))
+    return counts(next) || /^of$/i.test(next);
+  return true;
 }
 
 /**
@@ -96,7 +89,7 @@ function unread(text: string): Array<[from: number, to: number]> {
       text.slice(end, unitEnd - unit.length).includes("-") ||
       VESSEL.test(text.slice(unitEnd)) ||
       /(?:^|[^a-z])[x×]\s*$/i.test(text.slice(0, start)) ||
-      (unitNamed(next) && !isMeasure(next))
+      (known && unitNamed(next) && !isMeasure(next))
     )
       return [];
     return PIECE.test(word) && INTO.test(text.slice(0, from))

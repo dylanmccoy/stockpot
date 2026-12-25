@@ -30,10 +30,7 @@ const ON_BAR =
   "[--color-accent:var(--color-bar-accent)] [--color-quiet:var(--color-bar-accent)] [--color-edge:var(--color-on-bar)] ";
 
 /** Starts a timer for a time that a step writes. `step` is null when the cook does not have it. */
-export type StartTimer = (
-  timer: Omit<NewTimer, "step_id">,
-  step: Step | null,
-) => void;
+export type StartTimer = (timer: NewTimer, step: Step | null) => void;
 
 /** The current step of one part, with its amounts as they are cooked. */
 function PartNow({
@@ -101,7 +98,7 @@ function PartNow({
                   onStart={(duration_seconds) =>
                     onTimer(
                       {
-                        duration_seconds,
+                        ...{ duration_seconds, step_id: now.step_id },
                         label: timerName({
                           engineering: document?.engineering,
                           stepId: now.step_id,

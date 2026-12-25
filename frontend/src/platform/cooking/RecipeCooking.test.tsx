@@ -418,6 +418,22 @@ test("a time of a recipe with a linked one", async () => {
   });
 });
 
+test("two quick taps on a time of a step that the cook lacks", async () => {
+  const earlier: Document = curryDocument();
+  earlier.steps = earlier.steps.filter(({ id }) => id !== "step4");
+  const part = partAt(earlier, 1, { revision_id: "rev0" });
+  const cook = listedCook({ parts: [part] });
+  const made = await kitchen({
+    pinned: (each) => readCook(each, { curry: earlier }),
+    routes: { "POST /cook-sessions": () => starts(made, cook) },
+  });
+  fireEvent.click(time("8 minutes"));
+  await pass(0.3);
+  fireEvent.click(time("8 minutes"));
+  await pass(0.3);
+  expect(made.sent()).toHaveLength(1);
+});
+
 test("a time tapped just after the cook left the page", async () => {
   const { world, sent } = await kitchen({ cooks: [at(4)] });
   world.cooks = [];
