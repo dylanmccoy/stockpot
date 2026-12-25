@@ -232,7 +232,7 @@ export function Recipes() {
     setSearch(url);
     box.current?.focus();
   }, []);
-  const words = isLink(search) ? "" : search;
+  const words = link || isLink(search) ? "" : search;
   const matches = useSearch(words);
 
   return (

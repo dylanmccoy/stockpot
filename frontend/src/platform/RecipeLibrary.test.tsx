@@ -220,6 +220,10 @@ test("a typed link waits for a press", async () => {
   expect(box()).toHaveValue("");
   expect(box()).toHaveFocus();
   await card("Waiting to read example.com");
+  // In quotation marks it is a link too, and still not something to search for.
+  await user.type(box(), `“${DAL}”`);
+  expect(titles()).toEqual(["Coconut dal", "Soup"]);
+  await user.clear(box());
   await user.type(box(), DAL + "{Enter}");
   await waitFor(() => expect(asked(calls)).toHaveLength(2));
   expect(box()).toHaveValue("");
@@ -1130,10 +1134,14 @@ test("with archived recipes alone", async () => {
 test("without recipes while the archived ones cannot load", async () => {
   visit({
     "GET /recipe-summaries": recipes(),
-    "GET /recipes?include_archived=true": refuse(500, "Not today"),
+    "GET /recipes?include_archived=true": inTurn(refuse(500, "Not today"), {
+      recipes: [],
+    }),
   });
   expect(await screen.findByText("No recipes to show")).toBeVisible();
   expect(screen.getByText(/Whether some are archived/)).toBeVisible();
+  await press("Try again");
+  expect(await screen.findByText("No recipes yet")).toBeVisible();
 });
 
 test("without recipes", async () => {

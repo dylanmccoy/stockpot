@@ -9,7 +9,7 @@ import { Section } from "../parts/Section";
 import { Empty, Failed, Loading } from "../parts/States";
 import type { SteadyLoad } from "./useSteadyLoad";
 
-export type ListedRecipe = Reply<"RecipeList">["recipes"][number];
+export type ListedRecipe = Reply<"ListedRecipe">;
 /** Every recipe of the household, also the archived ones, in the order of their titles. */
 type All = SteadyLoad<ListedRecipe[]>;
 
@@ -159,7 +159,10 @@ export function NoRecipes({
   return (
     <Empty title="No recipes to show">
       {!data ? (
-        <p>Whether some are archived could not be loaded. {how}</p>
+        <>
+          <p>Whether some are archived could not be loaded. {how}</p>
+          <Button onClick={others.retry}>Try again</Button>
+        </>
       ) : archived ? (
         <p>All of your recipes are archived. They are listed below.</p>
       ) : (
