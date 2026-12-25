@@ -84,15 +84,12 @@ it("finds a class from another component's stylesheet", () => {
 const KNOWN = [
   "CookingPart cook-flag",
   "CookingPart cook-lines",
-  "Equipment cook-flag",
   "MealReference meal-flag",
   "MealTotals meal-flag",
   "PaperTable engineering-table-scroll",
   "PaperTable engineering-table-section",
   "PlanBatches meal-flag",
   "RecipeProse as-written",
-  "TaskActions cook-flag",
-  "Timeline cook-flag",
 ];
 
 it("keeps shared classes in platform.css", () => {
@@ -206,8 +203,6 @@ const OLD_COLORS = [
   "MealPrintSheet.css 1",
   "MealReference.css 2",
   "MealTotals.css 2",
-  "TaskActions.css 1",
-  "Timeline.css 1",
   "platform.css 7",
 ];
 
@@ -236,6 +231,7 @@ const NEW_PANELS = [
   "DinnerTime",
   "EngineeringEditor",
   "EngineeringTable",
+  "Equipment",
   "EstimatePolicy",
   "EvaluationPanel",
   "FoodMerge",
@@ -260,8 +256,11 @@ const NEW_PANELS = [
   "RecipeLibrary",
   "RefreshPanel",
   "RegenerateStage",
+  "ScheduleForm",
   "SignIn",
   "SpanReviewPanel",
+  "TaskActions",
+  "Timeline",
   "TrainingExport",
   "VerticalStages",
   "diagramReading",

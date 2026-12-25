@@ -1,4 +1,10 @@
-import { act, screen, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState, type ReactNode } from "react";
 import { MemoryRouter } from "react-router-dom";
@@ -17,11 +23,25 @@ import type {
   Timer,
 } from "./cookSessionApi";
 import { clearPrivateDrafts } from "./draftStorage";
-import { inTurn, lost, refuse, renderPanel, sent, serve } from "./fakeServer";
+import {
+  held,
+  inTurn,
+  lost,
+  refuse,
+  renderPanel,
+  sent,
+  serve,
+} from "./fakeServer";
 import { VisitProvider } from "./pages/visit";
 
-const Around = ({ children }: { children: ReactNode }) => (
-  <MemoryRouter>
+const Around = ({
+  children,
+  address = "/cooking/k",
+}: {
+  children: ReactNode;
+  address?: string;
+}) => (
+  <MemoryRouter initialEntries={[address]}>
     <VisitProvider signOut={vi.fn()}>{children}</VisitProvider>
   </MemoryRouter>
 );
@@ -174,7 +194,7 @@ const rest = "Step 2 of Dish 1: Mash: Rest it";
 const box = (name: string) =>
   screen.getByRole("checkbox", { name: new RegExp("^" + name) });
 
-async function open(routes: Record<string, unknown>) {
+async function open(routes: Record<string, unknown>, address?: string) {
   const calls = serve({
     [READ]: session(),
     ...routes,
@@ -187,7 +207,7 @@ async function open(routes: Record<string, unknown>) {
     onClose: vi.fn(),
   };
   const view = renderPanel(
-    <Around>
+    <Around address={address}>
       <CookSession id="k" {...props} />
     </Around>,
   );
@@ -505,9 +525,11 @@ test("batches of one recipe are told apart, and an unlinked use has no method", 
   const names = parts.getAllByRole("button").map((b) => b.textContent);
   expect(new Set(names).size).toBe(3);
   await user.click(parts.getAllByRole("button")[2]);
-  expect(screen.getAllByRole("heading", { level: 3 })[2].textContent).toMatch(
-    /^Sauce batch for .* in Dish 1: Pasta$/,
-  );
+  expect(
+    screen.getByRole("heading", {
+      name: /^Sauce batch for .* in Dish 1: Pasta$/,
+    }),
+  ).toBeVisible();
   expect(
     screen.getByText(/Amounts for scale 1\/2×, making 150 g/),
   ).toBeVisible();
@@ -1650,6 +1672,7 @@ const planned = (version: number, over: Partial<Schedule> = {}): Schedule => ({
   equipment_answers: [],
   conflicts: [],
   unclear_task_ids: [],
+  takes_turns: [],
   preview_digest: "digest",
   start_at: at("12:00"),
   finish_at: at("12:05"),
@@ -1673,28 +1696,27 @@ const madeAt = (version: number, over: Partial<Schedule> = {}) => ({
   ...scheduled(version, version),
   schedule: planned(version, over),
 });
-const plan = () => screen.getByRole("region", { name: "Schedule" });
+const plan = () => screen.getByRole("region", { name: "Finish together" });
 const planText = (text: string | RegExp) =>
   waitFor(() => expect(plan()).toHaveTextContent(text));
 const plating = () => screen.getByLabelText(/Plating time/);
 
-test("the form names its zone and starts plating at 0", async () => {
+test("without a schedule the questions are open", async () => {
   const { calls, user } = await open({
     [SCHEDULE]: madeAt(2, { plating_minutes: "7" }),
   });
-  await user.click(screen.getByText("Plan the times"));
-  expect(button("Save schedule")).toBeVisible();
+  expect(button("Save plan")).toBeVisible();
   expect(plating()).toHaveValue("0");
   await user.click(screen.getByLabelText("Be ready by a time"));
-  await user.click(button("Save schedule"));
+  await user.click(button("Save plan"));
   expect(plan()).toHaveTextContent("Give the date and time to be ready by.");
   expect(sent(calls, SCHEDULE)).toEqual([]);
-  const target = screen.getByLabelText(new RegExp(`Ready by.*${zone}`));
+  const target = screen.getByLabelText("Ready by");
   await user.type(target, "2027-01-02T00:15");
   await user.clear(plating());
   await user.type(plating(), "7");
-  await user.click(button("Save schedule"));
-  await screen.findByText("The schedule is saved.");
+  await user.click(button("Save plan"));
+  await screen.findByText("The plan is saved.");
   expect(sent(calls, SCHEDULE).map((call) => call.body)).toEqual([
     {
       operation_id: expect.any(String),
@@ -1715,10 +1737,9 @@ test("plating minutes are sent as typed", async () => {
   const { calls, user } = await open({
     [SCHEDULE]: refuse(422, "Use nonnegative minutes, such as 5 or 1/2"),
   });
-  await user.click(screen.getByText("Plan the times"));
   await user.clear(plating());
   await user.type(plating(), "1 1/2 ");
-  await user.click(button("Save schedule"));
+  await user.click(button("Save plan"));
   await planText("Use nonnegative minutes, such as 5 or 1/2");
   // Without its space this would be five and a half.
   expect(sent(calls, SCHEDULE)[0].body).toMatchObject({
@@ -1740,23 +1761,22 @@ test("a failed save keeps the input and the checks usable", async () => {
     ),
     [CHECK]: { ...progress(3, step("s1")), schedule_version: 2 },
   });
-  await user.click(screen.getByText("Plan the times"));
   await user.clear(plating());
   await user.type(plating(), "x");
-  await user.click(button("Save schedule"));
+  await user.click(button("Save plan"));
   await planText("It was not done. Use nonnegative plating minutes");
   expect(plating()).toHaveValue("x");
-  expect(plan()).toHaveTextContent("No schedule.");
+  expect(plan()).toHaveTextContent("Plan the times");
   await user.clear(plating());
   await user.type(plating(), "2");
-  await user.click(button("Save schedule"));
+  await user.click(button("Save plan"));
   await planText("No answer came, so it may or may not have been done.");
   expect(plating()).toHaveValue("2");
-  expect(plan()).toHaveTextContent("No schedule.");
+  expect(plan()).toHaveTextContent("Plan the times");
   expect(box(melt)).toBeEnabled();
   expect(button("Start timer")).toBeInTheDocument();
-  await user.click(button("Save schedule"));
-  await screen.findByText("The schedule is saved.");
+  await user.click(button("Save plan"));
+  await screen.findByText("The plan is saved.");
   const [, second, third] = sent(calls, SCHEDULE).map((call) => call.body);
   expect(third).toEqual(second);
   await user.click(box(melt));
@@ -1775,9 +1795,8 @@ test("a schedule is sent again after an unrelated change", async () => {
     ),
     "GET /cook-records/meals/r": refuse(404),
   });
-  await user.click(screen.getByText("Plan the times"));
-  await user.click(button("Save schedule"));
-  await screen.findByText("The schedule is saved.");
+  await user.click(button("Save plan"));
+  await screen.findByText("The plan is saved.");
   expect([versions(calls, SCHEDULE), keys(calls, SCHEDULE)]).toEqual([
     [1, 4, 6],
     3,
@@ -1790,17 +1809,16 @@ test("another device's schedule is shown before the cook replaces it", async () 
     [READ]: inTurn(session(), session({ version: 2, schedule: theirs })),
     [SCHEDULE]: inTurn(moved(scheduled(2, 2)), madeAt(3)),
   });
-  await user.click(screen.getByText("Plan the times"));
   await user.clear(plating());
   await user.type(plating(), "9");
-  await user.click(button("Save schedule"));
+  await user.click(button("Save plan"));
   await screen.findByText(
-    /The schedule changed in the meantime, from here or another device/,
+    /^The plan changed in the meantime, so yours was not saved/,
   );
   await planText("to be ready at 12:30 PM");
   expect(plating()).toHaveValue("9");
   expect(versions(calls, SCHEDULE)).toEqual([1]);
-  await user.click(button("Save a new schedule"));
+  await user.click(button("Save a new plan"));
   await planText("to be ready at 12:05 PM");
   expect(versions(calls, SCHEDULE)).toEqual([1, 2]);
   expect(sent(calls, SCHEDULE)[1].body.plating_minutes).toBe("9");
@@ -1821,10 +1839,12 @@ test("a newer schedule replaces the one on screen", async () => {
   });
   await planText("to be ready at 12:05 PM");
   await user.click(box(melt));
-  await planText("Another schedule was saved. It is not on this screen yet.");
+  await planText(
+    "The plan changed, and the newest one is not on this page yet.",
+  );
   expect(plan()).not.toHaveTextContent("12:05 PM");
   await screen.findByText(/The progress shown may be out of date/);
-  await user.click(button("Load the schedule"));
+  await user.click(button("Load the plan"));
   await planText("to be ready at 12:30 PM");
 });
 
@@ -1844,8 +1864,7 @@ test("a read overtaken by a later reply is made again", async () => {
   });
   await user.click(box(melt));
   await waitFor(() => expect(sent(calls, CHECK)).toHaveLength(2));
-  await user.click(screen.getByText("Plan the times"));
-  await user.click(button("Save schedule"));
+  await user.click(button("Save plan"));
   expect(plan()).toHaveTextContent("Load it before you replace it.");
   await act(async () => answer(session({ version: 2, schedule: theirs })));
   await planText("to be ready at 12:30 PM");
@@ -1881,7 +1900,7 @@ test("a part recorded since the save is marked in the schedule", async () => {
     }),
     "GET /cook-records/meals/r": refuse(404),
   });
-  expect(plan()).toHaveTextContent("Boil · Dish 1: Mash · Recorded");
+  expect(plan()).toHaveTextContent("FinishedBoil");
 });
 
 /** Two dishes whose melting needs the same pan, which overlaps until it is answered. */
@@ -1930,7 +1949,7 @@ test("a new target keeps the answers and an answer keeps the target", async () =
   });
   await user.click(oneAtATime());
   await user.click(saveAnswers());
-  await screen.findByText("The schedule is saved.");
+  await screen.findByText("The plan is saved.");
   expect(sent(calls, SCHEDULE)[0].body).toEqual({
     operation_id: expect.any(String),
     version: 2,
@@ -1938,9 +1957,9 @@ test("a new target keeps the answers and an answer keeps the target", async () =
     equipment_answers: [turns],
   });
   expect(plan()).toHaveTextContent("Saved answer: one at a time.");
-  await user.click(screen.getByText("Change the schedule"));
+  await user.click(screen.getByText("Change the plan"));
   await user.click(screen.getByLabelText("Start now"));
-  await user.click(button("Save a new schedule"));
+  await user.click(button("Save a new plan"));
   await waitFor(() => expect(sent(calls, SCHEDULE)).toHaveLength(2));
   expect(sent(calls, SCHEDULE)[1].body).toMatchObject({
     version: 3,
@@ -1980,14 +1999,14 @@ test("a refused answer stays, and cooking goes on", async () => {
   await waitFor(() => expect(sent(calls, CHECK)).toHaveLength(1));
   // Another device saved a schedule meanwhile. It is shown, and the cook decides.
   await user.click(saveAnswers());
-  await screen.findByText(/The schedule changed in the meantime/);
+  await screen.findByText(/^The plan changed in the meantime/);
   await waitFor(() => expect(plan()).toHaveTextContent("Your other answers"));
   expect(sent(calls, SCHEDULE)).toHaveLength(2);
   expect(
     screen.getAllByRole("radio", { name: /^One/, checked: true }),
   ).toHaveLength(2);
   await user.click(saveAnswers());
-  await screen.findByText("The schedule is saved.");
+  await screen.findByText("The plan is saved.");
   expect(sent(calls, SCHEDULE)[2].body).toMatchObject({
     version: 4,
     plating_minutes: "9",
@@ -2008,11 +2027,11 @@ test("late replies and closed cook sessions show no answers", async () => {
   });
   await user.click(oneAtATime());
   await user.click(saveAnswers());
-  await planText("Saving the answers…");
+  await planText("Saving…");
   sessionStorage.setItem("platform-token", "bob");
   await act(async () => answer(madeAt(3, { equipment_answers: [turns] })));
   expect(plan()).toHaveTextContent("No answer is saved.");
-  expect(screen.queryByText("The schedule is saved.")).toBeNull();
+  expect(screen.queryByText("The plan is saved.")).toBeNull();
   unmount();
   for (const state of ["abandoned", "completed"] as const) {
     serve({
@@ -2046,13 +2065,12 @@ test("late replies and closed cook sessions show no schedule form", async () => 
   const { user, unmount, props } = await open({
     [SCHEDULE]: () => new Promise((resolve) => (answer = resolve)),
   });
-  await user.click(screen.getByText("Plan the times"));
-  await user.click(button("Save schedule"));
-  await planText("Saving the schedule…");
+  await user.click(button("Save plan"));
+  await planText("Saving…");
   sessionStorage.setItem("platform-token", "bob");
   await act(async () => answer(madeAt(2)));
-  expect(plan()).toHaveTextContent("No schedule.");
-  expect(screen.queryByText("The schedule is saved.")).toBeNull();
+  expect(plan()).toHaveTextContent("Plan the times");
+  expect(screen.queryByText("The plan is saved.")).toBeNull();
   unmount();
   for (const state of ["abandoned", "completed"] as const) {
     serve({
@@ -2071,10 +2089,11 @@ test("late replies and closed cook sessions show no schedule form", async () => 
         <CookSession id="k" {...props} />
       </Around>,
     );
-    await user.click(await screen.findByText("Plan the times"));
-    await user.click(button("Save schedule"));
+    await user.click(await screen.findByRole("button", { name: "Save plan" }));
     await waitFor(() =>
-      expect(screen.queryByRole("region", { name: "Schedule" })).toBeNull(),
+      expect(
+        screen.queryByRole("region", { name: "Finish together" }),
+      ).toBeNull(),
     );
     expect(screen.getByText(/already (recorded|dropped)/)).toBeVisible();
     view.unmount();
@@ -2139,8 +2158,9 @@ const refused = (...given: Parameters<typeof guided>) => {
   expect(schedule).toBeTruthy();
   return moved(now);
 };
-const taskButton = (text: string) => button(`${text} Boil, Dish 1: Mash`);
-const guidedSwitch = () => button("Guided cooking");
+const taskButton = (text: string) => button(`${text} Boil, Mash, 1 of 2`);
+const guidedSwitch = () =>
+  screen.getByRole("checkbox", { name: "Guided cooking" });
 
 test("a press meant for Pause stops nothing", async () => {
   const ACKNOWLEDGE = TIMERS + "/t1/acknowledge";
@@ -2177,10 +2197,10 @@ test("a double press starts a task once", async () => {
   expect(sent(calls, TASKS + "/complete")).toEqual([]);
   setClock("12:04");
   await user.click(done);
-  await planText("12:00 PM to 12:05 PM · Done");
+  await planText("12:00 PM to 12:05 PMDone");
   // The same button takes it back, so a double press must not do that either.
   expect(done).toHaveFocus();
-  expect(done).toHaveAccessibleName("Undo done Boil, Dish 1: Mash");
+  expect(done).toHaveAccessibleName("Undo done Boil, Mash, 1 of 2");
   await user.click(done);
   expect(calls.filter((call) => call.path.includes("/tasks/"))).toHaveLength(2);
   expect(versions(calls, TASKS + "/complete")).toEqual([3]);
@@ -2200,7 +2220,7 @@ test("a guidance switch keeps the wake lock and focus", async () => {
   expect(screen.queryByRole("button", { name: /^Start Boil/ })).toBeNull();
   await user.click(guidedSwitch());
   await screen.findByRole("button", { name: /^Start Boil/ });
-  expect(guidedSwitch()).toHaveAttribute("aria-pressed", "true");
+  expect(guidedSwitch()).toBeChecked();
   expect(guidedSwitch()).toHaveFocus();
   expect(box(melt)).toBeChecked();
   await user.click(guidedSwitch());
@@ -2208,7 +2228,7 @@ test("a guidance switch keeps the wake lock and focus", async () => {
     expect(screen.queryByRole("button", { name: /^Start Boil/ })).toBeNull(),
   );
   expect(guidedSwitch()).toHaveFocus();
-  expect(plan()).toHaveTextContent("Boil · Dish 1: Mash");
+  expect(plan()).toHaveTextContent("Boil");
   expect([wake.request.mock.calls.length, wake.held()]).toEqual([1, 1]);
   expect(
     sent(calls, CHECK).map(({ body }) => [body.version, body.guidance]),
@@ -2227,7 +2247,7 @@ test("a refused task action is sent or offered again", async () => {
     [START]: inTurn(refused(3, {}, null), reply(4, started)),
   });
   await user.click(taskButton("Start"));
-  await planText("12:00 PM to 12:05 PM · Running");
+  await planText("12:00 PM to 12:05 PMRunning");
   expect(versions(calls, START)).toEqual([2, 3]);
   unmount();
   // Here it had started this very task.
@@ -2238,7 +2258,7 @@ test("a refused task action is sent or offered again", async () => {
   });
   await again.user.click(taskButton("Start"));
   await screen.findByText(/^“Boil” had changed in the meantime/);
-  await planText("11:58 AM to 12:05 PM · Running");
+  await planText("11:58 AM to 12:05 PMRunning");
   expect(versions(again.calls, START)).toEqual([2]);
 });
 
@@ -2258,10 +2278,12 @@ test("a delay counts from the plan on screen, and once", async () => {
   await user.click(taskButton("Delay"));
   const field = () => screen.queryByLabelText("Start later by (min)");
   await user.type(field()!, "10");
-  await user.click(taskButton("Save delay of"));
+  await user.click(taskButton("Save delay"));
   // The minutes wait beside the newer plan for the cook.
   await planText("12:20 PM to 12:25 PM");
-  expect(screen.getByRole("heading", { name: "Schedule" })).toHaveFocus();
+  expect(
+    screen.getByRole("heading", { name: "Finish together" }),
+  ).toHaveFocus();
   expect(field()).toHaveValue("10");
   expect(plan()).toHaveTextContent(
     "This delay is not in the plan, which has changed.",
@@ -2269,10 +2291,10 @@ test("a delay counts from the plan on screen, and once", async () => {
   expect(plan()).not.toHaveTextContent("Delay you reported");
   expect(sent(calls, DELAY)).toHaveLength(1);
   // The next one gets no answer, and is never shown as saved until it is.
-  await user.click(taskButton("Save delay of"));
+  await user.click(taskButton("Save delay"));
   await planText("No answer came, so it may or may not have been done.");
   expect(plan()).not.toHaveTextContent("Delay you reported");
-  await user.click(taskButton("Save delay of"));
+  await user.click(taskButton("Save delay"));
   await planText("Delay you reported: 10 minutes later start.");
   await screen.findByText("The delay of “Boil” is saved. It counts once.");
   expect(field()).toBeNull();
@@ -2294,11 +2316,11 @@ test("a delay that did arrive is not added again from a newer screen", async () 
   });
   await user.click(taskButton("Delay"));
   await user.type(screen.getByLabelText("Start later by (min)"), "10");
-  await user.click(taskButton("Save delay of"));
+  await user.click(taskButton("Save delay"));
   await planText("No answer came");
   await user.click(button("Refresh progress"));
   await planText("Delay you reported: 10 minutes later start.");
-  await user.click(taskButton("Save delay of"));
+  await user.click(taskButton("Save delay"));
   await screen.findByText("The delay of “Boil” is saved. It counts once.");
   const [first, second] = sent(calls, DELAY).map((call) => call.body);
   expect(second).toEqual(first);
@@ -2319,7 +2341,7 @@ test("a repeated action that was taken back since says so", async () => {
   });
   await user.click(taskButton("Delay"));
   await user.type(screen.getByLabelText("Start later by (min)"), "10");
-  await user.click(taskButton("Save delay of"));
+  await user.click(taskButton("Save delay"));
   await planText("No answer came");
   await user.click(button("Refresh progress"));
   await planText("Delay you reported");
@@ -2327,11 +2349,11 @@ test("a repeated action that was taken back since says so", async () => {
   await user.click(taskButton("Undo delay"));
   await waitFor(() => expect(plan()).not.toHaveTextContent("Delay you"));
   // The first request is repeated, and its reply is older than the undo.
-  await user.click(taskButton("Save delay of"));
+  await user.click(taskButton("Save delay"));
   await screen.findByText(/had been saved, and was changed again since/);
   expect(screen.queryByText(/It counts once/)).toBeNull();
   expect(screen.getByLabelText("Start later by (min)")).toHaveValue("10");
-  await user.click(taskButton("Save delay of"));
+  await user.click(taskButton("Save delay"));
   await planText("Delay you reported: 10 minutes later start.");
   expect(versions(calls, DELAY)).toEqual([2, 2, 4]);
   expect(keys(calls, DELAY)).toBe(2);
@@ -2407,8 +2429,318 @@ test("closed cook sessions offer no guidance and no task actions", async () => {
     await user.click(taskButton("Start"));
     await screen.findByText(/^(Recorded|Dropped)\.$/);
     expect(
-      screen.queryByRole("button", { name: /Boil|Guided cooking/ }),
+      screen.queryByRole("region", { name: "Finish together" }),
     ).toBeNull();
     unmount();
   }
+});
+
+// Finish together
+
+const goesOn = () => {
+  show("hidden");
+  act(() => void document.dispatchEvent(new Event("visibilitychange")));
+  show("visible");
+  act(() => void document.dispatchEvent(new Event("visibilitychange")));
+};
+const title = () => screen.getByRole("heading", { name: "Finish together" });
+/** Asked for by 6 in the evening, with nothing more to know. */
+const evening = {
+  ...{ mode: "ready_by" as const, ready_by_at: at("18:00") },
+  ...{ time_zone: "America/New_York", plating_minutes: "5" },
+  equipment_answers: [turns],
+};
+
+test("the schedule is found once", async () => {
+  setClock("11:00");
+  const scroll = vi.fn();
+  Element.prototype.scrollIntoView = scroll;
+  const routes = {
+    [READ]: inTurn(
+      session({ version: 2, schedule: planned(2) }),
+      session({ version: 3, schedule: planned(3) }),
+    ),
+  };
+  const { unmount } = await open(routes, "/cooking/k#schedule");
+  expect(title()).toHaveFocus();
+  expect(scroll).toHaveBeenCalledTimes(1);
+  title().blur();
+  goesOn();
+  await screen.findByText(/^The plan changed/);
+  expect(title()).not.toHaveFocus();
+  expect(scroll).toHaveBeenCalledTimes(1);
+  unmount();
+  // Someone who pressed something meanwhile stays where they are.
+  let answer!: () => void;
+  const answered = new Promise<void>((resolve) => (answer = resolve));
+  serve({ [READ]: () => answered.then(() => session()) });
+  const props = { ...{ onOpenRecipe: vi.fn(), onList: vi.fn() }, onMissing };
+  renderPanel(
+    <Around address="/cooking/k#schedule">
+      <CookSession id="k" {...props} onEnded={vi.fn()} onClose={vi.fn()} />
+    </Around>,
+  );
+  fireEvent.pointerDown(document.body);
+  // Replies wait while a finger is down.
+  fireEvent.pointerUp(document.body);
+  act(answer);
+  await screen.findByText(/^Started /);
+  expect(title()).not.toHaveFocus();
+  expect(scroll).toHaveBeenCalledTimes(1);
+});
+const onMissing = vi.fn();
+
+test("a mark elsewhere is not another schedule", async () => {
+  setClock("12:00");
+  const theirs = planned(4, { ready_by_at: at("20:00"), mode: "ready_by" });
+  let now = session(guided(2, {}, null));
+  const { user } = await open({ [READ]: () => now });
+  expect(plan()).not.toHaveTextContent(/changed/);
+  await user.click(screen.getByText("Change the plan"));
+  await user.clear(plating());
+  await user.type(plating(), "9");
+  now = session(guided(3, started));
+  goesOn();
+  await planText(
+    "The times changed, because of what someone marked on a task.",
+  );
+  now = session({ ...guided(4, started), schedule: theirs });
+  goesOn();
+  await planText("The plan changed. Someone saved another one.");
+  expect(plating()).toHaveValue("9");
+  expect(plan()).toHaveTextContent("What you typed is not saved yet.");
+});
+
+test("planning again keeps the request", async () => {
+  setClock("18:40");
+  const { calls, user } = await open({
+    [READ]: session({
+      version: 2,
+      schedule: planned(2, { ...evening, tasks: [boil()] }),
+    }),
+    [SCHEDULE]: inTurn(
+      moved(scheduled(3, 2)),
+      madeAt(4, { ...evening, finish_at: at("19:20"), late_minutes: "50" }),
+    ),
+  });
+  await planText("The time of this plan has passed");
+  await user.click(button("Plan the rest again"));
+  await planText("50 minutes late.");
+  expect(sent(calls, SCHEDULE)[1].body).toEqual({
+    ...{ operation_id: expect.any(String), version: 3 },
+    ...evening,
+  });
+});
+
+test("resuming plans the rest again", async () => {
+  setClock("12:30");
+  const paused_at = at("12:01");
+  const { user } = await open({
+    [READ]: session({
+      ...{ version: 2, schedule: planned(2, { tasks: [boil()] }) },
+      paused_at,
+    }),
+    "POST /cook-sessions/k/resume": madeAt(3, {
+      ...{ finish_at: at("12:35"), start_at: at("12:30") },
+    }),
+  });
+  await planText(
+    "The times are planned again when you press “Resume cooking”.",
+  );
+  expect(plan()).not.toHaveTextContent(/passed/);
+  await user.click(button("Resume cooking"));
+  await planText("to be ready at 12:35 PM");
+  expect(button("Pause cooking")).toBeVisible();
+});
+
+test("a schedule without an answer is sent again", async () => {
+  const { calls, user } = await open({
+    [SCHEDULE]: inTurn(lost, madeAt(2)),
+    [READ]: inTurn(session(), session({ version: 2, schedule: planned(2) })),
+  });
+  await user.click(button("Save plan"));
+  await planText("No answer came, so it may or may not have been done.");
+  await user.click(button("Save plan"));
+  await planText("The plan is saved.");
+  const [first, second] = sent(calls, SCHEDULE).map(({ body }) => body);
+  expect(second).toEqual(first);
+  // The form closes, and the focus stays beside the plan.
+  expect(screen.getByText("Change the plan").closest("summary")).toHaveFocus();
+});
+
+test("the cook ends while the schedule is open", async () => {
+  for (const [state, words] of [
+    ["completed", /^Recorded\.$/],
+    ["abandoned", /^Dropped\.$/],
+  ] as const) {
+    const { user, unmount } = await open({
+      [READ]: inTurn(
+        session({ version: 2, schedule: planned(2) }),
+        session({ version: 3, state, schedule: planned(2) }),
+      ),
+    });
+    await user.click(screen.getByText("Change the plan"));
+    await user.click(plating());
+    expect(plating()).toHaveFocus();
+    goesOn();
+    expect(await screen.findByText(words)).toBeVisible();
+    expect(
+      screen.queryByRole("region", { name: "Finish together" }),
+    ).toBeNull();
+    expect(screen.getByRole("heading", { name: /^Cooking / })).toHaveFocus();
+    unmount();
+  }
+});
+
+test("guided cooking without a schedule", async () => {
+  await open({ [READ]: session({ guidance: "guided" }) });
+  expect(guidedSwitch()).toBeChecked();
+  expect(plan()).toHaveTextContent(
+    "Save a plan first to be guided through its tasks.",
+  );
+  expect(screen.queryByRole("list", { name: /^Tasks/ })).toBeNull();
+});
+
+test("an Undo that takes long", async () => {
+  setClock("12:01");
+  const slow = held();
+  const { calls, user } = await open({
+    [READ]: session(guided(2, started)),
+    [TASKS + "/undo"]: slow.route,
+  });
+  await user.click(taskButton("Undo start"));
+  const working = button("Undoing… Boil, Mash, 1 of 2");
+  expect(working).toHaveTextContent("Undoing…");
+  expect(plan()).toHaveTextContent("12:00 PM to 12:05 PMRunning");
+  await user.click(working);
+  await user.click(taskButton("Done"));
+  expect(calls.filter(({ path }) => path.includes("/tasks/"))).toHaveLength(1);
+  await slow.answer(reply(3, {}, null));
+  await waitFor(() => expect(plan()).not.toHaveTextContent("Running"));
+});
+
+test("offline", async () => {
+  const { calls, user } = await open({ [READ]: session(guided(2, {}, null)) });
+  const online = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+  act(() => void window.dispatchEvent(new Event("offline")));
+  await planText("There is no connection, so this plan may be old.");
+  await user.click(taskButton("Start"));
+  await user.click(button("Plan the rest again"));
+  expect(
+    screen.getAllByText("There is no connection, so nothing was sent."),
+  ).toHaveLength(2);
+  expect(plan()).toHaveTextContent("Boil");
+  expect(calls.filter(({ method }) => method !== "GET")).toEqual([]);
+  online.mockRestore();
+});
+
+test("each state of the schedule", async () => {
+  setClock("12:00");
+  // Loading, before the cook is known.
+  let answer: () => unknown = () => new Promise(() => {});
+  serve({ [READ]: () => answer() });
+  const props = { ...{ onOpenRecipe: vi.fn(), onList: vi.fn() }, onMissing };
+  const { unmount } = renderPanel(
+    <Around>
+      <CookSession id="k" {...props} onEnded={vi.fn()} onClose={vi.fn()} />
+    </Around>,
+  );
+  expect(screen.getByText(/^Loading/)).toBeVisible();
+  expect(screen.queryByRole("region", { name: "Finish together" })).toBeNull();
+  unmount();
+  // Empty, and then a failed read of a cook that is on screen.
+  answer = () => session();
+  await open({ [READ]: () => answer() });
+  expect(plan()).toHaveTextContent("Plan the times");
+  expect(button("Save plan")).toBeVisible();
+  answer = lost;
+  goesOn();
+  await planText("The server gave no answer, so what you see here may be old.");
+  answer = () =>
+    session({ version: 2, schedule: planned(2, { tasks: [boil()] }) });
+  goesOn();
+  await planText("Start at 12:00 PM to be ready at 12:05 PM");
+  expect(plan()).not.toHaveTextContent("may be old");
+  answer = lost;
+  goesOn();
+  await planText("The server gave no answer, so this plan may be old.");
+  expect(plan()).toHaveTextContent("Boil");
+});
+
+test("a save without an answer that a read finds is settled", async () => {
+  // The first plan, and then another time on top of it.
+  const mine = (version: number, plating_minutes: string) =>
+    session({
+      version,
+      schedule: planned(version, { plating_minutes, time_zone: zone }),
+    });
+  let now = session();
+  const { calls, user } = await open({
+    [SCHEDULE]: inTurn(lost, lost, madeAt(4)),
+    [READ]: () => now,
+  });
+  await user.click(button("Save plan"));
+  await planText("No answer came, so it may or may not have been done.");
+  now = mine(2, "0");
+  goesOn();
+  await planText("The plan is saved.");
+  expect(plan()).not.toHaveTextContent(/No answer came|Someone|not saved yet/);
+  await user.click(screen.getByText("Change the plan"));
+  await user.clear(plating());
+  await user.type(plating(), "9.0");
+  expect(plan()).not.toHaveTextContent("The plan is saved.");
+  await user.click(button("Save a new plan"));
+  await planText("No answer came, so it may or may not have been done.");
+  now = mine(3, "9");
+  goesOn();
+  await planText("The plan is saved.");
+  expect(plan()).not.toHaveTextContent(/No answer came|Someone/);
+  expect(sent(calls, SCHEDULE)).toHaveLength(2);
+});
+
+test("what was said of a save goes when it is no longer so", async () => {
+  let now = session();
+  const { user } = await open({
+    [READ]: () => now,
+    [SCHEDULE]: madeAt(2),
+  });
+  await user.click(button("Save plan"));
+  await planText("The plan is saved.");
+  now = session({
+    version: 3,
+    schedule: planned(3, { plating_minutes: "7" }),
+  });
+  goesOn();
+  await planText("The plan changed. Someone saved another one.");
+  expect(plan()).not.toHaveTextContent("The plan is saved.");
+});
+
+test("a refused plan leaves the focus in its section", async () => {
+  const slow = held();
+  const { user } = await open({
+    [READ]: inTurn(session({ version: 2, schedule: planned(2) }), slow.route),
+    [SCHEDULE]: moved(scheduled(3, 3)),
+  });
+  await user.click(button("Plan the rest again"));
+  await planText("the newest one is not on this page yet");
+  expect(title()).toHaveFocus();
+  await slow.answer(session({ version: 3, schedule: planned(3) }));
+  await planText("yours was not saved");
+  expect(title()).toHaveFocus();
+});
+
+test("a mark that a reply told of before its plan", async () => {
+  const theirs = guided(3, started);
+  const { user } = await open({
+    [READ]: inTurn(session(guided(2, {}, null)), session(theirs)),
+    [CHECK]: {
+      ...progress(3, step("s1")),
+      ...{ task_progress: theirs.task_progress, schedule_version: 3 },
+      guidance: "guided",
+    },
+  });
+  await user.click(box(melt));
+  await planText(
+    "The times changed, because of what someone marked on a task.",
+  );
 });

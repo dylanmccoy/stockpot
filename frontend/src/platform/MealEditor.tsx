@@ -21,6 +21,7 @@ import {
   type ReviewedDish,
 } from "./mealApi";
 import * as drafts from "./mealDrafts";
+import { FinishTogether } from "./cooking/FinishTogether";
 import { DeleteMeal } from "./DeleteMeal";
 import { MealReference } from "./MealReference";
 import { MealTotals } from "./MealTotals";
@@ -1099,6 +1100,25 @@ export function MealEditor({
                   )}
                   onStale={() => void showTotals()}
                   onStarted={onCook}
+                />
+              )}
+              {!!draft.dishes.length && (
+                <FinishTogether
+                  key={"together:" + openKey}
+                  mealId={work.base?.id ?? null}
+                  blocked={
+                    conflict
+                      ? "Choose between the two versions first."
+                      : !work.base
+                        ? "Save the meal first."
+                        : dirty
+                          ? "Save or discard your changes first."
+                          : ""
+                  }
+                  dishTitle={(dishId) => {
+                    const at = draft.dishes.findIndex((d) => d.id === dishId);
+                    return at < 0 ? undefined : title(draft.dishes[at]);
+                  }}
                 />
               )}
               <button type="button" onClick={() => void save(false)}>

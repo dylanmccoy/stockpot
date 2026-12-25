@@ -200,37 +200,38 @@ const four = [
   recipe("Sauce", timed("simmer", "5", "10")),
   recipe("Steak", timed("sear", "10", "5")),
 ];
-const BOIL = "Boil, Dish 1: Potatoes";
+const BOIL = "Boil, Potatoes";
 
 const dinnerTimes = async (page: Page) => {
   await register(page);
   await cooking.cook(page, four);
   await cooking.open(page, "Potatoes");
-  await plan(page).getByText("Plan the times").tap();
   await page.getByLabel("Be ready by a time").tap();
   const readyBy = page.getByLabel(/^Ready by/);
   await readyBy.fill("2099-01-02T18:30");
   await page.getByLabel(/Plating time/).fill("5");
-  await press(page, button(page, "Save schedule"));
+  await press(page, button(page, "Save plan"));
   const start = /Start at 5:45\sPM to be ready at 6:30\sPM/;
   await expect(plan(page)).toContainText(start);
 
-  // The form stays open after a save.
+  const change = plan(page).getByText("Change the plan");
+  await change.tap();
   await readyBy.fill("2099-01-02T19:15");
-  await press(page, button(page, "Save a new schedule"));
+  await press(page, button(page, "Save a new plan"));
   await expect(plan(page)).toContainText(
     /Start at 6:30\sPM to be ready at 7:15\sPM/,
   );
+  await change.tap();
   await readyBy.fill("2099-01-02T18:30");
-  await press(page, button(page, "Save a new schedule"));
+  await press(page, button(page, "Save a new plan"));
   await expect(plan(page)).toContainText(start);
 
-  await press(page, button(page, "Guided cooking"));
+  await cooking.guidedCooking(page).tap();
   await press(page, button(page, `Delay ${BOIL}`));
   await page.getByLabel("Start later by (min)").fill("10");
-  await press(page, button(page, `Save delay of ${BOIL}`));
+  await press(page, button(page, `Save delay ${BOIL}`));
   await expect(plan(page)).toContainText(/ready by 6:30\sPM/);
-  await expect(plan(page)).toContainText(/it is ready at 6:40\sPM/);
+  await expect(plan(page)).toContainText(/to be ready at 6:40\sPM/);
   await fits(page);
 };
 
@@ -268,11 +269,10 @@ const guidedCook = async (page: Page, other: Page) => {
   await openCooks(page, tap);
   await cooking.button(page, /^Resume Mash/).tap();
   await expect(page.getByText(/could not be kept awake/)).toBeVisible();
-  await plan(page).getByText("Plan the times").tap();
-  await button(page, "Save schedule").tap();
-  await expect(page.getByText("The schedule is saved.")).toBeVisible();
-  await button(page, "Guided cooking").tap();
-  await button(page, "Start Melt, Dish 1: Mash").tap();
+  await button(page, "Save plan").tap();
+  await expect(page.getByText("The plan is saved.")).toBeVisible();
+  await cooking.guidedCooking(page).tap();
+  await button(page, "Start Melt, Mash").tap();
   const running = plan(page).getByRole("listitem").filter({ hasText: "Melt" });
   await expect(running).toContainText("Running");
   const timers = page.getByRole("region", { name: "Timers" });
