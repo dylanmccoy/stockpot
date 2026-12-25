@@ -1,7 +1,15 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import type { Recipe } from "./api";
-import { inTurn, lost, refuse, renderPanel, sent, serve } from "./fakeServer";
+import {
+  held,
+  inTurn,
+  lost,
+  refuse,
+  renderPanel,
+  sent,
+  serve,
+} from "./fakeServer";
 import { RefreshPanel } from "./RefreshPanel";
 
 const LOAD = "GET /recipes/r/refresh";
@@ -496,4 +504,22 @@ it("a page that changed, but not the recipe, and one without an answer", async (
   await screen.findByText("The web page changed, but not this recipe.");
   const [first, second] = sent(calls, CHECK);
   expect(second.body).toEqual(first.body);
+});
+
+it("loading, empty, failed and offline", async () => {
+  const slow = held();
+  serve({
+    [LOAD]: inTurn(refuse(503, "The database is busy")),
+    [CHECK]: slow.route,
+  });
+  renderPanel(<RefreshPanel {...props} />, undefined, "chef");
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "The database is busy",
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Check the web page" }));
+  const checking = await screen.findByRole("button", { name: "Checking…" });
+  expect(checking).toHaveAttribute("aria-disabled", "true");
+  expect(screen.queryByRole("alert")).toBeNull();
+  await slow.answer({ outcome: "unchanged" });
+  await screen.findByText("The web page is still the same.");
 });

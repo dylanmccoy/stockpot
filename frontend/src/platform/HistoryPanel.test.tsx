@@ -552,3 +552,39 @@ test("an old version shows after one more press", async () => {
   await act(async () => new Promise(requestAnimationFrame));
   expect(document.activeElement).toHaveTextContent("Version 2");
 });
+
+test("loading, empty, failed and offline", async () => {
+  const slow = held();
+  window.history.replaceState(null, "", "/recipes/r/history");
+  serve({
+    "GET /recipes/r": soup(),
+    "GET /recipes/r/history": inTurn(slow.route, lost, {
+      ...{ current: "v1", revisions: [saved(1)], related: [] },
+    }),
+  });
+  render(<App />);
+  expect(await screen.findByText("Loading the history…")).toBeVisible();
+  await slow.answer(refuse(503, "The database is busy"));
+  const failed = await screen.findByRole("alert");
+  expect(failed).toHaveTextContent("The history could not load.");
+  expect(failed).toHaveTextContent("The database is busy");
+  await press("Try again");
+  await waitFor(() =>
+    expect(screen.getByRole("alert")).not.toHaveTextContent("database"),
+  );
+  await press("Try again");
+  await screen.findByRole("heading", { name: "Versions" });
+  expect(region("Related recipes")).toHaveTextContent(
+    "It has no variants, and it is no variant of another recipe.",
+  );
+});
+
+test("what goes could not load", async () => {
+  await open({
+    ...archived,
+    "POST /recipes/r/purge/preview": inTurn(refuse(503), preview()),
+  });
+  await within(removal()).findByRole("alert");
+  await press("Try again");
+  await within(removal()).findByText("What goes");
+});
