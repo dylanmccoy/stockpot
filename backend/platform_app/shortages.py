@@ -3,7 +3,7 @@
 Pure: it reads what `meal_plan` and `stock_check` returned and never the database, so one read can sort
 every recipe. `sort` judges one row of the stock check. `needs` lists everything a plan asks for.
 """
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from fractions import Fraction as F
 
 from platform_app.food_uses import use_line
@@ -58,11 +58,34 @@ def needs(plan):
     batches = {(dish["dish_id"], batch["batch_id"]): batch for dish in plan["dishes"] for batch in dish["batches"]}
     asked = {(share["dish_id"], share["batch_id"], share["requirement_id"]): (each, share)
              for each in plan["needs"] for share in each["contributions"]}
-    return [*(_line(row, dishes[row["dish_id"]], batches.get((row["dish_id"], row["batch_id"])), asked)
-              for row in plan["rows"] if row["included"]),
+    perhaps = {(identity, batch_id) for identity, dish in dishes.items() for batch_id in _perhaps_there(dish)}
+
+    def line(row):
+        need = _line(row, dishes[row["dish_id"]], batches.get((row["dish_id"], row["batch_id"])), asked)
+        # Nobody has to make what may be there, so nobody knows whether its ingredients are needed.
+        return replace(need, sort=UNSURE) if need.sort == MISSING and (row["dish_id"], row["batch_id"]) in perhaps else need
+    return [*(line(row) for row in plan["rows"] if row["included"]),
             *(_doubt(warning, dishes[warning["dish_id"]], batches.get((warning["dish_id"], warning.get("batch_id"))))
               for warning in plan["warnings"] if warning["code"] in ("unresolved_line", "pending_scale", "not_expanded")),
             *_bought(plan)]
+
+
+def _perhaps_there(dish):
+    """The batches of a dish that may need no making, because all of it may be there as prepared food that nobody can count.
+
+    Only what still has to be made decides that. A use that counted stock covers does not, and extra has to be made anyway.
+    """
+    uses = {tuple(use["path"]): use for use in dish["uses"]}
+    extra = {tuple(choice["path"]) for choice in dish["component_choices"] if choice.get("extra_amount")}
+
+    def uncounted(path):
+        supply = uses[path]["supply"]
+        return supply["coverage"] == "unknown" and supply["food"] is not None and path not in extra
+
+    def made(batch):
+        return [path for path in map(tuple, batch["paths"]) if path in extra or F(uses[path]["supply"]["made"])]
+    return {batch["batch_id"] for batch in dish["batches"] if made(batch) and all(
+        any(uncounted(path[:depth]) for depth in range(1, len(path) + 1)) for path in made(batch))}
 
 
 def _covers(batch, **what):

@@ -65,16 +65,14 @@ export function addedWords(items: Added[], left: string[]) {
 
 /**
  * The linked food that stock knows but nobody can count for this use, such as a sauce marked
- * “Full”. The server then lists what making it takes as missing, though it may be there (U05A-D5).
+ * “Full”. What making it takes is unsure then, because it may be there.
  */
 export function uncounted({
   supply,
 }: NonNullable<CookPlanView["uses"]>[number]): string | null {
   if (!supply?.food || supply.coverage !== "unknown") return null;
   const { review, recorded } = supply;
-  return review.includes("untracked") || recorded.length > 0
-    ? supply.food.name
-    : null;
+  return review.length > 0 || recorded.length > 0 ? supply.food.name : null;
 }
 export const mayHave = (names: string[]) =>
   `You may have ${listed(names)}, but ${names.length > 1 ? "they are" : "it is"} not counted`;
