@@ -229,7 +229,7 @@ def clear(engine, actor, recipe_id, payload):
 
 
 def install(app, authenticate, engine):
-    @app.get("/api/recipes/{recipe_id}/picture")
+    @app.get("/api/recipes/{recipe_id}/picture", responses={200: {"model": RecipePicture}})
     def read_picture(recipe_id: str, actor=Depends(authenticate)):
         with read_transaction(engine) as connection:
             return picture(connection, actor, recipe_id)
@@ -240,7 +240,7 @@ def install(app, authenticate, engine):
             data, media_type = _photo(connection, actor, recipe_id)
         return image_response(data, media_type, "photo")
 
-    @app.put("/api/recipes/{recipe_id}/picture/photo")
+    @app.put("/api/recipes/{recipe_id}/picture/photo", responses={200: {"model": RecipePicture}})
     async def upload_photo(recipe_id: str, request: Request,
                            x_operation_key: str = Header(min_length=1, max_length=128),
                            x_picture_version: int = Header(ge=0), actor=Depends(authenticate)):
@@ -252,10 +252,10 @@ def install(app, authenticate, engine):
         return await run_in_threadpool(save_photo, engine, actor, recipe_id, x_operation_key, x_picture_version, raw,
                                        media_type)
 
-    @app.put("/api/recipes/{recipe_id}/picture/drawing")
+    @app.put("/api/recipes/{recipe_id}/picture/drawing", responses={200: {"model": RecipePicture}})
     def put_drawing(recipe_id: str, payload: Drawing, actor=Depends(authenticate)):
         return choose_drawing(engine, actor, recipe_id, payload)
 
-    @app.delete("/api/recipes/{recipe_id}/picture")
+    @app.delete("/api/recipes/{recipe_id}/picture", responses={200: {"model": RecipePicture}})
     def clear_picture(recipe_id: str, payload: Clear, actor=Depends(authenticate)):
         return clear(engine, actor, recipe_id, payload)

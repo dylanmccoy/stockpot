@@ -21,7 +21,8 @@ import {
 } from "./recipe/Lifecycle";
 import { LinkedRecipes } from "./recipe/LinkedRecipes";
 import { marksOf } from "./recipe/marks";
-import { PageBand } from "./recipe/PageBand";
+import { PageBand, type SavedPicture } from "./recipe/PageBand";
+import { ChangePicture } from "./recipe/picture/ChangePicture";
 import { ChangeWhatIUse } from "./recipe/plan/ChangeWhatIUse";
 import { planShown } from "./recipe/plan/choices";
 import { useChoices } from "./recipe/plan/useChoices";
@@ -148,7 +149,10 @@ function Page({
   const menuButton = useRef<HTMLButtonElement>(null);
   const [opened, setOpened] = useState<ToolName[]>([]);
   const [tool, setTool] = useState<{ name: ToolName } | null>(null);
-  const [asking, setAsking] = useState<"variant" | "archive" | null>(null);
+  const [asking, setAsking] = useState<
+    "variant" | "archive" | "picture" | null
+  >(null);
+  const [picture, setPicture] = useState<SavedPicture | null>(null);
   const openTool = (name: ToolName) => {
     setOpened((all) => (all.includes(name) ? all : [...all, name]));
     setTool({ name });
@@ -200,6 +204,7 @@ function Page({
           amounts={amounts}
           opening={opening}
           kitchen={kitchen}
+          saved={picture}
           menu={
             <RecipeMenu
               recipe={recipe}
@@ -209,6 +214,7 @@ function Page({
               onTool={openTool}
               onPastCooks={onPastCooks}
               onHistory={onHistory}
+              onPicture={() => setAsking("picture")}
               onVariant={() => setAsking("variant")}
               onArchive={() => setAsking("archive")}
               onUnarchive={() => void unarchive.unarchive(recipe)}
@@ -385,6 +391,17 @@ function Page({
           setAsking(null);
           onOpen(made.id);
         }}
+      />
+      <ChangePicture
+        {...question}
+        open={asking === "picture"}
+        onClose={() => setAsking(null)}
+        onSaved={(saved, inSheet) => {
+          setPicture({ picture: saved, over: shown.summary, inSheet });
+          amounts.reread();
+        }}
+        onChanged={amounts.reread}
+        unarchive={unarchive}
       />
     </article>
   );

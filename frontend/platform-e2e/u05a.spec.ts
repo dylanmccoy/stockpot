@@ -135,15 +135,20 @@ test("a photo fills the side of the top on a desktop", async ({ page }) => {
   expect(sent.ok(), await sent.text()).toBeTruthy();
   await open(page, made);
   const top = page.locator("article header");
-  for (const width of [768, 1280, 1920]) {
+  // 16:9 beside the words, and never wider than 40rem (U05B-A46).
+  for (const [width, wide, high] of [
+    [768, 338, 190],
+    [1280, 563, 317],
+    [1920, 640, 360],
+  ]) {
     await page.setViewportSize({ width, height: 844 });
     const band = (await top.boundingBox())!;
     const photo = (await top.locator("img").boundingBox())!;
     expect(photo.x + photo.width).toBeCloseTo(width, 0);
-    expect(photo.x).toBeCloseTo(width * 0.56, 0);
+    expect(Math.abs(photo.width - wide)).toBeLessThanOrEqual(1);
+    expect(Math.abs(photo.height - high)).toBeLessThanOrEqual(1);
     expect(photo.y).toBeCloseTo(band.y, 0);
-    // The band has a line under it.
-    expect(band.height - photo.height).toBeLessThanOrEqual(1);
+    expect(band.height).toBeGreaterThanOrEqual(photo.height);
     const [title, more] = await Promise.all(
       [top.getByRole("heading"), button(page, "More actions")].map((each) =>
         each.boundingBox(),
@@ -780,6 +785,10 @@ test("by keyboard", async ({ page }) => {
   expect(await focusShows(page)).toBe(true);
   await expect(page.getByRole("table")).toBeVisible();
   await byKey(page, button(page, "More actions"));
+  // The menu takes the focus a moment after it opens. An earlier key only gets that far.
+  await expect(
+    page.getByRole("menuitem", { name: "Edit recipe" }),
+  ).toBeFocused();
   await page.keyboard.press("ArrowDown");
   await expect(page.getByRole("menuitem", { name: "Print" })).toBeFocused();
   await page.keyboard.press("Escape");
