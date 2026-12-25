@@ -10,10 +10,37 @@ export type Picture = Reply<"RecipePicture">;
 export const pictureOf = (recipeId: string) =>
   `/recipes/${encodeURIComponent(recipeId)}/picture`;
 
+/** The saved photo for an `<img>`, once it is here. Never an earlier one in its place. */
+export function usePhoto(recipeId: string, { kind, version }: Picture) {
+  const { picture } = usePanelRequest();
+  const [read, setRead] = useState<{
+    version: number;
+    image: Blob | null;
+  } | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    if (kind !== "photo") return;
+    let current = true;
+    setRead(null);
+    picture(pictureOf(recipeId) + "/photo").then(
+      (image) => current && image && setRead({ version, image }),
+      () => current && setRead({ version, image: null }),
+    );
+    return () => {
+      current = false;
+    };
+  }, [picture, recipeId, kind, version, attempt]);
+  const known = kind === "photo" && read?.version === version ? read : null;
+  return {
+    url: usePictureUrl(known?.image ?? null),
+    failed: !!known && !known.image,
+    retry: () => setAttempt((n) => n + 1),
+  };
+}
+
 /**
  * The photo of a recipe, whole, or its drawing. Neither says more than the title, so both are
- * silent. While a photo loads, and for one that does not come, the drawing stands in its place, and
- * never an earlier photo.
+ * silent. While a photo loads, and for one that does not come, the drawing stands in its place.
  */
 export function DishPicture({
   recipeId,
@@ -23,38 +50,29 @@ export function DishPicture({
 }: {
   recipeId: string;
   picture: Picture;
-  /** The one to draw. Without words it is an empty plate. */
-  drawing: DishWords | null;
+  /** The one to draw. Null is an empty plate. Undefined is not known yet, and leaves room. */
+  drawing: DishWords | null | undefined;
   /** A drawing stands in the room of a photo too. */
   wide?: boolean;
 }) {
-  const { kind, version } = picture;
-  const { picture: read } = usePanelRequest();
-  const [photo, setPhoto] = useState<{ version: number; image: Blob } | null>(
-    null,
-  );
-  useEffect(() => {
-    if (kind !== "photo") return;
-    let current = true;
-    read(pictureOf(recipeId) + "/photo").then(
-      (image) => current && setPhoto(image && { version, image }),
-      () => undefined,
+  const { url } = usePhoto(recipeId, picture);
+  if (picture.kind !== "photo" && !wide)
+    return drawing === undefined ? (
+      <span />
+    ) : (
+      <DishDrawing words={drawing} className="w-full max-w-none" />
     );
-    return () => {
-      current = false;
-    };
-  }, [read, recipeId, kind, version]);
-  const url = usePictureUrl(
-    kind === "photo" && photo?.version === version ? photo.image : null,
-  );
-  if (kind !== "photo" && !wide)
-    return <DishDrawing words={drawing} className="w-full max-w-none" />;
   return (
     <div className="aspect-16/9 w-full">
       {url ? (
         <img src={url} alt="" className="size-full object-contain" />
       ) : (
-        <DishDrawing words={drawing} className="mx-auto block h-full w-auto" />
+        drawing !== undefined && (
+          <DishDrawing
+            words={drawing}
+            className="mx-auto block h-full w-auto"
+          />
+        )
       )}
     </div>
   );

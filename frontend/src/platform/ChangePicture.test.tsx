@@ -447,6 +447,47 @@ test("the picture changed meanwhile", async () => {
   expect(second.bytes).toBe(first.bytes);
 });
 
+test("a lost reply after somebody changed the picture", async () => {
+  routes[`PUT ${AT}/photo`] = inTurn(
+    () => {
+      there = drawn(120, SOUP);
+      return refuse(409, {
+        ...{ code: "picture_changed", version: 120, message: "Changed." },
+      });
+    },
+    lost,
+    () => photo(130),
+  );
+  await open();
+  await choose();
+  await frame();
+  await press("Save photo");
+  await screen.findByText(/so yours is not saved/);
+  await press("Save photo");
+  await screen.findByText(/may be saved already/);
+  // By now that may be wrong.
+  expect(screen.queryByText(/so yours is not saved/)).toBeNull();
+  await press("Save photo");
+  await screen.findByText("Photo saved");
+});
+
+test("a photo in the sheet that is slow or does not come", async () => {
+  there = photo(97);
+  const slow = held();
+  routes[`GET ${AT}/photo`] = inTurn(slow.route, () => new Response("photo"));
+  await open();
+  const shown = within(sheet()!);
+  expect(await shown.findByText("Loading the photo…")).toBeInTheDocument();
+  // A drawing would look as if the photo were gone.
+  expect(sheet()!.querySelector("svg")).toBeNull();
+  await slow.answer(refuse(503, { code: "busy", message: "Busy." }));
+  await shown.findByText("The photo of this recipe could not load.");
+  expect(sheet()!.querySelector("svg, img")).toBeNull();
+  await press("Try again");
+  await shown.findByText("The photo of this recipe.");
+  await waitFor(() => expect(sheet()!.querySelector("img")).not.toBeNull());
+});
+
 test("a removal meets a change", async () => {
   const stale = (now: Picture) => () => {
     there = now;
@@ -620,6 +661,17 @@ test("six in the order pressed", async () => {
     ...{ dish_type: "soup", color: "dark_brown" },
     ingredients: ["carrot", "peas", "lime", "herbs", "sweet_potato", "beef"],
   });
+});
+
+test("a photo that opens late does not take the place of a drawing", async () => {
+  let late = (_: unknown) => {};
+  files.open.mockReturnValueOnce(new Promise((resolve) => (late = resolve)));
+  await open();
+  await choose("slow.jpg");
+  await press("Pick a drawing");
+  await act(async () => late(opened("slow")));
+  expect(screen.getByLabelText("Dish")).toBeInTheDocument();
+  expect(screen.queryByRole("application")).toBeNull();
 });
 
 test("starts from the drawing on the page", async () => {

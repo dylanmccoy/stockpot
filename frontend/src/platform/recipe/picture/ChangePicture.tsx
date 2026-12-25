@@ -9,7 +9,7 @@ import { Problem } from "../../parts/Section";
 import { Failed, Loading } from "../../parts/States";
 import { useMedia } from "../../useMedia";
 import { CropPhoto } from "./CropPhoto";
-import { DishPicture, type Picture } from "./DishPicture";
+import { DishPicture, usePhoto, type Picture } from "./DishPicture";
 import { nowWords, sameDrawing, startOf, type Now } from "./drawingWords";
 import { PickDrawing } from "./PickDrawing";
 import { usePictureChange, type PictureChange } from "./usePictureChange";
@@ -109,7 +109,12 @@ function Body({
     (choice.kind === "photo" ? "Your photo" : "Your drawing") +
       " is still here.";
   return (
-    <div ref={box} tabIndex={-1} className="grid gap-4">
+    <div
+      ref={box}
+      tabIndex={-1}
+      // Whatever gets the focus comes out from behind the presses at the end.
+      className="grid gap-4 [&_:is(button,select,[role=application])]:scroll-mb-40"
+    >
       {gone && (
         <Problem>
           This recipe was removed, so its picture can no longer be changed.
@@ -170,7 +175,11 @@ function Body({
           {changed !== "removal" && (
             <>
               <p>The recipe has this one now:</p>
-              <ThePicture recipeId={recipe.id} now={now} />
+              <ThePicture
+                recipeId={recipe.id}
+                now={now}
+                onRetry={change.retry}
+              />
               <p>
                 {`“${choice?.kind === "photo" ? "Save photo" : "Save drawing"}” puts yours in its place.`}
               </p>
@@ -197,13 +206,60 @@ function Body({
   );
 }
 
-/** The picture as it is now, and which one that is. */
-function ThePicture({ recipeId, now }: { recipeId: string; now: Now }) {
-  const { picture, drawing } = now;
-  return (
+/** The picture as it is now, and which one that is. A drawing never stands for a photo here. */
+function ThePicture({
+  recipeId,
+  now: { picture, drawing },
+  onRetry,
+}: {
+  recipeId: string;
+  now: Now;
+  onRetry: () => void;
+}) {
+  return picture.kind === "photo" ? (
+    <ThePhoto {...{ recipeId, picture, onRetry }} />
+  ) : (
     <figure className="grid gap-2">
       <Card tone={dishTone(drawing)}>
         <DishPicture wide {...{ recipeId, picture, drawing }} />
+      </Card>
+      <figcaption className="text-sm">{nowWords(picture)}</figcaption>
+    </figure>
+  );
+}
+
+function ThePhoto({
+  recipeId,
+  picture,
+  onRetry,
+}: {
+  recipeId: string;
+  picture: Picture;
+  onRetry: () => void;
+}) {
+  const { url, failed, retry } = usePhoto(recipeId, picture);
+  if (failed)
+    return (
+      <Failed
+        title="The photo of this recipe could not load."
+        onRetry={() => {
+          retry();
+          onRetry();
+        }}
+      >
+        <p>The recipe still has one.</p>
+      </Failed>
+    );
+  return (
+    <figure className="grid gap-2">
+      <Card className="grid aspect-16/9 place-items-center">
+        {url ? (
+          <img src={url} alt="" className="size-full object-contain" />
+        ) : (
+          <p role="status" className="text-quiet">
+            Loading the photo…
+          </p>
+        )}
       </Card>
       <figcaption className="text-sm">{nowWords(picture)}</figcaption>
     </figure>
@@ -268,7 +324,7 @@ function Start({
   const { kind } = now.picture;
   return (
     <>
-      <ThePicture recipeId={recipeId} now={now} />
+      <ThePicture recipeId={recipeId} now={now} onRetry={change.retry} />
       <div className="grid gap-2">
         {touch && (
           <FileButton camera look="main" {...{ off, change }}>
@@ -373,7 +429,11 @@ function OwnDrawing({
       {restored && (
         <p role="status">This is your drawing from before. It is not saved.</p>
       )}
-      <PickDrawing words={words} still={busy || !now} onPick={change.pick} />
+      <PickDrawing
+        words={words}
+        still={busy || !now || change.archived || change.gone}
+        onPick={change.pick}
+      />
       <Presses>
         {problem && <Problem>{problem}</Problem>}
         {saved ? (

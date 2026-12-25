@@ -7,7 +7,7 @@ const marked = () =>
 /**
  * While something is open over a page, the browser's Back closes that and stays on the page. For
  * this it adds an entry to the history, with the state of the page's own, and takes it away again.
- * `onBack` may leave it open, for a question.
+ * `onBack` may leave it open, for a question. One on a page: two would share the mark.
  */
 export function useBackCloses(open: boolean, onBack: () => void) {
   const latest = useRef(onBack);

@@ -5,10 +5,11 @@ import {
   useRef,
   useState,
 } from "react";
-import { RequestError, type Recipe, type Reply } from "../../api";
+import { RequestError, type Body, type Recipe, type Reply } from "../../api";
 import type { DishWords } from "../../dish/words";
 import { say } from "../../parts/Toast";
 import { useKept } from "../../recipes/useKept";
+import { sentence } from "../../recipes/words";
 import {
   errorText,
   isFinal,
@@ -144,7 +145,11 @@ export function usePictureChange(props: Props) {
     const found = await load();
     const before = keptNow();
     if (!found || !before) return;
-    if (sameDrawing(before.words, startOf(found))) return keep(() => null);
+    if (
+      found.picture.kind === "drawing" &&
+      sameDrawing(before.words, found.drawing)
+    )
+      return keep(() => null);
     began.current = before.version;
     setChoice({ kind: "drawing", words: before.words });
     setRestored(true);
@@ -239,6 +244,10 @@ export function usePictureChange(props: Props) {
     if (!now) return;
     // After a change by somebody else it keeps the older one, so that a reload says so again.
     if (!choice) began.current = now.picture.version;
+    // A photo that still opens would take its place.
+    files.current++;
+    setOpeningFile(false);
+    setRefusedFile("");
     setChoice({ kind: "drawing", words });
     setProblem("");
     const same = sameDrawing(words, startOf(now));
@@ -252,6 +261,8 @@ export function usePictureChange(props: Props) {
       const inSheet = () => page.current.open && mine === visit.current;
       const { done, not, maybe, again } = WORDS[what];
       setSending(what);
+      // It told how the last press ended.
+      setChanged(null);
       const photoWent = now?.picture.kind === "photo";
       setProblem("");
       try {
@@ -311,7 +322,9 @@ export function usePictureChange(props: Props) {
     const path = pictureOf(id);
     if (choice.kind === "drawing") {
       const { dish_type, color, ingredients } = choice.words;
-      const body = { version, dish_type, color, ingredients };
+      const body = {
+        ...{ version, dish_type, color, ingredients },
+      } satisfies Record<keyof Body<"Drawing">, unknown>;
       return send("drawing", () => write(path + "/drawing", "PUT", body));
     }
     await send("photo", async () => {
@@ -341,8 +354,9 @@ export function usePictureChange(props: Props) {
     if (kind === "photo" && !sure && unanswered !== "removal")
       return setAsking("remove");
     setAsking(null);
-    setChanged(null);
-    void send("removal", () => write(pictureOf(id), "DELETE", { version }));
+    void send("removal", () =>
+      write(pictureOf(id), "DELETE", { version } satisfies Body<"Clear">),
+    );
   }
 
   return {
@@ -381,7 +395,6 @@ export function usePictureChange(props: Props) {
 }
 export type PictureChange = ReturnType<typeof usePictureChange>;
 
-const sentence = (words: string) => words.replace(/[^.!?]$/, "$&.");
 const sameCrop = (one: Cropped, other: Cropped) =>
   one.photo === other.photo &&
   one.turns === other.turns &&

@@ -392,8 +392,8 @@ function Page({
         {...question}
         open={asking === "picture"}
         onClose={() => setAsking(null)}
-        onSaved={(saved, resize) => {
-          setPicture({ picture: saved, over: shown.summary, resize });
+        onSaved={(saved, inSheet) => {
+          setPicture({ picture: saved, over: shown.summary, inSheet });
           amounts.reread();
         }}
         onChanged={amounts.reread}

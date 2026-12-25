@@ -339,6 +339,20 @@ test("everything by keyboard", async ({ page }) => {
     .toBe(true);
   await tabTo(page, sheet(page).getByLabel("Dish"));
   await page.keyboard.press("p");
+  // The presses at the end lie over a long sheet, and never over what has the focus.
+  await page.setViewportSize({ width: 1280, height: 520 });
+  for (let i = 0; i < 30; i++) {
+    await page.keyboard.press("Tab");
+    const inSight = await page.evaluate(() => {
+      const control = document.activeElement!;
+      const { left, right, top, bottom } = control.getBoundingClientRect();
+      const across = (left + right) / 2;
+      return [top + 2, bottom - 2].every((down) =>
+        control.contains(document.elementFromPoint(across, down)),
+      );
+    });
+    expect(inSight).toBe(true);
+  }
   await act(button(sheet(page), "Lime"));
   await page.keyboard.press("Escape");
   const asks = page.getByRole("dialog", { name: "Close without saving?" });
@@ -362,6 +376,7 @@ test("pick a drawing, then remove it and a photo", async ({ page }) => {
     await recipeLoaded(page);
   };
   const byRule = await drawing();
+  const steady = await places(page);
   await openSheet(page);
   await button(sheet(page), "Pick a drawing").click();
   await sheet(page).getByLabel("Dish").selectOption({ label: "Stir fry" });
@@ -378,6 +393,7 @@ test("pick a drawing, then remove it and a photo", async ({ page }) => {
   await button(sheet(page), "Remove drawing").click();
   await said(page, "Drawing removed");
   await expect.poll(drawing).toBe(byRule);
+  expect(await places(page)).toEqual(steady);
 
   await openSheet(page);
   await choose(page, await photo(page));
@@ -680,6 +696,11 @@ for (const [device, viewport] of Object.entries(SCREENS))
       await expectReadable(page);
       await expectTouchable(page);
       await expectNoSideways(page);
+      const large = await page.addStyleTag({
+        content: "html { font-size: 200%; }",
+      });
+      await expectNoSideways(page);
+      await large.evaluate((node: Element) => node.remove());
       for (const control of await sheet(page)
         .locator("button, select, [role=application]")
         .filter({ visible: true })
@@ -693,7 +714,10 @@ for (const [device, viewport] of Object.entries(SCREENS))
     await check();
     await button(sheet(page), "Pick a drawing").click();
     await check();
+    await button(sheet(page), "Corn").click();
     await button(sheet(page), "Back").click();
+    await expectReadable(page);
+    await button(page, "Go back without saving").click();
     await choose(page, await photo(page));
     await expect(frame(page)).toHaveAccessibleDescription(/arrow keys move it/);
     await elsewhere(page, id, "cake");

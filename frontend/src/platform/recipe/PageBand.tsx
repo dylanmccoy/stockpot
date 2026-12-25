@@ -161,8 +161,8 @@ export type SavedPicture = {
   picture: Picture;
   /** What the page showed before, which is out of date. */
   over: Summary | null;
-  /** The sheet closes with it, so the picture may take the room it needs. */
-  resize: boolean;
+  /** The sheet was open until now, so the picture may take the room it needs as that closes. */
+  inSheet: boolean;
 };
 
 /** The top of the recipe page: what it is, Cook, the servings, the menu and the two views. */
@@ -208,8 +208,10 @@ export function PageBand({
   const picture = latest?.picture ?? summary?.picture;
   // After a picked one is replaced, the page has to read what the app draws instead.
   const known =
-    latest && summary?.picture.kind === "drawing" ? null : summary?.drawing;
-  const drawing = latest?.picture.drawing ?? known ?? null;
+    latest && summary?.picture.kind === "drawing"
+      ? undefined
+      : summary?.drawing;
+  const drawing = latest?.picture.drawing ?? known;
   // A photo is taller than a drawing. One that is known late gets the room of a drawing, so that
   // it moves nothing. Only a save by the cook gives the other room later.
   const photo = picture?.kind === "photo";
@@ -217,7 +219,7 @@ export function PageBand({
   const [counted, setCounted] = useState(saved);
   if (saved !== counted) {
     setCounted(saved);
-    if (saved?.resize) setDrawn(!photo);
+    if (saved?.inSheet) setDrawn(!photo);
   } else if (opening && picture && drawn === photo) setDrawn(!photo);
   return (
     <Band
