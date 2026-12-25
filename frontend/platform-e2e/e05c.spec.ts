@@ -199,8 +199,10 @@ test.describe("on a touch phone", () => {
     await page.reload();
     await expect(page.getByText("Nothing to buy")).toBeVisible();
     await page.getByText("Bought lately").tap();
-    await expect(page.getByText("50 g butter")).toBeVisible();
-    expect((await listed(page)).bought_items).toHaveLength(1);
+    // One for the pie and one for the buns.
+    await expect(page.getByText("30 g butter")).toBeVisible();
+    await expect(page.getByText("20 g butter")).toBeVisible();
+    expect((await listed(page)).items).toHaveLength(0);
     expect(await width(page)).toBeLessThanOrEqual(390);
     await page.screenshot({
       path: "shots/e05c-touch-reopened.png",

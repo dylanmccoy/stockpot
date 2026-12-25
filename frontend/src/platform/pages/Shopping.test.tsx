@@ -545,6 +545,149 @@ describe("what stays on the list", () => {
   });
 });
 
+describe("what somebody else did meanwhile", () => {
+  const buy = "POST /shopping-list/receive";
+  const details = (title: string) => button("Details of " + title);
+  const gone = () =>
+    waitFor(() =>
+      expect(screen.queryByRole("checkbox")).not.toBeInTheDocument(),
+    );
+  const milk = item("Milk");
+
+  test("closes the details for good once the thing is gone", async () => {
+    const { user } = await open({
+      [LIST]: inTurn(list([salt]), list([]), list([item("Salt")])),
+    });
+    await box("salt");
+    await user.click(details("salt"));
+    const sheet = await screen.findByRole("dialog", { name: "Salt" });
+    await comeBack();
+    await waitFor(() => expect(sheet).not.toBeInTheDocument());
+    await comeBack();
+    expect(await box("salt")).toBeVisible();
+    expect(screen.queryByRole("dialog", { name: "Salt" })).toBeNull();
+  });
+
+  test("is said when it closes the sheet that asks for the amount", async () => {
+    const { user } = await open({
+      [LIST]: inTurn(
+        list([ticked(salt)]),
+        list([], [{ ...salt, received_by: "bob" }]),
+      ),
+      [buy]: inTurn(
+        {
+          received_purchase_id: null,
+          bought_items: [],
+          left_items: [{ id: salt.id, problem: "needs_amount", reason: "" }],
+        },
+        refuse(409, { code: "already_bought", message: "Bought." }),
+      ),
+    });
+    await box("salt");
+    await user.click(button("Put 1 thing in stock"));
+    await user.type(await screen.findByLabelText("Amount of salt"), "500");
+    await user.click(button("Put in stock"));
+    await says(/Nothing was bought\. “salt” was already bought by bob/);
+  });
+
+  test("takes back what a lost add put on the list", async () => {
+    const { user, calls } = await open({
+      [LIST]: list([]),
+      "POST /shopping-list/items": inTurn(lost, { items: [milk] }),
+    });
+    await screen.findByText("Nothing to buy");
+    await user.type(screen.getByLabelText("Add something"), "milk{Enter}");
+    await screen.findByText(/^Not saved yet/);
+    await comeBack();
+    await says("Added milk");
+    expect(sent(calls, "POST /shopping-list/items").length).toBe(2);
+    await gone();
+    expect(screen.getByRole("link", { name: "Shopping" })).toBeVisible();
+  });
+
+  test("is not blamed for a save of one's own that lost its reply", async () => {
+    const flour = item("Flour", { amount: "1", unit: "kg" });
+    const { user } = await open({
+      [LIST]: inTurn(
+        list([flour]),
+        list([{ ...flour, amount: "3/2", version: 2 }]),
+      ),
+      ["PATCH /shopping-list/items/" + flour.id]: lost,
+    });
+    await box("1 kg flour");
+    await user.click(details("1 kg flour"));
+    const amount = await screen.findByRole("textbox", { name: "Amount" });
+    await user.clear(amount);
+    await user.type(amount, "1.5");
+    await user.click(button("Save"));
+    await comeBack();
+    expect(
+      await screen.findByRole("dialog", { name: "1.5 kg flour" }),
+    ).toBeVisible();
+    expect(
+      screen.queryByRole("group", { name: "Someone else changed this" }),
+    ).toBeNull();
+  });
+});
+
+describe("two things with one title", () => {
+  const soup = item("Salt", {
+    recipe: { id: "soup", revision_id: "soup-1", title: "Soup" },
+    added_from: "recipe",
+  });
+  const bread = item("Salt", {
+    recipe: { id: "bread", revision_id: "bread-1", title: "Bread" },
+    added_from: "recipe",
+  });
+
+  test("have names of their own, and one that stays is not counted as bought", async () => {
+    const { user } = await open({
+      [LIST]: list([ticked(soup), ticked(bread)]),
+      "POST /shopping-list/receive": inTurn(
+        {
+          received_purchase_id: null,
+          bought_items: [],
+          left_items: [soup, bread].map(({ id }) => ({
+            ...{ id, problem: "needs_amount", reason: "" },
+          })),
+        },
+        {
+          received_purchase_id: "p",
+          bought_items: [ticked(soup)],
+          left_items: [],
+        },
+      ),
+    });
+    await box("salt");
+    await user.click(button("Put 1 thing in stock"));
+    await user.type(
+      await screen.findByLabelText("Amount of salt (Soup)"),
+      "500",
+    );
+    expect(screen.getByLabelText("Amount of salt (Bread)")).toBeVisible();
+    await user.click(button("Put in stock"));
+    await says("Bought a part. Part of the salt is still on the list");
+  });
+
+  test("removing one drops what was typed for it", async () => {
+    const { user } = await open({
+      [LIST]: inTurn(list([soup, bread]), list([bread])),
+      ["DELETE /shopping-list/items/" + soup.id]: { id: soup.id },
+    });
+    await box("salt");
+    await user.click(button("Details of salt"));
+    const [name] = await screen.findAllByLabelText("Name");
+    await user.type(name, " flakes");
+    await user.click(button("Remove salt (Soup)"));
+    await user.click(await screen.findByRole("button", { name: "Remove" }));
+    await says("Removed salt");
+    expect(screen.queryByRole("group", { name: /^Your change of/ })).toBeNull();
+    await waitFor(() =>
+      expect(screen.getAllByLabelText("Name")).toHaveLength(1),
+    );
+  });
+});
+
 describe("scales and messages", () => {
   const dish = (title: string, scale: string): Dish => ({
     title,

@@ -289,7 +289,7 @@ test("the start page and an unknown address", async ({
 });
 
 test("a link opens after signing in", async ({ page, browser }) => {
-  await page.goto("/shopping/x");
+  await page.goto("/meals/x");
   await expect(page.getByLabel("Username")).toBeVisible();
   await expect(menu(page)).toHaveCount(0);
   const name = "link_" + randomUUID();
@@ -525,7 +525,7 @@ test("a saved recipe and list after a reload", async ({
   await expect(heading(page, "Better soup").first()).toBeVisible();
   await page.goto("/shopping");
   await details(page, BOUGHT).click();
-  await list(page).getByLabel("Amount").fill("95");
+  await list(page).getByRole("textbox", { name: "Amount" }).fill("95");
   await button(page, "Save").click();
   await expect(tick(page, "95 g butter")).toBeVisible();
   await page.reload();
@@ -800,12 +800,12 @@ test("a lost connection says so and is tried again", async ({
   await context.setOffline(true);
   await expect(page.getByText(/^Connection interrupted/)).toBeVisible();
   await place(page, "Shopping").click();
-  await expect(
-    page.getByText("Your shopping lists could not load."),
-  ).toBeVisible();
+  // The list was read for the menu already.
+  await expect(line(page)).toBeVisible();
+  await expect(page.getByText(/^This may not be the latest/)).toBeVisible();
   await context.setOffline(false);
   await button(page, "Retry connection").click();
-  await expect(page.getByRole("link", { name: "Sunday" })).toBeVisible();
+  await expect(page.getByText(/^This may not be the latest/)).toHaveCount(0);
   await expect(page.getByText(/^Connection interrupted/)).toHaveCount(0);
   await shot(page, "shopping-1280");
 });

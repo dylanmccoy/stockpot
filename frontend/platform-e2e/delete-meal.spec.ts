@@ -39,7 +39,9 @@ test("a saved meal is deleted by keyboard once cooking ends, and what it put on 
   await press(page, place(page, "Meals"));
   await press(page, button(page, "Steak dinner (3 dishes)"));
   await press(page, button(page, "Add to shopping list"));
-  await expect(said(page, /^Added 1 thing/)).toBeVisible();
+  await expect(
+    said(page, /^Added 2 things for Steak × 4, Mash × 6 and Sauce/),
+  ).toBeVisible();
 
   // Cancelling leaves the meal and returns to the button.
   const ask = button(page, "Delete meal");

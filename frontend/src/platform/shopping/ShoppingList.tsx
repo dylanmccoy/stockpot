@@ -144,6 +144,8 @@ export function ShoppingListProvider({ children }: { children: ReactNode }) {
   const changes = useRef(0);
   const turn = useRef(0);
   const refusals = useRef(new Map<string, OnRefused>());
+  /** What was not sent yet. Everything else that waits can have been done already. */
+  const unsent = useRef(new Set<string>());
 
   /** Draws what nobody pressed for right now, so nothing moves under a finger. */
   const draw = useCallback((show: () => void) => {
@@ -213,16 +215,19 @@ export function ShoppingListProvider({ children }: { children: ReactNode }) {
 
   /** Shows what a request did. */
   const settle = useCallback(
-    (sent: Waiting, reply: unknown) => {
+    (sent: Waiting, reply: unknown, replayed: boolean) => {
       refusals.current.delete(sent.id);
       const undo = (ask: Ask) => () => undoOf.current(ask);
       switch (sent.kind) {
         case "add": {
           const { items } = reply as Reply<"ListedItems">;
           const ids = new Set(items.map(({ id }) => id));
-          patch((now) => ({
-            items: [...now.items.filter(({ id }) => !ids.has(id)), ...items],
-          }));
+          // An answer that got lost before is old by now, and what it added can be gone.
+          if (replayed) changes.current++;
+          else
+            patch((now) => ({
+              items: [...now.items.filter(({ id }) => !ids.has(id)), ...items],
+            }));
           const named = items.map((item) => ({
             ...{ id: item.id, version: item.version, title: titleOf([item]) },
             key: crypto.randomUUID(),
@@ -237,7 +242,10 @@ export function ShoppingListProvider({ children }: { children: ReactNode }) {
           const { items } = reply as Reply<"ListedItems">;
           const now = new Map(items.map((item) => [item.id, item]));
           patch(({ items }) => ({
-            items: items.map((item) => now.get(item.id) ?? item),
+            items: items.map((item) => {
+              const next = now.get(item.id);
+              return next && next.version > item.version ? next : item;
+            }),
           }));
           return;
         }
@@ -245,6 +253,9 @@ export function ShoppingListProvider({ children }: { children: ReactNode }) {
           const { received_purchase_id, bought_items, left_items } =
             reply as PutInStock;
           const ids = new Set(bought_items.map(({ id }) => id));
+          const others = (known.current?.items ?? []).filter(
+            ({ id }) => !sent.items.some((item) => item.id === id),
+          );
           patch((now) => ({
             items: now.items.filter(({ id }) => !ids.has(id)),
             bought_items: [
@@ -255,7 +266,10 @@ export function ShoppingListProvider({ children }: { children: ReactNode }) {
           setLeft(left_items);
           if (!received_purchase_id) return;
           const lines = linesOf(
-            sent.items.map((item) => ({ ...item, ticked: ids.has(item.id) })),
+            [...sent.items, ...others].map((item) => ({
+              ...item,
+              ticked: ids.has(item.id),
+            })),
           );
           const whole = lines.filter(isTicked).length;
           const parts = lines.filter(
@@ -425,6 +439,7 @@ export function ShoppingListProvider({ children }: { children: ReactNode }) {
     async (
       next: Waiting,
     ): Promise<"answered" | "nobody" | "cut off" | "no"> => {
+      const replayed = !unsent.current.delete(next.id);
       try {
         if (next.kind === "takeOff")
           return (await takeOff(next)) ? "answered" : "nobody";
@@ -442,21 +457,22 @@ export function ShoppingListProvider({ children }: { children: ReactNode }) {
           keep((all) => renumber(all, next.items, items));
         }
         draw(() => {
-          settle(next, reply);
+          settle(next, reply, replayed);
           refresh();
         });
+        if (replayed) void look();
         return "answered";
       } catch (e) {
         if (!isFinal(e)) return e instanceof RequestError ? "no" : "cut off";
         try {
           const instead = await refuse(next, e);
+          const id = crypto.randomUUID();
+          unsent.current.add(id);
           keep((all) =>
             all.flatMap((each): Waiting[] => {
               if (each.id !== next.id) return [each];
               if (!instead) return [];
-              return [
-                { ...instead, id: crypto.randomUUID(), state: "sending" },
-              ];
+              return [{ ...instead, id, state: "sending" }];
             }),
           );
           return "answered";
@@ -466,7 +482,7 @@ export function ShoppingListProvider({ children }: { children: ReactNode }) {
         }
       }
     },
-    [write, without, keep, draw, refresh, settle, refuse, takeOff],
+    [write, without, keep, draw, refresh, settle, refuse, takeOff, look],
   );
 
   const sending = useRef(false);
@@ -513,6 +529,7 @@ export function ShoppingListProvider({ children }: { children: ReactNode }) {
     (what: Ask, onRefused?: OnRefused) => {
       const id = crypto.randomUUID();
       if (onRefused) refusals.current.set(id, onRefused);
+      unsent.current.add(id);
       changes.current++;
       change((all) => [...all, { ...what, id, state: "sending" }]);
       void send();

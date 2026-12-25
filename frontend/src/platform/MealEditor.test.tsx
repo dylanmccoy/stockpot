@@ -456,7 +456,7 @@ test("a changed dish is reviewed, then accepted with the choices that fit", asyn
     screen.getByText(/revision 2 is newer than the reviewed revision 1/),
   ).toBeVisible();
   expect(
-    screen.getByText(/dish 3: Sauce needs its changes reviewed/),
+    screen.getByText(/^Not ready: .*dish 3: Sauce needs its changes reviewed/),
   ).toBeVisible();
   await user.click(
     screen.getByRole("button", { name: "Review changes to dish 3: Sauce" }),
@@ -521,7 +521,7 @@ test("a missing dish asks for repair", async () => {
   await openDinner();
   expect(screen.getByText("Missing recipe. Replace or omit it.")).toBeVisible();
   expect(
-    screen.getByText(/dish 2: .* needs replacing or omitting/),
+    screen.getByText(/^Not ready: .*dish 2: .* needs replacing or omitting/),
   ).toBeVisible();
 });
 
@@ -1733,7 +1733,9 @@ test("a linked choice that no longer fits is named, then cleared", async () => {
   ];
   const view = await openDinner();
   expect(
-    screen.getByText(/dish 1: Steak needs its linked recipe choices cleared/),
+    screen.getByText(
+      /^Not ready: .*dish 1: Steak needs its linked recipe choices cleared/,
+    ),
   ).toBeVisible();
   await click(view, "Clear the choices that do not fit in dish 1: Steak");
   await screen.findByText("Ready to use.");
@@ -1850,7 +1852,7 @@ test("the included dishes go on the shopping list at their amounts, without tota
   await view.user.type(screen.getByLabelText("Meal multiplier"), "0");
   await waitFor(() =>
     expect(button()).toHaveAccessibleDescription(
-      /^Not ready: dish 1: Steak needs its changes reviewed/,
+      /^Cannot be added yet: dish 1: Steak needs its changes reviewed/,
     ),
   );
   expect(button()).toBeDisabled();

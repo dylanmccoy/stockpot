@@ -282,6 +282,21 @@ export function reasonOf(item: Item, me: string): string {
     : `“${item.name}” · ${by}`;
 }
 
+/** The title of an item among these. One that others have too gets its reason, and then a number. */
+export function titleAmong(items: Item[], { id }: Item, me: string) {
+  const titled = items.map((item) => ({
+    id: item.id,
+    title: titleOf([item]),
+    reason: reasonOf(item, me),
+  }));
+  const { title, reason } = titled.find((each) => each.id === id)!;
+  const alike = titled.filter((each) => each.title === title);
+  if (alike.length < 2) return title;
+  const same = alike.filter((each) => each.reason === reason);
+  const place = same.findIndex((each) => each.id === id) + 1;
+  return `${title} (${reason}${same.length > 1 ? ", " + place : ""})`;
+}
+
 /** Each reason of a line once. A recipe that needs it for sure in one place is named without a doubt. */
 export function reasonsOf(items: Item[], me: string): string[] {
   const reasons = new Map<string, string>();

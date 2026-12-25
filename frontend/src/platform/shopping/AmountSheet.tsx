@@ -5,7 +5,7 @@ import { Input, Select } from "../parts/Field";
 import { Problem } from "../parts/Section";
 import { times, exact, written } from "../recipe/exact";
 import { useKept } from "../recipes/useKept";
-import { AMOUNT, headingOf, titleOf, type ShownItem } from "./lines";
+import { AMOUNT, capital, titleAmong, type ShownItem } from "./lines";
 import { useShoppingList } from "./ShoppingList";
 import { offered, useSizes } from "./useSizes";
 import type { Bought } from "./waiting";
@@ -29,24 +29,32 @@ const NOTHING: Record<string, Bought> = {};
 
 /** Asks how much was bought of what stock could not count. It opens at once, and only then. */
 export function AmountSheet({
+  me,
   returnTo,
 }: {
+  me: string;
   returnTo: () => HTMLElement | null;
 }) {
   const { items, left, waiting, forgetLeft, putInStock } = useShoppingList();
   const { shown: typed, change } = useKept("shopping-bought", NOTHING);
   const [problem, setProblem] = useState("");
   const [tried, setTried] = useState(false);
-  const here = useRef(true);
-  useEffect(() => {
-    here.current = true;
-    return () => {
-      here.current = false;
-    };
-  }, []);
   const asked = left.flatMap(({ item, problem }) =>
     problem === "needs_amount" ? [item] : [],
   );
+  const open = asked.length > 0;
+  /** Whether what went wrong can be said here. */
+  const here = useRef(false);
+  useEffect(() => {
+    here.current = open;
+    if (!open) {
+      setProblem("");
+      setTried(false);
+    }
+    return () => {
+      here.current = false;
+    };
+  }, [open]);
   // What was bought or removed needs its amount no more.
   useEffect(() => {
     if (!items) return;
@@ -87,13 +95,8 @@ export function AmountSheet({
     <Sheet
       title="How much did you buy?"
       description="Stock cannot count these as they are on the list. What you leave empty stays there."
-      open={asked.length > 0}
-      onOpenChange={(open) => {
-        if (open) return;
-        forgetLeft("needs_amount");
-        setProblem("");
-        setTried(false);
-      }}
+      open={open}
+      onOpenChange={(next) => !next && forgetLeft("needs_amount")}
       returnTo={returnTo}
     >
       <form
@@ -108,6 +111,7 @@ export function AmountSheet({
           <OneAmount
             key={item.id}
             item={item}
+            name={titleAmong(asked, item, me)}
             value={of(item)}
             error={tried && wrong(item)}
             onChange={(next) =>
@@ -134,18 +138,19 @@ export function AmountSheet({
 
 function OneAmount({
   item,
+  name,
   value,
   error,
   onChange,
 }: {
   item: ShownItem;
+  name: string;
   value: Bought;
   error: boolean;
   onChange: (next: Partial<Bought>) => void;
 }) {
   const { sizes } = useSizes(item.food?.id);
   const { state, basis, amount, unit } = item;
-  const name = titleOf([item]);
   const offers = offered(sizes, {
     ...{ state, basis },
     ...{ amount: amount ?? "", unit: unit ?? "unit" },
@@ -157,7 +162,7 @@ function OneAmount({
   return (
     <fieldset className="grid gap-2">
       <legend className="float-left font-bold wrap-anywhere">
-        {headingOf([item])}
+        {item.food ? capital(name) : name}
       </legend>
       <div className="flex flex-wrap items-start gap-3">
         <Input

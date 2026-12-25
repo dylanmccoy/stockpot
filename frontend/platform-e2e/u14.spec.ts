@@ -690,6 +690,18 @@ test.describe("readable, reachable and not sideways", () => {
       await page.keyboard.press("Escape");
       await inStock(page).click();
       await expect(page.getByLabel("Amount of salt")).toBeVisible();
+      // The message covers nothing of the sheet that opened with it.
+      const box = async (of: Locator) => (await of.boundingBox())!;
+      const message = await box(said(page, /^Bought/));
+      const sheet = await box(
+        page.getByRole("dialog", { name: "How much did you buy?" }),
+      );
+      const over =
+        message.y + message.height > sheet.y &&
+        message.x + message.width > sheet.x;
+      if (page.viewportSize()!.width < 700) expect(over).toBe(false);
+      await button(page, "Close message").click();
+      await expect(said(page, /^Bought/)).toHaveCount(0);
       await check();
       expect(await page.evaluate(() => document.getAnimations().length)).toBe(
         0,

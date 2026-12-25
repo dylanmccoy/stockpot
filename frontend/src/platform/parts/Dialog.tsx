@@ -51,6 +51,7 @@ function Popup({
         <BaseDialog.Popup
           data-ui
           className={popup({ side })}
+          data-sheet={side === "edge" || undefined}
           // A function takes the focus back even from a control that has it by now.
           finalFocus={returnTo && (() => returnTo() ?? true)}
         >

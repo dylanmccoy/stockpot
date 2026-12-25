@@ -354,10 +354,12 @@ test("the 30 g butter shortage matches the shopping list", async ({
   expect(asked).toEqual([]);
 
   await button(page, "Add to shopping list").click();
-  await expect(said(page, /^Added 1 thing/)).toBeVisible();
-  expect((await listed(page)).items.map(({ amount }) => amount)).toEqual([
-    "30",
-  ]);
+  await expect(
+    said(page, /^Added 2 things .*Check if you have: 225 g potatoes/),
+  ).toBeVisible();
+  expect(
+    (await listed(page)).items.map(({ amount, unit }) => amount + " " + unit),
+  ).toEqual(["225 g", "30 g"]);
 });
 
 test("reading, kitchen view and print write nothing", async ({

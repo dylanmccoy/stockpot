@@ -39,6 +39,7 @@ const isEmpty = (changes: object) => !Object.keys(changes).length;
  */
 export function ItemPart({
   item,
+  title,
   edit,
   me,
   alone,
@@ -46,6 +47,8 @@ export function ItemPart({
   onDone,
 }: {
   item: ShownItem | undefined;
+  /** What its buttons call it, which no other part here has. */
+  title: string;
   edit: Edit | undefined;
   me: string;
   /** The sheet has no other part, so its title names this one. */
@@ -146,8 +149,9 @@ export function ItemPart({
         if (!(await saveSize(saved, fields))) return;
       }
       onEdit(null);
-      await look();
+      // Before the next wait, after which someone else can be signed in.
       say(`Saved ${titleOf([saved])}`);
+      await look();
       onDone();
     });
 
@@ -370,12 +374,18 @@ export function ItemPart({
         )}
         {error && <Problem>{error}</Problem>}
         <div className="flex flex-wrap justify-between gap-2">
-          <RemoveItem item={item} me={me} onDone={onDone} />
+          <RemoveItem
+            item={item}
+            title={title}
+            me={me}
+            onRemoved={() => onEdit(null)}
+            onDone={onDone}
+          />
           <Button
             look="main"
             type="submit"
             busy={busy && "Saving…"}
-            aria-label={alone ? undefined : "Save " + titleOf([item])}
+            aria-label={alone ? undefined : "Save " + title}
           >
             Save
           </Button>
@@ -403,17 +413,21 @@ function asShown(item: Item, fields: Fields): Item {
 
 function RemoveItem({
   item,
+  title,
   me,
+  onRemoved,
   onDone,
 }: {
   item: ShownItem;
+  title: string;
   me: string;
+  /** Its changes go with it. */
+  onRemoved: () => void;
   onDone: () => void;
 }) {
   const { look } = useShoppingList();
   const { write, run, busy, error, setError } = usePanelRequest();
   const [open, setOpen] = useState(false);
-  const title = titleOf([item]);
   const remove = () =>
     run(async () => {
       try {
@@ -422,13 +436,15 @@ function RemoveItem({
         });
         if (!gone) return;
       } catch (e) {
-        const code = whyRefused(e)?.code;
-        await look();
-        if (code !== "not_found") throw e;
+        if (whyRefused(e)?.code !== "not_found") {
+          await look();
+          throw e;
+        }
       }
+      say(`Removed ${titleOf([item])}`);
+      onRemoved();
       await look();
       setOpen(false);
-      say(`Removed ${title}`);
       onDone();
     });
   return (

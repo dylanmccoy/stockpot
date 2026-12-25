@@ -219,10 +219,15 @@ test("stored sauce is shared, then bought, saved and listed by keyboard on a pho
   await press(page.getByRole("button", { name: "Save cooking plan" }));
   await expect(page.getByText("Cooking plan saved.")).toBeVisible();
   await press(page.getByRole("button", { name: "Add to shopping list" }));
-  await expect(said(page, "Added 1 thing")).toBeVisible();
+  await expect(
+    said(page, "Added 2 things for Dinner. Check if you have: 250 g flour."),
+  ).toBeVisible();
   expect(
     (await listed(page)).items.map(({ name, amount }) => [name, amount]),
-  ).toEqual([["Red sauce", "50"]]);
+  ).toEqual([
+    ["Flour", "250"],
+    ["Red sauce", "50"],
+  ]);
 
   await openPlan(page, press);
   await expect(page.getByText("Saved plan", { exact: true })).toBeVisible();

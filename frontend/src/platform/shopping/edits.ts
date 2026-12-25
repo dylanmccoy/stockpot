@@ -1,3 +1,4 @@
+import { exact, same } from "../recipe/exact";
 import { AMOUNT, type Item } from "./lines";
 import type { NewItem } from "./waiting";
 
@@ -33,6 +34,13 @@ export const fieldsOf = (item: Item): Fields => ({
   usual: false,
 });
 
+/** Whether two boxes say the same. The server keeps “1.5” as “3/2”. */
+const alike = (a: string, b: string) =>
+  a.trim() === b.trim() ||
+  (AMOUNT.test(a.trim()) &&
+    AMOUNT.test(b.trim()) &&
+    same(exact(a.trim()), exact(b.trim())));
+
 /** What of these boxes is not the same as on the item. Empty when nothing is. */
 export function changesOf(item: Item, fields: Fields) {
   const before = fieldsOf(item);
@@ -56,9 +64,7 @@ export function changesOf(item: Item, fields: Fields) {
           packages: null,
           unit: said(fields.amount) && (unit || "unit"),
         };
-  const moved = boxes.some(
-    (name) => before[name].trim() !== fields[name].trim(),
-  );
+  const moved = boxes.some((name) => !alike(before[name], fields[name]));
   return {
     ...(fields.name.trim() !== item.name && { name: fields.name.trim() }),
     ...(fields.food?.id !== item.food?.id && {
@@ -67,7 +73,11 @@ export function changesOf(item: Item, fields: Fields) {
     ...(moved &&
       Object.fromEntries(
         Object.entries(wanted).filter(
-          ([name, value]) => item[name as keyof typeof wanted] !== value,
+          ([name, value]) =>
+            !alike(
+              String(item[name as keyof typeof wanted] ?? ""),
+              String(value ?? ""),
+            ),
         ),
       )),
   };

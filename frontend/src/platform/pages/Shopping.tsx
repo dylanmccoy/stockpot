@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Reply } from "../api";
 import { Empty, Failed, Loading } from "../parts/States";
 import { Band } from "../parts/Band";
@@ -40,6 +40,10 @@ export function Shopping() {
   const lines = useMemo(() => (items ? linesOf(items) : []), [items]);
   const [opened, setOpened] = useState<{ line: Line; open: boolean } | null>(
     null,
+  );
+  const close = useCallback(
+    () => setOpened((now) => now && { line: now.line, open: false }),
+    [],
   );
   // What was added to the line since shows too, and what is gone stays while it has an edit.
   const line = opened && {
@@ -103,14 +107,12 @@ export function Shopping() {
         open={!!opened?.open}
         kept={kept}
         me={me}
-        onClose={() =>
-          setOpened((now) => now && { line: now.line, open: false })
-        }
+        onClose={close}
         returnTo={() =>
           lines.some(({ id }) => id === opened?.line.id) ? null : title.current
         }
       />
-      <AmountSheet returnTo={() => title.current} />
+      <AmountSheet me={me} returnTo={() => title.current} />
     </main>
   );
 }

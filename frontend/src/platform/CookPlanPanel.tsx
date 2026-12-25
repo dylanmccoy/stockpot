@@ -29,6 +29,15 @@ import { recorded, statusWord } from "./stockLevels";
 import { usePanelRequest, whyRefused } from "./usePanelRequest";
 import { useRecoverableDraft } from "./useRecoverableDraft";
 
+/** The choices as the screen shows them. Without this the server refuses those the app made. */
+const asShown = (selections: Record<string, Selection>) =>
+  Object.fromEntries(
+    Object.entries(selections).map(([id, selection]) => [
+      id,
+      { ...selection, explicit: true, inclusion_explicit: true },
+    ]),
+  );
+
 function mergeSelection(
   base: Selection,
   local: Selection,
@@ -896,7 +905,7 @@ export function CookPlanPanel({
                     sent: {
                       recipe_id: recipe.id,
                       scale: scaleOf(work.scale),
-                      selections: work.selections,
+                      selections: asShown(work.selections),
                       component_choices: work.choices,
                     },
                   },
