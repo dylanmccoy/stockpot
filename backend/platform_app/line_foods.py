@@ -16,7 +16,7 @@ class Name(NamedTuple):
     text: str
     own: bool = False  # Counts only for a food that the household named so itself.
     kept: bool = False  # Counts only for a food that is sold in jars, not for a fresh one.
-    fresh: bool = False  # Said to be fresh, so it does not count for a food from the cupboard, as Breadcrumbs are.
+    fresh: bool = False  # Said to be fresh or whole, so it does not count for a food from the cupboard, as Breadcrumbs are.
 
 
 class Asked(NamedTuple):
@@ -66,6 +66,8 @@ PARTS = {"seed", "seeds", "split", "juice", "juices", "zest", "cubes"}
 WHAT_BECOMES_OF_THEM = {"removed", "discarded", "reserved", "squeezed", "strained", "with", "in", "half", "lengthwise", "cut", "into"}
 SIZE = re.compile(r"(?!0)\d[\d./]*(?:%|-inch)?")
 SPOONS = {"tsp", "tbsp", "pinch", "pinches", *INFORMAL}  # "A dash of pepper" is the spice too.
+# What a cook counts whole. "A piece of cinnamon" and "2 pods vanilla" are no ground spice and no extract.
+WHOLE = {"branch", "ear", "knob", "leaf", "piece", "pod", "stem", "strip"}
 BUNCHES = {"bunch", "handful", "sprig", "stalk"}
 ITS_PEPPER = re.compile(r"(?:(?:and|freshly|ground|cracked|black)\s+)*pepper(?:\s+to\s+taste)?")  # "Salt, pepper to taste"
 CUT_UP = {"dice", "diced", "chop", "chopped", "slice", "sliced", "seeded", "cored"}
@@ -254,6 +256,6 @@ def asks_for(reading, requirement, position):
     may_mean = ()
     for base in bases:
         found, doubt = _names(base, kind, unit, preparation, words, unread)
-        names, may_mean = [*names, *(each._replace(fresh=base in plain) for each in found)], may_mean or doubt
+        names, may_mean = [*names, *(each._replace(fresh=base in plain or unit in WHOLE) for each in found)], may_mean or doubt
     canned = not CANS.isdisjoint(re.findall(r"\w+", unit))
     return ask._replace(name=bases[-1], names=tuple(names), may_mean=may_mean, canned=canned)

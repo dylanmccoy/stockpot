@@ -34,25 +34,34 @@ export type LineTotal = { quantity: string; unit: string; scaled: string };
 const ONE = exact("1");
 const NUMBER_WORD =
   /\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|several|few|(?<!\bin\s+)half)\b|\ban?\s+(\w+)/gi;
-/** Whether the words hold an amount, in figures or as in “a cup” and “two lemons”. */
-const saysAmount = (text: string) =>
-  numbersIn(text).length > 0 ||
+/** Whether the words hold an amount as in “a cup” and “two lemons”. */
+const wordsSayAmount = (text: string) =>
   [...text.matchAll(NUMBER_WORD)].some(
     ([, thing]) => !thing || !!unitNamed(thing),
   );
+/** The same, or in figures. */
+const saysAmount = (text: string) =>
+  numbersIn(text).length > 0 || wordsSayAmount(text);
 
-/** What follows a number that is a length, as in “9-inch pie crust”. */
+/** What follows a number that is a length, as in “9-inch pie crust” and “9x13-inch”. */
 const LENGTH =
-  /^\s*-?\s*(?:["″”]|(?:inch(?:es)?|[cm]m|centimet(?:er|re)s?)\b|in(?![\w-]))/i;
+  /^(?:\s*[-‐‑–]?\s*(?:[-‐‑–x×]|(?:to|by)\b)\s*[-‐‑–]?\s*\d[\d./]*[¼½¾⅓⅔⅛]?){0,2}[\s‐‑–-]*(?:["″”]|(?:inch(?:es)?|[cm]m|(?:centi|milli)met(?:er|re)s?)\b|in(?![\w-]))/i;
 /** An amount that the words should hold, and what it is now. */
-type Expected = { amount: Amount; factor: Exact; must: boolean };
+type Expected = {
+  amount: Amount;
+  factor: Exact;
+  must: boolean;
+  /** Which food of the line it is for, and which choice of it. */
+  food: number;
+  choice: Choice | null;
+};
 type Change = { from: number; to: number; text: string };
 
 const terms = (amount: Amount): Amount[] => amount.sum ?? [amount];
 const measured = (amount: Amount) =>
   !isNone(amount.value) || (!isNone(amount.min) && !isNone(amount.max));
 
-function expectedOf(choice: Choice, factor: Exact): Expected[] {
+function expectedOf(choice: Choice, factor: Exact, food: number): Expected[] {
   const own = terms(choice.amount).map((amount) => ({ amount, must: true }));
   const beside = [
     ...(choice.equivalents ?? []).map((each) => each.amount),
@@ -61,15 +70,21 @@ function expectedOf(choice: Choice, factor: Exact): Expected[] {
   ].map((amount) => ({ amount, must: false }));
   return [...own, ...beside]
     .filter(({ amount }) => measured(amount))
-    .map((each) => ({ ...each, factor }));
+    .map((each) => ({ ...each, factor, food, choice }));
 }
 
 /** Finds each amount in the words. Null when one that must be there is not. */
 function changes(text: string, expected: Expected[]): Change[] | null {
   const numbers = numbersIn(text);
   const taken = new Set<Found>();
-  const made: Array<Change & { was: string }> = [];
-  for (const { amount, factor, must } of expected) {
+  const made: Array<
+    Change & Pick<Expected, "food" | "choice"> & { was: string }
+  > = [];
+  // An amount without a number of its own, as in “plus a handful of parsley” or “1-inch piece”.
+  const inWords = wordsSayAmount(text);
+  const another =
+    inWords || numbers.some((each) => LENGTH.test(text.slice(each.end)));
+  for (const { amount, factor, must, food, choice } of expected) {
     const ends = [
       amount.value ?? amount.min!,
       amount.value ? null : amount.max,
@@ -95,10 +110,20 @@ function changes(text: string, expected: Expected[]): Change[] | null {
     });
     const spot = spots.find((each) => each.sure) ?? spots[0];
     const now = ends.map((end) => times(end, factor));
-    const was = JSON.stringify([ends.map(written), now.map(written)]);
+    const was = JSON.stringify([
+      ends.map(written),
+      now.map(written),
+      unitNamed(amount.unit ?? "") ?? amount.unit ?? "unit",
+    ]);
     if (!spot) {
       // One number can stand for several foods, as in “1/2 tsp each salt and pepper”.
-      if (must && !made.some((each) => each.was === was)) return null;
+      const shared = made.some(
+        (each) =>
+          each.was === was &&
+          each.choice !== choice &&
+          !(each.food === food ? inWords : another),
+      );
+      if (must && !shared) return null;
       continue;
     }
     const { first, last, says } = spot;
@@ -124,7 +149,7 @@ function changes(text: string, expected: Expected[]): Change[] | null {
           ? text.slice(last.end, last.unitEnd - last.unit.length) +
             (kept ? last.unit : unitFor(last.unit, top))
           : ""),
-      was,
+      ...{ was, food, choice },
     });
   }
   return made.sort((a, b) => a.from - b.from);
@@ -202,7 +227,9 @@ export function lineWords(
       ...{ min: null, max: null, approximate: false },
     } satisfies Amount;
     const factor = over(exact(total.scaled), exact(total.quantity));
-    const found = changes(text, [{ amount, factor, must: true }]);
+    const found = changes(text, [
+      { amount, factor, must: true, food: 0, choice: null },
+    ]);
     return found
       ? { parts: assemble(text, found, []), added: [] }
       : {
@@ -230,8 +257,8 @@ export function lineWords(
   }
   const found = changes(
     text,
-    foods.flatMap(({ choices, factor }) =>
-      choices.flatMap((choice) => expectedOf(choice, factor)),
+    foods.flatMap(({ choices, factor }, i) =>
+      choices.flatMap((choice) => expectedOf(choice, factor, i)),
     ),
   );
   const unscaled: Array<[number, number]> = [];

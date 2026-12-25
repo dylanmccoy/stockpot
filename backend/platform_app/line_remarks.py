@@ -1,7 +1,7 @@
 """Whether what the reader left over of an ingredient line asks for nothing else.
 
-"1 lb chicken breast, plus 2 cups chicken broth" is matched to the chicken alone. The broth stays a remark that no
-stock check sees, so having chicken is not having everything.
+"1 lb chicken breast, with chicken broth" is matched to the chicken alone. The broth stays a remark that no stock check
+sees, so having chicken is not having everything. The reader makes two foods of "plus 2 cups chicken broth".
 
 A remark is harmless only when each of its clauses is, from its first word to its last, one of a few closed phrases.
 Words are never judged by themselves: "leaves" is fine in "leaves only" and proves nothing in "plus lime leaves". So
@@ -52,7 +52,7 @@ LENGTH = r"(?:about )?#(?: |-)?(?:inches|inch|in|cm|mm)(?!\w)(?! \w*(?:rack|piec
 TIME = r"# (?:minutes|minute|min|hours|hour|days|day)"
 MEASURE = one_of("tsp teaspoon teaspoons tbsp tbs tablespoon tablespoons cup cups c g gram grams kg ml l liter liters litre litres oz ounce ounces lb lbs "
               "pound pounds pint pints quart quarts stick sticks clove cloves")
-# Why more of it is needed: also `PURPOSE`, which the reader shares.
+# How much more of it is needed. What it is for stands in `PURPOSE`, which the reader shares.
 TASTE = (r"(?:(?:adjust )?(?:to|or to|according to) (?:your )?taste|(?:only |just )?(?:if|as|when) (?:you like|you prefer|needed|desired|required|necessary|wanted|frozen|using)"
          r"|if possible)")
 ENOUGH = rf"(?:(?:or |and )?(?:{TASTE}|{PURPOSE}|enough {PURPOSE})(?: {PURPOSE}| {TASTE})?)"

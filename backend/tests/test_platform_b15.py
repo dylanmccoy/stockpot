@@ -1,6 +1,7 @@
 """B15: units, lengths, further amounts and the words around a food, from the line to the shopping list.
 
-Every line here is invented. None comes from the 75,678 real lines that the rules are measured on.
+The lines are invented or are examples of the ticket. None was taken from the 75,678 real lines that the rules are
+measured on.
 """
 from copy import deepcopy
 import json
@@ -101,6 +102,10 @@ def test_a_length_is_no_number_of_pieces():
     for line in ("9-inch pie crust", "1 1/2-inch piece ginger", "5cm/2in piece fresh ginger", "4 1/2\" thick pork chops", "1 in. piece ginger"):
         [[(_, value, _)]], left = said(line)
         assert value in (None, "1") and left, line
+    for line in ("5-centimeter piece ginger", "5 centimetre piece ginger", "9x13-inch pie crust", "9 x 13-inch pie crust", "9-by-13-inch pie crust",
+                 "9- to 10-inch pie crust", "9\N{NON-BREAKING HYPHEN}inch pie crust", "9\N{EN DASH}inch pie crust"):
+        [[(_, value, _)]], left = said(line)
+        assert value == "1" and len(left) == 1, line
     # "2 1/2-inch pieces" may be two pieces or pieces of 2½ inches.
     assert said("2 1/2-inch pieces ginger") == ([[("ginger", None, None)]], ["2 1/2-inch pieces"])
     # A word that only begins like a length is none.
@@ -139,7 +144,8 @@ AROUND = {
     "1 lb shredded or julienned carrots": ("food:carrot", ["shredded or julienned"], None),
     "2 cups packed spinach": ("food:spinach", ["packed"], None),
     "2 cups strawberries for the topping": ("food:strawberry", [], "for the topping"),
-    "2 cups flour and more for dusting": ("food:flour", [], "and more for dusting")}
+    "2 cups flour and more for dusting": ("food:flour", [], "and more for dusting"),
+    "2 cups milk and a little for brushing": ("food:milk", [], "and a little for brushing")}
 
 
 def test_words_around_a_food_find_it(alice):
@@ -173,6 +179,19 @@ def test_a_word_that_points_to_another_food(alice):
     assert matched(alice, "400 g carton chopped tomatoes") in (None, [[None]])
 
 
+def test_a_whole_spice_is_no_powder(alice):
+    """With ground cinnamon in the cupboard, nobody has a piece of it."""
+    whole = ("2-inch piece of cinnamon", "1 piece cinnamon", "1-inch piece turmeric", "2 pods vanilla", "1 pod of vanilla")
+    assert [matched(alice, line) for line in whole if matched(alice, line) not in (None, [[None]])] == []
+    assert matched(alice, "1-inch piece ginger") == [["food:fresh-ginger"]]
+    assert matched(alice, "2 ears corn") == [["food:corn"]]
+
+
+def test_drained_beans_are_beans(alice):
+    assert matched(alice, "2 cups kidney beans, drained and rinsed") == [["food:kidney-beans"]]
+    assert matched(alice, "1 cup lentils, drained") == [["food:lentils"]]
+
+
 def test_drained_and_fresh_after_a_comma(alice):
     assert matched(alice, "1 cup tomatoes, drained") in (None, [[None]])
     assert matched(alice, "1 cup flour or breadcrumbs, fresh") == [["food:flour", None]]
@@ -204,6 +223,9 @@ def test_what_a_remark_becomes():
 
 @pytest.mark.parametrize("line,food,left", [
     ("1 cup pasta, plus 1 cup cooking water", ("pasta", "1", "cup"), "plus 1 cup cooking water"),
+    ("1 cup flour, plus 1/4 cup kneading", ("flour", "1", "cup"), "plus 1/4 cup kneading"),
+    ("1 cup parsley, plus 2 sprigs garnish", ("parsley", "1", "cup"), "plus 2 sprigs garnish"),
+    ("1 cup oat milk, and a little for brushing", ("oat milk", "1", "cup"), "and a little for brushing"),
     ("1 cup oat milk, plus 2 tbsp lukewarm", ("oat milk", "1", "cup"), "plus 2 tbsp lukewarm"),
     ("1 cup moonroot, and a small piece for garnishing", ("moonroot", "1", "cup"), "and a small piece for garnishing"),
     ("1 lemon, plus 1 tbsp zest", ("lemon", "1", None), "plus 1 tbsp zest")])
@@ -326,7 +348,7 @@ def test_these_lines_save_the_foods_of_before(alice):
 
 
 def test_no_line_that_reads_right_changed():
-    """The lines that a cook would read this way, and that the app read this way before the ticket."""
+    """Every line that the app reads, as many foods and choices as a cook would read in it."""
     lines = {case["line"]: case["needs"] for case in CASES if case["result"] == "read"}
     assert len(lines) > 190
     for line, needs in lines.items():
@@ -344,11 +366,16 @@ WRONG = [{"1 pepper, diced", "1 stick cinnamon", "1 can tuna or salmon", "1 cup 
           "1 lb hot or sweet Italian sausage, casings removed", "1 large leek, white and light green parts only (or 2 small)"}]
 
 
-@pytest.mark.parametrize("corpus,wrong", zip(CORPORA, WRONG), ids=[corpus["version"] for corpus in CORPORA])
-def test_no_unsure_line_becomes_wrong(corpus, wrong):
+# So many of them the app read right when the ticket was done. All that it read before are among them.
+SURE = [{"rules": 103, "with_backup": 144}, {"rules": 44, "with_backup": 63}]
+
+
+@pytest.mark.parametrize("corpus,wrong,sure", zip(CORPORA, WRONG, SURE), ids=[corpus["version"] for corpus in CORPORA])
+def test_no_unsure_line_becomes_wrong(corpus, wrong, sure):
     cases = compare(corpus)["cases"]
     for reader in ("rules", "with_backup"):
         assert {case["line"] for case in cases if case[reader] == "wrong"} <= wrong
+        assert sum(case[reader] == "read" for case in cases) >= sure[reader]
 
 
 # --- Recipes from before, and the other readers -------------------------------

@@ -7,7 +7,7 @@ import unicodedata
 
 from platform_app.catalog_values import same_but_for_number
 from platform_app.ingredient_models import Amount, Choice, Interpretation, Requirement
-from platform_app.purposes import PURPOSE
+from platform_app.purposes import DOING, PURPOSE
 from platform_app.units import ALIASES, unit_info
 
 VERSION = "ingredient-rules-10"
@@ -74,7 +74,8 @@ _DESCRIBES = re.compile(r"(?:(?<!e)ed|-(?:in|on|off|free))$")
 _DESCRIBING = {*DESCRIPTIONS, *PREPS, "pureed", "cut", "dry", "cold", "warm", "hot", "crisp", "thin", "thick", "lean",
                "leaves", "stems", "stalks", "tops", "tender", "torn", "simmering", "finely", "thinly", "thickly", "roughly", "coarsely", "lightly", "freshly"}
 # The part of a food, or a unit. By itself, as in "plus 2 tbsp juice", it does not say of which food.
-NOT_BY_ITSELF = frozenset([*"""brine drippings fat flesh juice liquid peel pulp rind seeds slices wedges yolk yolks white whites zest""".split(),
+NOT_BY_ITSELF = frozenset([*"""brine drippings fat flakes flesh fronds halves juice liquid peel pulp rind seeds slices wedges
+                           yolk yolks white whites zest garnish""".split(),
                            *UNITS, *LINE_COUNTED, *LINE_COUNTED.values(), *INFORMAL])
 # What is left from cooking another food, and how warm the first one is. Neither is a second food to buy.
 OF_THE_DISH = re.compile(r"\b(?:blanching|braising|cooking|marinating|pasta|poaching|potato|rice|simmering|soaking|steaming)\s+(?:water|liquid|juices?)\b"
@@ -141,7 +142,7 @@ ANOTHER = re.compile(rf"\b(?:and|with|minus|less|per|apiece|half|an?|{'|'.join(W
 JOINED = re.compile(r",?\s+(?:and|&)\s+", re.I)
 FURTHER = re.compile(r",\s*plus\s+", re.I)
 # "For the topping" and "and more for dusting" say why, and name no food.
-WHAT_FOR = re.compile(rf"(?P<food>.*?[^\s,])\s+(?P<purpose>(?:(?:and|plus|with)\s+(?:some\s+)?(?:more|extra)\s+)?{PURPOSE})", re.I | re.S)
+WHAT_FOR = re.compile(rf"(?P<food>.*?[^\s,])\s+(?P<purpose>(?:(?:and|plus|with)\s+(?:(?:some\s+)?(?:more|extra)|a\s+(?:little|bit)(?:\s+(?:more|extra))?)\s+)?{PURPOSE})", re.I | re.S)
 # How full the cup is. It leaves the food as it is, and so does the warmth of butter.
 PACKED = re.compile(r"((?:(?:firmly|gently|lightly|loosely|tightly|well)[\s-]+)?packed|melted|softened)\s+(?=\S)", re.I)
 # Two ways to cut one food, as in "shredded or julienned carrots", or two sizes of it. "Dried or fresh" may be two foods.
@@ -151,7 +152,9 @@ EITHER_WAY = re.compile(rf"(?<!\S)(?:{_WAY}\s+or\s+{_WAY}|(?P<size>{_SIZE}\s+or\
 EITHER_WAY_AFTER = re.compile(rf"(?<=,)\s*{_WAY}\s+or\s+{_WAY}\s*(?=,|$)", re.I)
 HELD = "\0"  # Stands for each space of such a phrase, so that it is one word and nothing splits it.
 # "9-inch pie crust": how long or thick a food is, never how many. Two measures may say the same, as in "5cm/2in piece".
-_LENGTH = rf"{NUMBER}(?:\s*(?:{DASH}|to\b)\s*{NUMBER})?[\s-]*(?:inch(?:es)?(?!\w)|in(?!\w|-(?!thick|long|wide|square|round|diameter|cube|piece|slice))\.?|cm(?!\w)|mm(?!\w)|\"|”|″)"
+# "9x13-inch", "9-by-13-inch" and "9- to 10-inch" name two of them.
+_LENGTH = (rf"{NUMBER}(?:\s*{DASH}?\s*(?:{DASH}|(?:to|by)\b|[x×])\s*{DASH}?\s*{NUMBER}){{0,2}}(?:\s|{DASH})*"
+           r"(?:inch(?:es)?(?!\w)|in(?!\w|-(?!thick|long|wide|square|round|diameter|cube|piece|slice))\.?|[cm]m(?!\w)|(?:centi|milli)met(?:er|re)s?(?!\w)|\"|”|″)")
 _LONG = rf"{_LENGTH}(?:\s*/\s*{_LENGTH})?(?:[\s-]*(?:thick|long|wide|square|round|diameter)(?!\w))?"
 _CUTS = r"(?:chunks|cubes|fingers|knobs|lengths|pieces|rounds|slabs|slices|sprigs|squares|stalks|sticks|strips|wedges|branch|chunk|cube|length|section|square)"
 _LENGTH_AND_CUT = rf"(?:about\s+)?{_LONG}(?:[\s-]+(?:thick\s+)?{_CUTS}(?!\w))?"
@@ -288,7 +291,7 @@ def _unit_after(tokens, several):
     if len(tokens) < 2:
         return None
     word = tokens[-1].casefold()
-    unit = next((unit for unit in ("bulb", "rib", "sprig", "stalk") if word == (COUNTED.get(unit, "ribs") if several else unit)), None)
+    unit = next((unit for unit in ("bulb", "rib", "sprig", "stalk") if word == (LINE_COUNTED[unit] if several else unit)), None)
     food = tokens[_prepared_first(tokens):-1]
     if (not unit or not food or unit in ("rib", "stalk") and food[-1].casefold() not in ("celery", "lemongrass") or not names_food(" ".join(food))
             or not all(re.fullmatch(r"[^\W\d]+(?:-[^\W\d]+)*", each) for each in food) or ANOTHER.search(" ".join(food))
@@ -373,8 +376,8 @@ def _each_measured(text):
             choice = _choice(named)
         except PartRead:
             return None
-        # "And a small piece for garnishing" is more of the first food.
-        if choice and choice.purpose and choice.food.casefold() in NOT_BY_ITSELF and not re.match(r"\W*\d", named):
+        # "And a little for the pan" is more of the first food.
+        if choice and choice.purpose and not choice.amount.unit and not re.match(r"\W*\d", named):
             return None
         if not _measured_food(choice, length) or length and re.fullmatch(_CUTS, choice.food, re.I) or any(ANOTHER.search(segment) for segment in rest):
             return None
@@ -399,7 +402,7 @@ def _further(text):
             choice = _choice(part) or (_choice(f"{part} {choices[0].food}") if choices and not rest else None)
         except (PartRead, ValueError):
             return None
-        if (not _measured_food(choice) or choice.food.casefold() in NOT_BY_ITSELF or OF_THE_DISH.search(choice.food)
+        if (not _measured_food(choice) or choice.food.casefold() in NOT_BY_ITSELF or OF_THE_DISH.search(choice.food) or re.fullmatch(DOING, choice.food, re.I)
                 or choice.amount.sum or choice.package
                 or re.search(r"\b(?:for|from|if|in|into|of|on|that|the|to|until)\b", choice.food, re.I)
                 or ANOTHER.search(JOINED_NAMES.sub("", choice.food))):

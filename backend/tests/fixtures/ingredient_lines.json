@@ -307,6 +307,17 @@
     {"line": "1 cup roasted and chopped peanuts", "needs": [{"food": "roasted and chopped peanuts", "amount": "1 cup"}], "result": "read"},
     {"line": "100 g butter, plus some for dusting", "needs": [{"food": "butter", "amount": "100 g"}], "result": "read"},
     {"line": "1 lemon, plus wedges to serve", "needs": [{"food": "lemon", "amount": "1"}], "result": "read"},
-    {"line": "500 g shrimp, peeled and deveined, tails left on", "needs": [{"food": "shrimp", "amount": "500 g"}], "result": "read"}
+    {"line": "500 g shrimp, peeled and deveined, tails left on", "needs": [{"food": "shrimp", "amount": "500 g"}], "result": "read"},
+    {"line": "250 g butter, plus 50 g butter", "needs": [{"food": "butter", "amount": "250 g + 50 g"}], "result": "read"},
+    {"line": "3 lb chicken breast, plus 5 cups chicken broth", "needs": [{"food": "chicken breast", "amount": "3 lb"}, {"food": "chicken broth", "amount": "5 cup"}], "result": "read"},
+    {"line": "3 cups strawberries for the filling", "needs": [{"food": "strawberries", "amount": "3 cup"}], "result": "read"},
+    {"line": "700 g sliced or diced mushrooms", "needs": [{"food": "mushrooms", "amount": "700 g"}], "result": "read"},
+    {"line": "350 g butter and a little for the pan", "needs": [{"food": "butter", "amount": "350 g"}], "result": "read"},
+    {"line": "6 cups lightly packed spinach", "needs": [{"food": "spinach", "amount": "6 cup"}], "result": "read"},
+    {"line": "7 c milk", "needs": [{"food": "milk", "amount": "7 cup"}], "result": "read"},
+    {"line": "9 thyme sprigs", "needs": [{"food": "thyme", "amount": "9 sprig"}], "result": "read"},
+    {"line": "7-inch piece ginger", "needs": [{"food": "ginger", "amount": "1 piece"}], "result": "read"},
+    {"line": "7x11-inch piece ginger", "needs": [{"food": "ginger", "amount": "1 piece"}], "result": "read"},
+    {"line": "3 cups milk, plus 1 cup cooking water", "needs": [{"food": "milk", "amount": "3 cup"}], "result": "read"}
   ]
 }

@@ -251,6 +251,75 @@ test("every amount of a line scales once", () => {
   );
 });
 
+test("two foods with the same number both scale, or the words stay", () => {
+  const both = (text: string, one: Amount, other: Amount, left?: string[]) =>
+    read(
+      line(text, [[{ amount: one }], [{ amount: other }]], left),
+      [at("2"), at("2", "r1")],
+      "2",
+    );
+  const piece = amount("1", "piece");
+  expect(
+    both(
+      "1-inch piece ginger and 1 clove garlic",
+      piece,
+      amount("1", "clove"),
+      ["1-inch"],
+    ),
+  ).toMatch(/^1-inch piece ginger and 1 clove garlic \+ 2 pieces.* 2 cloves/);
+  expect(
+    both("1-inch piece ginger and 1 piece turmeric", piece, piece, ["1-inch"]),
+  ).toMatch(/^1-inch piece ginger and 1 piece turmeric \+ 2 pieces/);
+  expect(
+    both(
+      "1 lb chicken breast, plus a handful of parsley",
+      amount("1", "lb"),
+      amount("1", "handful"),
+    ),
+  ).toMatch(/^1 lb chicken breast, plus a handful of parsley \+ 2 lb.* 2 hand/);
+  expect(
+    both(
+      "1 cup flour, plus a cup of sugar",
+      amount("1", "cup"),
+      amount("1", "cup"),
+    ),
+  ).toMatch(/^1 cup flour, plus a cup of sugar \+ 2 cups.* 2 cups/);
+  // One number for both is still one number.
+  expect(
+    both(
+      "1/2 tsp each salt and pepper",
+      amount("1/2", "tsp"),
+      amount("1/2", "tsp"),
+    ),
+  ).toBe("*1 tsp* each salt and pepper");
+  const twice = line("1 cup sugar, plus a cup of sugar", [
+    [
+      {
+        amount: {
+          ...amount("0"),
+          value: null,
+          sum: [amount("1", "cup"), amount("1", "cup")],
+        },
+      },
+    ],
+  ]);
+  expect(read(twice, [at("2")], "2")).toBe(
+    "1 cup sugar, plus a cup of sugar + 2 cups + 2 cups",
+  );
+});
+
+test.each([
+  ["9x13-inch pie crust", "9"],
+  ["9 × 13 inch pie crust", "9"],
+  ["9-by-13-inch pie crust", "9"],
+  ["9- to 10-inch pie crust", "9"],
+  ["5-centimeter piece ginger", "5"],
+])("a saved reading that counts the size of %s", (text, value) => {
+  expect(read(line(text, [[{ amount: amount(value) }]]), [at("2")], "2")).toBe(
+    `[${text}]`,
+  );
+});
+
 test.each([
   ["2 c flour", amount("2", "cup", { source_unit: "c" }), "*4 c* flour"],
   ["2 doz eggs", amount("2", "dozen", { source_unit: "doz" }), "*4 doz* eggs"],

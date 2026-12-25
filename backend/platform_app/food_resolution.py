@@ -257,7 +257,9 @@ class Foods:
     def on_line(self, asked):
         """The foods a line asks for. Use this for a recipe line, and `exact` only for a name by itself."""
         found = self._named_by(asked)
-        if found and asked.drained and not asked.canned and any(
+        # Beans from the cupboard are the same food, drained or not.
+        fresh = all(self.foods[food]["category_id"] not in CUPBOARD for food in found)
+        if found and fresh and asked.drained and not asked.canned and any(
                 name.split()[0] in CANNED and _ends_with(name, asked.name) for food, names in self.names.items() if food not in found
                 for name in names):
             return set()
