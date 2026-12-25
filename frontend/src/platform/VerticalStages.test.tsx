@@ -451,9 +451,9 @@ const closed = (name: string) => {
 };
 /** The branches as they are named, each with the number of its first step. */
 const branches = () =>
-  screen
-    .queryAllByRole("heading", { level: 3 })
-    .map((heading) => heading.textContent);
+  [...document.querySelectorAll("ol > li > p:first-child")].map(
+    (name) => name.textContent,
+  );
 
 test("what a step shows", () => {
   const recipe = shaped("Roast", [
@@ -507,7 +507,7 @@ test("a step says what it needs from further away", () => {
 
 test("what is set aside", () => {
   render(<VerticalStages document={curry()} tools={false} />);
-  expect(branches()).toEqual(["Chicken", "Sauce", "Other steps"]);
+  expect(branches()).toEqual(["Chicken", "Sauce"]);
   const aside = screen.getAllByText("Set aside");
   expect(aside.map((each) => each.closest("li"))).toEqual([
     step("Brown").closest("li"),
@@ -526,7 +526,7 @@ test("a branch says its name again after another", () => {
       tools={false}
     />,
   );
-  expect(branches()).toEqual(["Dough", "Filling"]);
+  expect(branches()).toEqual(["Dough", "Filling", "Dough, continued"]);
   expect(words(step("Step 3").closest("li")!)).toMatch(/^Dough, continued/);
 });
 

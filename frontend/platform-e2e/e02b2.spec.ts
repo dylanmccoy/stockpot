@@ -172,7 +172,7 @@ const clipped = (page: Page) =>
     [...el.querySelectorAll("td, td *")]
       .filter(
         (node) =>
-          !node.closest(".visually-hidden") &&
+          !node.closest(".sr-only") &&
           node.clientWidth > 0 &&
           node.scrollWidth > node.clientWidth + 1,
       )

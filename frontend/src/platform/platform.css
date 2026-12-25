@@ -301,6 +301,13 @@ label:has(input[type="radio"]) {
   visibility: hidden;
 }
 
+/* A result links to the step that makes it. */
+#engineering-actions a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+
 /* A line that the plan leaves out. */
 [data-omitted="true"] {
   text-decoration: line-through;

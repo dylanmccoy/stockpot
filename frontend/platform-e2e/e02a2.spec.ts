@@ -630,7 +630,7 @@ test("desktop vertical override shows every action with inputs", async ({
   await expect(region).toContainText("Serve at once.");
   await region
     .getByRole("article", { name: "Crisp pancetta" })
-    .getByText("Full step")
+    .locator("summary")
     .click();
   await expect(
     region.getByRole("article", { name: "Crisp pancetta" }),

@@ -7,17 +7,20 @@ import type { CookPlanView } from "./recipe/planView";
 /** The actions of a diagram as a list, with what the cook's plan gives each. */
 export const DiagramSummary = ({
   recipe: { document },
+  dev,
   plan,
   notes,
   stepText,
 }: {
   recipe: Recipe;
+  dev: boolean;
   plan: CookPlanView | null;
   notes: Map<string, PlanNote[]> | undefined;
   stepText: (step: Line) => string;
 }) => (
   <EngineeringSummary
     document={document}
+    title={dev ? undefined : "What each step takes"}
     stepText={stepText}
     planNote={(action, position) => {
       const note =

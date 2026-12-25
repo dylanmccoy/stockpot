@@ -11,6 +11,7 @@ import {
   openMeal,
   press,
   seed,
+  tabTo,
   type Seeded,
 } from "./dinners";
 import { devMode, place, register, SCREENS, tap, test } from "./fixtures";
@@ -20,6 +21,7 @@ import { expectNoSideways, expectReadable, expectTouchable } from "./looks";
 const button = (page: Page, name: string | RegExp) =>
   page.getByRole("button", { name, exact: true });
 const options = (page: Page) => button(page, "Diagram options");
+const diagram = (page: Page) => page.getByRole("tabpanel", { name: "Diagram" });
 const lanes = (page: Page) =>
   page.getByRole("region", { name: "Steps from top to bottom" });
 const step = (page: Page, name: string) =>
@@ -31,29 +33,33 @@ async function open(
 ) {
   await page.goto("/recipes/" + id);
   await recipeLoaded(page);
-  await act(page.getByRole("tab", { name: "Diagram" }));
-  await expect(page.getByRole("article").first()).toBeVisible();
+  const tab = page.getByRole("tab", { name: "Diagram" });
+  if ((await tab.getAttribute("aria-selected")) !== "true") await act(tab);
+  await expect(diagram(page).getByRole("article").first()).toBeVisible();
 }
 const large = (page: Page) =>
   page.addStyleTag({ content: "html { font-size: 200%; }" });
 const box = async (control: Locator) => (await control.boundingBox())!;
 
 /** Two steps stand beside each other, the first on the left. */
-async function beside(page: Page, left: string, right: string) {
-  const [a, b] = [await box(step(page, left)), await box(step(page, right))];
-  expect(a.x + a.width).toBeLessThanOrEqual(b.x);
-  expect(a.y).toBeLessThan(b.y + b.height);
-  expect(b.y).toBeLessThan(a.y + a.height);
-}
+const beside = (page: Page, left: string, right: string) =>
+  // A page that just got another size finds its places a moment later.
+  expect(async () => {
+    const [a, b] = [await box(step(page, left)), await box(step(page, right))];
+    expect(a.x + a.width).toBeLessThanOrEqual(b.x);
+    expect(a.y).toBeLessThan(b.y + b.height);
+    expect(b.y).toBeLessThan(a.y + a.height);
+  }).toPass({ timeout: 5000 });
 /** Steps stand one below the other, in this order and as wide as each other. */
-async function stacked(page: Page, names: string[]) {
-  const all = await Promise.all(names.map((name) => box(step(page, name))));
-  all.slice(1).forEach((each, i) => {
-    expect(each.y).toBeGreaterThanOrEqual(all[i].y + all[i].height);
-    expect(each.x).toBeCloseTo(all[i].x, 0);
-    expect(each.width).toBeCloseTo(all[i].width, 0);
-  });
-}
+const stacked = (page: Page, names: string[]) =>
+  expect(async () => {
+    const all = await Promise.all(names.map((name) => box(step(page, name))));
+    all.slice(1).forEach((each, i) => {
+      expect(each.y).toBeGreaterThanOrEqual(all[i].y + all[i].height);
+      expect(each.x).toBeCloseTo(all[i].x, 0);
+      expect(each.width).toBeCloseTo(all[i].width, 0);
+    });
+  }).toPass({ timeout: 5000 });
 
 /**
  * Where a line of the diagram ends in nothing. Each end of an upright line has to touch a step,
@@ -245,6 +251,7 @@ test.describe("at 390 px", () => {
       dishes: dishes.map((each) => dish(each)),
     });
     await openMeal(page, "Eight plates");
+    await button(page, "Engineering").click();
     const cook = (i: number) => `Cook ${i} (dish ${i}: Plate ${i})`;
     await expect(step(page, cook(8))).toBeVisible();
     for (const i of [1, 3, 5, 7]) await beside(page, cook(i), cook(i + 1));
@@ -274,7 +281,7 @@ test.describe("at 390 px", () => {
     await settingsLoaded(page);
     await page.getByText("Kitchen settings").click();
     await button(page, "200%").click();
-    await expect(async () => stacked(page, order)).toPass({ timeout: 5000 });
+    await stacked(page, order);
     await linesMeet(page);
     await expectNoSideways(page);
     // In one column the chicken is no longer above the step that takes it.
@@ -305,10 +312,12 @@ test.describe("at 390 px", () => {
     await beside(page, long, word);
     const cut = () =>
       lanes(page).evaluate((region) =>
-        [...region.querySelectorAll("h3, h4, li, span, article")]
+        [...region.querySelectorAll("p, h4, li, span, article")]
           .filter(
             (each) =>
-              each.clientWidth > 1 && each.scrollWidth > each.clientWidth + 1,
+              !each.closest(".sr-only") &&
+              each.clientWidth > 1 &&
+              each.scrollWidth > each.clientWidth + 1,
           )
           .map((each) => each.textContent),
       );
@@ -330,7 +339,7 @@ test.describe("at 390 px", () => {
     await expect(page.getByText("Layout changes are not saved")).toBeVisible();
     await beside(page, "Whisk", "Boil");
     const names = () =>
-      page
+      lanes(page)
         .getByRole("article")
         .evaluateAll((all) => all.map((each) => each.ariaLabel));
     expect(await names()).toEqual(["Boil", "Whisk", "Toss"]);
@@ -360,14 +369,16 @@ test.describe("at 390 px", () => {
       ),
       servings: 4,
     });
-    type Plan = { requirements: Array<{ id: string; food: string }> };
+    type Plan = {
+      requirements: Array<{ id: string; food: string; selection: object }>;
+    };
     const url = `/recipes/${made.id}/cooking-plan`;
     const { requirements } = await call<Plan>(page, "GET", url);
     const salt = requirements.find(({ food }) => food === "salt")!;
     await call(page, "PUT", url, {
       ...{ base_revision: made.revision_id, version: 0, scale: "1" },
       ...{ checked: [], component_choices: [] },
-      selections: { [salt.id]: { included: false } },
+      selections: { [salt.id]: { ...salt.selection, included: false } },
     });
     await open(page, made);
     await expect(step(page, "Melt")).toContainText("Omitted");
@@ -411,36 +422,53 @@ test("a screen reader gets the steps in order", async ({ page }) => {
   await expect(list).toMatchAriaSnapshot(`
     - list:
       - listitem:
-        - heading "Chicken" [level=3]
+        - paragraph: Chicken
         - article "Season":
           - list:
             - listitem: 1 lb chicken
             - listitem: /1½ tsp salt/
             - listitem: 1 tsp garam masala
-          - group: /1 Season .*Full step/
+          - group:
+            - text: "1"
+            - heading "Season" [level=4]
+            - text: Full step
       - listitem:
         - article "Brown":
           - list:
             - listitem: Result 1 from Season (step 1)
             - listitem: 1 tbsp oil, heated first
-          - group: /3 Brown 5 min.*Full step/
+          - group:
+            - text: "3"
+            - heading "Brown" [level=4]
+            - text: 5 min Full step
         - paragraph: Set aside
       - listitem:
-        - heading "Sauce" [level=3]
-        - article "Cook until soft"
+        - paragraph: Sauce
+        - article "Cook until soft":
+          - group:
+            - heading "Cook until soft" [level=4]
       - listitem:
-        - article "Stir"
+        - article "Stir":
+          - group:
+            - heading "Stir" [level=4]
       - listitem:
-        - article "Simmer"
+        - article "Simmer":
+          - group:
+            - heading "Simmer" [level=4]
       - listitem:
         - article "Combine and simmer":
           - list:
             - listitem: ½ cup cream
             - listitem: Browned chicken from Brown (step 3)
             - listitem: Result 6 from Simmer (step 6)
-          - group: /7 Combine and simmer 5 min.*Full step/
+          - group:
+            - text: "7"
+            - heading "Combine and simmer" [level=4]
+            - text: 5 min Full step
       - listitem:
-        - article "Garnish"
+        - article "Garnish":
+          - group:
+            - heading "Garnish" [level=4]
   `);
 });
 
@@ -527,8 +555,8 @@ async function inState(page: Page, state: "closed" | "options" | "steps") {
     await button(page, "Trace 1 lb chicken (ingredient 1)").click();
   }
   if (state === "steps")
-    for (const each of await page.getByRole("article").all())
-      await each.locator("summary").click();
+    for (const each of await diagram(page).locator("summary").all())
+      await each.click();
 }
 
 test("the page follows the device", async ({ page }) => {
@@ -573,8 +601,7 @@ for (const [device, viewport] of Object.entries(SCREENS)) {
       await inState(page, state);
       await expectReadable(page);
       await expectTouchable(page);
-      const controls = page
-        .getByRole("tabpanel", { name: "Diagram" })
+      const controls = diagram(page)
         .locator("a, button, input, summary")
         .filter({ visible: true });
       const names = new Set<string>();
@@ -619,9 +646,7 @@ test("no ID in chef mode", async ({ page }) => {
       await page.getByRole("button", { name: "Sign out" }).click();
     }
     await inState(page, state);
-    expect(
-      await page.getByRole("tabpanel", { name: "Diagram" }).innerText(),
-    ).not.toMatch(
+    expect(await diagram(page).innerText()).not.toMatch(
       /[0-9a-f]{8}-?[0-9a-f]{4}|temp:|_|\brevision\b|\bversion\b|engineering|\ba\d\b/i,
     );
   }
@@ -652,7 +677,13 @@ async function journey(page: Page, act: (control: Locator) => Promise<void>) {
   await expect(page.getByText("Layout saved.")).toBeVisible();
 }
 test("by keyboard", async ({ page }) => {
-  await journey(page, (control) => press(page, control));
+  // Tab reaches the row of tabs at the one that is open. The arrows go on from there.
+  await journey(page, async (control) => {
+    if ((await control.getAttribute("role")) !== "tab")
+      return press(page, control);
+    await tabTo(page, page.getByRole("tab", { name: "Recipe" }));
+    await page.keyboard.press("ArrowRight");
+  });
   // The table scrolls by keyboard too.
   const table = page.getByRole("region", { name: "Table of the diagram" });
   await table.focus();
@@ -691,5 +722,5 @@ test("linked recipes keep every control in dev mode", async ({ page }) => {
     await expect(button(page, name)).toBeVisible();
   await options(page).click();
   await expect(button(page, "Show linked recipes")).toHaveCount(0);
-  await expect(page.getByRole("article").first()).toBeVisible();
+  await expect(diagram(page).getByRole("article").first()).toBeVisible();
 });

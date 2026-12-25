@@ -622,7 +622,7 @@ const SIZED =
   "@min-[20.5rem]:w-(--stage-width) @min-[20.5rem]:max-w-(--stage-width) @min-[20.5rem]:min-w-(--stage-width) ";
 /** The ingredients stay in sight while the table scrolls, unless large text leaves no room. */
 const FIRST =
-  "@min-[20.5rem]:sticky @min-[20.5rem]:left-0 @min-[20.5rem]:w-48 @min-[20.5rem]:max-w-48 @min-[20.5rem]:min-w-48 @min-[44rem]:w-72 @min-[44rem]:max-w-72 ";
+  "@min-[20.5rem]:sticky @min-[20.5rem]:left-0.75 @min-[20.5rem]:w-48 @min-[20.5rem]:max-w-48 @min-[20.5rem]:min-w-48 @min-[44rem]:w-72 @min-[44rem]:max-w-72 ";
 
 /** One row for each ingredient and one column for each stage, from left to right. */
 function ScreenTable({ r, ...props }: EngineeringReadingProps & { r: Reader }) {
@@ -712,7 +712,7 @@ function ScreenTable({ r, ...props }: EngineeringReadingProps & { r: Reader }) {
     <section
       data-ui
       aria-label="Steps as a table"
-      className="@container grid gap-5"
+      className="@container grid w-full gap-5"
     >
       {tools && props.scaled && !props.scope && (
         <p className="text-sm">Amounts for scale {props.scale ?? "1"}.</p>

@@ -50,7 +50,7 @@ export function VerticalStages(props: EngineeringReadingProps) {
     <section
       data-ui
       aria-label="Steps from top to bottom"
-      className="@container grid max-w-text gap-5"
+      className="@container grid w-full max-w-text gap-5"
     >
       {tools && props.scaled && !scope && (
         <p className="text-sm">Amounts for scale {props.scale ?? "1"}.</p>
@@ -90,9 +90,7 @@ export function VerticalStages(props: EngineeringReadingProps) {
             >
               {name &&
                 (first ? (
-                  <h3 className="pb-2 text-lg leading-snug font-bold">
-                    {name}
-                  </h3>
+                  <p className="pb-2 text-lg leading-snug font-bold">{name}</p>
                 ) : (
                   lanes.laneOf.get(before) !== lane && (
                     <p className="pb-2 font-bold @min-[17rem]:sr-only">

@@ -80,7 +80,9 @@ export function RecipeDiagram({
   const notes = plan ? planNotes(recipe, plan) : undefined;
   const at = stepsAt(document, shown);
   const stepText = (step: Line) => stepSentence(at(step));
-  const summary = <DiagramSummary {...{ recipe, plan, notes, stepText }} />;
+  const summary = (
+    <DiagramSummary {...{ recipe, dev, plan, notes, stepText }} />
+  );
   if (!graph.complete)
     return (
       <div data-old>
