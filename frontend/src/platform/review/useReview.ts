@@ -15,6 +15,7 @@ import {
   type Document,
 } from "../api";
 import { sameValue } from "../draftMerge";
+import { isImage } from "../images/image";
 import { say } from "../parts/Toast";
 import { isFinal, usePanelRequest, whyRefused } from "../usePanelRequest";
 import { useRecoverableDraft } from "../useRecoverableDraft";
@@ -39,6 +40,9 @@ import {
 const NEW_DOUBTS =
   "Something new to check came up, so nothing was saved yet. Look at it, then save again.";
 
+const NEW_TEXT =
+  "The text of this image was changed, so nothing was saved yet. Look at the new recipe, then save it.";
+
 /** The server could not say what an edit settled, so every doubt that is not answered stays open. */
 const UNHEARD: Now = {
   review_reasons: [],
@@ -49,8 +53,9 @@ const UNHEARD: Now = {
 const UNREAD = "Apply or cancel the open ingredient review first.";
 
 /**
- * One import, or the text of one image, while someone checks it: the recipe they made of it so far, what still needs a look
- * and the ways to end it. The server applies no answer, so what is saved is only ever `draft`.
+ * One import, or the text of one image, while someone checks it: the recipe they made of it so far,
+ * what still needs a look and the ways to end it. The server applies no answer, so what is saved is
+ * only ever `draft`.
  */
 export function useReview(first: Import) {
   const { read, write, run, busy, error, setError } = usePanelRequest();
@@ -85,7 +90,7 @@ export function useReview(first: Import) {
     // The answers have to fit the document that they go with.
     completes: true,
   });
-  const { open, close, save: saveDraft, review, start } = edit;
+  const { open, close, save: saveDraft, review, start, touched } = edit;
   /** The same draft with doubts that came since, from the server's own check or a refused save. */
   const [fresh, setFresh] = useState<Import | null>(null);
   /** The last save went through before the edits that are on screen. */
@@ -100,6 +105,13 @@ export function useReview(first: Import) {
     if (waiting) void waiting.then(setLate, () => undefined);
   }, [open, first]);
   useLayoutEffect(() => close, [close]);
+  // A new text of an image stands beside the edits, or takes the place of a recipe without any.
+  const replaces = isImage(first);
+  const { latest: theirs, unconfirmed } = edit;
+  useLayoutEffect(() => {
+    if (replaces && theirs?.state === "review" && !unconfirmed && !touched())
+      start(theirs);
+  }, [replaces, theirs, unconfirmed, touched, start]);
   // The reply to a save was lost before the page loaded again. Asking once more says how it went.
   const unanswered = edit.unconfirmed && !edit.latest;
   const askedAgain = useRef(first.state === "review");
@@ -272,6 +284,7 @@ export function useReview(first: Import) {
     if (item.state === "review" && item.draft_id === edit.revision)
       setFresh(item);
     else review(item);
+    return item;
   }, [read, asks, edit.revision, review]);
 
   /** Shows what the server has now, if that is why it refused. */
@@ -360,7 +373,10 @@ export function useReview(first: Import) {
           await look();
           throw new Error(NEW_DOUBTS);
         }
-        if (!(await showedWhy(e))) throw asks.explained(e);
+        if (!asks.moved(e)) throw asks.explained(e);
+        const item = await look();
+        if (replaces && item?.state === "review" && !touched())
+          throw new Error(NEW_TEXT);
       }
     }).finally(() => setSaving(false));
 

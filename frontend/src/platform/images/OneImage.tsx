@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { readPrivateDraft } from "../draftStorage";
 import { useMode } from "../mode";
 import { Band } from "../parts/Band";
@@ -115,10 +115,10 @@ export function OneImage({ first, image }: { first: Saved; image: Blob }) {
 
   const moved = useRef(false);
   /** Opens another part of the page. When the control in use goes with this one, the title gets the focus. */
-  const show = (next: typeof asked) => {
+  const show = useCallback((next: "text" | "reading" | null) => {
     moved.current = true;
     setAsked(next);
-  };
+  }, []);
   useEffect(() => {
     if (!moved.current) return;
     moved.current = false;
@@ -138,7 +138,7 @@ export function OneImage({ first, image }: { first: Saved; image: Blob }) {
     seen.current = job;
     if (!job || view !== "text" || typing) return;
     if (document.activeElement !== box.current) show("reading");
-  }, [job, view, typing]);
+  }, [job, view, typing, show]);
 
   if (!ready)
     return (

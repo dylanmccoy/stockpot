@@ -108,6 +108,7 @@ export function dropConfirmed(scope: string, revision: string, id: string) {
  *   onto it or `start` takes it. Both give up on a save that is still unconfirmed.
  * - `spent` says another request has used the draft as it read then. This tab's copy goes,
  *   unless a later edit changed it, on this screen or on one opened since.
+ * - `touched` tells whether the draft holds an edit that a save would keep.
  * - `discard` drops the draft and this tab's copy. `close` only leaves it.
  *
  * What a refusal means is the screen's business: `save` rethrows it.
@@ -329,6 +330,12 @@ export function useRecoverableDraft<Saved, Value>(
       change: (value: Value) => update({ value }),
       review: (record: Saved) => update({ latest: { record } }),
       unsent: () => update({ pending: null }),
+      touched() {
+        const draft = now.current;
+        if (!draft) return false;
+        const kept = (value: Value) => part(prepared({ ...draft, value }));
+        return !sameValue(kept(draft.value), kept(draft.base));
+      },
       discard: () => {
         if (now.current) drop(now.current);
         set(null);

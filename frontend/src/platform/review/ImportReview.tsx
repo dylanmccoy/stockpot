@@ -484,7 +484,7 @@ export function ImportReview({
           />
         </div>
         {image
-          ? !newer && (!closed || newest.recipe_removed) && image.reject(review)
+          ? (!closed || newest.recipe_removed) && image.reject(review)
           : !closed && !newer && <Reject review={review} />}
         {dev && image?.tools(review)}
         {dev && !image && (

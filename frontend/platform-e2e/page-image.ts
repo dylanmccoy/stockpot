@@ -1,4 +1,8 @@
-import type { Page } from "@playwright/test";
+import { randomUUID } from "node:crypto";
+import { expect, type Page } from "@playwright/test";
+import type { Reply } from "../src/platform/api";
+import { call } from "./dinners";
+import { tabToken } from "./fixtures";
 
 /** The page of a cookbook that the tests about images type and check. */
 export const CURRY = [
@@ -46,3 +50,45 @@ export async function pageImage(
     buffer: Buffer.from(data, "base64"),
   };
 }
+
+/** Uploads such a page for the person this tab shows, with this text saved for it, and opens nothing. */
+export async function storedImage(
+  page: Page,
+  {
+    text = "",
+    lines = CURRY,
+    size = undefined as typeof READ | undefined,
+  } = {},
+) {
+  const { buffer, mimeType } = await pageImage(page, lines, size);
+  const reply = await page.request.post("/api/image-sources", {
+    data: buffer,
+    headers: {
+      Authorization: "Bearer " + (await tabToken(page)),
+      "Content-Type": mimeType,
+      "X-Operation-Key": randomUUID(),
+    },
+  });
+  expect(reply.ok(), await reply.text()).toBeTruthy();
+  const { id } = (await reply.json()) as Reply<"UploadedImage">;
+  if (text) await saveText(page, id, text);
+  return id;
+}
+/** Saves another text for an image, as a second device does. */
+export async function saveText(page: Page, id: string, text: string) {
+  const { version } = await imageOf(page, id);
+  await call(page, "PATCH", `/image-sources/${id}/transcript`, {
+    version,
+    text,
+  });
+}
+export const imageOf = (page: Page, id: string) =>
+  call<Reply<"StoredImage">>(page, "GET", "/image-sources/" + id);
+export const textOf = async (page: Page, id: string) =>
+  (
+    await call<Reply<"ImageTranscript">>(
+      page,
+      "GET",
+      `/image-sources/${id}/transcript`,
+    )
+  ).text;

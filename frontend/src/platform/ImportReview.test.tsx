@@ -11,6 +11,14 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { App } from "./App";
 import { readPrivateDraft, writePrivateDraft } from "./draftStorage";
 import { held, inTurn, lost, refuse, sent, serve } from "./fakeServer";
+import { ASKED, CURRY, curry, image, words } from "./image.fixture";
+import {
+  APPROVE,
+  drawing,
+  ONE as IMAGE,
+  TEXT,
+  visit as visitImage,
+} from "./image.page";
 import type { Doubt, Import } from "./review/draft";
 import {
   dal,
@@ -43,15 +51,7 @@ const saved = (item: Import, changes: Partial<Import> = {}): Import => ({
 });
 const recipe = { id: "r", revision_id: "r1", number: 1, document: dal };
 
-beforeEach(() => {
-  // jsdom has neither.
-  Element.prototype.scrollIntoView = vi.fn();
-  vi.stubGlobal("matchMedia", (query: string) => ({
-    matches: query.includes("min-width"),
-    addEventListener: () => undefined,
-    removeEventListener: () => undefined,
-  }));
-});
+beforeEach(drawing);
 afterEach(() => vi.useRealTimers());
 
 /** Opens an import in the app, in chef mode unless told otherwise. */
@@ -1512,4 +1512,218 @@ test("a name that was only opened follows a newer version", async () => {
     title: "Red dal",
     steps: [{ text: "Rinse them." }, {}],
   });
+});
+
+test("a recipe from an image", async () => {
+  visitImage(
+    {
+      [TEXT]: words(CURRY, 2, ASKED),
+      "POST /image-sources/s/reasons": {
+        review_reasons: ["lines_left_out"],
+        reason_lines: {},
+        doubt_ids: ["salt"],
+      },
+    },
+    { mode: "dev" },
+  );
+  await ready();
+  expect(
+    screen.getByRole("heading", { name: "Weeknight curry", level: 1 }),
+  ).toBeVisible();
+  expect(screen.getByText("New recipe from an image")).toBeVisible();
+  expect(count("3 things")).toBeVisible();
+  expect(screen.getByLabelText("If you save now")).toHaveTextContent(
+    "2 ingredients you leave open are saved as not sure.",
+  );
+  await userEvent.click(screen.getByText("Tools"));
+  // An image has none of these.
+  expect(screen.queryByText(/^Recipes on this page/)).toBeNull();
+  expect(screen.queryByRole("region", { name: "Local AI check" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Save corrections" })).toBeNull();
+  expect(screen.queryByLabelText("Why (optional)")).toBeNull();
+  await press("Remove it: 2 cups flour");
+  await press(/^Split them/);
+  expect(count("1 thing")).toBeVisible();
+  await press(/^It is fine/);
+  expect(screen.getByText("Nothing left to check")).toBeVisible();
+  expect(shown("Ingredients")).toEqual([
+    "1 lb chicken",
+    "Salt, to taste",
+    "Pepper, to taste",
+  ]);
+});
+
+test("the original of an image", async () => {
+  visitImage({ [TEXT]: words(CURRY, 2, ASKED) });
+  await ready();
+  await showOriginal();
+  const original = screen.getByRole("complementary", { name: "Original" });
+  expect(
+    within(original).getByRole("img", { name: "The saved image" }),
+  ).toBeVisible();
+  expect(original).toHaveTextContent("From Nan’s card");
+  const rows = within(original).getAllByRole("listitem");
+  expect(rows.map((row) => row.textContent)).toEqual(
+    CURRY.split("\n").map((line) =>
+      line === "Serves 4" ? line + "Not in the recipe" : line,
+    ),
+  );
+  await press(/^Edit 1 lb chicken/);
+  expect(
+    within(original).getByText("The line you tapped").closest("li"),
+  ).toHaveTextContent("1 lb chicken");
+  expect(document.querySelector("[data-mark]")).toBeNull();
+  // A text that the cook puts in the recipe is in it.
+  await userEvent.click(
+    within(original).getByRole("button", { name: "Serves 4" }),
+  );
+  await userEvent.click(
+    within(original).getByRole("button", { name: "Add to steps" }),
+  );
+  expect(within(original).queryByText("Not in the recipe")).toBeNull();
+});
+
+const done = {
+  id: "s",
+  state: "approved",
+  version: 2,
+  recipe_id: "r",
+  revision_id: "r1",
+};
+test("one request saves an image, and there is no Undo", async () => {
+  const { calls } = visitImage({
+    [TEXT]: words(CURRY, 2, ASKED),
+    [APPROVE]: done,
+    "GET /recipes/r": recipe,
+  });
+  await ready();
+  await press("Keep it: 2 cups flour");
+  await press("Save recipe");
+  await waitFor(() => expect(window.location.pathname).toBe("/recipes/r"));
+  expect(await screen.findByText("Weeknight curry is saved")).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+  const writes = calls.filter(({ method }) => method !== "GET");
+  expect(writes.map(({ path }) => path)).toEqual(["/image-sources/s/approve"]);
+  expect(writes[0].body).toEqual({
+    operation_id: expect.any(String),
+    version: 2,
+    document: curry,
+    doubts: [
+      { id: "flour", answer: "keep" },
+      { id: "salt", answer: null },
+    ],
+  });
+});
+
+test.each([
+  [refuse(422, "A recipe holds at most 500 steps."), /at most 500 steps/],
+  [
+    refuse(404, "Image source not found"),
+    /^This image was removed on another device\. Your edits are still here, so copy what you need\.$/,
+  ],
+])("a refused save of an image keeps the edits · %#", async (reply, told) => {
+  visitImage({ [TEXT]: words(), [APPROVE]: reply });
+  await ready();
+  await edit(/^Edit step 1/, "Brown it.");
+  await press("Save recipe");
+  expect(await screen.findByRole("alert")).toHaveTextContent(told);
+  expect(shown("Steps")[0]).toBe("Brown it.");
+  expect(button("Save recipe")).toBeEnabled();
+});
+
+test.each([
+  [{}, /^This was saved before\. Change the recipe/, true],
+  [
+    { recipe_removed: true },
+    /^This was saved before, and its recipe was removed/,
+    false,
+  ],
+])("an image saved elsewhere · %#", async (changes, told, link) => {
+  let closed = {};
+  visitImage({
+    [IMAGE]: () => image(closed),
+    [TEXT]: words(),
+    [APPROVE]: () => {
+      closed = { state: "approved", recipe_id: "r", ...changes };
+      return refuse(409, {
+        code: link ? "already_closed" : "blocked",
+        message: "Closed.",
+      });
+    },
+  });
+  await ready();
+  await edit(/^Edit step 1/, "Brown it.");
+  await press("Save recipe");
+  expect(await screen.findByText(told)).toBeVisible();
+  expect(
+    screen.getByRole("region", { name: "Your edits that were not saved" }),
+  ).toHaveTextContent("Brown it.");
+  expect(!!screen.queryByRole("link", { name: "Open the recipe" })).toBe(link);
+});
+
+/** An image whose text another device changes once the page is open. */
+function changes() {
+  let latest = words(CURRY, 2, ASKED);
+  const { calls, unmount } = visitImage({
+    [IMAGE]: () => image({ version: latest.version }),
+    [TEXT]: () => latest,
+    [APPROVE]: (body: { version: number }) =>
+      body.version === latest.version
+        ? { ...done, version: latest.version }
+        : refuse(409, { code: "transcript_changed", message: "Changed." }),
+    "GET /recipes/r": recipe,
+  });
+  return {
+    calls,
+    unmount,
+    change: () => (latest = words("Red curry", 3)),
+    again: () =>
+      visitImage({
+        [IMAGE]: () => image({ version: latest.version }),
+        [TEXT]: () => latest,
+      }),
+  };
+}
+test("a new text takes the place of a recipe without edits", async () => {
+  const { calls, change } = changes();
+  await ready();
+  // That is no edit.
+  await press(/^It is fine/);
+  change();
+  await press("Save recipe");
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "The text of this image was changed, so nothing was saved yet. Look at the new recipe, then save it.",
+  );
+  expect(
+    screen.getByRole("heading", { name: "Red curry", level: 1 }),
+  ).toBeVisible();
+  expect(screen.queryByText("Your edits")).toBeNull();
+  await press("Save recipe");
+  await waitFor(() => expect(window.location.pathname).toBe("/recipes/r"));
+  expect(sent(calls, APPROVE)).toHaveLength(2);
+});
+
+test("a new text takes that place after a reload too", async () => {
+  const { change, unmount, again } = changes();
+  await ready();
+  await press(/^It is fine/);
+  unmount();
+  change();
+  again();
+  expect(
+    await screen.findByRole("heading", { name: "Red curry", level: 1 }),
+  ).toBeVisible();
+  expect(screen.queryByText("Your edits")).toBeNull();
+});
+
+test("a new text stands beside an answer", async () => {
+  const { change } = changes();
+  await ready();
+  await press("Keep it: 2 cups flour");
+  change();
+  await press("Save recipe");
+  expect(
+    await screen.findByRole("region", { name: "The newer version" }),
+  ).toHaveTextContent("Red curry");
+  expect(screen.getByRole("region", { name: "Your edits" })).toBeVisible();
 });
