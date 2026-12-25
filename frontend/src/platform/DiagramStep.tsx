@@ -293,18 +293,22 @@ function needsOf(
     // In a table the ingredient has a row of its own, unless its group is closed.
     const hidden = !!line && r.collapsedGroupOf.has(line.id!);
     const shared = !!props.lineAt && !!r.shareOf(action, input, position);
-    if (!line || (inTable && !hidden && !link && !shared)) return [];
+    if (!line) return [];
+    const taken = (
+      <LineTaken
+        {...{ r, props, line, action, input, position }}
+        alone={!tools && !inTable}
+      />
+    );
+    // Its row shows it, but only who sees the table knows which rows a step covers.
+    if (inTable && !hidden && !link && !shared)
+      return [need("in:" + position, taken, "above")];
     return [
       need(
         "in:" + position,
         <>
           <div className={BESIDE}>
-            <span>
-              <LineTaken
-                {...{ r, props, line, action, input, position }}
-                alone={!tools && !inTable}
-              />
-            </span>
+            <span>{taken}</span>
             {tools && (
               <Chip
                 chosen={

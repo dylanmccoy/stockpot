@@ -506,6 +506,17 @@ test("on a desktop the steps are read and reached in order too", async ({
     await page.keyboard.press("Tab");
     await expect(step(page, name).locator("summary")).toBeFocused();
   }
+  // Counted from the row header, each step stands in the column of its phase.
+  await expect
+    .poll(() =>
+      page
+        .getByRole("table")
+        .locator("td", { has: page.getByRole("article") })
+        .evaluateAll((all) =>
+          all.map((each) => (each as HTMLTableCellElement).cellIndex),
+        ),
+    )
+    .toEqual([1, 2, 1, 2, 3, 4, 5]);
   // A tall cell still covers the rows of its ingredients.
   const cell = await box(page.locator("td", { has: step(page, "Season") }));
   const row = (text: string) =>

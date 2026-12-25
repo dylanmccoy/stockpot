@@ -1,6 +1,6 @@
 import {
+  Fragment,
   useEffect,
-  useId,
   useRef,
   type CSSProperties,
   type ReactNode,
@@ -646,13 +646,6 @@ function ScreenTable({ r, ...props }: EngineeringReadingProps & { r: Reader }) {
   );
   const columns = Array.from({ length: layout.columns }, (_, c) => c);
   const sized = widths?.some((width) => width !== undefined);
-  const key = useId();
-  /** The heads of a cell, since a step can be read in a later row than its first. */
-  const heads = (row: number, rows: number, column: number) =>
-    [
-      `${key}-column-${column}`,
-      ...Array.from({ length: rows }, (_, n) => `${key}-row-${row + n}`),
-    ].join(" ");
   /** From one line of the grid to another. The heads of the columns stand in the first row. */
   const area = (from: number, to: number, column: number) => ({
     gridArea: `${from + 2} / ${column + 1} / ${to + 2} / ${column + 2}`,
@@ -670,7 +663,6 @@ function ScreenTable({ r, ...props }: EngineeringReadingProps & { r: Reader }) {
   }: (typeof cells)[number]) => (
     <td
       key={id}
-      headers={heads(cell.row, cell.span, cell.column)}
       style={area(from, to, cell.column + 1)}
       className={
         CELL +
@@ -707,6 +699,8 @@ function ScreenTable({ r, ...props }: EngineeringReadingProps & { r: Reader }) {
         })}
     </td>
   );
+  /** A place with nothing in it. A screen reader counts places, so each row has all of them. */
+  const empty = (column: number) => <td key={column} className="sr-only" />;
   /** A place without a step says where its row goes on. */
   const between = (row: number, column: number) => {
     const at = (mark: { row: number; column: number }) =>
@@ -714,7 +708,6 @@ function ScreenTable({ r, ...props }: EngineeringReadingProps & { r: Reader }) {
     const into = layout.connectors.filter(at);
     const idle = layout.idle.find(at);
     const place = {
-      headers: heads(row, 1, column),
       style: inRow(row, column + 1),
     };
     if (into.length)
@@ -788,8 +781,9 @@ function ScreenTable({ r, ...props }: EngineeringReadingProps & { r: Reader }) {
           }
         >
           <caption className="sr-only">
-            The steps run from left to right. Each row is one ingredient, and a
-            tall cell joins the rows it covers.
+            Each ingredient has a row, and so has each step, in the order of the
+            recipe. A step stands in the column of its phase and says what it
+            needs.
           </caption>
           <thead className="contents">
             <tr className="contents">
@@ -804,7 +798,6 @@ function ScreenTable({ r, ...props }: EngineeringReadingProps & { r: Reader }) {
                 <th
                   scope="col"
                   key={column}
-                  id={`${key}-column-${column}`}
                   style={area(-1, 0, column + 1)}
                   className={headLook + WIDE + "z-1"}
                 >
@@ -815,28 +808,40 @@ function ScreenTable({ r, ...props }: EngineeringReadingProps & { r: Reader }) {
           </thead>
           <tbody className="contents">
             {layout.rows.map((row, index) => (
-              <tr
+              <Fragment
                 key={
                   row.groupId ??
                   row.ingredientId ??
                   (row.laneId ? "lane-" + row.laneId : "shared-" + index)
                 }
-                className="contents"
               >
-                <th
-                  scope="row"
-                  id={`${key}-row-${index}`}
-                  style={inRow(index, 0)}
-                  className={
-                    FIRST +
-                    "z-1 flex flex-col justify-center rounded-md bg-soft px-3 py-2 text-left font-normal"
-                  }
-                >
-                  <RowHeader {...{ r, props, row }} />
-                </th>
-                {cells.filter(({ readIn }) => readIn === index).map(step)}
-                {columns.map((column) => between(index, column))}
-              </tr>
+                <tr className="contents">
+                  <th
+                    scope="row"
+                    style={inRow(index, 0)}
+                    className={
+                      FIRST +
+                      "z-1 flex flex-col justify-center rounded-md bg-soft px-3 py-2 text-left font-normal"
+                    }
+                  >
+                    <RowHeader {...{ r, props, row }} />
+                  </th>
+                  {columns.map(
+                    (column) => between(index, column) || empty(column),
+                  )}
+                </tr>
+                {cells
+                  .filter(({ readIn }) => readIn === index)
+                  .map((each) => (
+                    <tr key={each.id} className="contents">
+                      {[-1, ...columns].map((column) =>
+                        column === each.cell.column
+                          ? step(each)
+                          : empty(column),
+                      )}
+                    </tr>
+                  ))}
+              </Fragment>
             ))}
           </tbody>
         </table>

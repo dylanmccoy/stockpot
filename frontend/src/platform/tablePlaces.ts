@@ -19,7 +19,10 @@ export type StepCell = {
  * a lower row waits for that row. `tracks` is how many parts a row has: more than one only where
  * several steps share a cell with fewer rows than steps.
  */
-export function tablePlaces({ actions }: Layout, order: string[]) {
+export function tablePlaces(
+  { actions, connectors, parents }: Layout,
+  order: string[],
+) {
   const cellOf = new Map(
     actions.flatMap((cell) => cell.actionIds.map((id) => [id, cell] as const)),
   );
@@ -43,21 +46,41 @@ export function tablePlaces({ actions }: Layout, order: string[]) {
   });
 
   const end = (cell: Span) => cell.row + cell.span;
+  const covers = (row: number, cell: Span) =>
+    cell.row <= row && row < end(cell);
+  /** The steps that a row names last before a column, in a cell or as “Into”. */
+  const before = (row: number, column: number) => {
+    const named = [
+      ...actions.filter((cell) => covers(row, cell)),
+      ...connectors
+        .filter((mark) => mark.row === row)
+        .map((mark) => ({ ...mark, actionIds: [mark.actionId] })),
+    ].filter((mark) => mark.column < column);
+    const last = Math.max(...named.map((mark) => mark.column));
+    return named
+      .filter((mark) => mark.column === last)
+      .flatMap((mark) => mark.actionIds);
+  };
   return {
     tracks,
     cells,
-    /** Whether the rows of a step run into the cell of a later one, with nothing in between. */
+    /**
+     * Whether the table itself tells that a step goes on to a later one: it is the last thing in
+     * all of its rows before that step, which has its cell to itself, and no row leads there from
+     * a step that it does not need.
+     */
     leads(from: string, to: string) {
       const [a, b] = [cellOf.get(from)!, cellOf.get(to)!];
+      const rows = (cell: Span) =>
+        Array.from({ length: cell.span }, (_, n) => cell.row + n);
       return (
-        a.row >= b.row &&
-        end(a) <= end(b) &&
-        !actions.some(
-          (cell) =>
-            cell.column > a.column &&
-            cell.column < b.column &&
-            cell.row < end(a) &&
-            end(cell) > a.row,
+        a.column < b.column &&
+        b.actionIds.length === 1 &&
+        rows(a).every(
+          (row) => covers(row, b) && before(row, b.column).includes(from),
+        ) &&
+        rows(b).every((row) =>
+          before(row, b.column).every((id) => parents.get(to)!.includes(id)),
         )
       );
     },

@@ -53,3 +53,48 @@ test("steps that share a cell share its height", () => {
     [false, true],
   ]);
 });
+
+test("a loop never leads backward, and ends", () => {
+  const { leads, cells } = placed(
+    shaped("Round", [
+      { lines: ["1 onion"], takes: [3] },
+      { takes: [1] },
+      { takes: [2] },
+    ]),
+  );
+  const columnOf = new Map(cells.map(({ id, cell }) => [id, cell.column]));
+  for (const { id: from } of cells)
+    for (const { id: to } of cells)
+      if (leads(from, to))
+        expect(columnOf.get(from)).toBeLessThan(columnOf.get(to)!);
+});
+
+test("a row leads from a step to one other at most", () => {
+  const recipes = [
+    curry(),
+    shaped("Water", [
+      { lines: ["1 pasta"] },
+      { lines: ["1 basil"], takes: [1] },
+      { takes: [2, 1] },
+      { takes: [3, 1] },
+    ]),
+    shaped("Split", [
+      { lines: ["1 dough"] },
+      { takes: [1] },
+      { takes: [1] },
+      { takes: [2, 3, 1] },
+    ]),
+    shaped("Two dishes", [
+      { lines: ["1 steak"] },
+      { lines: ["1 onion"] },
+      { takes: [1] },
+      { takes: [2, 1] },
+      { takes: [3, 4] },
+    ]),
+  ];
+  for (const recipe of recipes) {
+    const { leads, cells } = placed(recipe);
+    for (const { id } of cells)
+      expect(cells.filter((to) => leads(id, to.id)).length).toBeLessThan(2);
+  }
+});

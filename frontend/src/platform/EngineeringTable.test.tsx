@@ -806,18 +806,22 @@ test("the steps stand in the order of the recipe, each with the rows it covers",
     parseInt(each.textContent!),
   );
   expect(numbers).toEqual([1, 3, 4, 5, 6, 7, 8]);
-  // What a screen reader says with a cell: its phase and its ingredients.
-  const heads = (name: string) =>
-    screen
-      .getByRole("article", { name })
-      .closest("td")!
-      .getAttribute("headers")!
-      .split(" ")
-      .map((id) => document.getElementById(id)!.textContent);
-  expect(heads("Season")).toEqual([
-    ...["Phase 1", "1 lb chicken", "1 1/2 tsp salt", "1 tsp garam masala"],
-  ]);
-  expect(heads("Combine and simmer")).toHaveLength(12);
+  // A screen reader finds a cell by counting: its row, and its place in the row. No cell spans.
+  const [head, ...rows] = [...container.querySelectorAll("tr")];
+  expect(rows).toHaveLength(12 + 7);
+  for (const row of rows) expect(row.cells).toHaveLength(head.cells.length);
+  expect(container.querySelector("[rowspan], [colspan]")).toBeNull();
+  const stands = (name: string) => {
+    const cell = screen.getByRole("article", { name }).closest("td")!;
+    return [head.cells[cell.cellIndex].textContent, cell.style.gridArea];
+  };
+  expect(stands("Season")).toEqual(["Phase 1", "2 / 2 / 5 / 3"]);
+  expect(stands("Stir")).toEqual(["Phase 2", "6 / 3 / 11 / 4"]);
+  expect(stands("Combine and simmer")[0]).toBe("Phase 4");
+  // The rows that a cell covers are only to be seen, so the step says its ingredients too.
+  const season = within(screen.getByRole("article", { name: "Season" }));
+  for (const line of ["1 lb chicken", "1 1/2 tsp salt", "1 tsp garam masala"])
+    expect(season.getByText(line).closest("li")).toHaveClass("sr-only");
 });
 
 test("a cell names a result that no row leads to it", () => {
@@ -853,4 +857,77 @@ test("a cell names a result that no row leads to it", () => {
   expect(
     told("Soak", "Boiling water from Boil the water (step 1)"),
   ).not.toHaveClass("sr-only");
+});
+
+/** What the named step says about a need, and whether only a screen reader hears it. */
+const tells = (name: string, words: string) =>
+  within(screen.getByRole("article", { name }))
+    .getByText(words)
+    .classList.contains("sr-only")
+    ? "heard"
+    : "seen";
+const draw = (document: Document) =>
+  render(<EngineeringTable document={document} tools={false} />);
+
+test("a cell names a result when its row leads into another step first", () => {
+  const recipe = shaped("Pasta", [
+    { label: "Boil", lines: ["400 g spaghetti"] },
+    { label: "Pick", lines: ["1 bunch basil"] },
+    { label: "Blend", takes: [2] },
+    { label: "Toss", lines: ["2 tbsp oil", "50 g cheese"], takes: [1] },
+    { label: "Emulsify", takes: [4, 3] },
+  ]);
+  const { actions } = recipe.engineering!;
+  actions[0].outputs.push({ id: "water", label: "Pasta water" });
+  actions[4].inputs.push({ source: "output", source_id: "water" });
+  draw(recipe);
+  expect(screen.getByText(/Into Toss/)).toBeVisible();
+  expect(tells("Emulsify", "Pasta water from Boil (step 1)")).toBe("seen");
+  expect(tells("Emulsify", "Result 4 from Toss (step 4)")).toBe("heard");
+});
+
+test("steps that share a cell each name what they take", () => {
+  const recipe = shaped("Bread", [
+    { label: "Make dough", lines: ["500 g flour", "300 ml water"] },
+    { label: "Roll half" },
+    { label: "Shape half" },
+    { label: "Freeze", takes: [3] },
+    { label: "Bake", takes: [2] },
+  ]);
+  const [make, roll, shape] = recipe.engineering!.actions;
+  Object.assign(make.outputs[0], { quantity: "800", unit: "g" });
+  const dough = { source: "output" as const, source_id: make.outputs[0].id };
+  roll.inputs.push({ ...dough, quantity: "400" });
+  shape.inputs.push({ ...dough, remainder: true });
+  draw(recipe);
+  expect(tells("Freeze", "Result 3 from Shape half (step 3)")).toBe("seen");
+  expect(tells("Bake", "Result 2 from Roll half (step 2)")).toBe("seen");
+});
+
+test("a cell names what it takes when a step right before it goes elsewhere", () => {
+  const recipe = shaped("Loaf", [
+    { label: "Grease the tin", lines: ["100 g butter"] },
+    { label: "Rub", lines: ["500 g flour"] },
+    { label: "Knead", lines: ["200 ml milk"], takes: [2] },
+    { label: "Bake", takes: [3, 1] },
+  ]);
+  const [grease, rub] = recipe.engineering!.actions;
+  rub.inputs.push({ ...grease.inputs[0] });
+  draw(recipe);
+  expect(tells("Knead", "Result 2 from Rub (step 2)")).toBe("seen");
+  expect(tells("Bake", "Result 1 from Grease the tin (step 1)")).toBe("seen");
+  expect(tells("Bake", "Result 3 from Knead (step 3)")).toBe("heard");
+});
+
+test("a shared cell needs no words where all of it goes to one step", () => {
+  const recipe = shaped("Butter", [
+    { label: "Melt", lines: ["100 g butter"] },
+    { label: "Brown" },
+    { label: "Mix", takes: [1, 2] },
+  ]);
+  const [melt, brown] = recipe.engineering!.actions;
+  brown.inputs.push({ ...melt.inputs[0] });
+  draw(recipe);
+  expect(tells("Mix", "Result 1 from Melt (step 1)")).toBe("heard");
+  expect(tells("Mix", "Result 2 from Brown (step 2)")).toBe("heard");
 });
