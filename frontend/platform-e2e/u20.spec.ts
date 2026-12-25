@@ -4,7 +4,16 @@ import {
   type Page,
   type Request,
 } from "@playwright/test";
-import { action, call, cook, mash, plan, recipe, twoDevices } from "./cooking";
+import {
+  action,
+  call,
+  cook,
+  mash,
+  plan,
+  press,
+  recipe,
+  twoDevices,
+} from "./cooking";
 import { register, SCREENS, test } from "./fixtures";
 import { expectNoSideways, expectReadable, expectTouchable } from "./looks";
 
@@ -53,10 +62,11 @@ async function dinner(page: Page, documents: object[] = [twoForTwo, rice]) {
     },
   };
 }
-/** Sam checks a line of Mash. */
+/** Sam checks a step of Mash, or takes the check back. */
 const samChecks = async (
   { now, write }: Awaited<ReturnType<typeof dinner>>,
   line: number,
+  checked = true,
 ) => {
   const { snapshot } = (await now()) as unknown as {
     snapshot: {
@@ -75,7 +85,7 @@ const samChecks = async (
           scope_id: snapshot.scopes[0].scope_id,
           kind: "step",
           line_id: snapshot.dishes[0].document.steps[line].id,
-          checked: true,
+          checked,
         },
       ],
     },
@@ -116,6 +126,8 @@ test.describe("on a phone", () => {
     await expect(button(timers(page), "Pause Potatoes")).toBeInViewport();
 
     const heading = (name: string) => page.getByRole("heading", { name });
+    const dishTitle = (name: string) =>
+      page.getByRole("heading", { level: 2, name, exact: true });
     const parts = [
       page.getByRole("link", { name: "Finish", exact: true }),
       heading("Timers"),
@@ -131,7 +143,7 @@ test.describe("on a phone", () => {
 
     // Looking saves nothing.
     await dishes(page).getByText(/^Rice/).tap();
-    await expect(heading("Rice")).toBeVisible();
+    await expect(dishTitle("Rice")).toBeVisible();
     await dishes(page).getByText(/^Mash/).tap();
     await page.getByRole("tab", { name: "Diagram" }).tap();
     await expect(page.getByRole("article", { name: /^Melt/ })).toBeVisible();
@@ -238,12 +250,24 @@ test.describe("on a phone", () => {
     await expect(box(page, melt)).toBeChecked();
     await expect(box(page, rest)).not.toBeChecked();
     await page.screenshot({ path: "shots/u20/conflict-390.png" });
+    // At the end of the page nothing lies behind the bar, which axe could not see through.
+    await page.keyboard.press("End");
+    await expect(button(page, "Drop this cook")).toBeInViewport();
     await expectReadable(page);
     await button(conflict(page), "Drop my changes").tap();
     await expect(conflict(page)).toHaveCount(0);
     expect((await kitchen.now()).checks).toHaveLength(1);
     await box(page, rest).tap();
     await expect(button(page, "Mash · 2 of 3 checked")).toBeVisible();
+
+    await samChecks(kitchen, 0, false);
+    await alice("Ingredient 1 of Mash");
+    await button(conflict(page), "Apply my changes again").tap();
+    await expect(conflict(page)).toHaveCount(0);
+    await expect(box(page, "Ingredient 1 of Mash")).toBeChecked();
+    await expect(box(page, melt)).not.toBeChecked();
+    await expect(button(page, "Mash · 2 of 3 checked")).toBeVisible();
+    expect((await kitchen.now()).checks).toHaveLength(2);
   });
 
   test("an ended timer is announced once", async ({ page }) => {
@@ -306,7 +330,7 @@ for (const [device, viewport] of Object.entries(SCREENS))
     await page.unroute(CHECKS);
     // Her check never arrived, and Sam changed the checks since.
     await button(unsaved(page), "Save checks again").click();
-    await button(conflict(page), "Drop my changes").click();
+    await press(page, button(conflict(page), "Drop my changes"));
     await expect(line).toBeFocused();
 
     // What she types for a timer stays, with the focus.

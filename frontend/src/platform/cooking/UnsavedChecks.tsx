@@ -55,8 +55,11 @@ export function UnsavedChecks({
           }
         >
           <p role="alert">
-            <strong>Another device changed this cook.</strong> The boxes show
-            what is saved and wait for your choice. Not saved from this device:
+            <strong className="font-bold">
+              Another device changed this cook.
+            </strong>{" "}
+            The boxes show what is saved and wait for your choice. Not saved
+            from this device:
           </p>
           <ul className="list-disc pl-5">
             {pending.map((key) => (
@@ -81,7 +84,8 @@ export function UnsavedChecks({
           }
         >
           <p role={fails ? "alert" : "status"}>
-            <strong>Not saved yet:</strong> {pending.map(describe).join("; ")}.{" "}
+            <strong className="font-bold">Not saved yet:</strong>{" "}
+            {pending.map(describe).join("; ")}.{" "}
             {online ? !saving && error : "There is no connection."}
           </p>
           {!stored && <NoCopy />}

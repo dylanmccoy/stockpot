@@ -178,8 +178,10 @@ function Ended({
       {undone ? (
         <>
           <p>
-            <strong>{undone.undone_by} took this cook back.</strong> Its stock
-            was put back.
+            <strong className="font-bold">
+              {undone.undone_by} took this cook back.
+            </strong>{" "}
+            Its stock was put back.
           </p>
           {undone.cook_session_id && (
             <Link
@@ -193,8 +195,8 @@ function Ended({
       ) : state === "completed" ? (
         <>
           <p>
-            <strong>Recorded.</strong> It cannot be resumed, and its checks can
-            no longer change.
+            <strong className="font-bold">Recorded.</strong> It cannot be
+            resumed, and its checks can no longer change.
           </p>
           {!cook_record_id && (
             <Button
@@ -207,8 +209,8 @@ function Ended({
         </>
       ) : (
         <p>
-          <strong>Dropped.</strong> It cannot be resumed, and its checks can no
-          longer change.
+          <strong className="font-bold">Dropped.</strong> It cannot be resumed,
+          and its checks can no longer change.
           {!!records.length &&
             " What was recorded stays recorded, with its stock changes. The rest was not recorded."}
         </p>
@@ -299,8 +301,8 @@ function Dishes({
       >
         {active && recorded.has(part.scope.scope_id) && (
           <p>
-            <strong>Recorded.</strong> You can go on checking it. That changes
-            no stock.
+            <strong className="font-bold">Recorded.</strong> You can go on
+            checking it. That changes no stock.
           </p>
         )}
       </CookingPart>

@@ -45,7 +45,8 @@ function UseLine({ use }: { use: PlanUse }) {
   const noMethod = use.flags.includes("unlinked");
   return (
     <li>
-      <strong>{use.title ?? use.label}</strong> · {amountNeeded(use)}
+      <strong className="font-bold">{use.title ?? use.label}</strong> ·{" "}
+      {amountNeeded(use)}
       {!!from.length && " · " + from.join(", ")}
       {noMethod ? (
         <p className="font-semibold">
