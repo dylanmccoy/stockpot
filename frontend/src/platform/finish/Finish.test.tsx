@@ -192,6 +192,15 @@ test("a wrong amount stops Done and says why", async () => {
   expect(dones()).toHaveLength(0);
 });
 
+test("an amount that is left out needs no number", async () => {
+  const { dones } = finishing();
+  await open();
+  await type(/^Amount used \(g\) of Chicken/, "");
+  await tick(/^Leave this out of Chicken/);
+  await press("Done");
+  expect(dones()[0]).toMatchObject({ edits: [{ amount: null, skip: true }] });
+});
+
 test("offline", async () => {
   const { dones } = finishing();
   await open();
@@ -737,6 +746,46 @@ test("answers of a cook that was taken back come with their units", async () => 
     ...{ edits: [{ amount: "182" }], ran_out: ["basil"] },
     dishes: [{ rating: 3, note: "Less salt" }],
   });
+});
+
+/** A copy that an Undo opened, with a face and a note from before. */
+const broughtBack = () => {
+  const record = finishing().record("alice", ["curry"]);
+  return finishing({
+    over: {
+      answers: {
+        ...{ deduct: true, outputs: [], ran_out: [], leftovers: [], edits: [] },
+        dishes: [{ scope_id: "curry", rating: 5, note: "Less salt" }],
+      },
+      snapshot: { undone_record_id: "rec0" },
+    } as never,
+    routes: { "GET /cook-records/meals/rec0": record },
+  });
+};
+
+test.each([true, false])(
+  "a lost Done after an Undo misses no answer, with a reload: %s",
+  async (reloaded) => {
+    const { world } = broughtBack();
+    await open();
+    expect(button(CLEAN)).toHaveAttribute("aria-pressed", "true");
+    losing(true);
+    await press("Done");
+    if (reloaded) await reload();
+    await pass(8);
+    expect(world.records).toHaveLength(1);
+    expect(main()).not.toContain("not saved");
+  },
+);
+
+test("answers that an Undo brought back are listed when somebody drops the cook", async () => {
+  const { world } = broughtBack();
+  await open();
+  world.ended = { state: "abandoned", cook_records: [] };
+  await pass(8);
+  expect(main()).toContain("This cook was dropped");
+  expect(main()).toContain("Weeknight chicken curry: Clean plates");
+  expect(main()).toContain("“Less salt”");
 });
 
 test("the page says nothing of a cook that is not there", async () => {

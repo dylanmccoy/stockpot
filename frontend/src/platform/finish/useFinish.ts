@@ -113,6 +113,10 @@ export function useFinish(id: string) {
     () => stored() ?? before.current ?? NOTHING,
     [stored],
   );
+  // What an Undo brought back stays here too, for when somebody ends this cook.
+  useEffect(() => {
+    if (data?.before) store((now) => now ?? data.before);
+  }, [data, store]);
   const change = useCallback(
     (next: (now: Answers) => Answers) => store(() => next(latest())),
     [store, latest],

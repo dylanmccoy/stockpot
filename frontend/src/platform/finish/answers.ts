@@ -186,9 +186,10 @@ export function wrongIn(
   nameOf: (scope: string) => string,
 ): string {
   for (const { key, line } of linesOf(review)) {
-    const amount = answers.lines[key]?.amount;
+    const { amount, skip } = answers.lines[key] ?? {};
     if (
       amount !== undefined &&
+      !skip &&
       line.available !== null &&
       !parse(amount.trim())
     )
@@ -220,7 +221,8 @@ export function doneWith(
       const { amount, skip, decline, note } = answer;
       return {
         ...{ scope_id, line_id: line.line_id, note: note?.trim() ?? "" },
-        amount: line.available === null ? null : (amount?.trim() ?? null),
+        amount:
+          line.available === null || skip ? null : (amount?.trim() ?? null),
         skip: line.available !== null && !!skip,
         ...(decline && line.estimated && { accept_estimate: false }),
       } as Done["edits"][number];

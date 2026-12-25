@@ -1525,7 +1525,7 @@ test("a cook session recorded elsewhere shows its record", async () => {
   });
   await user.click(box(melt));
   expect(
-    await screen.findByText(/^mia finished Mash on Wednesday/),
+    await screen.findByText(/^mia finished Mash, 1 of 2 on Wednesday/),
   ).toBeVisible();
   expect(screen.getByText(/was already recorded/)).toHaveTextContent(
     "Your last change was not saved.",
@@ -1548,7 +1548,7 @@ test("a record that cannot be read yet can be asked for again", async () => {
   });
   await user.click(await screen.findByRole("button", { name: "Try again" }));
   expect(
-    await screen.findByText(/^mia finished Mash on Wednesday/),
+    await screen.findByText(/^mia finished Mash, 1 of 2 on Wednesday/),
   ).toBeVisible();
 });
 
@@ -1577,7 +1577,7 @@ test("abandoning keeps a recorded part on screen", async () => {
     name: "What was recorded",
   });
   expect(
-    await within(record).findByText(/^mia finished Mash on Wednesday/),
+    await within(record).findByText(/^mia finished Mash, 1 of 2 on Wednesday/),
   ).toBeVisible();
   expect(button(/^Dish 1: Mash · .* checked · Recorded$/)).toBeVisible();
   // A recorded part can still be checked.
