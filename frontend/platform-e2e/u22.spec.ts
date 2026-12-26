@@ -16,7 +16,8 @@ import {
 } from "./fixtures";
 import { imported, recipePage, saveImport } from "./imports";
 import { fromMenu, openLine, recipeLoaded } from "./loaded";
-import { expectNoSideways } from "./looks";
+import { expectFocusShown, pressEnter } from "./keyboard";
+import { expectNoSideways, expectReadable, expectTouchable } from "./looks";
 import { counted } from "./pantry";
 import * as scallions from "./scallions";
 import { details, inStock, openShopping, tick, typed } from "./shopping";
@@ -1019,4 +1020,200 @@ test("the head for the Home Screen", async ({ page, request }) => {
   await register(page);
   await openLibrary(page);
   await expect(page).toHaveTitle("Recipes · Stockpot");
+});
+
+test.describe("every way to use it", () => {
+  const TEXT = "The text of the image";
+  const chooser = (page: Page) => page.getByLabel(/^Photo, screenshot/);
+  const preview = (page: Page) =>
+    page.getByRole("img", { name: "Preview of the chosen image" });
+  /** A cook with an own timer to start, on its page. */
+  async function cooking(page: Page) {
+    const now = await cook(page, [chain("Rice", [butter("10")], ["Boil"])]);
+    const { id } = await now();
+    await page.goto("/cooking/" + id);
+    return now;
+  }
+  const timers = (page: Page) => page.getByRole("region", { name: "Timers" });
+  const opener = (page: Page) =>
+    timers(page).locator("summary").filter({ hasText: "Start a timer" });
+
+  /** Chooses the photo through the button of the browser, uploads it, and closes it once shown. */
+  async function goesUp(
+    page: Page,
+    press: (control: Locator) => Promise<void>,
+  ) {
+    const large = lying(await photo(page, 5712, 4284));
+    await page.goto("/images");
+    const asked = page.waitForEvent("filechooser");
+    await press(chooser(page));
+    await (
+      await asked
+    ).setFiles({ name: "page.jpg", mimeType: "image/jpeg", buffer: large });
+    await expect(preview(page)).toBeVisible({ timeout: 30_000 });
+    await press(button(page, "Upload image"));
+    await expect(page.getByLabel(TEXT)).toBeVisible();
+  }
+
+  test("by keyboard", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await register(page, { chef: true });
+    const key = async (control: Locator) => {
+      await pressEnter(control);
+    };
+    const shown = async (control: Locator) => {
+      await control.focus();
+      await expect(control).toBeFocused();
+      await expectFocusShown(control);
+      await key(control);
+    };
+    // Any key first, so that the browser shows the focus.
+    await page.keyboard.press("Tab");
+    await goesUp(page, shown);
+
+    const now = await cooking(page);
+    await page.keyboard.press("Tab");
+    await shown(opener(page));
+    await page.getByLabel("Timer name").focus();
+    await page.keyboard.type("Eggs");
+    await page.keyboard.press("Tab");
+    await expect(page.getByLabel("Minutes", { exact: true })).toBeFocused();
+    await page.keyboard.type("8");
+    await page.keyboard.press("Enter");
+    await expect(timers(page).getByRole("listitem")).toContainText("Eggs");
+    await expect(page.getByLabel("Timer name")).toBeFocused();
+    expect((await now()).timers).toHaveLength(1);
+
+    // After a Back the focus goes where it goes after “Close”.
+    const { id } = await makeRecipe(page, curry());
+    await page.goto("/recipes/" + id);
+    await recipeLoaded(page);
+    const line = page.getByRole("button", { name: CLOVES }).first();
+    for (const close of [
+      () => key(button(page, "Close").first()),
+      () => page.goBack(),
+    ]) {
+      await shown(line);
+      await settled(page, 1);
+      await close();
+      await settled(page, 0);
+      await expect(line).toBeFocused();
+    }
+  });
+
+  test.describe("on a phone", () => {
+    test.use({ viewport: SCREENS.phone, hasTouch: true });
+    test("a large photo by touch", async ({ page }) => {
+      await register(page, { chef: true });
+      await goesUp(page, tap);
+    });
+  });
+
+  test("offline", async ({ page, context }) => {
+    await register(page, { chef: true });
+    const now = await cooking(page);
+    await opener(page).click();
+    await page.getByLabel("Timer name").fill("Eggs");
+    await page.getByLabel("Minutes", { exact: true }).fill("8");
+    await context.setOffline(true);
+    await button(page, "Start timer").click();
+    await expect(timers(page).getByRole("alert")).toHaveText(
+      "There is no connection, so nothing was sent.",
+    );
+    await expect(page.getByLabel("Timer name")).toHaveValue("Eggs");
+    await context.setOffline(false);
+    await button(page, "Start timer").click();
+    await expect(timers(page).getByRole("listitem")).toContainText("Eggs");
+    expect((await now()).timers).toHaveLength(1);
+
+    const large = await photo(page, 5712, 4284);
+    await page.goto("/images");
+    await chooser(page).setInputFiles({
+      ...{ name: "page.jpg", mimeType: "image/jpeg", buffer: large },
+    });
+    await expect(preview(page)).toBeVisible({ timeout: 30_000 });
+    // Not before that: Playwright's WebKit then reads no files either.
+    await context.setOffline(true);
+    await button(page, "Upload image").click();
+    await expect(page.getByRole("alert").first()).toBeVisible();
+    await expect(preview(page)).toBeVisible();
+    await context.setOffline(false);
+    await button(page, "Upload image").click();
+    await expect(page.getByLabel(TEXT)).toBeVisible();
+  });
+
+  test("every size, light and dark, without motion", async ({ page }) => {
+    test.setTimeout(240_000);
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await register(page, { chef: true });
+    const { id } = await makeRecipe(page, curry());
+    const check = async (stage: string) => {
+      await test.step(stage, async () => {
+        for (const width of [390, 768, 1280]) {
+          await page.setViewportSize({ width, height: 844 });
+          await expectNoSideways(page);
+          await expectTouchable(page);
+          if (width !== 768) await expectReadable(page);
+          expect(
+            await page.evaluate(
+              () =>
+                document
+                  .getAnimations()
+                  .filter(({ playState }) => playState === "running").length,
+            ),
+          ).toBe(0);
+        }
+        await page.setViewportSize(SCREENS.phone);
+        const large = await page.addStyleTag({
+          content: "html { font-size: 200%; }",
+        });
+        await expectNoSideways(page);
+        await large.evaluate((node: HTMLElement) => node.remove());
+        const words = await page.locator("body").innerText();
+        // The name of the test's own cook has one.
+        expect(words.replace(/fixture_\S+/g, "")).not.toMatch(
+          /[0-9a-f]{8}-[0-9a-f]{4}|[0-9a-f]{32}/,
+        );
+      });
+    };
+
+    const large = await photo(page, 5712, 4284);
+    await page.goto("/images");
+    await chooser(page).setInputFiles({
+      ...{ name: "page.jpg", mimeType: "image/jpeg", buffer: large },
+    });
+    await expect(preview(page)).toBeVisible({ timeout: 30_000 });
+    await check("a photo that was made smaller");
+    await chooser(page).setInputFiles({
+      ...{ name: "page.jpg", mimeType: "image/jpeg" },
+      buffer: large.subarray(0, large.length - 5000),
+    });
+    await expect(page.getByRole("alert")).toBeVisible();
+    await check("a damaged photo");
+
+    await cooking(page);
+    await opener(page).click();
+    await page.getByLabel("Timer name").fill("Eggs");
+    await page.getByLabel("Minutes", { exact: true }).fill("8");
+    await page.route(/\/timers$/, (route) => route.abort("failed"));
+    await button(page, "Start timer").click();
+    await expect(timers(page).getByRole("alert")).toBeVisible();
+    await check("a timer without an answer");
+
+    // As on an iPhone.
+    await page.addInitScript(() => {
+      delete (Element.prototype as { requestFullscreen?: unknown })
+        .requestFullscreen;
+    });
+    await page.goto("/recipes/" + id);
+    await recipeLoaded(page);
+    await openLine(page, CLOVES);
+    await check("a sheet");
+    await page.goBack();
+    await settled(page, 0);
+    await fromMenu(page, "Kitchen view");
+    await expect(button(page, "Exit kitchen view")).toBeVisible();
+    await expect(page.getByText(/fullscreen/i)).toHaveCount(0);
+    await check("kitchen view without fullscreen");
+  });
 });
