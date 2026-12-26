@@ -20,6 +20,7 @@ from platform_app.observations import Observation, record
 from platform_app.persistence import encode, execute, uid
 
 from platform_app.catalog_values import key, same_but_for_number
+from platform_app.ingredient_models import every_requirement
 from platform_app.refusals import refuse
 
 SEARCH_LIMIT, HISTORY_LIMIT = 20, 20
@@ -185,70 +186,69 @@ def validate_choices(connection, document, household, redirects=None):
     Pass `redirects` to ask what the household's catalog would say with other ones.
     """
     redirects = food_redirects.saved(connection, household) if redirects is None else redirects
-    for line in document.get("ingredients", []):
-        for requirement in (line.get("interpretation") or {}).get("requirements", []):
-            for choice in requirement["choices"]:
-                if choice.get("food_id"):
-                    food = visible(connection, "foods", choice["food_id"], household)
-                    if key(choice["food"]) not in names_for(connection, household, redirects, food["id"]):
-                        raise HTTPException(422, "Food wording does not match the selected catalog identity")
-                evidence = choice.get("selection_evidence")
-                if evidence:
-                    if not choice.get("food_id"):
-                        raise HTTPException(422, "Selection evidence requires a catalog identity")
-                    for candidate in [evidence.get("suggestion"), *(evidence.get("alternatives") or [])]:
-                        if candidate:
-                            visible(connection, "foods", candidate, household)
-                satisfaction = choice.get("satisfaction")
-                substitution = choice.get("substitution")
-                if satisfaction:
-                    if substitution:
-                        raise HTTPException(422, "A choice cannot be both a satisfaction and a substitution")
-                    if not satisfaction.get("relation_id"):
-                        if choice.get("food_id"):
-                            raise HTTPException(422, "Portable satisfaction requires explicit catalog approval")
-                    else:
-                        relation = visible(connection, "food_relations", satisfaction["relation_id"], household)
-                        target = visible(connection, "foods", relation["target_id"], household)
-                        if (not _approved(relation, "satisfies", choice, redirects)
-                                or key(satisfaction["requested_food"]) not in names_for(connection, household, redirects, target["id"])
-                                or (form := _requested_form(connection, household, redirects, target, satisfaction.get("requested_form"))) is False):
-                            raise HTTPException(422, "Satisfaction does not match the approved relationship")
-                        satisfaction["requested_form"] = form
+    for _, requirement in every_requirement(document):
+        for choice in requirement["choices"]:
+            if choice.get("food_id"):
+                food = visible(connection, "foods", choice["food_id"], household)
+                if key(choice["food"]) not in names_for(connection, household, redirects, food["id"]):
+                    raise HTTPException(422, "Food wording does not match the selected catalog identity")
+            evidence = choice.get("selection_evidence")
+            if evidence:
+                if not choice.get("food_id"):
+                    raise HTTPException(422, "Selection evidence requires a catalog identity")
+                for candidate in [evidence.get("suggestion"), *(evidence.get("alternatives") or [])]:
+                    if candidate:
+                        visible(connection, "foods", candidate, household)
+            satisfaction = choice.get("satisfaction")
+            substitution = choice.get("substitution")
+            if satisfaction:
                 if substitution:
-                    requested = substitution["requested_amount"]
-                    actual = choice["amount"]
-                    factor = substitution["quantity_factor"]
-                    try:
-                        if not re.fullmatch(r"\d+(?:/\d+)?", factor):
-                            raise ValueError()
-                        ratio = Fraction(factor)
-                        if (ratio <= 0 or requested["kind"] != "measured" or actual["kind"] != "measured"
-                                or requested.get("sum") or actual.get("sum")):
-                            raise ValueError()
-                        for field in ("value", "min", "max"):
-                            before, after = requested.get(field), actual.get(field)
-                            if (before is None) != (after is None) or (before is not None and Fraction(before) * ratio != Fraction(after)):
-                                raise ValueError()
-                        if requested["approximate"] != actual["approximate"]:
-                            raise ValueError()
-                    except (ValueError, ZeroDivisionError):
-                        raise HTTPException(422, "Substitution amount does not match the requested amount and factor")
-                    if not substitution.get("relation_id"):
-                        if choice.get("food_id"):
-                            raise HTTPException(422, "Portable substitution requires explicit catalog approval")
-                        continue
-                    relation = visible(connection, "food_relations", substitution["relation_id"], household)
+                    raise HTTPException(422, "A choice cannot be both a satisfaction and a substitution")
+                if not satisfaction.get("relation_id"):
+                    if choice.get("food_id"):
+                        raise HTTPException(422, "Portable satisfaction requires explicit catalog approval")
+                else:
+                    relation = visible(connection, "food_relations", satisfaction["relation_id"], household)
                     target = visible(connection, "foods", relation["target_id"], household)
-                    if (not _approved(relation, "substitute", choice, redirects)
-                            or (choice.get("amount") or {}).get("kind") != "measured"
-                            or key(requested.get("unit") or "") != relation["requested_unit"]
-                            or key((choice.get("amount") or {}).get("unit") or "") != relation["substitute_unit"]
-                            or relation["quantity_factor"] != substitution["quantity_factor"]
-                            or key(substitution["requested_food"]) not in names_for(connection, household, redirects, target["id"])
-                            or (form := _requested_form(connection, household, redirects, target, substitution.get("requested_form"))) is False):
-                        raise HTTPException(422, "Substitution does not match the approved relationship")
-                    substitution["requested_form"] = form
+                    if (not _approved(relation, "satisfies", choice, redirects)
+                            or key(satisfaction["requested_food"]) not in names_for(connection, household, redirects, target["id"])
+                            or (form := _requested_form(connection, household, redirects, target, satisfaction.get("requested_form"))) is False):
+                        raise HTTPException(422, "Satisfaction does not match the approved relationship")
+                    satisfaction["requested_form"] = form
+            if substitution:
+                requested = substitution["requested_amount"]
+                actual = choice["amount"]
+                factor = substitution["quantity_factor"]
+                try:
+                    if not re.fullmatch(r"\d+(?:/\d+)?", factor):
+                        raise ValueError()
+                    ratio = Fraction(factor)
+                    if (ratio <= 0 or requested["kind"] != "measured" or actual["kind"] != "measured"
+                            or requested.get("sum") or actual.get("sum")):
+                        raise ValueError()
+                    for field in ("value", "min", "max"):
+                        before, after = requested.get(field), actual.get(field)
+                        if (before is None) != (after is None) or (before is not None and Fraction(before) * ratio != Fraction(after)):
+                            raise ValueError()
+                    if requested["approximate"] != actual["approximate"]:
+                        raise ValueError()
+                except (ValueError, ZeroDivisionError):
+                    raise HTTPException(422, "Substitution amount does not match the requested amount and factor")
+                if not substitution.get("relation_id"):
+                    if choice.get("food_id"):
+                        raise HTTPException(422, "Portable substitution requires explicit catalog approval")
+                    continue
+                relation = visible(connection, "food_relations", substitution["relation_id"], household)
+                target = visible(connection, "foods", relation["target_id"], household)
+                if (not _approved(relation, "substitute", choice, redirects)
+                        or (choice.get("amount") or {}).get("kind") != "measured"
+                        or key(requested.get("unit") or "") != relation["requested_unit"]
+                        or key((choice.get("amount") or {}).get("unit") or "") != relation["substitute_unit"]
+                        or relation["quantity_factor"] != substitution["quantity_factor"]
+                        or key(substitution["requested_food"]) not in names_for(connection, household, redirects, target["id"])
+                        or (form := _requested_form(connection, household, redirects, target, substitution.get("requested_form"))) is False):
+                    raise HTTPException(422, "Substitution does not match the approved relationship")
+                substitution["requested_form"] = form
 
 
 def search(connection, household, query, limit=SEARCH_LIMIT):
@@ -462,8 +462,7 @@ def detail(c, household, identity):
     usage = []
     for row in recipes:
         doc = json.loads(row["document"])
-        if any(ch.get("food_id") in foods for line in doc.get("ingredients", [])
-               for req in (line.get("interpretation") or {}).get("requirements", []) for ch in req["choices"]):
+        if any(ch.get("food_id") in foods for _, need in every_requirement(doc) for ch in need["choices"]):
             usage.append({"id": row["id"], "title": doc["title"]})
     return {**food, "aliases": [dict(a) for a in aliases], "relations": relations, "recipes": usage,
             "merged_from": None if asked["id"] == food["id"] else {"id": asked["id"], "name": asked["name"]}}
