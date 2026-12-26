@@ -275,6 +275,11 @@ PLATFORM_TEST_API_PORT=8019 PLATFORM_TEST_WEB_PORT=5179 npx playwright test --co
 PLATFORM_TEST_API_PORT=8029 PLATFORM_TEST_WEB_PORT=5189 npx playwright test --config playwright.platform.config.ts platform-e2e/p01.spec.ts platform-e2e/p06.spec.ts --workers=1
 ```
 
+While both APIs are live, register a unique synthetic account on each. Verify
+`POST /api/login` with its credentials and `GET /api/recipes` with its bearer
+token both return 200 on its own API and 401 on the other. P01 registers via
+the web proxy and edits through `apiUrl`, checking that both reach the same API.
+
 ### In WebKit
 
 WebKit is the engine of Safari, and the household uses only iPhones. CI has no
@@ -297,11 +302,6 @@ npm run test:e2e:webkit
 - The [config](../../frontend/playwright.webkit.config.ts) takes away what an iPhone may lack,
   and names the tests that Playwright cannot run there.
 - It is no iPhone. Sound, the swipe itself, the keyboard on the screen and the Home Screen need [a real one](tickets/U18.md).
-
-While both APIs are live, register a unique synthetic account on each. Verify
-`POST /api/login` with its credentials and `GET /api/recipes` with its bearer
-token both return 200 on its own API and 401 on the other. P01 registers via
-the web proxy and edits through `apiUrl`, checking that both reach the same API.
 
 ## Finish the ticket
 

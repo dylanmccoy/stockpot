@@ -51,15 +51,16 @@ const timerOf = ({ label, minutes, seconds, linked }: Kept): NewTimer => ({
   duration_seconds: whole(minutes) * 60 + whole(seconds),
   action: linked ? (JSON.parse(linked) as ScopedAction) : null,
 });
+const isFor = (timer: NewTimer) => (sent: Sent) => sameValue(sent.timer, timer);
 /** Without this start, and without its words unless they are of another timer by now. */
 const without = (kept: Kept, timer: NewTimer, made: boolean): Kept => ({
   ...kept,
   ...(made && sameValue(timerOf(kept), timer) && EMPTY),
-  sent: kept.sent.filter((each) => !sameValue(each.timer, timer)),
+  sent: kept.sent.filter((each) => !isFor(timer)(each)),
 });
 
 /** Takes the cook's own timer. This tab keeps what is typed for this cook until the timer started. */
-export function StartTimer({
+export function OwnTimer({
   cook,
   parts,
   timers,
@@ -85,7 +86,7 @@ export function StartTimer({
   const linked = actions.some(({ value }) => value === shown.linked)
     ? shown.linked
     : "";
-  const [full] = useState(!sameValue({ ...shown, sent: [] }, NOTHING));
+  const [typedBefore] = useState(!sameValue({ ...shown, sent: [] }, NOTHING));
   const type = (words: Partial<Kept>) =>
     change((kept) => ({ ...kept, ...words }));
 
@@ -116,13 +117,12 @@ export function StartTimer({
 
   const begin = (timer: NewTimer) =>
     start(timer, {
-      get: () =>
-        latest().sent.find((each) => sameValue(each.timer, timer))?.attempt,
+      get: () => latest().sent.find(isFor(timer))?.attempt,
       keep: (attempt) =>
         change((kept) => ({
           ...kept,
           sent: kept.sent.map((each) =>
-            sameValue(each.timer, timer) ? { ...each, attempt } : each,
+            isFor(timer)(each) ? { ...each, attempt } : each,
           ),
         })),
       settle: (made) => change((kept) => without(kept, timer, made)),
@@ -157,14 +157,18 @@ export function StartTimer({
     change((kept) => ({
       ...kept,
       linked,
-      sent: kept.sent.some((each) => sameValue(each.timer, timer))
+      sent: kept.sent.some(isFor(timer))
         ? kept.sent
         : [...kept.sent, { timer, before }],
     }));
     void send(timer);
   }
   return (
-    <More title="Start a timer" className="w-full" open={full || undefined}>
+    <More
+      title="Start a timer"
+      className="w-full"
+      open={typedBefore || undefined}
+    >
       <form
         onSubmit={submit}
         noValidate

@@ -212,3 +212,10 @@ label:has(input[type="radio"]) {
   display: block;
   font-weight: 600;
 }
+
+@media print {
+  /* The height that `useSteadyPage` holds is that of the screen. */
+  html {
+    min-height: 0 !important;
+  }
+}

@@ -124,9 +124,14 @@ export function Select(all: Words & Omit<ComponentProps<"select">, "id">) {
   const [words, props] = apart(all);
   return (
     <Field {...words}>
-      {(field) => (
+      {({ className, ...field }) => (
         // Safari cuts off the words of a long option, and still lets the page scroll as far as they go.
-        <select {...joined(props, field)} style={{ contain: "paint" }} />
+        <select
+          {...joined(props, {
+            ...field,
+            className: "contain-paint " + className,
+          })}
+        />
       )}
     </Field>
   );

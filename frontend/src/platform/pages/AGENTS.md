@@ -15,7 +15,7 @@ A page with several parts keeps them in a folder beside `pages`, as [Foods.tsx](
 
 A page about one record is the component for one ID, with `key={id}` around it, as in [Food.tsx](Food.tsx). A late reply for one record then never shows on another.
 
-A page inside another one, such as the editor of a recipe, uses `useInside()`: `enter()` opens it and `leave()` goes back, so Back never opens a page that is done.
+A page inside another one, such as the editor of a recipe, uses `useInside()`: `enter()` opens it and `leave()` goes back, so Back never opens a page that is done. `leaveBoth()` is for when the page below is gone too, such as after “Remove for good”.
 
 ## Dev mode
 

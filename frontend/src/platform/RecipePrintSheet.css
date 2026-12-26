@@ -18,11 +18,6 @@ html[data-kitchen] .print-controls {
 }
 
 @media print {
-  /* The height that `useSteadyPage` holds is that of the screen. */
-  html {
-    min-height: 0 !important;
-  }
-
   html:has(.print-sheet) {
     color-scheme: light !important;
     font-size: 100% !important;

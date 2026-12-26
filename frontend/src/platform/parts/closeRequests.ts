@@ -10,13 +10,14 @@ const opened: Array<{ close: () => void }> = [];
 /** One for all of them, because a browser may close several with one request. */
 let watcher: Watcher | null = null;
 /** A swipe on an iPhone and Back on a desktop only go through the history. */
-const { router, settle } = backEntry(() => opened[opened.length - 1]);
-/** What the router of the app takes for its window. */
-export const windowOfPages = router;
-/** For a popup that stays open while the page below it changes. */
-export const followPage = settle;
+export const {
+  /** What the router of the app takes for its window. */
+  router: windowOfPages,
+  /** Also for a popup that stays open while the page below it changes. */
+  settle: followPage,
+} = backEntry(() => opened[opened.length - 1]);
 /** Later, so that one popup can close and another open in one go. */
-const settleSoon = () => queueMicrotask(settle);
+const settleSoon = () => queueMicrotask(followPage);
 
 function watch() {
   watcher?.destroy();

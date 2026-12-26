@@ -5,7 +5,7 @@ import { RequestError } from "./api";
 import type { Part, Timer } from "./cookSessionApi";
 import { clockTime, inWords } from "./cooking/time";
 import { CookTimers } from "./CookTimers";
-import type { Start } from "./cooking/StartTimer";
+import type { Start } from "./cooking/OwnTimer";
 import { clearPrivateDrafts } from "./draftStorage";
 import { NoAnswer, type Unanswered } from "./useCookSession";
 import { renderPanel } from "./fakeServer";

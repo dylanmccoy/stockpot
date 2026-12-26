@@ -7,7 +7,7 @@ import {
 } from "react";
 import type { Part, Timer } from "./cookSessionApi";
 import { agoInWords, clockTime } from "./cooking/time";
-import { actionsOf, StartTimer, type Start } from "./cooking/StartTimer";
+import { actionsOf, OwnTimer, type Start } from "./cooking/OwnTimer";
 import { Button } from "./parts/Button";
 import { Problem, Section } from "./parts/Section";
 import type { TimerAction } from "./useCookSession";
@@ -190,7 +190,7 @@ export function CookTimers({
         {said}
       </p>
       {children}
-      <StartTimer
+      <OwnTimer
         key={cook}
         cook={cook}
         parts={parts}

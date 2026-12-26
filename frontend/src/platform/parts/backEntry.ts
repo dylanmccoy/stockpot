@@ -51,11 +51,12 @@ export function backEntry(newest: () => { close: () => void } | undefined) {
 
   function step(by: number, to: typeof aim) {
     window.clearTimeout(stepping);
-    stepping = window.setTimeout(go, LOST_MS);
+    stepping = window.setTimeout(resume, LOST_MS);
     aim = to;
     window.history.go(by);
   }
-  function go() {
+  /** The step has arrived, or never will. */
+  function resume() {
     stepping = undefined;
     aim = null;
     while (waiting.length && stepping === undefined) waiting.shift()!();
@@ -64,12 +65,12 @@ export function backEntry(newest: () => { close: () => void } | undefined) {
   function land() {
     window.clearTimeout(stepping);
     stepping = window.setTimeout(() => {
-      go();
+      resume();
       settle();
     });
   }
   /** At once, or after the step that is on its way. */
-  const still = (act: () => void) => {
+  const inTurn = (act: () => void) => {
     if (stepping === undefined) act();
     else waiting.push(act);
   };
@@ -114,7 +115,7 @@ export function backEntry(newest: () => { close: () => void } | undefined) {
         state: next,
         location: new URL(url ?? "", window.location.href),
       };
-    still(() => {
+    inTurn(() => {
       act();
       last = here();
       if (!waiting.length) ahead = null;
@@ -140,7 +141,7 @@ export function backEntry(newest: () => { close: () => void } | undefined) {
         move(next, url, () => window.history.replaceState(next, "", url));
       },
       go: (by: number) =>
-        still(() => step(by < 0 && marked() ? by - 1 : by, "anywhere")),
+        inTurn(() => step(by < 0 && marked() ? by - 1 : by, "anywhere")),
     },
     addEventListener(_: "popstate", listener: typeof tell) {
       tell = listener;
