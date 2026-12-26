@@ -420,8 +420,8 @@ export function CookSession({
 
   const active = shown?.state === "active";
   const ended = !!shown && !active;
-  const going = useRef(active);
-  going.current = active;
+  const stillActive = useRef(active);
+  stillActive.current = active;
   useEffect(() => {
     if (ended) onEnded();
   }, [ended]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -526,14 +526,13 @@ export function CookSession({
         <UnsavedChecks
           checks={checks}
           describe={(key) => checkInWords(parts, key, checks.changes[key])}
-          // The line has no box once the cook has ended, or while another dish is on screen.
-          onGone={(key) =>
-            focusInPlace(
-              (going.current &&
-                window.document.getElementById(controlId(key))) ||
-                heading.current,
-            )
-          }
+          onGone={(key) => {
+            // The top of the page now says what was not saved, so it scrolls there.
+            if (!stillActive.current) return heading.current?.focus();
+            // The line is still there unless another dish is on screen.
+            const line = window.document.getElementById(controlId(key));
+            focusInPlace(line ?? heading.current);
+          }}
         />
       )}
     </section>

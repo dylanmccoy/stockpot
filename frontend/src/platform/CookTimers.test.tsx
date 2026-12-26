@@ -186,6 +186,21 @@ test("a refused or unanswered start keeps the form and claims nothing", async ()
   expect(screen.queryByRole("alert")).toBeNull();
 });
 
+test("a timer that starts late leaves the focus where the cook is by then", async () => {
+  let answer!: (made: boolean) => void;
+  const start = () => new Promise<boolean>((resolve) => (answer = resolve));
+  const { user } = show([timer()], { start });
+  await user.click(screen.getByText("Start a timer"));
+  await user.type(screen.getByLabelText("Timer name"), "Simmer");
+  await user.type(screen.getByLabelText("Minutes"), "1");
+  await user.click(button("Start timer"));
+  const pause = screen.getByRole("button", { name: /^Pause/ });
+  pause.focus();
+  await act(async () => answer(true));
+  expect(screen.getByLabelText("Timer name")).toHaveValue("");
+  expect(pause).toHaveFocus();
+});
+
 test("a timer without a name or a length is not sent", async () => {
   const { start, user } = show([]);
   await user.click(screen.getByText("Start a timer"));

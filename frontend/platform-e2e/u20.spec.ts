@@ -313,9 +313,7 @@ for (const [device, viewport] of Object.entries(SCREENS))
       const before = await top(control);
       await change();
       await expect(arrived).toBeAttached();
-      await expect
-        .poll(async () => Math.abs((await top(control)) - before))
-        .toBeLessThanOrEqual(1);
+      expect(Math.abs((await top(control)) - before)).toBeLessThanOrEqual(1);
     };
     // Nothing was used yet, so the first line in sight stays.
     const first = page.locator("[data-cook-line]").first();
