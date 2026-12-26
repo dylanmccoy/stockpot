@@ -5,7 +5,13 @@ import { apiUrl } from "./api-url";
 import { expect } from "@playwright/test";
 import { test, openLibrary } from "./fixtures";
 import { pressEnter } from "./keyboard";
-import { deeper, openChoices, saveChoices } from "./loaded";
+import {
+  deeper,
+  fromMenu,
+  openChoices,
+  recipeLoaded,
+  saveChoices,
+} from "./loaded";
 
 const shots = process.env.E02A4_SHOTS;
 
@@ -317,9 +323,9 @@ async function open(
   await page.reload();
   await openLibrary(page, pressEnter);
   await pressEnter(page.getByRole("button", { name: title }));
-  await expect(
-    page.getByRole("button", { name: "Print", exact: true }),
-  ).toBeEnabled();
+  await recipeLoaded(page);
+  await fromMenu(page, "Print", pressEnter);
+  await expect(printButton(page)).toBeEnabled();
   return {
     id: recipe.id as string,
     revision: recipe.revision_id as string,
@@ -363,6 +369,8 @@ test("prints the chosen format and cancel leaves the page as it was", async ({
     for (const name of ["beforeprint", "afterprint"])
       addEventListener(name, () => seen.push(name));
   });
+  // Below the choices nothing else stands, so Print is opened again and still knows the format.
+  await fromMenu(page, "Print");
   await printButton(page).click();
   expect(
     await page.evaluate(() => (window as unknown as { seen: string[] }).seen),
@@ -382,9 +390,11 @@ test("prints the chosen format and cancel leaves the page as it was", async ({
   );
   await expect(page.getByText(/Tracing 200 g spaghetti/)).toBeVisible();
   await expect(page.getByText("Amounts for scale 2.")).toBeVisible();
+  await fromMenu(page, "Change what I use");
   await expect(scale).toHaveValue("3");
 
   // The sheet as the printer sees it.
+  await fromMenu(page, "Print");
   await format(page).selectOption("engineering");
   await page.evaluate(() => dispatchEvent(new Event("beforeprint")));
   await page.emulateMedia({ media: "print" });
@@ -515,7 +525,7 @@ test("kitchen view hides the controls, and its theme stays off paper", async ({
   request,
 }) => {
   await open(page, request, pancakes(), "Pancakes");
-  await page.getByRole("button", { name: "Kitchen view" }).click();
+  await fromMenu(page, "Kitchen view");
   await page.getByText("Kitchen settings").click();
   await page
     .getByRole("group", { name: "Theme" })

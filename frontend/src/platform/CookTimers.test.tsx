@@ -168,7 +168,7 @@ test("a refused or unanswered start keeps the form and claims nothing", async ()
     duration_seconds: 90,
     action: { scope_id: "two", action_id: "melt" },
   };
-  for (const text of ["The server did not answer", "Not of this cook"]) {
+  for (const text of ["The server gave no answer.", "Not of this cook"]) {
     await user.click(button("Start timer"));
     expect(await screen.findByRole("alert")).toHaveTextContent(text);
     expect(start).toHaveBeenLastCalledWith(wanted);

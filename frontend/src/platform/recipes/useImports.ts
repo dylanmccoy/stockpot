@@ -17,7 +17,7 @@ import {
   usePanelRequest,
   whyRefused,
 } from "../usePanelRequest";
-import { usePoll } from "../usePoll";
+import { NoAnswerError, usePoll } from "../usePoll";
 import { without, type Paste } from "./pastes";
 import { useKept } from "./useKept";
 import { linkWords, sentence, type ImportLink } from "./words";
@@ -91,6 +91,8 @@ export function useImports({
   });
   /** What happened to a link, for a screen reader. */
   const [said, setSaid] = useState("");
+  /** The last read got no answer. */
+  const [lost, setLost] = useState(false);
   const shown = useRef(found);
   const changes = useRef(0);
   const turn = useRef(0);
@@ -138,38 +140,47 @@ export function useImports({
     [room],
   );
 
-  const look = useCallback(async () => {
-    const mine = ++turn.current;
-    async function ask<T>(path: string) {
-      try {
-        const reply = await read<T>(path);
-        return reply && { reply, problem: "" };
-      } catch (e) {
-        if (e instanceof TypeError) updateVisit({ cutOff: true });
-        return { reply: null, problem: errorText(e) };
+  const look = useCallback(
+    async (signal?: AbortSignal) => {
+      const mine = ++turn.current;
+      let unheard = false;
+      async function ask<T>(path: string) {
+        try {
+          const reply = await read<T>(path, undefined, signal);
+          return reply && { reply, problem: "" };
+        } catch (e) {
+          // “Connection interrupted” says so and asks again. A box above the cards would push them down.
+          if (!(e instanceof TypeError || e instanceof NoAnswerError))
+            return { reply: null, problem: errorText(e) };
+          unheard = true;
+          updateVisit({ cutOff: true });
+          return { reply: null, problem: "" };
+        }
       }
-    }
-    for (;;) {
-      const since = changes.current;
-      // First the imports: one that is made in between then has its link in the second reply.
-      const open = await ask<Reply<"ImportList">>("/imports");
-      const links = open && (await ask<Reply<"LinkList">>("/imports/links"));
-      if (!links || mine !== turn.current) return;
-      if (since !== changes.current) continue;
-      show({
-        ...(links.reply && { links: links.reply.links }),
-        linksProblem: links.problem,
-        // Beside older links it could show an import twice.
-        ...(open.reply &&
-          (links.reply || !shown.current.links) && {
-            open: open.reply.imports,
-          }),
-        openProblem: open.problem,
-      });
-      if (open.reply && links.reply) updateVisit({ cutOff: false });
-      return;
-    }
-  }, [read, show, updateVisit]);
+      for (;;) {
+        const since = changes.current;
+        // First the imports: one that is made in between then has its link in the second reply.
+        const open = await ask<Reply<"ImportList">>("/imports");
+        const links = open && (await ask<Reply<"LinkList">>("/imports/links"));
+        if (!links || mine !== turn.current) return;
+        if (since !== changes.current) continue;
+        setLost(unheard);
+        show({
+          ...(links.reply && { links: links.reply.links }),
+          linksProblem: links.problem,
+          // Beside older links it could show an import twice.
+          ...(open.reply &&
+            (links.reply || !shown.current.links) && {
+              open: open.reply.imports,
+            }),
+          openProblem: open.problem,
+        });
+        if (open.reply && links.reply) updateVisit({ cutOff: false });
+        return;
+      }
+    },
+    [read, show, updateVisit],
+  );
 
   /** Puts in what the server said about one link, or takes the link out. */
   const put = useCallback(
@@ -298,12 +309,23 @@ export function useImports({
     void look();
   }, [at, looks, online, visible, look, resend]);
 
+  // Another read of the page takes the notice away again, and nothing else asks for these.
+  usePoll({
+    watch: online && visible && lost ? "lost" : null,
+    ask: look,
+    show: () => undefined,
+    fail: () => updateVisit({ cutOff: true }),
+  });
   const { links } = found;
   usePoll({
     watch: online && visible && links?.some(unfinished) ? "links" : null,
-    ask: async () => {
+    ask: async (signal) => {
       const since = changes.current;
-      const reply = await read<Reply<"LinkList">>("/imports/links");
+      const reply = await read<Reply<"LinkList">>(
+        "/imports/links",
+        undefined,
+        signal,
+      );
       return reply && since === changes.current ? reply.links : null;
     },
     show: (next) => {

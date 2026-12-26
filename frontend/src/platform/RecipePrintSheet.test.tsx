@@ -4,7 +4,12 @@ import { type Recipe } from "./api";
 import { alice, pancakes } from "./placements.fixture";
 import { renderPanel, scripted } from "./fakeServer";
 import type { CookPlanView } from "./recipe/planView";
-import { pageReply, recipePage, savedPlan } from "./recipePage.fixture";
+import {
+  fromMenu,
+  pageReply,
+  recipePage,
+  savedPlan,
+} from "./recipePage.fixture";
 
 const request = scripted();
 beforeEach(() => {});
@@ -160,11 +165,14 @@ function carbonara(): Recipe {
 /** Render the recipe page's format area and print it the way the browser does. */
 async function printed(recipe: Recipe) {
   const view = renderPanel(recipePage({ recipe }));
+  await fromMenu("Print");
   await waitFor(() =>
     expect(screen.getByRole("button", { name: "Print" })).toBeEnabled(),
   );
-  if (recipe.document.engineering?.complete)
+  if (recipe.document.engineering?.complete) {
+    await fromMenu("How this recipe opens");
     await screen.findByText(/Your default/);
+  }
   act(() => void window.dispatchEvent(new Event("beforeprint")));
   const sheet = document.querySelector<HTMLElement>("[data-print-sheet]")!;
   return { sheet, view };
@@ -641,6 +649,7 @@ test("the two formats have the names of the tabs", async () => {
   const { sheet } = await printed(carbonara());
   expect(within(sheet).getByRole("heading", { name: "Diagram" })).toBeVisible();
   expect(sheet).not.toHaveTextContent(/Engineering|Traditional/);
+  await fromMenu("Print");
   const formats = within(screen.getByLabelText("Print format"));
   expect(
     formats.getAllByRole("option").map((each) => each.textContent),

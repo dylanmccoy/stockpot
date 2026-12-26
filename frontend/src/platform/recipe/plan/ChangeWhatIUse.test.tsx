@@ -1,5 +1,5 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
-import { expect, test, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { clearPrivateDrafts } from "../../draftStorage";
 import { held, lost, refuse, sent } from "../../fakeServer";
 import {
@@ -29,6 +29,10 @@ const chose = (fat: object, over = {}) =>
   );
 const saves = (calls: Parameters<typeof sent>[0]) =>
   sent(calls, "PUT " + PLAN).map(({ body }) => body);
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 test("the answer comes first, and a row shows its settings after a press", async () => {
   planServer();
@@ -409,6 +413,57 @@ test.each(["Save", "Remove my choices"])(
       ),
     ).toBeVisible();
     expect(server.now.version).toBe(name === "Save" ? 2 : 0);
+  },
+);
+
+test.each([
+  ["only that save", ""],
+  ["a change since that save", "margarine"],
+  ["what another device saved after it", "others"],
+])(
+  "a tab that keeps nothing reads the plan after a lost answer: %s",
+  async (_, then) => {
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new DOMException("full", "QuotaExceededError");
+    });
+    let first: { id: unknown; reply: unknown } | null = null;
+    const server = planServer({
+      routes: {
+        ["PUT " + PLAN]: (body) => {
+          if (first?.id === body.operation_id) return first?.reply;
+          if (body.version !== server.now.version)
+            return refuse(409, { code: "cooking_plan_changed" });
+          const version = server.now.version + 1;
+          server.now = planOfWork(body as never, { version }) as never;
+          if (first) return server.now;
+          first = { id: body.operation_id, reply: server.now };
+          if (then === "others")
+            server.now = chose(oil, { version: 2 }) as never;
+          return lost();
+        },
+      },
+    });
+    const { user } = await openSection();
+    await user.click(row(/^olive oil/));
+    await user.click(radio(/^butter/));
+    await user.click(save());
+    expect(await screen.findByText(/may not be saved/)).toBeVisible();
+    const reads = () => sent(server.calls, "GET " + PLAN).length;
+    const before = reads();
+    // Working out this change is refused, because the save had arrived. So the page reads the plan.
+    await user.click(radio(/^margarine/));
+    await waitFor(() => expect(reads()).toBe(before + 1));
+    if (then !== "margarine") await user.click(radio(/^butter/));
+    expect(await screen.findByText(/may not be saved/)).toBeVisible();
+    expect(screen.queryByText(/another device/)).toBeNull();
+    await user.click(save());
+    if (then === "others")
+      return expect(await screen.findByRole("alert")).toHaveTextContent(
+        "butter: olive oil there, butter here",
+      );
+    expect(await screen.findByText(SAVED)).toBeVisible();
+    expect(server.now.version).toBe(then ? 2 : 1);
+    expect(row(then ? /^margarine/ : /^butter/)).toBeVisible();
   },
 );
 

@@ -1,5 +1,6 @@
 /** The recipe page for tests, with the replies it always asks for. */
 import { act, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { expect, vi } from "vitest";
 import type { Recipe, Reply } from "./api";
 import { RecipePage } from "./RecipePage";
@@ -81,7 +82,6 @@ export function recipePage(
       onInterchange={does}
       onImport={does}
       onImage={does}
-      onLibrary={does}
       {...over}
     />
   );
@@ -115,6 +115,11 @@ export async function pageOpened() {
     expect(screen.queryByText("Looking at what you have…")).toBeNull();
   });
   await act(async () => {});
+}
+/** Chooses something in the “…” menu of the recipe on the page, once that is open. */
+export async function fromMenu(name: string, user = userEvent.setup()) {
+  await user.click(await screen.findByRole("button", { name: "More actions" }));
+  await user.click(await screen.findByRole("menuitem", { name }));
 }
 export const tab = (name: "Recipe" | "Diagram") =>
   screen.getByRole("tab", { name });

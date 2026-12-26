@@ -2,9 +2,7 @@ import { useEffect, useState } from "react";
 import { startedAt, type CookSessionSummary } from "./cookSessionApi";
 import { Band } from "./parts/Band";
 import { Button } from "./parts/Button";
-import { Card } from "./parts/Card";
-import { Problem } from "./parts/Section";
-import { Empty, Loading } from "./parts/States";
+import { Empty, Failed, Loading } from "./parts/States";
 import { usePanelRequest } from "./usePanelRequest";
 
 /** The cook sessions this household can resume. */
@@ -28,7 +26,7 @@ export function CookSessionList({
     void load();
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   return (
-    <section aria-label="Cook sessions">
+    <section aria-label="The list of cooks">
       <Band title="Cooking now">
         <div className="flex flex-wrap gap-2">
           <Button onClick={onClose}>Back to library</Button>
@@ -36,14 +34,14 @@ export function CookSessionList({
       </Band>
       <div className="mx-auto grid max-w-page gap-4 px-4 py-5 md:px-6">
         {error && (
-          <Card tone="bad" className="grid justify-items-start gap-3 px-4 py-3">
-            <Problem>{error}</Problem>
-            <Button disabled={busy} onClick={() => void load()}>
-              Load cook sessions again
-            </Button>
-          </Card>
+          <Failed
+            title="What is cooking now could not load."
+            onRetry={() => void load()}
+          >
+            <p>{error}</p>
+          </Failed>
         )}
-        {!found && busy && <Loading words="Loading cook sessions…" />}
+        {!found && busy && <Loading words="Loading what is cooking now…" />}
         {found && !found.length && (
           <Empty title="Nothing is being cooked.">
             <p>Open a recipe and press Cook, or start from a meal.</p>

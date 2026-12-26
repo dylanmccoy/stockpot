@@ -107,7 +107,12 @@ export function LocalConversionPanel({
 
   usePoll({
     watch: live ? review.id : null,
-    ask: () => read<Conversion>("/engineering-conversions/" + review.id),
+    ask: (signal) =>
+      read<Conversion>(
+        "/engineering-conversions/" + review.id,
+        undefined,
+        signal,
+      ),
     show: onPolled,
   });
 

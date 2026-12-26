@@ -419,7 +419,7 @@ test("a discard that fails keeps everything, and the retry repeats its key", asy
   });
   const user = userEvent.setup();
   show();
-  for (const message of ["Failed to fetch", "Refused"]) {
+  for (const message of ["The server gave no answer.", "Refused"]) {
     await discardAnswer(user);
     expect(await screen.findByText(message)).toBeInTheDocument();
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());

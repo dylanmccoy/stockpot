@@ -8,6 +8,7 @@ import {
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test } from "vitest";
 import type { Document, Line, Recipe } from "./api";
+import { fromMenu } from "./recipePage.fixture";
 import { writePrivateDraft } from "./draftStorage";
 import { carbonara } from "./connections.fixture";
 import { held, inTurn, openRecipes, refuse, sent, serve } from "./fakeServer";
@@ -50,7 +51,7 @@ async function edit(first: Recipe, routes: Record<string, unknown> = {}) {
   render(<App />);
   await openRecipes(user);
   await user.click(await screen.findByRole("link", { name: "Soup" }));
-  await user.click(await screen.findByRole("button", { name: "Edit recipe" }));
+  await fromMenu("Edit recipe", user);
   return {
     user,
     servings: await screen.findByLabelText<HTMLInputElement>("Servings"),
@@ -63,7 +64,7 @@ async function edit(first: Recipe, routes: Record<string, unknown> = {}) {
       user.click(screen.getByRole("button", { name })),
     async saved() {
       await user.click(screen.getByRole("button", { name: "Save recipe" }));
-      await screen.findByRole("button", { name: "Edit recipe" });
+      await screen.findByRole("button", { name: "More actions" });
       return (sent(calls, SAVE).slice(-1)[0].body as unknown as Sent).document;
     },
   };
@@ -642,7 +643,7 @@ test("an offer of Undo ends with a save, and undoes a removal while one is on it
     expect(texts(body.document.ingredients)).toEqual(["1 egg"]);
     return soup(3, body.document);
   });
-  await screen.findByRole("button", { name: "Edit recipe" });
+  await screen.findByRole("button", { name: "More actions" });
 });
 
 test.each([
@@ -697,7 +698,7 @@ test("a corrected reading that never fitted its words goes with the next change,
   await press("Details of 2 eggs");
   await retype(user, screen.getByLabelText("How much"), "5");
   await saved();
-  await press("Edit recipe");
+  await fromMenu("Edit recipe", user);
   await retype(user, boxes("Ingredient")[0], "2 eggs, beaten");
   const { interpretation } = (await saved()).ingredients[0];
   expect(interpretation).toBeNull();
@@ -827,7 +828,7 @@ test("an offer of Undo ends when the page is left", async () => {
   await press("Remove: 1 egg");
   expect(await screen.findByRole("button", { name: "Undo" })).toBeVisible();
   await press("Cancel");
-  await screen.findByRole("button", { name: "Edit recipe" });
+  await screen.findByRole("button", { name: "More actions" });
   await waitFor(() =>
     expect(screen.queryByRole("button", { name: "Undo" })).toBeNull(),
   );
@@ -848,7 +849,7 @@ test.each([
   expect(screen.queryByRole("button", { name: "This is right" })).toBeNull();
   expect(screen.queryByText(/counts for nothing/)).toBeNull();
   await saved();
-  await screen.findByRole("button", { name: "Edit recipe" });
+  await screen.findByRole("button", { name: "More actions" });
   expect(screen.queryByText(/does not count/)).toBeNull();
 });
 

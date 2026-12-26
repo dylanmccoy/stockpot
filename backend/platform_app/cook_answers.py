@@ -53,7 +53,7 @@ def foods(connection, household, used):
     tracking = stock.tracking_preferences(connection, household)
     live = dict.fromkeys(food_redirects.resolve(tracking.redirects, food) for food in used)
     return [{"id": food, "name": catalog.visible(connection, "foods", food, household)["name"],
-             **stock.as_tracked(connection, household, food, tracking)} for food in live]
+             **stock.as_read(connection, household, food, tracking)} for food in live]
 
 
 def check(answers, reviewed, *, whole, kept):
@@ -82,7 +82,7 @@ def check_stock(connection, household, ran_out, reviewed):
     shown = {food["id"]: food for food in reviewed["foods"]}
     tracking = stock.tracking_preferences(connection, household)
     for food in ran_out:
-        now = stock.as_tracked(connection, household, food, tracking)
+        now = stock.as_read(connection, household, food, tracking)
         # A food merged into another since then is that other one.
         if food in tracking.redirects or any(shown[food][name] != value for name, value in now.items()):
             raise stale_edit("stock_changed", f"The stock of {shown[food]['name']} changed since this review. Review the meal again.")

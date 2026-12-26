@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import { pressEnter } from "./keyboard";
 import { devMode, openLibrary } from "./fixtures";
 import { saveImport } from "./imports";
+import { expectRevision, fromMenu } from "./loaded";
 
 test("review ingredient fields, preserve wording and reopen on a phone", async ({
   page,
@@ -25,14 +26,14 @@ test("review ingredient fields, preserve wording and reopen on a phone", async (
   await page.getByLabel("Food", { exact: true }).fill("Unsalted butter");
   await page.getByRole("button", { name: "Save recipe" }).click();
   // The editor shows the same wording, so wait for the saved recipe before the reload.
-  await expect(page.getByText("Revision 1")).toBeVisible();
+  await expectRevision(page, 1);
   await expect(
     page.getByRole("button", { name: "100 g butter, divided" }),
   ).toBeVisible();
   await page.reload();
   await openLibrary(page);
   await page.getByRole("button", { name: "Butter toast" }).click();
-  await page.getByRole("button", { name: "Edit recipe" }).click();
+  await fromMenu(page, "Edit recipe");
   await page
     .getByRole("button", { name: "Details of 100 g butter, divided" })
     .click();
@@ -70,7 +71,7 @@ test("review imported ingredients before approval and retain corrected fields", 
   await saveImport(page);
   await openLibrary(page);
   await page.getByRole("button", { name: "Garlic soup" }).click();
-  await page.getByRole("button", { name: "Edit recipe" }).click();
+  await fromMenu(page, "Edit recipe");
   await page
     .getByRole("button", { name: "Details of 2 cloves garlic" })
     .click();
@@ -106,5 +107,5 @@ test("open details stay with their line while another new line is moved or remov
     "Fresh garlic",
   );
   await page.getByRole("button", { name: "Save recipe" }).click();
-  await expect(page.getByText("Revision 1")).toBeVisible();
+  await expectRevision(page, 1);
 });

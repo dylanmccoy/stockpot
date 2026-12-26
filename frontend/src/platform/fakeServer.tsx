@@ -210,6 +210,9 @@ const quietList = (): Shopping => ({
   addRecipes: vi.fn(),
   tick: vi.fn(),
   putInStock: vi.fn(),
+  remove: vi.fn(),
+  leaving: new Set(),
+  removed: new Set(),
   giveBack: vi.fn(),
 });
 

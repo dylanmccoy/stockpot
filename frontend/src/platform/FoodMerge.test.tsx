@@ -656,7 +656,7 @@ test("says that nothing was merged when the new preview fails", async () => {
   await canConfirm();
   fireEvent.click(confirm());
   expect(await screen.findByRole("alert")).toHaveTextContent(
-    /^Nothing was merged, because these foods changed\. The new preview failed: Failed to fetch/,
+    /^Nothing was merged, because these foods changed\. The new preview failed: The server gave no answer\./,
   );
   expect(screen.getByRole("alert")).not.toHaveTextContent("not known");
 });

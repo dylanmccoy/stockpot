@@ -50,6 +50,8 @@ type Props = {
   /** Kitchen view hides everything but reading. The tools stay mounted. */
   kitchen: boolean;
   onKitchen: () => void;
+  /** The settings of kitchen view are still on their way, and opening it would move the page. */
+  kitchenLater?: boolean;
   /** Opens the form that records a cook. */
   onFinish: (id: string) => void;
   onChange: (recipe: Recipe) => void;
@@ -67,7 +69,6 @@ type Props = {
   onInterchange: (mode: "edit" | "export", format: InterchangeFormat) => void;
   onImport: (importId: string) => void;
   onImage: (imageId: string) => void;
-  onLibrary: () => void;
 };
 
 /** The recipe reads at once. Its controls follow when nothing above them can still move them. */
@@ -98,6 +99,7 @@ function Page({
   recipe,
   kitchen,
   onKitchen,
+  kitchenLater = false,
   onFinish,
   onChange,
   onReload,
@@ -111,7 +113,6 @@ function Page({
   onInterchange,
   onImport,
   onImage,
-  onLibrary,
 }: Omit<Props, "waiting"> & { opening: boolean; here: CookHere }) {
   const { document: doc } = recipe;
   const archived = !!recipe.archived;
@@ -210,6 +211,7 @@ function Page({
               buttonRef={menuButton}
               onEdit={edit}
               onKitchen={onKitchen}
+              kitchenLater={kitchenLater}
               onTool={openTool}
               onPastCooks={onPastCooks}
               onHistory={onHistory}
@@ -366,9 +368,6 @@ function Page({
             onRefresh={onReload}
             onImport={onImport}
             onImage={onImage}
-            onHistory={onHistory}
-            onEdit={edit}
-            onLibrary={onLibrary}
           />
         </div>
       </Tabs>

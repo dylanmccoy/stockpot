@@ -601,7 +601,7 @@ test("edits after a lost create reply reach the meal it made", async () => {
   await user.selectOptions(await screen.findByLabelText("Add a dish"), "mash");
   loseReply = true;
   await user.click(screen.getByRole("button", { name: "Save meal" }));
-  await screen.findByText("Failed to fetch");
+  await screen.findByText("The server gave no answer.");
   await user.selectOptions(screen.getByLabelText("Add a dish"), "steak");
   await user.click(screen.getByRole("button", { name: "Save meal" }));
   await screen.findByText("Meal saved.");
@@ -648,7 +648,7 @@ test("Save after a lost Save as reply updates the open meal", async () => {
   const { user } = await openDinner();
   loseReply = true;
   await user.click(screen.getByRole("button", { name: "Save as new meal" }));
-  await screen.findByText("Failed to fetch");
+  await screen.findByText("The server gave no answer.");
   await user.click(
     screen.getByRole("button", { name: "Move up dish 2: Mash" }),
   );
@@ -661,7 +661,7 @@ test("Save as again after a lost reply carries on with the copy", async () => {
   const { user } = await openDinner();
   loseReply = true;
   await user.click(screen.getByRole("button", { name: "Save as new meal" }));
-  await screen.findByText("Failed to fetch");
+  await screen.findByText("The server gave no answer.");
   await user.type(screen.getByLabelText("Meal name"), " two");
   await user.click(screen.getByRole("button", { name: "Save as new meal" }));
   await new Promise((r) => setTimeout(r, 200));
@@ -685,7 +685,7 @@ test("a save whose reply was lost is not a conflict after reload", async () => {
   );
   loseReply = true;
   await first.user.click(screen.getByRole("button", { name: "Save meal" }));
-  await screen.findByText("Failed to fetch");
+  await screen.findByText("The server gave no answer.");
   first.unmount();
   forgetMealDrafts();
   await openDinner();
@@ -711,7 +711,7 @@ test("a refusal after a replayed create stays on screen", async () => {
   await user.selectOptions(await screen.findByLabelText("Add a dish"), "mash");
   loseReply = true;
   await user.click(screen.getByRole("button", { name: "Save meal" }));
-  await screen.findByText("Failed to fetch");
+  await screen.findByText("The server gave no answer.");
   await user.click(screen.getByLabelText("Include dish 1: Mash"));
   await screen.findByText("Not ready: include at least one dish.");
   request.mockImplementation((async (p: string, m?: string, b?: unknown) => {
@@ -773,7 +773,7 @@ test("a newly made choice does not turn a lost save into a conflict", async () =
   );
   loseReply = true;
   await first.user.click(screen.getByRole("button", { name: "Save meal" }));
-  await screen.findByText("Failed to fetch");
+  await screen.findByText("The server gave no answer.");
   first.unmount();
   await openDinner();
   expect(screen.queryByText(/saved elsewhere/)).toBeNull();
@@ -786,7 +786,7 @@ test("a recovered save leaves no older draft to come back", async () => {
   );
   loseReply = true;
   await first.user.click(screen.getByRole("button", { name: "Save meal" }));
-  await screen.findByText("Failed to fetch");
+  await screen.findByText("The server gave no answer.");
   first.unmount();
   forgetMealDrafts();
   const second = await openDinner();
@@ -853,7 +853,7 @@ async function supper(id = "steak") {
 async function lose(v: any, name: string) {
   loseReply = true;
   await click(v, name);
-  await screen.findByText("Failed to fetch");
+  await screen.findByText("The server gave no answer.");
 }
 const suppers = () =>
   meals.filter((m) => m.name === "Supper").map((m) => m.dishes.length);
@@ -1000,7 +1000,7 @@ test("save that never arrived meets a newer version: conflict, nothing written o
     return fake(p, m, b);
   }) as typeof request);
   await click(a, "Save meal");
-  await screen.findByText("Failed to fetch");
+  await screen.findByText("The server gave no answer.");
   a.unmount();
   request.mockImplementation(fake);
   meals = meals.map((m) => ({ ...m, version: 2, name: "Sunday" }));

@@ -17,7 +17,6 @@ export function SavedMeals() {
   const [open, setOpen] = useState<string | null>(null);
   const { kitchen, controls, enter, isOffered } = useReading(
     open && "meal:" + open,
-    false,
   );
   if (id && missing === id) return <NotFound />;
   return (

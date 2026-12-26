@@ -39,9 +39,11 @@ import {
 } from "./lines";
 import {
   addedText,
+  beingRemoved,
   changedText,
   isAfter,
   listedText,
+  removedText,
   renumber,
   requestOf,
   shownItems,
@@ -90,6 +92,12 @@ export type Shopping = {
     bought?: Record<string, Bought>,
     onRefused?: OnRefused,
   ) => void;
+  /** Takes one item off for good. It is gone from `items` at once, and comes back if that is refused. */
+  remove: (item: Item) => void;
+  /** What `remove` was asked for and has no answer to yet, by its ID. */
+  leaving: ReadonlySet<string>;
+  /** What this tab took off the list, by its ID. Nobody else did, so its edit goes without a word. */
+  removed: ReadonlySet<string>;
   /** Takes a whole purchase back. */
   giveBack: (purchase: string) => void;
 };
@@ -109,6 +117,7 @@ export function useLeftToBuy() {
 }
 
 const NOTHING: Waiting[] = [];
+const NONE: ReadonlySet<string> = new Set();
 /** The writes that can change the list. Done in cooking adds what ran out. */
 const CHANGES_LIST =
   /^\/shopping-list|^\/cook-sessions\/[^/]+\/complete$|^\/cook-records\/meals\/[^/]+\/undo$/;
@@ -138,6 +147,7 @@ export function ShoppingListProvider({ children }: { children: ReactNode }) {
   const [list, setList] = useState<List | null>(null);
   const [problem, setProblem] = useState("");
   const [left, setLeft] = useState<PutInStock["left_items"]>([]);
+  const [removed, setRemoved] = useState(NONE);
   const [following, setFollowing] = useState(false);
   const room = useRef<RefObject<HTMLElement | null> | null>(null);
   const known = useRef(list);
@@ -179,10 +189,13 @@ export function ShoppingListProvider({ children }: { children: ReactNode }) {
   }, []);
 
   /** Null for an answer that is no list, which would break every page and not only this one. */
-  const readList = useCallback(async () => {
-    const next = await read<List>("/shopping-list");
-    return next?.items ? next : null;
-  }, [read]);
+  const readList = useCallback(
+    async (signal?: AbortSignal) => {
+      const next = await read<List>("/shopping-list", undefined, signal);
+      return next?.items ? next : null;
+    },
+    [read],
+  );
   const resend = useRef<() => void>(() => undefined);
   const look = useCallback(async () => {
     const mine = ++turn.current;
@@ -404,6 +417,14 @@ export function ShoppingListProvider({ children }: { children: ReactNode }) {
   const takeOff = useCallback(
     async (sent: Waiting & { kind: "takeOff" }) => {
       let { left, said } = sent;
+      const isGone = ({ end }: (typeof said)[number]) =>
+        end === "taken" || end === "gone";
+      /** Before the item can leave the list, so its edit is never taken for one that somebody else ended. */
+      const drop = () =>
+        setRemoved(
+          (now) =>
+            new Set([...now, ...said.filter(isGone).map(({ id }) => id)]),
+        );
       while (left.length) {
         const [{ id, version, title, key }, ...rest] = left;
         let end: (typeof said)[number]["end"] = "taken";
@@ -427,7 +448,7 @@ export function ShoppingListProvider({ children }: { children: ReactNode }) {
                   : "refused";
         }
         left = rest;
-        said = [...said, { title, end }];
+        said = [...said, { id, title, end }];
         const now = { left, said };
         keep((all) =>
           all.map((each) =>
@@ -436,16 +457,19 @@ export function ShoppingListProvider({ children }: { children: ReactNode }) {
               : each,
           ),
         );
-        if (end === "taken" || end === "gone")
+        if (isGone(said[said.length - 1]))
           draw(() => {
+            drop();
             patch(({ items }) => ({
               items: items.filter((item) => item.id !== id),
             }));
             refresh();
           });
       }
+      // Also what was answered before a reload.
+      drop();
       without(sent.id);
-      say(takenOffText(said));
+      say(sent.removed ? removedText(said[0]) : takenOffText(said));
       if (said.some(({ end }) => end !== "taken")) void look();
       return true;
     },
@@ -570,9 +594,9 @@ export function ShoppingListProvider({ children }: { children: ReactNode }) {
   const unanswered = waiting.some(({ state }) => state === "unanswered");
   usePoll({
     watch: (following || unanswered) && online && visible ? "list" : null,
-    ask: async () => {
+    ask: async (signal) => {
       const since = changes.current;
-      const next = await readList();
+      const next = await readList(signal);
       return next && since === changes.current ? next : null;
     },
     show: (next) => {
@@ -622,9 +646,17 @@ export function ShoppingListProvider({ children }: { children: ReactNode }) {
       tick: (items, on) => ask({ kind: "tick", on, items }),
       putInStock: (items, bought = {}, onRefused) =>
         ask({ kind: "receive", items, bought }, onRefused),
+      remove: (item) => {
+        const { id, version } = item;
+        const key = crypto.randomUUID();
+        const left = [{ id, version, title: titleOf([item]), key }];
+        ask({ kind: "takeOff", left, said: [], removed: true });
+      },
+      leaving: new Set(beingRemoved(waiting)),
+      removed,
       giveBack: (purchase) => ask({ kind: "return", purchase }),
     };
-  }, [list, waiting, problem, left, look, follow, ask]);
+  }, [list, waiting, problem, left, removed, look, follow, ask]);
   return (
     <ShoppingContext.Provider value={shopping}>
       <WroteContext.Provider value={wrote}>{children}</WroteContext.Provider>

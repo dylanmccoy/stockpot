@@ -50,12 +50,14 @@ export function useWeek(
   usePoll<{ read: Read; turn: number }>({
     watch: here ? watch : null,
     now: true,
-    ask: async () => {
+    ask: async (signal) => {
       const turn = readBegins();
       const replies = await Promise.all(
         ranges.map(([start_on, end_on]) =>
           read<Reply<"PlannedMeals">>(
             "/planned-meals?" + new URLSearchParams({ start_on, end_on }),
+            undefined,
+            signal,
           ),
         ),
       );

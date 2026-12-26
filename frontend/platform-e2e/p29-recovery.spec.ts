@@ -1,6 +1,13 @@
 import { expect, type Page } from "@playwright/test";
 import { test, openLibrary, openMore, devMode } from "./fixtures";
-import { deeper, fromMenu, openChoices, saveChoices } from "./loaded";
+import {
+  deeper,
+  expectRevision,
+  fromMenu,
+  openChoices,
+  recipeLoaded,
+  saveChoices,
+} from "./loaded";
 
 test("a committed recipe with a lost response is recovered after reload", async ({
   page,
@@ -61,7 +68,8 @@ test("lines saved by a request whose reply was lost are not saved twice", async 
   await page.getByRole("button", { name: "New recipe" }).click();
   await page.getByLabel("Title").fill("Broth");
   await page.getByRole("button", { name: "Save recipe" }).click();
-  await page.getByRole("button", { name: "Edit recipe" }).click();
+  await recipeLoaded(page);
+  await fromMenu(page, "Edit recipe");
   await page.getByRole("button", { name: "Add ingredient" }).click();
   await page.getByLabel("Ingredient 1").fill("Salt");
   await page.getByRole("button", { name: "Add step" }).click();
@@ -106,7 +114,7 @@ test("a cooking plan saved without a reply reopens as saved", async ({
   await page.getByRole("button", { name: "Add ingredient" }).click();
   await page.getByLabel("Ingredient 1").fill("500 g flour");
   await page.getByRole("button", { name: "Save recipe" }).click();
-  await expect(page.getByText("Revision 1")).toBeVisible();
+  await expectRevision(page, 1);
 
   const operations: string[] = [];
   const loseNextSave = (path: RegExp) =>
@@ -191,7 +199,7 @@ test("a conversion saved without a reply keeps later edits and reopens as saved"
   await page.getByRole("button", { name: "Add step" }).click();
   await page.getByLabel("Step 1", { exact: true }).fill("Melt the butter.");
   await page.getByRole("button", { name: "Save recipe" }).click();
-  await expect(page.getByText("Revision 1")).toBeVisible();
+  await expectRevision(page, 1);
   await fromMenu(page, "Convert to engineering");
   await page.getByRole("button", { name: "Start conversion draft" }).click();
   await page.getByRole("button", { name: "Add action" }).click();

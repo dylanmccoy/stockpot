@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type RefObject,
+} from "react";
 import type { Reply } from "../api";
 import { partName, pageOf, type ReadCook } from "../cooking/cooks";
 import { urlOf } from "../cooking/presses";
@@ -9,6 +16,7 @@ import { useLoad } from "../pages/useLoad";
 import { say } from "../parts/Toast";
 import { useKept } from "../recipes/useKept";
 import { sentence } from "../recipes/words";
+import { drawInPlace } from "../steadyPage";
 import { isFinal, usePanelRequest, whyRefused } from "../usePanelRequest";
 import {
   about,
@@ -55,8 +63,10 @@ export const UNSURE =
  * - A Done without an answer stays in the tab as it was sent. The next one asks first what became of
  *   the cook, and sends the same request again if it may have arrived. The server answers both with
  *   one record, so nothing is recorded twice.
+ * - A review brings questions above what the cook may be pressing. `room` stands above them all, so
+ *   that nothing moves under a finger (`drawInPlace`).
  */
-export function useFinish(id: string) {
+export function useFinish(id: string, room: RefObject<HTMLElement | null>) {
   const { cooks, look, now } = useCooking();
   const { read, write, run, busy } = usePanelRequest();
   const { write: askFor } = usePanelRequest();
@@ -181,11 +191,13 @@ export function useFinish(id: string) {
     (found: Review) => {
       review.current = found;
       const { answers, said } = follow(latest(), found);
-      if (answers !== latest()) change(() => answers);
-      setAmounts({ state: "ready", review: found, error: "" });
+      drawInPlace(() => {
+        if (answers !== latest()) change(() => answers);
+        setAmounts({ state: "ready", review: found, error: "" });
+      }, room.current);
       return said;
     },
-    [latest, change],
+    [latest, change, room],
   );
   const wanted = active ? JSON.stringify(chosen) : null;
   const version = useRef(1);
@@ -207,11 +219,15 @@ export function useFinish(id: string) {
       if (said.length) setNotice(said);
     } catch (e) {
       if (mine !== turn.current) return;
-      setAmounts({ state: "failed", review: null, error: failedWords(e) });
+      const error = failedWords(e);
+      drawInPlace(
+        () => setAmounts({ state: "failed", review: null, error }),
+        room.current,
+      );
       // It has ended, or someone finished a dish of it.
       if (isFinal(e)) void again();
     }
-  }, [wanted, ask, show, again]);
+  }, [wanted, ask, show, again, room]);
   useEffect(() => void loadAmounts(), [loadAmounts]);
 
   // --- Done -------------------------------------------------------------------------------------

@@ -190,9 +190,24 @@ const soup = recipe(
 );
 const zaatar = { ...mint, id: "z", name: "Zaatar", state: "approved" };
 const SAVE = "PUT /recipes/soup";
+/** The only save that leaves an amount out which nobody can read. */
+const LEAVE_OUT = "POST /recipes/soup/line-food";
+/** What the server says of a line at one revision of the recipe. */
+const lineAt = (revision_id: string, doubts: object = {}) => {
+  const { unread_amount = null, ...others } = doubts as {
+    unread_amount?: string;
+  };
+  return {
+    ...{ revision_id, conflict: null, unsure: false, ...others },
+    choices: [{ requirement: 0, choice: 0, unread_amount }],
+  };
+};
+const ASKED = "GET /recipes/soup/line-food?ingredient_id=soup0";
 const CHOICE = {
   "GET /catalog/attention": LISTED,
   "GET /recipes/soup": soup,
+  [ASKED]: lineAt("soup1"),
+  "GET /recipes/soup/line-food?ingredient_id=soup1": lineAt("soup1"),
   "POST /ingredients/interpret": reading("1 tbsp zaatar", "zaatar"),
   "GET /catalog/search?q=zaatar": found(zaatar),
 };
@@ -365,6 +380,111 @@ test("a substitution asks first and saves both amounts", async () => {
   });
 });
 
+test("a substitute for an amount that nobody can read is not saved", async () => {
+  const sumac = {
+    ...zaatar,
+    id: "s",
+    name: "Sumac",
+    relationships: [
+      {
+        id: "rel",
+        kind: "substitute",
+        target_name: "Zaatar",
+        target_form: "",
+        quantity_factor: "1/2",
+        requested_unit: "tbsp",
+        substitute_unit: "tsp",
+        note: "Milder",
+      },
+    ],
+  };
+  const { user, calls, sheet } = await choosing({
+    "GET /catalog/search?q=zaatar": found(sumac),
+    [ASKED]: lineAt("soup1", UNREAD),
+  });
+  await user.click(
+    await screen.findByRole("button", { name: "Substitute Sumac for Zaatar" }),
+  );
+  expect(sent(calls, SAVE)).toHaveLength(0);
+  await user.click(button("Apply substitution"));
+  expect(await within(sheet).findByRole("alert")).toHaveTextContent(
+    "“1 cooking onion” is not an amount Stockpot can read, so nobody can say how much Sumac stands for it. Nothing was saved.",
+  );
+  expect(sent(calls, SAVE)).toHaveLength(0);
+});
+
+const UNREAD = { unread_amount: "1 cooking onion" };
+const PAGES = { visible: "1 tbsp zaatar", structured: ["1 cup zaatar"] };
+
+test("an amount that nobody can read is asked about before the food is saved", async () => {
+  const { user, calls, sheet } = await choosing({
+    [ASKED]: lineAt("soup1", UNREAD),
+    [LEAVE_OUT]: inTurn(lost, soup),
+  });
+  await chosen(user);
+  expect(
+    await within(sheet).findByText(
+      /“1 cooking onion” is not an amount Stockpot can read/,
+    ),
+  ).toBeVisible();
+  expect(sheet).toHaveTextContent("Zaatar is not saved yet.");
+  expect(button("Save Zaatar")).toHaveFocus();
+  expect(sent(calls, LEAVE_OUT)).toHaveLength(0);
+  // A yes without an answer is sent again as it was.
+  await user.click(button("Save Zaatar"));
+  await within(sheet).findByRole("alert");
+  await user.click(button("Save Zaatar"));
+  await screen.findByText(/^Zaatar is now the food/);
+  const [first, second] = sent(calls, LEAVE_OUT).map(({ body }) => body);
+  expect(first).toEqual({
+    ...{ base_revision: "soup1", ingredient_id: "soup0", food_id: "z" },
+    ...{ requirement: 0, choice: 0, operation_id: expect.any(String) },
+    ...{ reviewed_amount: true, reviewed_line: false },
+  });
+  expect(second).toEqual(first);
+  expect(sent(calls, SAVE)).toHaveLength(0);
+});
+
+test("a yes holds only for the food and the recipe that were asked about", async () => {
+  const { user, calls, sheet } = await choosing({
+    "GET /recipes/soup": inTurn(soup, { ...soup, revision_id: "soup2" }),
+    [ASKED]: inTurn(
+      lineAt("soup1", { conflict: PAGES }),
+      lineAt("soup2", UNREAD),
+    ),
+    [SAVE]: refuse(409, { code: "recipe_changed", message: "Recipe changed" }),
+    [LEAVE_OUT]: soup,
+  });
+  const told = /web page and its data disagree about this line/;
+  await chosen(user);
+  await within(sheet).findByText(told);
+  await user.click(button("Choose another food"));
+  await chosen(user);
+  await within(sheet).findByText(told);
+  expect(sent(calls, SAVE)).toHaveLength(0);
+  await user.click(button("Save Zaatar"));
+  await within(sheet).findByText(/^Someone else changed Soup/);
+  // Their change left an amount that nobody can read.
+  await user.click(button("Save Zaatar"));
+  await within(sheet).findByText(/is not an amount Stockpot can read/);
+  expect(within(sheet).queryByText(told)).toBeNull();
+  expect(sent(calls, LEAVE_OUT)).toHaveLength(0);
+  await user.click(button("Save Zaatar"));
+  await screen.findByText(/^Zaatar is now the food/);
+  expect(sent(calls, LEAVE_OUT)[0].body.base_revision).toBe("soup2");
+});
+
+test("a line that was read from another revision than the recipe is read again", async () => {
+  const { user, calls } = await choosing({
+    "GET /recipes/soup": inTurn(soup, { ...soup, revision_id: "soup2" }),
+    [ASKED]: lineAt("soup2"),
+    [SAVE]: soup,
+  });
+  await chosen(user);
+  await screen.findByText(/^Zaatar is now the food/);
+  expect(sent(calls, SAVE)[0].body.base_revision).toBe("soup2");
+});
+
 test("a food goes into what someone else saved meanwhile", async () => {
   const theirs = {
     ...soup,
@@ -373,6 +493,7 @@ test("a food goes into what someone else saved meanwhile", async () => {
   };
   const { user, calls, sheet } = await choosing({
     "GET /recipes/soup": inTurn(soup, theirs),
+    [ASKED]: inTurn(lineAt("soup1"), lineAt("soup2")),
     [SAVE]: inTurn(
       refuse(409, { code: "recipe_changed", message: "Recipe changed" }),
       theirs,
@@ -624,6 +745,7 @@ test("stock, units and history read as words", async () => {
         stock: [
           { ...place, unit: "presence", value: "available" },
           { ...place, unit: "g", value: "40" },
+          { ...place, unit: "ml", value: "0", stale: 1 },
         ],
         history: [
           {
@@ -631,6 +753,15 @@ test("stock, units and history read as words", async () => {
             action: "recalibrate",
             unit: "presence",
             after_value: "low",
+            after_said: true,
+            created_at: at,
+          },
+          {
+            id: "undo",
+            action: "reverse",
+            unit: "ml",
+            after_value: "0",
+            after_said: false,
             created_at: at,
           },
         ],
@@ -639,6 +770,13 @@ test("stock, units and history read as words", async () => {
   });
   expect(await screen.findByText("Plenty")).toBeVisible();
   expect(screen.getByText("40 g")).toBeVisible();
+  expect(screen.getByText("Needs a count")).toBeVisible();
+  expect(
+    screen.getByText(
+      `Undid a change · needs a count · ${new Date(at).toLocaleString()}`,
+    ),
+  ).toBeInTheDocument();
+  expect(screen.queryByText(/0 ml/)).toBeNull();
   expect(screen.getByText("Counted in g · as used")).toBeInTheDocument();
   expect(
     screen.getByText(

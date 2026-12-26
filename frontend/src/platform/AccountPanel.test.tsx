@@ -43,7 +43,7 @@ test("a new code is kept in no browser storage", async () => {
   expect(await screen.findByText("Signed in as alice.")).toBeVisible();
   await screen.findByText("No join code is open.");
   await press("Make a join code");
-  await screen.findByText("Failed to fetch");
+  await screen.findByText("The server gave no answer.");
   await press("Make a join code");
   await screen.findByText("Busy");
   await press("Make a join code");

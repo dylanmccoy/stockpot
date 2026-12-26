@@ -82,7 +82,12 @@ function useServerCheck(
     // An image has no such check.
     watch: dev || closed || paused || isImage(newest) ? null : newest.id,
     now: true,
-    ask: () => read<Reply<"ImportCheck">>(`/imports/${newest.id}/check`),
+    ask: (signal) =>
+      read<Reply<"ImportCheck">>(
+        `/imports/${newest.id}/check`,
+        undefined,
+        signal,
+      ),
     show: ({ check }) => hear(check),
   });
   return { hear, paused };

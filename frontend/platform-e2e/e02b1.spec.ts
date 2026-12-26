@@ -5,9 +5,9 @@ import {
   type Page,
 } from "@playwright/test";
 import { apiUrl } from "./api-url";
-import { register, test, openLibrary } from "./fixtures";
+import { register, test, openLibrary, tap } from "./fixtures";
 import { pressEnter } from "./keyboard";
-import { recipeLoaded } from "./loaded";
+import { expectCanEdit, fromMenu } from "./loaded";
 
 const MOVE = "Move Pasta water from Loosen yolks";
 
@@ -129,8 +129,7 @@ async function open(page: Page) {
   await page.reload();
   await openLibrary(page, pressEnter);
   await pressEnter(page.getByRole("button", { name: "Carbonara" }));
-  await expect(page.getByRole("button", { name: "Edit recipe" })).toBeEnabled();
-  await recipeLoaded(page);
+  await expectCanEdit(page);
 }
 
 const panel = (page: Page) =>
@@ -166,7 +165,7 @@ test("drag and keyboard move the reserve to the same links", async ({
   await open(page);
   await expect(panel(page)).toHaveCount(0);
   await expect(page.getByLabel("Connection source")).toHaveCount(0);
-  await pressEnter(page.getByRole("button", { name: "Edit recipe" }));
+  await fromMenu(page, "Edit recipe", pressEnter);
 
   const reserve = card(page, "Loosen yolks").getByText("Pasta water (150 ml)");
   await reserve.dragTo(card(page, "Finish pasta"));
@@ -212,7 +211,7 @@ test("drag and keyboard move the reserve to the same links", async ({
   await pressEnter(page.getByRole("button", { name: "Save recipe" }));
   await expect(page.getByRole("alert")).toBeVisible();
   await pressEnter(page.getByRole("button", { name: "Save recipe" }));
-  await expect(page.getByRole("button", { name: "Edit recipe" })).toBeEnabled();
+  await expectCanEdit(page);
   const dragged = await read();
   expect(waterEdges(dragged)).toEqual(["finish"]);
   expect(dragged.document.steps.map((s) => s.text)).toEqual(
@@ -221,7 +220,7 @@ test("drag and keyboard move the reserve to the same links", async ({
   expect(await revisions()).toBe(2);
 
   await open(page);
-  await pressEnter(page.getByRole("button", { name: "Edit recipe" }));
+  await fromMenu(page, "Edit recipe", pressEnter);
   await expect(card(page, "Finish pasta")).toContainText(
     "Pasta water (150 ml)",
   );
@@ -241,7 +240,7 @@ test("drag and keyboard move the reserve to the same links", async ({
   );
   expect(restored.status()).toBe(200);
   await open(page);
-  await pressEnter(page.getByRole("button", { name: "Edit recipe" }));
+  await fromMenu(page, "Edit recipe", pressEnter);
   const source = page.getByLabel("Connection source");
   await tabTo(page, source);
   await page.keyboard.type(MOVE);
@@ -258,7 +257,7 @@ test("drag and keyboard move the reserve to the same links", async ({
   await tabTo(page, page.getByRole("button", { name: "Apply connection" }));
   await pressEnter(page.getByRole("button", { name: "Apply connection" }));
   await pressEnter(page.getByRole("button", { name: "Save recipe" }));
-  await expect(page.getByRole("button", { name: "Edit recipe" })).toBeEnabled();
+  await expectCanEdit(page);
   expect((await read()).document.engineering).toEqual(
     dragged.document.engineering,
   );
@@ -270,7 +269,7 @@ test("relinking a marked input in the form can be saved", async ({
 }) => {
   const { read } = await seed(page, request);
   await open(page);
-  await pressEnter(page.getByRole("button", { name: "Edit recipe" }));
+  await fromMenu(page, "Edit recipe", pressEnter);
   // The new link gives a share of a result that has no total, so this is a draft.
   await page.getByLabel("Complete graph").uncheck();
   await page
@@ -280,7 +279,7 @@ test("relinking a marked input in the form can be saved", async ({
     .last()
     .selectOption("output:drained");
   await pressEnter(page.getByRole("button", { name: "Save recipe" }));
-  await expect(page.getByRole("button", { name: "Edit recipe" })).toBeEnabled();
+  await expectCanEdit(page);
   const saved = await read();
   expect(
     saved.document.engineering.actions.find((a) => a.id === "loosen")!
@@ -298,7 +297,7 @@ test.describe("phone", () => {
   }) => {
     const { read, revisions } = await seed(page, request);
     await open(page);
-    await page.getByRole("button", { name: "Edit recipe" }).tap();
+    await fromMenu(page, "Edit recipe", tap);
     await page
       .getByLabel("Connection source")
       .selectOption({ label: "Tossed spaghetti" });
@@ -330,12 +329,10 @@ test.describe("phone", () => {
     expect(await revisions()).toBe(1);
     await page.getByRole("button", { name: "Apply connection" }).tap();
     await page.getByRole("button", { name: "Save recipe" }).tap();
-    await expect(
-      page.getByRole("button", { name: "Edit recipe" }),
-    ).toBeEnabled();
+    await expectCanEdit(page);
     expect(waterEdges(await read())).toEqual(["finish"]);
     await open(page);
-    await page.getByRole("button", { name: "Edit recipe" }).tap();
+    await fromMenu(page, "Edit recipe", tap);
     await expect(card(page, "Finish pasta")).toContainText(
       "Pasta water (150 ml)",
     );

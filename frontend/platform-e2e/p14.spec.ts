@@ -2,7 +2,7 @@ import { expect, type Locator } from "@playwright/test";
 import { devMode, test, openLibrary } from "./fixtures";
 import { apiUrl } from "./api-url";
 import { pressEnter } from "./keyboard";
-import { deeper, openUnits } from "./loaded";
+import { deeper, expectRevision, fromMenu, openUnits } from "./loaded";
 
 test("scoped evidence, package conversion and usable yield survive reload", async ({
   page,
@@ -144,7 +144,7 @@ test("edit an equivalent, save and reopen the converted amount", async ({
   await page.reload();
   await openLibrary(page, pressEnter);
   await pressEnter(page.getByRole("button", { name: "Flour test" }));
-  await pressEnter(page.getByRole("button", { name: "Edit recipe" }));
+  await fromMenu(page, "Edit recipe", pressEnter);
   await pressEnter(
     page.getByRole("button", { name: "Details of 1 cup flour" }),
   );
@@ -160,7 +160,7 @@ test("edit an equivalent, save and reopen the converted amount", async ({
     .getByLabel("How much", { exact: true })
     .fill("240");
   await pressEnter(page.getByRole("button", { name: "Save recipe" }));
-  await expect(page.getByText("Revision 2")).toBeVisible();
+  await expectRevision(page, 2);
   await page.reload();
   await openLibrary(page, pressEnter);
   await pressEnter(page.getByRole("button", { name: "Flour test" }));

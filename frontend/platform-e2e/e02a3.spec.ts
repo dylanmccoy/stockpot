@@ -12,9 +12,12 @@ import {
   place,
   devMode,
   settings,
+  tap,
 } from "./fixtures";
+import { pressEnter } from "./keyboard";
 import {
   deeper,
+  fromMenu,
   openChoices,
   recipeLoaded,
   saveChoices,
@@ -207,13 +210,8 @@ async function openRecipe(page: Page, title: string) {
 }
 const button = (page: Page, name: string) =>
   page.getByRole("button", { name, exact: true });
-const hiddenControls = [
-  "Library",
-  "More actions",
-  "History and lifecycle",
-  "Edit recipe",
-  "More actions",
-];
+/** What stands around the recipe, also of a tool that is open below it. */
+const hiddenControls = ["More actions", "Add to Shopping", "Print", "Close"];
 const diagram = (page: Page) => page.getByRole("tab", { name: "Diagram" });
 const noOverflow = (page: Page) =>
   page.evaluate(
@@ -258,9 +256,10 @@ for (const [name, document] of kinds) {
   }) => {
     const { title } = await setUp(page, request, document);
     await openRecipe(page, title);
+    await fromMenu(page, "Print");
     for (const control of hiddenControls)
       await expect(page.getByRole("button", { name: control })).toBeVisible();
-    await button(page, "Kitchen view").click();
+    await fromMenu(page, "Kitchen view");
     await expect(button(page, "Exit kitchen view")).toBeFocused();
     const hidden = async (repairs = 0) => {
       for (const control of hiddenControls)
@@ -307,7 +306,7 @@ for (const [name, document] of kinds) {
       await hidden(1);
     }
     await button(page, "Exit kitchen view").click();
-    await expect(button(page, "Kitchen view")).toBeFocused();
+    await expect(button(page, "More actions")).toBeFocused();
     await expect(settings(page)).toBeVisible();
   });
 }
@@ -348,7 +347,7 @@ for (const [size, viewport] of [
     });
     expect(saved.ok(), await saved.text()).toBe(true);
     await openRecipe(page, title);
-    await button(page, "Kitchen view").click();
+    await fromMenu(page, "Kitchen view");
     const listed = page.getByRole("region", { name: "Ingredients" });
     await expect(listed).toContainText("160 g oats");
     // It writes no amount, so nothing in it could have been scaled.
@@ -368,7 +367,7 @@ for (const [size, viewport] of [
     });
     expect(edited.ok(), await edited.text()).toBe(true);
     await openRecipe(page, title);
-    await button(page, "Kitchen view").click();
+    await fromMenu(page, "Kitchen view");
     await expect(
       page.getByText(/recipe changed after you saved your cooking plan/),
     ).toBeVisible();
@@ -441,7 +440,7 @@ for (const [size, viewport] of [
       await expect(links.getByText("200 g of sauce")).toBeVisible();
 
       await openRecipe(page, document.title);
-      await button(page, "Kitchen view").click();
+      await fromMenu(page, "Kitchen view");
       await expect(links.getByText("200 g of sauce")).toBeVisible();
       await expect(links.getByText(makes("1000 g"))).toBeVisible();
       if (kind === "graph") {
@@ -459,7 +458,7 @@ for (const [size, viewport] of [
 test("errors stay visible in kitchen view", async ({ page, request }) => {
   const { title } = await setUp(page, request, graphed);
   await openRecipe(page, title);
-  await button(page, "Kitchen view").click();
+  await fromMenu(page, "Kitchen view");
   await page.route("**/measurements", (route) =>
     route.fulfill({
       status: 409,
@@ -485,7 +484,7 @@ test("fullscreen returns to the same recipe and is forgotten on reload", async (
 }) => {
   const { title } = await setUp(page, request, graphed);
   await openRecipe(page, title);
-  await button(page, "Kitchen view").click();
+  await fromMenu(page, "Kitchen view");
   await button(page, "Fullscreen").click();
   await expect(button(page, "Exit fullscreen")).toBeInViewport();
   expect(await page.evaluate(() => !!document.fullscreenElement)).toBe(true);
@@ -499,11 +498,11 @@ test("fullscreen returns to the same recipe and is forgotten on reload", async (
   await expect
     .poll(() => page.evaluate(() => !!document.fullscreenElement))
     .toBe(false);
-  await button(page, "Kitchen view").click();
+  await fromMenu(page, "Kitchen view");
   await button(page, "Fullscreen").click();
   await openRecipe(page, title);
   expect(await page.evaluate(() => !!document.fullscreenElement)).toBe(false);
-  await expect(button(page, "Kitchen view")).toBeVisible();
+  await expect(button(page, "More actions")).toBeVisible();
   await expect(settings(page)).toBeVisible();
 });
 
@@ -515,7 +514,7 @@ onEachDevice(() => {
     await controlledWakeLock(page);
     const { title } = await setUp(page, request, graphed);
     await openRecipe(page, title);
-    await button(page, "Kitchen view").tap();
+    await fromMenu(page, "Kitchen view", tap);
     await settingsLoaded(page);
     await page.getByText("Kitchen settings").tap();
     await button(page, "Compact").tap();
@@ -523,7 +522,7 @@ onEachDevice(() => {
     await expect(page.getByText("Settings saved.")).toBeVisible();
     await openRecipe(page, title);
     expect(await fontSize(page)).toBe("");
-    await button(page, "Kitchen view").tap();
+    await fromMenu(page, "Kitchen view", tap);
     await expect.poll(() => fontSize(page)).toBe("200%");
     await page.getByText("Kitchen settings").tap();
     await expect(button(page, "Compact")).toHaveAttribute(
@@ -566,7 +565,7 @@ onEachDevice(() => {
     const own = await paper();
     await diagram(page).tap();
     await button(page, "Vertical").tap();
-    await button(page, "Kitchen view").tap();
+    await fromMenu(page, "Kitchen view", tap);
     await settingsLoaded(page);
     await page.getByText("Kitchen settings").tap();
     for (const [theme, background] of [
@@ -622,7 +621,7 @@ test("the screen stays awake on request, and temporary controls send no write", 
   page.on("request", (r) => {
     if (r.method() !== "GET") writes.push(r.method() + " " + r.url());
   });
-  await button(page, "Kitchen view").click();
+  await fromMenu(page, "Kitchen view");
   await button(page, "Keep screen awake").click();
   await expect(page.getByText("The screen is staying awake.")).toBeVisible();
   expect(await wake(page)).toEqual({ requests: 1, held: 1 });
@@ -638,7 +637,7 @@ test("the screen stays awake on request, and temporary controls send no write", 
   expect((await wake(page)).held).toBe(0);
   expect(writes).toEqual([]);
   await openRecipe(page, title);
-  await button(page, "Kitchen view").click();
+  await fromMenu(page, "Kitchen view");
   await expect(button(page, "Keep screen awake")).toHaveAttribute(
     "aria-pressed",
     "false",
@@ -662,7 +661,7 @@ test("display changes keep unsaved plan edits and start no cook", async ({
   await check.check();
   await section.getByRole("textbox", { name: "Exact multiplier" }).fill("2");
   await button(page, "Use this multiplier").click();
-  await button(page, "Kitchen view").click();
+  await fromMenu(page, "Kitchen view");
   await expect(check).toBeHidden();
   await diagram(page).click();
   await button(page, "Vertical").click();
@@ -704,15 +703,21 @@ test("an expired session leaves kitchen view and releases the lock", async ({
   await controlledWakeLock(page);
   const { title, headers } = await setUp(page, request, plain);
   await openRecipe(page, title);
-  await button(page, "Kitchen view").click();
+  await fromMenu(page, "Kitchen view");
   await button(page, "Keep screen awake").click();
   await expect(page.getByText("The screen is staying awake.")).toBeVisible();
   await page.getByText("Kitchen settings").click();
   // Settings still loading would meet the expired session first, and Dark would never enable.
   await expect(button(page, "Dark")).toBeEnabled();
-  expect((await request.post("/api/logout", { headers })).ok()).toBeTruthy();
+  // The session ends as the press is sent. Before it, a poll could bring the sign-in page first.
+  let expired = false;
+  await page.route("**/api/preferences/kitchen-view", async (route) => {
+    expired = (await request.post("/api/logout", { headers })).ok();
+    await route.continue();
+  });
   await button(page, "Dark").click();
   await expect(page.getByLabel("Username")).toBeVisible();
+  expect(expired).toBe(true);
   expect((await wake(page)).held).toBe(0);
   expect(
     await page.evaluate(() => ({ ...document.documentElement.dataset })),
@@ -744,7 +749,7 @@ const byKeyboard = async ({ page, request }: PlaywrightTestArgs) => {
   await page.getByRole("button", { name: /\[A\]/ }).first().click();
   const tracing = page.getByText(/^Tracing \[A\]/);
   const collapsed = page.getByRole("button", { name: "Dry (1)" });
-  await press("Kitchen view");
+  await fromMenu(page, "Kitchen view", pressEnter);
   await expect(tracing).toBeVisible();
   await expect(collapsed).toHaveAttribute("aria-expanded", "false");
   await press("Keep screen awake");
@@ -825,7 +830,8 @@ test("leaving kitchen view keeps format, layout, trace and collapsed groups", as
   await button(page, "Dry (1)").click();
   await page.getByRole("button", { name: /\[A\]/ }).first().click();
   for (const toggle of ["Kitchen view", "Exit kitchen view"]) {
-    await button(page, toggle).click();
+    if (toggle === "Kitchen view") await fromMenu(page, toggle);
+    else await button(page, toggle).click();
     await expect(diagram(page)).toHaveAttribute("aria-selected", "true");
     await expect(button(page, "Vertical")).toHaveAttribute(
       "aria-pressed",

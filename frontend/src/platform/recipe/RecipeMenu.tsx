@@ -9,6 +9,8 @@ import type { ToolName } from "./RecipeTools";
 export type MenuActions = {
   onEdit: () => void;
   onKitchen: () => void;
+  /** Kitchen view cannot open yet, since its settings are on their way. */
+  kitchenLater: boolean;
   /** Opens a tool below the recipe. */
   onTool: (tool: ToolName) => void;
   onPastCooks: () => void;
@@ -27,6 +29,7 @@ export function RecipeMenu({
   buttonRef,
   onEdit,
   onKitchen,
+  kitchenLater,
   onTool,
   onPastCooks,
   onHistory,
@@ -55,7 +58,9 @@ export function RecipeMenu({
         Edit recipe
       </MenuItem>
       <MenuItem onClick={() => onTool("print")}>Print</MenuItem>
-      <MenuItem onClick={onKitchen}>Kitchen view</MenuItem>
+      <MenuItem disabled={kitchenLater} onClick={onKitchen}>
+        Kitchen view
+      </MenuItem>
       <MenuItem onClick={() => onTool("cook")}>Change what I use</MenuItem>
       <MenuItem onClick={() => onTool("units")}>
         Units and measurements

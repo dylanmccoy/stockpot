@@ -31,9 +31,6 @@ export function DinnerTime() {
   );
   const typed = useRef<string | null>(null);
   const field = useRef<HTMLInputElement>(null);
-  const button = useRef<HTMLButtonElement>(null);
-  /** Save was pressed, and the form is gone while the last change is checked. */
-  const pressed = useRef(false);
   const draft = useRecoverableDraft<Household, string>({
     scope: () => "household",
     revision: ({ version }) => String(version),
@@ -80,36 +77,19 @@ export function DinnerTime() {
     void open(data);
   }, [data]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const checking = value === null;
-  useLayoutEffect(() => {
-    if (checking || !pressed.current) return;
-    pressed.current = false;
-    // Someone may be typing in another field by now.
-    if (document.activeElement === document.body) button.current?.focus();
-  }, [checking]);
-
   const save = () =>
     run(async () => {
       setOutcome(null);
       if (!value) return setEmpty(true);
       try {
-        let reply: Awaited<ReturnType<typeof draft.save>> = null;
-        if (unconfirmed && latest) {
-          // Whether it arrived comes first. Then the time typed since, unless a person must choose.
-          pressed.current = true;
-          if (await draft.open(latest)) {
-            draft.keep();
-            reply = await draft.save();
-          }
-        } else {
-          if (latest) draft.keep();
+        if (latest) draft.keep();
+        let reply = await draft.save();
+        // Someone else changed it since the last save, which the card says.
+        if (!reply) return;
+        draft.keep();
+        // That was the earlier time, sent again. This press meant another one.
+        if (reply.saved.dinner_at !== value && typed.current === value)
           reply = await draft.save();
-          if (!reply) return;
-          draft.keep();
-          // That was the earlier time, sent again. This press meant another one.
-          if (reply.saved.dinner_at !== value && typed.current === value)
-            reply = await draft.save();
-        }
         if (reply?.edited) draft.keep();
         // An answer to a repeated save can be older than what the household has now.
         if (unconfirmed) await again();
@@ -156,7 +136,7 @@ export function DinnerTime() {
               draft.change(e.target.value);
             }}
           />
-          {latest && !unconfirmed && (
+          {latest && (
             <Card
               role="alert"
               tone="notice"
@@ -182,7 +162,6 @@ export function DinnerTime() {
           <Button
             type="submit"
             busy={busy && "Saving…"}
-            ref={button}
             disabled={!changed && !latest && !unconfirmed && !unseen}
             focusableWhenDisabled
           >

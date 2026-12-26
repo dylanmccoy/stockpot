@@ -2,7 +2,13 @@ import { randomUUID } from "node:crypto";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { apiUrl } from "./api-url";
 import { pressEnter } from "./keyboard";
-import { deeper, openChoices, recipeLoaded, saveChoices } from "./loaded";
+import {
+  deeper,
+  fromMenu,
+  openChoices,
+  recipeLoaded,
+  saveChoices,
+} from "./loaded";
 import { openLibrary, devMode } from "./fixtures";
 
 const shots = process.env.E02A1_SHOTS;
@@ -125,10 +131,11 @@ async function open(page: Page, title: string) {
   await page.reload();
   await openLibrary(page, pressEnter);
   await pressEnter(page.getByRole("button", { name: title }));
+  await recipeLoaded(page);
+  await fromMenu(page, "How this recipe opens", pressEnter);
   await expect(
     page.getByRole("button", { name: "Save for this recipe" }),
   ).toBeVisible();
-  await recipeLoaded(page);
 }
 
 const rowNames = (table: Locator) =>
@@ -326,14 +333,14 @@ for (const screen of [
       await press(deeper(section, /More$/));
       await multiply("3");
       await expect(table).toContainText("375 g flour");
-      await press(button("History and lifecycle"));
+      await fromMenu(page, "History", press);
       await press(page.getByRole("link", { name: "Pancakes" }));
       await recipeLoaded(page);
       if (screen.touch) await press(button("Table"));
       await expect(table).toContainText("250 g flour");
 
       // Reordering in the editor moves the rows; actions keep their ingredient.
-      await press(page.getByRole("button", { name: /Edit recipe/ }));
+      await fromMenu(page, "Edit recipe", press);
       await pressEnter(button(/^Details of /).nth(1));
       await pressEnter(button(/^Move up/));
       await pressEnter(page.getByRole("button", { name: "Save recipe" }));

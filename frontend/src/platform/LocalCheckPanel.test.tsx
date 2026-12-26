@@ -146,7 +146,9 @@ test("says when the worker is not running and recovers from a failed load", asyn
   vi.useFakeTimers();
   panel(inTurn(lost, view({ state: "queued" }, { worker: { alive: false } })));
   await act(() => vi.advanceTimersByTimeAsync(0));
-  expect(screen.getByRole("alert")).toHaveTextContent("Failed to fetch");
+  expect(screen.getByRole("alert")).toHaveTextContent(
+    "The server gave no answer.",
+  );
   await act(() => vi.advanceTimersByTimeAsync(3000));
   expect(screen.getByText(/worker is not running/)).toBeVisible();
   expect(screen.queryByRole("alert")).toBeNull();
@@ -306,7 +308,9 @@ test("a lost extension reply repeats the same request after a reload", async () 
   await waitFor(() =>
     expect(sent(shown.calls, LOAD).length).toBeGreaterThan(1),
   );
-  expect(screen.getByRole("alert")).toHaveTextContent("Failed to fetch");
+  expect(screen.getByRole("alert")).toHaveTextContent(
+    "The server gave no answer.",
+  );
   const [asked] = sent(shown.calls, CHECK);
   expect(asked.body).toMatchObject({
     job_id: "s1",

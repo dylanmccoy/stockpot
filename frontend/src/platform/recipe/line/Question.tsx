@@ -18,7 +18,7 @@ export function Disagreement({
 }
 
 /** Why a line is asked about before its food is saved. */
-function Doubt({ conflict, unsure, unread_amount }: Doubts) {
+export function Doubt({ conflict, unsure, unread_amount }: Doubts) {
   return (
     <>
       {conflict && (

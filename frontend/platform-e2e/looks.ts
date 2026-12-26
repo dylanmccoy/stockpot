@@ -176,34 +176,39 @@ export async function expectReadable(page: Page) {
   expect(found).toEqual([]);
 }
 
-/** Every control is at least 44 px high and 24 px wide, or 24 px high inside a sentence. */
+/**
+ * Every control is at least 44 px high and 24 px wide, or 24 px high inside a sentence. It looks
+ * again, because the browser draws a row with `content-visibility: auto` a frame late, and until then
+ * what is in the row measures 0 by 0.
+ */
 export async function expectTouchable(page: Page) {
-  const small = await page.evaluate(() => {
-    const controls =
-      "a[href], button, input, select, textarea, summary, [role=tab], [role=menuitem], [role=button]";
-    return [...document.querySelectorAll<HTMLElement>(controls)]
-      .filter((control) =>
-        control.checkVisibility({ visibilityProperty: true }),
-      )
-      .flatMap((control) => {
-        // A label takes the press for its box, and a card for the link that fills it.
-        const target =
-          control.closest("label") ??
-          (getComputedStyle(control, "::after").position === "absolute"
-            ? (control.offsetParent as HTMLElement)
-            : control);
-        const { width, height } = target.getBoundingClientRect();
-        const sentence = [...(control.closest("p")?.childNodes ?? [])].some(
-          (node) => node.nodeType === 3 && node.textContent?.trim(),
-        );
-        return width >= 24 && height >= (sentence ? 24 : 44) - 0.5
-          ? []
-          : [
-              `${control.textContent || control.ariaLabel || control.tagName} ${Math.round(width)}×${Math.round(height)}`,
-            ];
-      });
-  });
-  expect(small).toEqual([]);
+  const small = () =>
+    page.evaluate(() => {
+      const controls =
+        "a[href], button, input, select, textarea, summary, [role=tab], [role=menuitem], [role=button]";
+      return [...document.querySelectorAll<HTMLElement>(controls)]
+        .filter((control) =>
+          control.checkVisibility({ visibilityProperty: true }),
+        )
+        .flatMap((control) => {
+          // A label takes the press for its box, and a card for the link that fills it.
+          const target =
+            control.closest("label") ??
+            (getComputedStyle(control, "::after").position === "absolute"
+              ? (control.offsetParent as HTMLElement)
+              : control);
+          const { width, height } = target.getBoundingClientRect();
+          const sentence = [...(control.closest("p")?.childNodes ?? [])].some(
+            (node) => node.nodeType === 3 && node.textContent?.trim(),
+          );
+          return width >= 24 && height >= (sentence ? 24 : 44) - 0.5
+            ? []
+            : [
+                `${control.textContent || control.ariaLabel || control.tagName} ${Math.round(width)}×${Math.round(height)}`,
+              ];
+        });
+    });
+  await expect.poll(small).toEqual([]);
 }
 
 /** The page itself does not scroll sideways. A part that scrolls by itself may. */

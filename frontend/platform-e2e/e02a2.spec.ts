@@ -8,7 +8,13 @@ import {
 } from "@playwright/test";
 import { apiUrl } from "./api-url";
 import { pressEnter } from "./keyboard";
-import { deeper, openChoices, recipeLoaded, saveChoices } from "./loaded";
+import {
+  deeper,
+  fromMenu,
+  openChoices,
+  recipeLoaded,
+  saveChoices,
+} from "./loaded";
 import { devMode, openLibrary } from "./fixtures";
 import { openShopping } from "./shopping";
 
@@ -178,6 +184,7 @@ async function openEngineering(page: Page, title = "Carbonara") {
   await openLibrary(page, pressEnter);
   await pressEnter(page.getByRole("button", { name: title }));
   await recipeLoaded(page);
+  await fromMenu(page, "How this recipe opens", pressEnter);
   await expect(
     page.getByRole("button", { name: "Save for this recipe" }),
   ).toBeVisible();

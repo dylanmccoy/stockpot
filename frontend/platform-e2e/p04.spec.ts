@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { pressEnter } from "./keyboard";
-import { devMode, openLibrary } from "./fixtures";
+import { devMode, openLibrary, place } from "./fixtures";
 import { correctLine, saveImport } from "./imports";
 
 test("public URL review, duplicate choices and reload without AI", async ({
@@ -31,7 +31,7 @@ test("public URL review, duplicate choices and reload without AI", async ({
   await pressEnter(page.getByRole("button", { name: "Soup", exact: true }));
   await expect(page.getByRole("button", { name: "Sea salt" })).toBeVisible();
   await expect(page.getByText("Simmer")).toBeVisible();
-  await page.getByRole("button", { name: "Library", exact: true }).click();
+  await place(page, "Recipes").click();
   await page.getByRole("button", { name: "Import recipe" }).click();
   await page
     .getByLabel("Public recipe URL")

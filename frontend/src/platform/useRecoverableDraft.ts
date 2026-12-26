@@ -138,8 +138,9 @@ export function dropConfirmed(scope: string, revision: string, id: string) {
  *   `latest` waits for a choice first.
  * - `unsent` says that the record shows no trace of the unconfirmed save, so the next one sends
  *   the draft as it reads now.
- * - `review` offers a newer record. Nothing can be saved until `keep` moves the draft
- *   onto it or `start` takes it. Both give up on a save that is still unconfirmed.
+ * - `review` offers a newer record. Nothing new can be saved until `keep` moves the draft onto it
+ *   or `start` takes it. Both give up on a save that is still unconfirmed. While one is, `latest`
+ *   stays null and `save` settles that save first.
  * - `spent` says another request has used the draft as it read then. This tab's copy goes,
  *   unless a later edit changed it, on this screen or on one opened since.
  * - `touched` tells whether the draft holds an edit that a save would keep.
@@ -240,7 +241,6 @@ export function useRecoverableDraft<Saved, Value>(
         latest: { record: latest },
         confirming: false,
       });
-      return null;
     }
     const part = (value: Value) => of().kept?.(value) ?? value;
     /** Whether the draft still differs from a confirmed save of `sent`. */
@@ -258,42 +258,72 @@ export function useRecoverableDraft<Saved, Value>(
     const says = (record: Saved) =>
       !!now.current && keepsSame(now.current, of().value(record));
 
-    /** The reply to a repeated save. Without one, a record that shows the save answers for it. */
-    async function answered(draft: Open, pending: PendingSave<Value>) {
+    /**
+     * What a confirmed save of `sent` comes to beside the newest record. Null when that is someone
+     * else's, and left to choose.
+     */
+    function settle(saved: Saved, sent: Value, latest: Saved, late: boolean) {
+      const same = of().revision(saved) === of().revision(latest);
+      if ((same && !editedSince(saved, sent)) || says(latest)) {
+        start(latest);
+        return { saved: latest, edited: false };
+      }
+      // The same save as it is now, and not as it was when it was first sent.
+      const own = same ? latest : saved;
+      carryOn(own, sent, latest, late);
+      return same ? { saved: own, edited: true } : null;
+    }
+    /**
+     * The reply to a repeated save. Without one, the newest record answers for it if it shows that
+     * save.
+     */
+    async function answered(
+      draft: Open,
+      pending: PendingSave<Value>,
+      newest: () => Saved,
+    ) {
       try {
         return await deliver(draft, pending);
       } catch (e) {
-        if (isFinal(e) || !of().shows?.(draft.record, pending.value)) throw e;
-        return now.current?.opened === draft.opened
-          ? { saved: draft.record }
-          : null;
+        if (isFinal(e)) throw e;
+        if (now.current?.opened !== draft.opened) return null;
+        const saved = newest();
+        if (!of().shows?.(saved, pending.value)) throw e;
+        return { saved };
       }
     }
-    /** Settles a save whose reply was lost, when the record has moved since. */
-    async function confirm(draft: Open, pending: PendingSave<Value>) {
+    /**
+     * Settles a save whose reply was lost, when the record has moved since. Null when a newer
+     * version is left to choose, or when the reply came too late. `reread` is for a record that was
+     * not read just now.
+     */
+    async function confirm(
+      draft: Open,
+      pending: PendingSave<Value>,
+      reread?: () => Promise<Saved | null>,
+    ) {
+      const current = () => now.current?.opened === draft.opened;
+      const newest = () => now.current!.latest?.record ?? draft.record;
       try {
-        const reply = await answered(draft, pending);
-        if (!reply) return false;
-        const same = of().revision(reply.saved) === of().revision(draft.record);
-        if (
-          (same && !editedSince(reply.saved, pending.value)) ||
-          says(draft.record)
-        )
-          start(draft.record);
-        else {
-          carryOn(reply.saved, pending.value, draft.record, true);
-          return same;
+        let reply: Awaited<ReturnType<typeof answered>>;
+        try {
+          reply = await answered(draft, pending, newest);
+        } catch (e) {
+          // The latest record is on screen to compare, so a refusal needs no report.
+          if (!isFinal(e)) throw e;
+          if (!current() || !says(newest())) return null;
+          const saved = newest();
+          start(saved);
+          return { saved, edited: false };
         }
-      } catch (e) {
-        // The latest record is on screen to compare, so a refusal needs no report.
-        if (!isFinal(e)) throw e;
-        if (now.current?.opened === draft.opened && says(draft.record))
-          start(draft.record);
+        if (!reply) return null;
+        const latest = reread ? await reread() : newest();
+        if (!latest || !current()) return null;
+        return settle(reply.saved, pending.value, latest, true);
       } finally {
-        if (now.current?.opened === draft.opened && now.current.confirming)
-          set({ ...now.current, confirming: false });
+        if (current() && now.current!.confirming)
+          set({ ...now.current!, confirming: false });
       }
-      return false;
     }
 
     function open(saved: Saved, proposed?: Value): Promise<boolean> | null {
@@ -329,7 +359,9 @@ export function useRecoverableDraft<Saved, Value>(
         confirming: moved && !!pending,
       };
       set(restored);
-      return moved && pending ? confirm(restored, pending) : null;
+      return moved && pending
+        ? confirm(restored, pending).then((done) => !!done?.edited)
+        : null;
     }
     function start(saved: Saved) {
       if (now.current) drop(now.current);
@@ -338,6 +370,9 @@ export function useRecoverableDraft<Saved, Value>(
     async function save(): Promise<{ saved: Saved; edited: boolean } | null> {
       const draft = now.current;
       if (!draft || draft.confirming) throw new Error("No draft");
+      // Whose the newer version is shows once the server says how that save went.
+      if (draft.latest && draft.pending)
+        return confirm(draft, draft.pending, of().reread);
       if (draft.latest)
         throw new Error(
           "Compare the latest saved version before saving your edits.",
@@ -365,23 +400,12 @@ export function useRecoverableDraft<Saved, Value>(
         throw e;
       }
       if (!reply) return null;
-      let { saved } = reply;
+      const { saved } = reply;
       const late = !!draft.pending;
-      if (late && of().reread) {
-        const record = await of().reread!();
-        if (!record || now.current?.opened !== draft.opened) return null;
-        if (of().revision(record) !== of().revision(saved)) {
-          if (!says(record)) return carryOn(saved, pending.value, record, late);
-          start(record);
-          return { saved: record, edited: false };
-        }
-        // The same save. What comes with it is as it is now, and not when it was first sent.
-        saved = record;
-      }
-      const edited = editedSince(saved, pending.value);
-      if (edited) carryOn(saved, pending.value, saved, late);
-      else start(saved);
-      return { saved, edited };
+      const { reread } = of();
+      const latest = late && reread ? await reread() : saved;
+      if (!latest || now.current?.opened !== draft.opened) return null;
+      return settle(saved, pending.value, latest, late);
     }
     function spent(value: Value) {
       const draft = now.current;
@@ -458,7 +482,11 @@ export function useRecoverableDraft<Saved, Value>(
     base: shown?.base ?? null,
     /** The same, with what a save without an answer adds. See `merge`. */
     bases: shown && basesOf(shown, !!kind.reread),
-    latest: shown?.latest?.record ?? null,
+    /**
+     * A newer version beside the edits, to choose from. Null while a save is unconfirmed, which may
+     * itself have made that version.
+     */
+    latest: (!shown?.pending && shown?.latest?.record) || null,
     changed: !!shown && !sameValue(shown.value, shown.base),
     /** The draft while `open` repeats an unconfirmed save. A change now would replace it. */
     settling: state?.confirming ? state.value : null,

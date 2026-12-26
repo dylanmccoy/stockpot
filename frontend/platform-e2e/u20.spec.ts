@@ -191,7 +191,7 @@ test.describe("on a phone", () => {
     });
     await box(page, rest).tap();
     await expect(unsaved(page)).toContainText(
-      "Not saved yet: Check “Let it rest.” in Mash. The server did not answer.",
+      "Not saved yet: Check “Let it rest.” in Mash. The server gave no answer.",
     );
     await expect(
       page.locator("[data-cook-line]").filter({ hasText: "Let it rest." }),

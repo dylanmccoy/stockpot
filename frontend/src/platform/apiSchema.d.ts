@@ -6723,6 +6723,11 @@ export interface components {
         HeldChange: {
             /** Action */
             action: string;
+            /**
+             * After Said
+             * @description False when that is 0 and nobody had said so.
+             */
+            after_said: boolean;
             /** After Value */
             after_value: string;
             /** Created At */
@@ -12468,12 +12473,22 @@ export interface components {
             actor: string;
             /** Actor Id */
             actor_id: string;
+            /**
+             * After Said
+             * @description The same for the amount after.
+             */
+            after_said: boolean;
             /** After Value */
             after_value: string;
             /** Basis */
             basis: string;
             /** Before Estimated */
             before_estimated: number;
+            /**
+             * Before Said
+             * @description False when the amount before was 0 and nobody had said so.
+             */
+            before_said: boolean;
             /** Before Value */
             before_value: string;
             /** Created At */

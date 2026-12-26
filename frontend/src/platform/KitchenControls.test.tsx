@@ -115,18 +115,27 @@ afterEach(() => {
     .requestFullscreen;
 });
 
-function Harness() {
+function Harness({ onOffered }: { onOffered?: () => void }) {
   const [open, setOpen] = useState(false);
-  return <KitchenControls open={open} onOpenChange={setOpen} />;
+  return (
+    <>
+      {!open && <button onClick={() => setOpen(true)}>Kitchen view</button>}
+      <KitchenControls
+        open={open}
+        onClose={() => setOpen(false)}
+        onOffered={onOffered}
+      />
+    </>
+  );
 }
 
 const button = (name: string) => screen.getByRole("button", { name });
 const pressed = (name: string) =>
   button(name).getAttribute("aria-pressed") === "true";
 
-async function openView() {
+async function openView(onOffered?: () => void) {
   const user = userEvent.setup();
-  const view = renderPanel(<Harness />);
+  const view = renderPanel(<Harness onOffered={onOffered} />);
   await user.click(button("Kitchen view"));
   await user.click(screen.getByText("Kitchen settings"));
   return { user, view };
@@ -593,14 +602,16 @@ test("settings that cannot load leave defaults, an explanation and a reload", as
 
 test("kitchen view stays on offer while its settings load again", async () => {
   request.mockRejectedValueOnce(new TypeError("offline"));
-  const { user } = await openView();
+  const onOffered = vi.fn();
+  const { user } = await openView(onOffered);
+  const reload = await screen.findByRole("button", { name: /Reload/ });
+  expect(onOffered).toHaveBeenCalledTimes(1);
   request.mockReturnValueOnce(new Promise(() => {}));
-  await user.click(await screen.findByRole("button", { name: /Reload/ }));
+  await user.click(reload);
   expect(screen.getByText("Loading your settings…")).toBeVisible();
   await user.click(button("Exit kitchen view"));
-  expect(button("Kitchen view")).toHaveFocus();
-  expect(button("Kitchen view").closest(".controls-later")).toBeNull();
-  expect(screen.queryByText("Loading kitchen view…")).toBeNull();
+  expect(button("Kitchen view")).toBeVisible();
+  expect(onOffered).toHaveBeenCalledTimes(1);
 });
 
 test("an expired session is handed to the app", async () => {

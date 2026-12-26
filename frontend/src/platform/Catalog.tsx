@@ -7,6 +7,7 @@ import { Problem } from "./parts/Section";
 import { Tag } from "./parts/Tag";
 import { readable } from "./readableAmount";
 import { recorded, stockAction } from "./stockLevels";
+import { NEEDS_COUNT } from "./stock/words";
 import { errorText, usePanelRequest } from "./usePanelRequest";
 
 export type Relation = {
@@ -68,6 +69,7 @@ export type Knowledge = {
     action: string;
     unit: string;
     after_value: string;
+    after_said: boolean;
     created_at: string;
   }>;
   history_truncated: boolean;
@@ -82,15 +84,15 @@ export type Detail = Food & {
 };
 
 export const stockLine = (s: Knowledge["stock"][number]) =>
-  [
-    `${s.estimated ? "Approximately " : ""}${recorded(s.value, s.unit)}`,
+  joined(
+    // A 0 that waits for a count says nothing about what is there.
+    !(s.stale && s.value === "0") &&
+      `${s.estimated ? "Approximately " : ""}${recorded(s.value, s.unit)}`,
     s.state,
     s.basis,
-    s.stale && "Count required",
-  ]
-    .filter(Boolean)
-    .join(" · ");
-const joined = (...words: Array<string | null | undefined>) =>
+    !!s.stale && NEEDS_COUNT,
+  );
+const joined = (...words: Array<string | false | null | undefined>) =>
   words.filter(Boolean).join(" · ");
 const measure = ({ value, unit }: Measure) =>
   [value, unit].filter(Boolean).join(" ");
@@ -161,7 +163,9 @@ export function FoodKnowledge({ knowledge }: { knowledge?: Knowledge }) {
           <li key={h.id}>
             {joined(
               changeWord(h.action),
-              "now " + recorded(h.after_value, h.unit),
+              h.after_said
+                ? "now " + recorded(h.after_value, h.unit)
+                : NEEDS_COUNT.toLowerCase(),
               new Date(h.created_at).toLocaleString(),
             )}
           </li>

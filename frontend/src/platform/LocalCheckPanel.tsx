@@ -270,7 +270,7 @@ export function LocalCheckPanel({
   usePoll({
     watch: paused ? null : version + tick,
     now: true,
-    ask: () => read<Check>(path),
+    ask: (signal) => read<Check>(path, undefined, signal),
     show: (value) => {
       setCheck(value);
       onCheck?.(value.check);

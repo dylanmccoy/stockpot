@@ -34,7 +34,7 @@ import {
 } from "./fakeServer";
 import type { Mode } from "./mode";
 import { VisitProvider } from "./pages/visit";
-import { POLL_MS } from "./usePoll";
+import { ANSWER_MS, POLL_MS } from "./usePoll";
 
 const Around = ({
   children,
@@ -724,9 +724,7 @@ test("an empty or failed list says so", async () => {
   renderPanel(<CookSessionList onOpen={vi.fn()} onClose={vi.fn()} />);
   expect(await screen.findByRole("alert")).toHaveTextContent("Busy");
   expect(screen.queryByText(/Nothing is being cooked/)).toBeNull();
-  await userEvent.click(
-    screen.getByRole("button", { name: "Load cook sessions again" }),
-  );
+  await userEvent.click(screen.getByRole("button", { name: "Try again" }));
   expect(await screen.findByText(/Nothing is being cooked/)).toBeVisible();
 });
 
@@ -3005,7 +3003,7 @@ test("a read without an answer is asked again", async () => {
   });
   show("visible");
   expect(await screen.findByText(/may be out of date/)).toHaveTextContent(
-    "The progress shown may be out of date. The server did not answer.",
+    "The progress shown may be out of date. The server gave no answer.",
   );
   expect(box(rest)).not.toBeChecked();
   await act(() => vi.advanceTimersByTimeAsync(POLL_MS + 100));
@@ -3015,6 +3013,42 @@ test("a read without an answer is asked again", async () => {
   expect(screen.queryByText(/may be out of date/)).toBeNull();
   expect(screen.getByRole("heading", { level: 1 })).toHaveFocus();
   expect(box(rest)).toBeChecked();
+});
+
+test("a read that hangs is given up, so what Sam does still comes", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const hangs = held();
+  await open({
+    [READ]: inTurn(
+      session(),
+      hangs.route,
+      session({ version: 2, checks: [step("s2")] }),
+    ),
+  });
+  show("visible");
+  await act(() => vi.advanceTimersByTimeAsync(ANSWER_MS - 100));
+  expect(screen.queryByText(/may be out of date/)).toBeNull();
+  await act(() => vi.advanceTimersByTimeAsync(200));
+  expect(screen.getByText(/may be out of date/)).toHaveTextContent(
+    "The progress shown may be out of date. The server gave no answer.",
+  );
+  await act(() => vi.advanceTimersByTimeAsync(POLL_MS + 100));
+  expect(screen.queryByText(/may be out of date/)).toBeNull();
+  expect(box(rest)).toBeChecked();
+});
+
+test("a save that takes long is not cut off", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const saves = held();
+  const { calls } = await open({ [CHECK]: saves.route });
+  fireEvent.click(box(melt));
+  await act(() => vi.advanceTimersByTimeAsync(ANSWER_MS + 100));
+  expect(sent(calls, CHECK)).toHaveLength(1);
+  await saves.answer(session({ checks_version: 2, checks: [step("s1")] }));
+  expect(
+    screen.queryByRole("button", { name: "Save checks again" }),
+  ).toBeNull();
+  expect(box(melt)).toBeChecked();
 });
 
 test("the title takes the focus when the cook ends under an unsaved check", async () => {
@@ -3241,7 +3275,7 @@ test("a page that never loaded can be asked for again", async () => {
       />
     </Around>,
   );
-  expect(await screen.findByText("The server did not answer.")).toBeVisible();
+  expect(await screen.findByText("The server gave no answer.")).toBeVisible();
   await userEvent.click(button("Try again"));
   expect(await screen.findByText(/^Started/)).toBeVisible();
 });
@@ -3288,7 +3322,7 @@ test("a repeat after a reload that gets no answer either is no conflict", async 
   const again = await screen.findByRole("button", {
     name: "Save checks again",
   });
-  expect(unsaved()).toHaveTextContent("The server did not answer.");
+  expect(unsaved()).toHaveTextContent("The server gave no answer.");
   expect(conflict()).toBeNull();
   expect(screen.queryByText(/Failed to fetch/)).toBeNull();
   await user.click(again);

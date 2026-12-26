@@ -1,6 +1,7 @@
 import { expect } from "@playwright/test";
 import { apiUrl } from "./api-url";
 import { test, openLibrary } from "./fixtures";
+import { expectRevision, fromMenu } from "./loaded";
 
 test("signed-in recipe survives reload and preserves duplicate line identities", async ({
   signedInPage: page,
@@ -14,21 +15,21 @@ test("signed-in recipe survives reload and preserves duplicate line identities",
   await page.getByLabel("One item per line").fill("Simmer\nServe");
   await page.getByRole("button", { name: "Insert lines" }).click();
   await page.getByRole("button", { name: "Save recipe" }).click();
-  await expect(page.getByText("Revision 1")).toBeVisible();
+  await expectRevision(page, 1);
   await page.reload();
   await openLibrary(page);
   await page.getByRole("button", { name: "Soup" }).click();
-  await page.getByRole("button", { name: "Edit recipe" }).click();
+  await fromMenu(page, "Edit recipe");
   await page.getByLabel("Ingredient 2").fill("Pepper");
   await page.getByRole("button", { name: "Details of Pepper" }).click();
   await page.getByRole("button", { name: "Move up: Pepper" }).click();
   await expect(page.getByLabel("Ingredient 1")).toHaveValue("Pepper");
   await page.getByRole("button", { name: "Save recipe" }).click();
-  await expect(page.getByText("Revision 2")).toBeVisible();
+  await expectRevision(page, 2);
   await expect(
     page.getByRole("list").first().getByRole("listitem").first(),
   ).toContainText("Pepper");
-  await page.getByRole("button", { name: "Edit recipe" }).click();
+  await fromMenu(page, "Edit recipe");
   await page.getByLabel("Title").fill("My soup");
   const token = await page.evaluate(() =>
     sessionStorage.getItem("platform-token"),
@@ -59,5 +60,5 @@ test("signed-in recipe survives reload and preserves duplicate line identities",
     .getByRole("button", { name: "Keep my draft against this revision" })
     .click();
   await page.getByRole("button", { name: "Save recipe" }).click();
-  await expect(page.getByText("Revision 4")).toBeVisible();
+  await expectRevision(page, 4);
 });

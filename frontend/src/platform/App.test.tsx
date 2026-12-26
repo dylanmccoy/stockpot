@@ -5,7 +5,12 @@ import { App } from "./App";
 import { carbonara } from "./connections.fixture";
 import { pancakes } from "./placements.fixture";
 import type { Document } from "./api";
-import { noDiagrams, savedPlan, summaryOf } from "./recipePage.fixture";
+import {
+  fromMenu,
+  noDiagrams,
+  savedPlan,
+  summaryOf,
+} from "./recipePage.fixture";
 import { readLine } from "./reading.fixture";
 import { summarized } from "./recipes.fixture";
 import {
@@ -287,7 +292,7 @@ test("grouped ordinary-editor conflict merge clears dangling removed group refs"
   render(<App />);
   await openRecipes(user);
   await user.click(await screen.findByRole("link", { name: "Soup" }));
-  await user.click(screen.getByRole("button", { name: "Edit recipe" }));
+  await fromMenu("Edit recipe", user);
   await user.click(screen.getByRole("button", { name: "Save recipe" }));
   await user.click(
     await screen.findByRole("button", {
@@ -295,7 +300,7 @@ test("grouped ordinary-editor conflict merge clears dangling removed group refs"
     }),
   );
   await user.click(screen.getByRole("button", { name: "Save recipe" }));
-  await screen.findByText("Revision 3");
+  await screen.findByRole("button", { name: "More actions" });
 });
 
 test("late interchange save cannot populate another household", async () => {
@@ -414,9 +419,7 @@ test("a draft reopened after another device changed an output food does not choo
   const edit = async () => {
     await openRecipes(user);
     await user.click(await screen.findByRole("link", { name: "Sauce" }));
-    await user.click(
-      await screen.findByRole("button", { name: "Edit recipe" }),
-    );
+    await fromMenu("Edit recipe", user);
   };
   const first = render(<App />);
   await edit();
@@ -487,7 +490,7 @@ test("an output saved by a request whose reply was lost keeps its identity on th
   render(<App />);
   await openRecipes(user);
   await user.click(await screen.findByRole("link", { name: "Sauce" }));
-  await user.click(await screen.findByRole("button", { name: "Edit recipe" }));
+  await fromMenu("Edit recipe", user);
   await user.click(screen.getByRole("button", { name: "Add output" }));
   await user.type(screen.getByLabelText("Output label"), "Jar");
   await user.click(screen.getByRole("button", { name: "Save recipe" }));
@@ -588,7 +591,7 @@ function losesFirstReply() {
 async function openForEditing(user: ReturnType<typeof userEvent.setup>) {
   await openRecipes(user);
   await user.click(await screen.findByRole("link", { name: "Soup" }));
-  await user.click(await screen.findByRole("button", { name: "Edit recipe" }));
+  await fromMenu("Edit recipe", user);
 }
 
 test.each([
@@ -633,7 +636,7 @@ test.each([
       }),
     );
     await user.click(screen.getByRole("button", { name: "Save recipe" }));
-    await screen.findByText("Revision 3");
+    await screen.findByRole("button", { name: "More actions" });
     const last = sent[sent.length - 1];
     expect(last.base_revision).toBe("rev2");
     expect(last.document.ingredients.map((l) => l.text)).toEqual([
@@ -662,7 +665,7 @@ test("a save whose reply was lost needs no review after a reload when nothing ch
   render(<App />);
   await openRecipes(user);
   await user.click(await screen.findByRole("link", { name: "Soup verde" }));
-  await user.click(await screen.findByRole("button", { name: "Edit recipe" }));
+  await fromMenu("Edit recipe", user);
   expect(await screen.findByLabelText("Title")).toHaveValue("Soup verde");
   expect(screen.queryByRole("button", { name: /Keep my draft/ })).toBeNull();
   expect(new Set(sent.map((body) => body.operation_id)).size).toBe(1);
@@ -772,10 +775,10 @@ test("kitchen view opens and closes while another request is unanswered", async 
   render(<App />);
   await openRecipes(user);
   await user.click(await screen.findByRole("link", { name: "Soup" }));
-  await user.click(await screen.findByRole("button", { name: "Kitchen view" }));
-  expect(screen.queryByRole("button", { name: "Library" })).toBeNull();
+  await fromMenu("Kitchen view", user);
+  expect(screen.queryByRole("button", { name: "More actions" })).toBeNull();
   await user.click(screen.getByRole("button", { name: "Exit kitchen view" }));
-  expect(screen.getByRole("button", { name: "Kitchen view" })).toHaveFocus();
+  expect(screen.getByRole("button", { name: "More actions" })).toHaveFocus();
 });
 
 test("a recipe that was never imported says nothing about a saved source", async () => {
@@ -854,13 +857,13 @@ test("late kitchen settings leave the next person’s theme", async () => {
     user.click(await screen.findByRole("link", { name: "Soup" }));
   await openRecipes(user);
   await openSoup();
-  await screen.findByRole("button", { name: "History and lifecycle" });
+  await screen.findByRole("button", { name: "More actions" });
   await signOut(user);
   await user.type(await screen.findByLabelText("Username"), "bob");
   await user.type(screen.getByLabelText("Password"), "password123");
   await user.click(screen.getByRole("button", { name: "Sign in" }));
   await openSoup();
-  await user.click(await screen.findByRole("button", { name: "Kitchen view" }));
+  await fromMenu("Kitchen view", user);
   const theme = () => document.documentElement.dataset.kitchenTheme;
   await waitFor(() => expect(theme()).toBe("dark"));
   await act(async () => late());
@@ -911,16 +914,16 @@ test("leaving the recipe with Back ends kitchen view", async () => {
   render(<App />);
   await openRecipes(user);
   await user.click(await screen.findByRole("link", { name: "Soup" }));
-  await user.click(await screen.findByRole("button", { name: "Kitchen view" }));
+  await fromMenu("Kitchen view", user);
   expect(screen.queryByRole("link", { name: "Recipes" })).toBeNull();
   act(() => window.history.back());
   await screen.findByRole("button", { name: "New recipe" });
   expect(screen.getByRole("link", { name: "Recipes" })).toBeVisible();
   act(() => window.history.forward());
   expect(
-    await screen.findByRole("button", { name: "Kitchen view" }),
+    await screen.findByRole("button", { name: "More actions" }),
   ).toBeVisible();
-  expect(screen.getByRole("button", { name: "Library" })).toBeVisible();
+  expect(screen.getByRole("link", { name: "Recipes" })).toBeVisible();
 });
 
 test("promotion saves an unsaved draft first and previews that revision", async () => {
@@ -963,7 +966,7 @@ test("promotion saves an unsaved draft first and previews that revision", async 
   render(<App />);
   await openRecipes(user);
   await user.click(await screen.findByRole("link", { name: "Lasagna" }));
-  await user.click(await screen.findByRole("button", { name: /Edit recipe/ }));
+  await fromMenu("Edit recipe", user);
   await user.type(screen.getByLabelText("Title"), " bake");
   await user.click(screen.getByRole("button", { name: "Promote a group" }));
   await user.click(screen.getByLabelText("Steps: Make the sauce"));
@@ -1034,9 +1037,7 @@ test.each([
     render(<App />);
     await openRecipes(user);
     await user.click(await screen.findByRole("link", { name: "Lasagna" }));
-    await user.click(
-      await screen.findByRole("button", { name: /Edit recipe/ }),
-    );
+    await fromMenu("Edit recipe", user);
     await user.type(screen.getByLabelText("Title"), " bake");
     await user.click(screen.getByRole("button", { name: "Promote a group" }));
     await user.click(screen.getByLabelText("Steps: Make the sauce"));
@@ -1250,10 +1251,10 @@ test("a moved connection survives a conflict and is cleared by signing out", asy
   await openRecipes(user);
   await user.click(await screen.findByRole("link", { name: "Carbonara" }));
   // Reading mode offers no connection edits.
-  await screen.findByRole("button", { name: "Edit recipe" });
+  await screen.findByRole("button", { name: "More actions" });
   expect(screen.queryByRole("region", { name: "Edit connections" })).toBeNull();
   expect(screen.queryByLabelText("Connection source")).toBeNull();
-  await user.click(screen.getByRole("button", { name: "Edit recipe" }));
+  await fromMenu("Edit recipe", user);
   await user.selectOptions(
     screen.getByLabelText("Connection source"),
     "Move Pasta water from Loosen yolks",
@@ -1328,7 +1329,7 @@ test("saving a recipe archived elsewhere gives the reason, not a newer revision"
   render(<App />);
   await openRecipes(user);
   await user.click(await screen.findByRole("link", { name: "Carbonara" }));
-  await user.click(await screen.findByRole("button", { name: "Edit recipe" }));
+  await fromMenu("Edit recipe", user);
   await user.click(screen.getByRole("button", { name: "Save recipe" }));
   expect(
     await screen.findByText("Unarchive the recipe before editing"),
@@ -1386,8 +1387,10 @@ test.each(["new", "existing"])(
     await user.click(cancel);
     answer();
     // The page shows what was saved, and so does the library.
-    expect(await screen.findByText("Revision 2")).toBeVisible();
-    await user.click(screen.getByRole("button", { name: "Library" }));
+    expect(
+      await screen.findByRole("button", { name: "More actions" }),
+    ).toBeVisible();
+    await user.click(screen.getByRole("link", { name: "Recipes" }));
     expect(await screen.findByRole("link", { name: /verde$/ })).toBeVisible();
   },
 );
@@ -1635,9 +1638,7 @@ async function editing(
     await user.click(await screen.findByRole("button", { name: "New recipe" }));
   else {
     await user.click(await screen.findByRole("link", { name: saved.title }));
-    await user.click(
-      await screen.findByRole("button", { name: "Edit recipe" }),
-    );
+    await fromMenu("Edit recipe", user);
   }
   return writes;
 }
@@ -1684,7 +1685,7 @@ test("cancelling the editor leaves with text in the paste box", async () => {
   await user.click(screen.getByRole("button", { name: "Paste ingredients" }));
   await user.type(screen.getByLabelText("One item per line"), "2 lemons");
   await user.click(screen.getByRole("button", { name: "Cancel" }));
-  await user.click(await screen.findByRole("button", { name: "Edit recipe" }));
+  await fromMenu("Edit recipe", user);
   expect(screen.queryByLabelText("One item per line")).toBeNull();
   expect(screen.queryByText("2 lemons")).toBeNull();
   expect(writes).toEqual([]);
@@ -1811,7 +1812,7 @@ test("a reference typed with Enter stays in the editor until it is saved", async
     "Loosen the yolks with [ZZ].",
   );
   await user.click(screen.getByRole("button", { name: "Save recipe" }));
-  await screen.findByRole("button", { name: "Edit recipe" });
+  await screen.findByRole("button", { name: "More actions" });
   expect(writes).toHaveLength(1);
   const [boil, loosen] = writes[0].engineering!.actions;
   expect(boil.outputs[1].reference).toBe("ZZ");

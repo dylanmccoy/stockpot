@@ -25,7 +25,7 @@ import {
   whyRefused,
   type Refusal,
 } from "./usePanelRequest";
-import { usePoll } from "./usePoll";
+import { inTime, usePoll } from "./usePoll";
 import { useRecoverableDraft } from "./useRecoverableDraft";
 
 /** The checks this device wants to change, by line, and the version a save of them names. */
@@ -71,11 +71,8 @@ type Made = Progress &
 /** A change to repeat. It may have been made, unless the server was `busy` each time. */
 type Unanswered = { version: number; seen: unknown; busy?: boolean };
 
-/** Why it failed, for a cook. A browser has words of its own for no answer, and the server for a cook. */
-const because = (e: unknown) =>
-  e instanceof TypeError
-    ? "The server did not answer."
-    : errorText(e).replace(/(cook) session/gi, "$1");
+/** Why it failed, for a cook. The server has a word of its own for a cook. */
+const because = (e: unknown) => errorText(e).replace(/(cook) session/gi, "$1");
 /** Runs it, and says why it failed in those words. */
 async function plainly<T>(action: () => Promise<T>) {
   try {
@@ -330,9 +327,7 @@ export function useCookSession(id: string, onMissing: () => void) {
   // An unconfirmed save may have arrived, so even a line set back is not settled.
   const unconfirmed = draft.unconfirmed || !!settling;
   const pending = unconfirmed ? Object.keys(changes) : differing;
-  // A reload repeated it beside newer progress, and got no answer either. Nobody has to choose yet.
-  const undecided = draft.unconfirmed && !!latest;
-  const conflict = !!latest && !undecided && !!pending.length;
+  const conflict = !!latest && !!pending.length;
 
   /** Names the checks that this tab would give up on if the cook ended now. */
   let unsaved = "";
@@ -370,7 +365,10 @@ export function useCookSession(id: string, onMissing: () => void) {
       const asked = Date.now();
       let found: StoredCookSession | null;
       try {
-        found = await main.read<StoredCookSession>(url);
+        const ask = (signal?: AbortSignal) =>
+          main.read<StoredCookSession>(url, undefined, signal);
+        // Once it is on screen it is read again anyway, so a server that hangs must not stop that.
+        found = await (known.current ? inTime(ask) : ask());
       } catch (e) {
         if (!known.current || whyRefused(e)?.code !== "not_found") {
           if (!slow || !first) throw e;
@@ -485,13 +483,7 @@ export function useCookSession(id: string, onMissing: () => void) {
     saver.run(async () => {
       setMessage("");
       const repeated = draft.unconfirmed;
-      await plainly(async () => {
-        if (undecided) {
-          if (!(await draft.open(known.current!))) return;
-          draft.keep();
-        }
-        await flush();
-      });
+      await plainly(flush);
       // A repeated save gets its first reply, however much has changed since.
       if (repeated) await look();
     });
@@ -728,7 +720,7 @@ export function useCookSession(id: string, onMissing: () => void) {
     try {
       // A check with no answer may have been saved, which moves the version.
       let settled = true;
-      if (draft.unconfirmed && !latest) {
+      if (draft.unconfirmed) {
         settled = await flush();
         if (settled) checksVersion = known.current!.checks_version;
       }

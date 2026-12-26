@@ -21,10 +21,10 @@ export function ViewRecipe() {
   useEffect(() => {
     diagramOf.current = "";
   }, [diagramOf]);
-  // Its menu opens kitchen view. In dev mode the old button stays on top too (U05A-D7).
+  // Its menu opens kitchen view.
   // The page is steady through `useReading`, so it needs no `useModeOnPage`.
-  const { dev, waiting } = useMode();
-  const reading = useReading("recipe:" + recipe.id, dev);
+  const { waiting } = useMode();
+  const reading = useReading("recipe:" + recipe.id);
   const address = "/recipes/" + recipe.id;
   return (
     <main data-ui>
@@ -36,6 +36,7 @@ export function ViewRecipe() {
         waiting={waiting}
         kitchen={reading.kitchen}
         onKitchen={reading.enter}
+        kitchenLater={!reading.isOffered}
         onFinish={(id) => enter(finishOf({ id }))}
         onChange={show}
         onReload={() => void reload()}
@@ -61,7 +62,6 @@ export function ViewRecipe() {
         }
         onImport={(id) => go("/imports/" + id)}
         onImage={(id) => go("/images/" + id)}
-        onLibrary={() => go("/recipes")}
       />
     </main>
   );

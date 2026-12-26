@@ -11,6 +11,7 @@ import {
   settings,
 } from "./fixtures";
 import { pressEnter } from "./keyboard";
+import { expectRevision, fromMenu } from "./loaded";
 
 const keepApart = async ({ page }: PlaywrightTestArgs) => {
   await page.goto("/platform.html");
@@ -36,7 +37,7 @@ const keepApart = async ({ page }: PlaywrightTestArgs) => {
   await page.reload();
   await openLibrary(page);
   await page.getByRole("button", { name: "Private A" }).click();
-  await pressEnter(page.getByRole("button", { name: "Edit recipe" }));
+  await fromMenu(page, "Edit recipe", pressEnter);
   await page.getByLabel("Title").fill("Local A");
   const changed = await page.request.put("/api/recipes/" + first.id, {
     headers,
@@ -55,9 +56,9 @@ const keepApart = async ({ page }: PlaywrightTestArgs) => {
   await page.getByRole("button", { name: "Save recipe" }).click();
   await expect(page.getByText("Remote A")).toBeVisible();
   await page.getByRole("button", { name: "Cancel", exact: true }).click();
-  await page.getByRole("button", { name: "Library" }).click();
+  await place(page, "Recipes").click();
   await page.getByRole("button", { name: "Private B" }).click();
-  await page.getByRole("button", { name: "Edit recipe" }).click();
+  await fromMenu(page, "Edit recipe");
   await expect(page.getByText("Remote A")).toHaveCount(0);
   await page.getByRole("button", { name: "Paste ingredients" }).click();
   await page.getByLabel("One item per line").fill("Private paste");
@@ -87,7 +88,7 @@ const keepApart = async ({ page }: PlaywrightTestArgs) => {
   await page.getByRole("button", { name: "New recipe" }).click();
   await page.getByLabel("Title").fill("Title only");
   await page.getByRole("button", { name: "Save recipe" }).click();
-  await expect(page.getByText("Revision 1")).toBeVisible();
+  await expectRevision(page, 1);
 };
 for (const [screen, viewport] of Object.entries(SCREENS))
   test.describe(screen, () => {
@@ -124,5 +125,5 @@ test("while it saves, nothing can take the save back or send it twice", async ({
   // The way to Settings, and so to signing out, stays open.
   await expect(settings(page)).toBeVisible();
   release();
-  await expect(page.getByText("Revision 1")).toBeVisible();
+  await expectRevision(page, 1);
 });

@@ -564,6 +564,7 @@ export async function request<T>(
   method = "GET",
   body?: unknown,
   code?: string,
+  signal?: AbortSignal,
 ): Promise<T> {
   const { response, data } = await sessionFetch(path, {
     method,
@@ -572,6 +573,7 @@ export async function request<T>(
       ...(code ? { "X-Registration-Code": code } : {}),
     },
     body: body === undefined ? undefined : JSON.stringify(body),
+    signal,
   });
   if (!response.ok) throw refusal(response, data);
   return data as T;

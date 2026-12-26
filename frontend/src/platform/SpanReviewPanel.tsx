@@ -390,7 +390,8 @@ export function SpanReviewPanel({
   }, [viewId]);
   usePoll({
     watch: live && viewId ? viewId : null,
-    ask: () => read<SpanReview>("/food-proposals/" + viewId),
+    ask: (signal) =>
+      read<SpanReview>("/food-proposals/" + viewId, undefined, signal),
     show: (next) => setView(next.state === "open" ? next : null),
   });
 

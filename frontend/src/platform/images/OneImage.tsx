@@ -114,28 +114,29 @@ export function OneImage({ first, image }: { first: Saved; image: Blob }) {
         ? "text"
         : "recipe";
 
-  const moved = useRef(false);
+  const [moves, setMoves] = useState(0);
   /** Opens another part of the page. When the control in use goes with this one, the title gets the focus. */
   const show = useCallback((next: "text" | "reading" | null) => {
-    moved.current = true;
+    setMoves((before) => before + 1);
     setAsked(next);
   }, []);
   useEffect(() => {
-    if (!moved.current) return;
-    moved.current = false;
+    if (!moves) return;
     // The next part first opens its own draft.
     const later = setTimeout(() => {
       if (document.activeElement === document.body)
         root.current?.querySelector("h1")?.focus();
     });
     return () => clearTimeout(later);
-  }, [view]);
+  }, [moves]);
 
-  // The reading that was open is gone. One that ends later is opened below, or by the cook.
+  // The reading that was open is gone, for example through another device. One that ends later is
+  // opened below, or by the cook.
   const gone = asked === "reading" && !reading;
   useEffect(() => {
-    if (gone) setAsked(null);
-  }, [gone]);
+    // The view has changed by now, so this is what puts the focus on the title.
+    if (gone) show(null);
+  }, [gone, show]);
 
   // A reading that just ended opens by itself only where nobody is writing.
   const job = reading?.job_id;

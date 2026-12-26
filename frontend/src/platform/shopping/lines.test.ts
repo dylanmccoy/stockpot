@@ -77,12 +77,49 @@ describe("the title of a line", () => {
     expect(
       titleOf([item("candles", { of: null, amount: "2", unit: "box" })]),
     ).toBe("candles, 2 boxes");
-    // The recipe's own words say an amount of their own.
-    expect(
+  });
+
+  test("the recipe's words and one amount", () => {
+    const from = (name: string, amount: string, unit: string, more = {}) =>
       titleOf([
-        item("225 g potatoes", { of: null, amount: "1350", unit: "g" }),
-      ]),
-    ).toBe("225 g potatoes, buy 1350 g");
+        item(name, {
+          ...{ of: null, added_from: "recipe", amount, unit },
+          ...more,
+        }),
+      ]);
+    expect(from("225 g potatoes", "1350", "g")).toBe(
+      "1350 g for the recipe's “225 g potatoes”",
+    );
+    expect(from("225 g potatoes", "225", "g")).toBe("225 g potatoes");
+    expect(from("1 1/2 cups lentils", "3/2", "cup")).toBe("1 1/2 cups lentils");
+    expect(from("Two big potatoes", "2", "unit")).toBe("Two big potatoes");
+    // Words that could mean another amount never stand alone.
+    expect(from("225 g or 8 oz potatoes", "225", "g")).toBe(
+      "225 g for the recipe's “225 g or 8 oz potatoes”",
+    );
+    expect(from("2 cans of soup", "2", "unit")).toBe(
+      "2 for the recipe's “2 cans of soup”",
+    );
+    // An amount in words is one too.
+    expect(from("half a celeriac", "3", "unit")).toBe(
+      "3 for the recipe's “half a celeriac”",
+    );
+    expect(from("half a celeriac", "1/2", "unit")).toBe("half a celeriac");
+    expect(from("a dozen quail eggs", "6", "dozen")).toBe(
+      "6 dozen for the recipe's “a dozen quail eggs”",
+    );
+    expect(from("a dozen quail eggs", "1", "dozen")).toBe("a dozen quail eggs");
+    expect(from("a celeriac", "6", "unit")).toBe(
+      "6 for the recipe's “a celeriac”",
+    );
+    expect(from("a celeriac", "1", "unit")).toBe("a celeriac");
+    expect(from("juice of half a pomelo", "3", "unit")).toBe(
+      "3 for the recipe's “juice of half a pomelo”",
+    );
+    // Without a recipe the words are what somebody typed.
+    expect(from("225 g potatoes", "500", "g", { added_from: "typed" })).toBe(
+      "500 g for “225 g potatoes”",
+    );
   });
 
   test("has a plural for the usual names", () => {

@@ -9,6 +9,7 @@ import {
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
 import { App } from "./App";
+import { fromMenu } from "./recipePage.fixture";
 import { listedCook } from "./cooking/cooking.fixture";
 import type { Recipe } from "./api";
 import { held, inTurn, lost, refuse, sent, serve } from "./fakeServer";
@@ -214,7 +215,7 @@ test("a recipe saved after going back to it shows the saved one", async () => {
     "GET /recipes/soup": inTurn(soup, recipe("soup", "Soup verde", 2)),
     "PUT /recipes/soup": save.route,
   });
-  await user.click(await screen.findByRole("button", { name: "Edit recipe" }));
+  await fromMenu("Edit recipe", user);
   await user.type(await screen.findByLabelText("Title"), " verde");
   await press("Save recipe");
   await move(() => window.history.back());
@@ -223,7 +224,7 @@ test("a recipe saved after going back to it shows the saved one", async () => {
   expect(
     await screen.findByRole("heading", { name: "Soup verde" }),
   ).toBeVisible();
-  expect(screen.getByText("Revision 2")).toBeVisible();
+  expect(screen.getByRole("button", { name: "More actions" })).toBeVisible();
 });
 
 /** Leaves the editor of a recipe while it saves, for another page of that recipe. */
@@ -234,7 +235,7 @@ async function leaveWhileSaving(item: string, routes: Record<string, unknown>) {
     "PUT /recipes/soup": save.route,
     ...routes,
   });
-  await user.click(await screen.findByRole("button", { name: "Edit recipe" }));
+  await fromMenu("Edit recipe", user);
   await user.type(await screen.findByLabelText("Title"), " verde");
   await press("Save recipe");
   await move(() => window.history.back());

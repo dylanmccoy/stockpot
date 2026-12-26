@@ -43,8 +43,11 @@ const draft = useRecoverableDraft<Saved, Value>(kind);
 | `value(saved)` | The editable part of the record |
 | `prepare(value, revision)` | The draft as it will be sent, against the revision it is based on. New parts get a `temp:` name |
 | `adopt(draft, sent, saved)` | The draft with the names the server gave |
-| `merge(draft, latest, base)` | The draft moved onto a newer record |
+| `merge(draft, latest, base, bases)` | The draft moved onto a newer record. With `reread` the edits can have started from any of `bases` |
 | `send(save, saved)` | One request. Null when the reply is no longer this screen's. `saved` only identifies the record, because a retry can come with a newer one |
+| `shows(saved, sent)` | Optional. Whether the record says what a save asked for, so that a repeat without an answer counts as made |
+| `reread()` | Optional. Reads the record after a late save is confirmed, so that a newer version of someone else is found |
+| `whole` | Optional. The value is kept or replaced as a whole, so it stays something to choose beside a newer version |
 
 `draft` is what the screen uses:
 
@@ -68,14 +71,14 @@ const draft = useRecoverableDraft<Saved, Value>(kind);
 **Unconfirmed saves**
 
 - A save is frozen with its idempotency key before it is sent. Every retry sends exactly that.
-- `isFinal` in `usePanelRequest` decides when it ends. Lost replies, 401, 408, 429 and 5xx keep it.
+- `isFinal` in `usePanelRequest` decides when it ends. Lost replies, 401, 408, 429 and 5xx keep it, unless the newest record `shows` it.
 - Edits made since are not sent in its place while its outcome is unknown. The save is confirmed first, then the cook reviews. If the retry is refused, the save was never made and the later edits are sent.
 - If the record can be read and shows no trace of the save, the screen can call `unsent`. The next save then takes the later edits under a new key. Only for a server that refuses the older one if it still arrives, as an import does ([U08A](../../docs/platform/tickets/U08A.md)).
 - A screen that `completes` each value, such as with the answers that go with a recipe, gets the refusal of a retry back instead. It asks again before it sends the later edits.
 - `kept` names what a save keeps of a value. A line that was only opened is no later edit.
 - `open` confirms it when the record has moved. If nothing was edited since and the record is that save, there is nothing to review. The screen shows no draft until this settles.
 - A copy that reads the same as the latest record needs no review, however the record got there. A plan, a grocery list and a conversion draft also name the version they started from, so theirs is still offered.
-- If it cannot be confirmed on `open`, the latest record is shown and the next `open` tries again.
+- If it cannot be confirmed on `open`, the edits show as an unconfirmed save. `latest` stays null while a save is unconfirmed, because that save may have made the newer record. The next `save` or `open` settles it first. If the record is someone else's, `save` gives null and `latest` then holds it ([U19](../../docs/platform/tickets/U19.md)).
 - `keep` gives up on a save that is still unconfirmed. Its new lines are then new again.
 
 **What the edits were made in**

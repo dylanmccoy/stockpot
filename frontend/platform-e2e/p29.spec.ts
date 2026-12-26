@@ -1,8 +1,15 @@
-import { expect, test } from "@playwright/test";
+import { expect } from "@playwright/test";
 import { tabTo } from "./dinners";
 import { pressEnter } from "./keyboard";
-import { devMode, openLibrary, place, signOut, tap } from "./fixtures";
-import { deeper, openChoices, openLine, saveChoices } from "./loaded";
+import { devMode, openLibrary, place, signOut, tap, test } from "./fixtures";
+import {
+  deeper,
+  fromMenu,
+  openChoices,
+  openLine,
+  recipeLoaded,
+  saveChoices,
+} from "./loaded";
 import { fillExact, openFood, saveChange } from "./pantry";
 
 test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
@@ -100,7 +107,7 @@ test("keyboard and touch conversion preserve checklist, drafts and account isola
   await expect(
     section.getByRole("checkbox", { name: "Simmer." }),
   ).toBeChecked();
-  await pressEnter(page.getByRole("button", { name: "Edit recipe" }));
+  await fromMenu(page, "Edit recipe", pressEnter);
   await page.getByLabel("Title").fill("Private unsaved soup");
   await page.context().setOffline(true);
   await expect(page.getByText(/Connection interrupted/)).toBeVisible();
@@ -109,7 +116,8 @@ test("keyboard and touch conversion preserve checklist, drafts and account isola
   await page.reload();
   await openLibrary(page, pressEnter);
   await pressEnter(page.getByRole("button", { name: "P29 soup" }));
-  await pressEnter(page.getByRole("button", { name: "Edit recipe" }));
+  await recipeLoaded(page);
+  await fromMenu(page, "Edit recipe", pressEnter);
   await expect(page.getByLabel("Title")).toHaveValue("Private unsaved soup");
   await signOut(page, pressEnter);
   await page.getByLabel("Username").fill(bob);

@@ -92,7 +92,9 @@ test("says what is sent and confirms with what was previewed", async () => {
     name: "Regenerate source selection",
   });
   await userEvent.click(confirm);
-  expect(await screen.findByRole("alert")).toHaveTextContent("Failed to fetch");
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "The server gave no answer.",
+  );
   await userEvent.click(confirm);
 
   const [first, second] = sent(calls, CONFIRM);

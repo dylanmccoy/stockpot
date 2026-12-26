@@ -95,19 +95,22 @@ export function useImage(first: Saved) {
   }, [read, id, adopt]);
 
   /** Only how the reading goes. A text that changed is told once the cook does something about it. */
-  const lookAtReading = useCallback(async () => {
-    const next = await read<ImageSource>(path);
-    if (next)
-      setSaved((before) => ({
-        ...before,
-        source: {
-          ...before.source,
-          recognition: next.recognition,
-          local: next.local,
-        },
-      }));
-    return next;
-  }, [read, path]);
+  const lookAtReading = useCallback(
+    async (signal?: AbortSignal) => {
+      const next = await read<ImageSource>(path, undefined, signal);
+      if (next)
+        setSaved((before) => ({
+          ...before,
+          source: {
+            ...before.source,
+            recognition: next.recognition,
+            local: next.local,
+          },
+        }));
+      return next;
+    },
+    [read, path],
+  );
   const { recognition } = saved.source;
   usePoll({
     watch: behind || (recognition && !recognition.done) ? id : null,

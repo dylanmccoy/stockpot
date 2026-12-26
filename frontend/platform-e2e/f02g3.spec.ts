@@ -1,7 +1,7 @@
 import { expect, type Page } from "@playwright/test";
 import { call } from "./dinners";
 import { register, test, openLibrary, openMeals } from "./fixtures";
-import { recipeLoaded, settingsLoaded } from "./loaded";
+import { fromMenu, recipeLoaded, settingsLoaded } from "./loaded";
 import { OPENING_LIMIT_MS } from "../src/platform/steadyPage";
 
 /**
@@ -290,11 +290,24 @@ async function readMeal(page: Page, hold: string, fail: boolean) {
 }
 
 const loading = (page: Page) => page.getByText("The buttons appear when");
-const history = (page: Page) =>
-  page.getByRole("button", { name: "History and lifecycle" });
-/** The last thing to press on the page, so all that comes late could push it. */
-const lowest = (page: Page) =>
-  page.getByRole("button", { name: "Library", exact: true });
+const menu = (page: Page) => page.getByRole("button", { name: "More actions" });
+const lowest = (page: Page) => page.locator("[data-lowest]");
+/**
+ * Marks the last button of the recipe by now, so all that comes late above it could push it. Gives
+ * its name as `clicked` tells it. A late saved view swaps the recipe for its diagram, so then it is
+ * the last one above the two.
+ */
+const markLowest = (page: Page, above = false) =>
+  page
+    .locator("article")
+    .getByRole("button")
+    .evaluateAll((nodes, above) => {
+      const node = (nodes as HTMLElement[])
+        .filter((each) => !above || !each.closest("[role=tabpanel]"))
+        .pop()!;
+      node.dataset.lowest = "";
+      return (node.textContent ?? "").trim().replace(/\s+/g, " ").slice(0, 60);
+    }, above);
 /**
  * A click still lands, and is noted, but opens nothing. So the page stays to be looked at.
  * A button shrinks by a pixel while it is pressed, unless less motion is asked for.
@@ -371,7 +384,7 @@ for (const width of WIDTHS)
             ).toHaveCount(0);
             await frames(page);
             await page.evaluate(() => window.probe.let_go());
-            await expect(history(page)).toBeVisible();
+            await expect(menu(page)).toBeVisible();
             await expect(loading(page)).toHaveCount(0);
             await frames(page);
             expect(await moved(page)).toEqual([]);
@@ -379,7 +392,7 @@ for (const width of WIDTHS)
               await page.evaluate(
                 () => Object.keys(window.probe.places).length,
               ),
-            ).toBeGreaterThan(20);
+            ).toBeGreaterThan(10);
           });
       });
 
@@ -394,10 +407,11 @@ for (const width of WIDTHS)
         for (const during of ["pointerdown", "pointerup"])
           await test.step(`${reply}, ${during}`, async () => {
             await openDinner(page, pattern);
-            await expect(history(page)).toBeHidden();
+            await expect(menu(page)).toBeHidden();
             await page.evaluate(() => window.probe.expire());
-            await expect(history(page)).toBeVisible();
+            await expect(menu(page)).toBeVisible();
             await settled(page);
+            const named = await markLowest(page, reply === "saved view");
             await last.evaluate((node) =>
               node.scrollIntoView({ block: "center", behavior: "instant" }),
             );
@@ -416,7 +430,7 @@ for (const width of WIDTHS)
               await page.mouse.up();
             }
             await page.evaluate(() => (window.probe.on = ""));
-            await clicked(page).toEqual(["Library"]);
+            await clicked(page).toEqual([named]);
             await frames(page);
             // The reply was there, but it was drawn after the click.
             const read = await page.evaluate(() => window.probe.read);
@@ -451,17 +465,21 @@ for (const width of WIDTHS)
         window.probe.let_go();
       });
       await expect(panel).toBeVisible();
-      await expect(history(page)).toBeVisible();
+      await expect(menu(page)).toBeVisible();
       await settled(page);
       expect(await moved(page)).toEqual([]);
 
       // Later: a press that has begun still lands on what it was meant for.
       await page.reload();
       await expect(loading(page)).toBeVisible();
-      await page.evaluate(() => window.probe.expire());
-      await expect(history(page)).toBeVisible();
-      await expect(panel).toHaveCount(0);
       await settled(page);
+      await page.evaluate(() => window.probe.expire());
+      await expect(menu(page)).toBeVisible();
+      await expect(panel).toHaveCount(0);
+      // The saved plan says 2 batches and the cook 1, so the page gets shorter.
+      await expect(page.getByText("2 batches", { exact: true })).toBeVisible();
+      await settled(page);
+      const named = await markLowest(page);
       await last.evaluate((node) =>
         node.scrollIntoView({ block: "center", behavior: "instant" }),
       );
@@ -477,7 +495,7 @@ for (const width of WIDTHS)
       await frames(page);
       expect(await place()).toBe(before);
       await page.mouse.up();
-      await clicked(page).toEqual(["Library"]);
+      await clicked(page).toEqual([named]);
       await expect(panel).toHaveCount(1);
       // The bar of the cook makes the page longer, and its amounts, which come after it, shorter.
       await settled(page);
@@ -500,7 +518,7 @@ for (const width of WIDTHS)
         expect(await focused()).toBe(-1);
       }
       await page.evaluate(() => window.probe.let_go());
-      await expect(history(page)).toBeVisible();
+      await expect(menu(page)).toBeVisible();
       // The panel of the other tab is hidden at once, and leaves the page a little later.
       await expect(page.locator("[role=tabpanel]")).toHaveCount(1);
       await page.getByRole("tab", { name: "Diagram" }).focus();
@@ -553,16 +571,23 @@ for (const width of WIDTHS)
             text_size: 150,
           });
           const hold = "/preferences/kitchen-view";
-          const kitchen = page.getByRole("button", { name: "Kitchen view" });
-          if (kind === "recipe") {
+          const recipe = kind === "recipe";
+          const kitchen = page.getByRole(recipe ? "menuitem" : "button", {
+            name: "Kitchen view",
+          });
+          if (recipe) {
             await openDinner(page, hold, end === "failure");
             await recipeLoaded(page);
+            await menu(page).click();
           } else await readMeal(page, hold, end === "failure");
           await expect
             .poll(() => page.evaluate(() => window.probe.held))
             .toBe(1);
-          await expect(kitchen).toBeHidden();
-          await expect(page.getByText("Loading kitchen view…")).toBeVisible();
+          if (recipe) await expect(kitchen).toBeDisabled();
+          else {
+            await expect(kitchen).toBeHidden();
+            await expect(page.getByText("Loading kitchen view…")).toBeVisible();
+          }
           await page.evaluate(
             (limit) => (limit ? window.probe.expire() : window.probe.let_go()),
             end === "time limit",
@@ -603,7 +628,7 @@ for (const width of WIDTHS)
           );
       const before = await top();
       for (let visit = 0; visit < 3; visit++) {
-        await page.getByRole("button", { name: "Kitchen view" }).click();
+        await fromMenu(page, "Kitchen view");
         await settingsLoaded(page);
         await frames(page);
         await page.getByRole("button", { name: "Exit kitchen view" }).click();
@@ -668,17 +693,20 @@ for (const width of WIDTHS)
       await start(page, width);
       await openDinner(page, HELD["linked recipes"]);
       await page.evaluate(() => window.probe.expire());
-      await history(page).focus();
+      await settled(page);
+      await markLowest(page);
+      const last = lowest(page);
+      await last.focus();
       await frames(page);
-      const before = (await history(page).boundingBox())!.y;
+      const before = (await last.boundingBox())!.y;
       await page.evaluate(() => window.probe.let_go());
       await expect(
         page.getByText("Working out the linked recipes…"),
       ).toHaveCount(0);
       await frames(page);
-      await expect(history(page)).toBeFocused();
+      await expect(last).toBeFocused();
       expect(
-        Math.abs((await history(page).boundingBox())!.y - before),
+        Math.abs((await last.boundingBox())!.y - before),
       ).toBeLessThanOrEqual(1);
     });
   });

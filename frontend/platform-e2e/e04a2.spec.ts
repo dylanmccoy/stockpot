@@ -1,5 +1,5 @@
 import { expect, type Locator, type Page } from "@playwright/test";
-import { test, openLibrary, tap, signOut } from "./fixtures";
+import { test, openLibrary, tap, signOut, place } from "./fixtures";
 import { expectFocusShown } from "./keyboard";
 import { fromMenu, recipeLoaded } from "./loaded";
 
@@ -114,7 +114,7 @@ test("a group becomes a linked recipe that survives a relabel and needs relinkin
     name: "Outputs and linked recipes",
   });
 
-  await enter(page, page.getByRole("button", { name: "Edit recipe" }));
+  await fromMenu(page, "Edit recipe", (control) => enter(page, control));
   await tabTo(page, page.getByLabel("Title", { exact: true }));
   await page.keyboard.press("End");
   await page.keyboard.type(" bake");
@@ -172,7 +172,7 @@ test("a group becomes a linked recipe that survives a relabel and needs relinkin
   await expect(links).not.toContainText("Needs relinking");
   await expect(button(page, "Open Make the sauce")).toBeVisible();
 
-  await button(page, "Library").click();
+  await place(page, "Recipes").click();
   await page.getByText("⋯ Advanced import").click();
   await button(page, "Import YAML / JSON").click();
   await page.getByLabel("Recipe YAML document").fill(relabelled);
@@ -200,7 +200,7 @@ test.describe("on a touch phone", () => {
     await openLibrary(page, tap);
     await button(page, "Lasagna").tap();
     await recipeLoaded(page);
-    await page.getByRole("button", { name: "Edit recipe" }).tap();
+    await fromMenu(page, "Edit recipe", tap);
     await button(page, "Promote a group").tap();
     await page.getByLabel("Ingredients: Sauce").tap();
     await page.getByLabel("Steps: Make the sauce").tap();
@@ -218,7 +218,7 @@ test.describe("on a touch phone", () => {
     ).toContainText("400 g of Sauce");
     await recipeLoaded(page);
 
-    await page.getByRole("button", { name: "Edit recipe" }).tap();
+    await fromMenu(page, "Edit recipe", tap);
     await page.getByLabel("Title", { exact: true }).fill("Private draft");
     await button(page, "Promote a group").tap();
     await signOut(page, tap);

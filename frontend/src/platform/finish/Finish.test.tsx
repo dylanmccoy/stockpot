@@ -38,6 +38,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   vi.useRealTimers();
+  vi.restoreAllMocks();
 });
 
 const CLEAN = "Clean plates for Weeknight chicken curry";
@@ -120,6 +121,42 @@ test("each state of the amounts", async () => {
   await press("Try again");
   expect(main()).toContain("Out of order");
   expect(world.records).toHaveLength(0);
+});
+
+test("what leaves stock comes in above a control, which stays where it is", async () => {
+  const slow = heldBack();
+  finishing({ routes: { [REVIEW]: slow.route } });
+  await open();
+  const lower = screen.getByRole("checkbox", {
+    name: "Lower stock by what was used",
+  });
+  // The question about what ran out is 140 px high, and stands above the box.
+  let scrolled = 0;
+  vi.spyOn(window, "scrollBy").mockImplementation(((by: ScrollToOptions) => {
+    scrolled += by.top!;
+  }) as typeof window.scrollBy);
+  vi.spyOn(lower, "getClientRects").mockReturnValue([
+    {},
+  ] as unknown as DOMRectList);
+  vi.spyOn(lower, "getBoundingClientRect").mockImplementation(
+    () =>
+      new DOMRect(
+        ...([16, 600 - scrolled + (shown(/run out\?$/) ? 140 : 0)] as const),
+        ...([28, 28] as const),
+      ),
+  );
+  // The control that was used last. A reply waits while a finger is down.
+  fireEvent.pointerDown(lower);
+  fireEvent.pointerUp(lower);
+  await pass(1);
+  await slow.answer({
+    ...{ id: "rev1", cook_session_id: "c1", foods: [foodOf("Chicken")] },
+    ...{ pins: [], warnings: [], meal_name: null, scopes: [] },
+    expansion: { complete: true, problem: null },
+  });
+  await pass();
+  expect(shown(/run out\?$/)).toBeVisible();
+  expect(lower.getBoundingClientRect().top).toBe(600);
 });
 
 test("the line about stock", async () => {

@@ -216,6 +216,8 @@ test("two people on one list", async ({ browser, page }) => {
   answer();
   await expect(said(page, "The list now says “6 eggs”.")).toBeVisible();
   await tick(page, "6 eggs").check();
+  // He buys what his own page shows as ticked.
+  await expect(tick(bob, "6 eggs")).toBeChecked();
 
   await tick(bob, "1 kg wheat flour").click();
   await inStock(bob).click();
@@ -573,19 +575,28 @@ test("offline", async ({ context, page }) => {
 
 test("the next person sees nothing of it", async ({ page }) => {
   await register(page, { chef: true });
-  await typed(page, "2 eggs", "salt");
+  await typed(page, "2 eggs", "salt", "private jam");
   await openShopping(page);
   await details(page, "2 eggs").click();
   await page.getByLabel("Name").fill("Private eggs");
   await page.keyboard.press("Escape");
-  await page.route(/shopping-list\/(items|tick)$/, (route) =>
+  await page.route(/shopping-list\/(items(\/.*)?|tick)$/, (route) =>
     route.abort("failed"),
   );
   await input(page).fill("private tea");
   await page.keyboard.press("Enter");
   await tick(page, "salt").click();
   await expect(page.getByText(/^Not saved yet/).first()).toBeVisible();
+  // A removal that got no answer waits too.
+  await details(page, "private jam").click();
+  await button(page, "Remove private jam").click();
+  await page
+    .getByRole("dialog", { name: "Remove private jam?" })
+    .getByRole("button", { name: "Remove", exact: true })
+    .click();
+  await expect(details(page, "private jam")).toHaveCount(0);
   expect(await storedText(page)).toContain("private tea");
+  expect(await storedText(page)).toContain("private jam");
   // A read that is answered after the sign-out.
   let answer = () => undefined as void;
   const gate = new Promise<void>((resolve) => (answer = resolve));

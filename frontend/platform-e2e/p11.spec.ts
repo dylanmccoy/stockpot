@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { expect, test } from "@playwright/test";
 import { pressEnter } from "./keyboard";
 import { devMode, openLibrary, openRarer } from "./fixtures";
-import { deeper, openLine, openUnits } from "./loaded";
+import { deeper, expectRevision, openLine, openUnits } from "./loaded";
 
 test("regional display and scaling preserve the saved recipe", async ({
   page,
@@ -27,7 +27,7 @@ test("regional display and scaling preserve the saved recipe", async ({
   await pressEnter(page.getByRole("button", { name: "Add step" }));
   await page.getByLabel("Step 1").fill("Bake at 350 °F");
   await pressEnter(page.getByRole("button", { name: "Save recipe" }));
-  await expect(page.getByText("Revision 1")).toBeVisible();
+  await expectRevision(page, 1);
   const sheet = await openLine(page, "1 cup milk", pressEnter);
   await expect(sheet.getByText("about 1.06 cups (US) · 250 ml")).toBeVisible();
   await pressEnter(sheet.getByRole("button", { name: "Close" }));
@@ -70,7 +70,7 @@ test("regional display and scaling preserve the saved recipe", async ({
   await page.reload();
   await openLibrary(page, pressEnter);
   await pressEnter(page.getByRole("button", { name: "Regional milk" }));
-  await expect(page.getByText("Revision 1")).toBeVisible();
+  await expectRevision(page, 1);
   await expect(page.getByText("Bake at 350 °F")).toBeVisible();
   await openUnits(page, pressEnter);
   await page.getByLabel("Display units").selectOption("personal");

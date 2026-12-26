@@ -1,7 +1,7 @@
 import type { RefObject } from "react";
 import { Button } from "../parts/Button";
 import { More } from "../parts/More";
-import { itemAmount, listed, ownWords, titleOf, type Item } from "./lines";
+import { listed, titleOf, type Item } from "./lines";
 import { useShoppingList } from "./ShoppingList";
 import { useNextFocus } from "./useNextFocus";
 
@@ -16,9 +16,7 @@ function boughtText(item: Item) {
     ...{ ...item, amount: item.received_amount, unit: item.received_unit },
     ...{ package_size: null, packages: null },
   };
-  return got.food
-    ? titleOf([got])
-    : ownWords(got.name, itemAmount(got), "bought");
+  return titleOf([got]);
 }
 
 /** The last things that were bought, by purchase. Each purchase can be taken back as a whole. */

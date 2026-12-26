@@ -1,7 +1,7 @@
 import { expect, type Locator, type Page } from "@playwright/test";
 import { press } from "./dinners";
 import { test, openLibrary } from "./fixtures";
-import { openLine, recipeLoaded } from "./loaded";
+import { expectRevision, fromMenu, openLine, recipeLoaded } from "./loaded";
 import { expectNoSideways } from "./looks";
 
 /** Saves a recipe holding the given ingredient line for the signed-in cook, and opens it. */
@@ -67,7 +67,7 @@ test("rank and choose", async ({ signedInPage: page }) => {
 
   const close = sheet.getByRole("button", { name: "Close" });
   await close.click();
-  await page.getByRole("button", { name: "Kitchen view" }).click();
+  await fromMenu(page, "Kitchen view");
   await openLine(page, LINE);
   await expect(sheet.getByText("No food is chosen yet.")).toBeVisible();
   await expect(rank(sheet)).toHaveCount(0);
@@ -97,7 +97,7 @@ test("rank and choose", async ({ signedInPage: page }) => {
   await expect(saved(sheet, "Yellow onion")).toHaveCount(0);
   await sheet.getByRole("button", { name: "Save Yellow onion" }).click();
   await expect(saved(sheet, "Yellow onion")).toBeVisible();
-  await expect(page.getByText("Revision 2")).toBeVisible();
+  await expectRevision(page, 2);
   await reopen(page, LINE);
   await expect(saved(sheet, "Yellow onion")).toBeVisible();
   await expect(food(sheet, "Yellow onion")).toHaveCount(0);
@@ -153,13 +153,14 @@ test("two devices", async ({ signedInPage: page }) => {
   await expect(sheet.getByRole("alert")).toContainText(
     "Someone else changed this recipe, so nothing was saved.",
   );
-  await expect(page.getByText("Revision 2")).toBeVisible();
+  await expectRevision(page, 2);
+  await expect(page.getByText("Serve.")).toBeVisible();
   // The food is still chosen. Their version has the same amount that nobody can read.
   await save.click();
   await expect(sheet.getByRole("alert")).toHaveCount(0);
   await save.click();
   await expect(saved(sheet, "Yellow onion")).toBeVisible();
-  await expect(page.getByText("Revision 3")).toBeVisible();
+  await expectRevision(page, 3);
 });
 
 test("by keyboard", async ({ signedInPage: page }) => {

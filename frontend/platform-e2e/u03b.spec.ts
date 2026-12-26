@@ -505,13 +505,8 @@ const frames = (page: Page, count: number) =>
 const LATE = [
   // Its tools come last, so it waits for nothing.
   ["Recipes", "/recipes", null, "Soup", "Evaluation runs"],
-  [
-    "a recipe",
-    "/recipes/ID",
-    "The buttons appear when",
-    "Cook",
-    "History and lifecycle",
-  ],
+  // Its tools are in the “…” menu.
+  ["a recipe", "/recipes/ID", "The buttons appear when", "Cook", "Export YAML"],
   [
     "the editor",
     "/recipes/ID/edit",
@@ -520,6 +515,15 @@ const LATE = [
     "Promote a group",
   ],
 ] as const;
+/** Opens the “…” menu of a recipe, sees whether it has a tool, and closes it. */
+async function expectInMenu(page: Page, tool: string, count: 0 | 1) {
+  const menu = button(page, "More actions");
+  await menu.click();
+  await expect(page.getByRole("menuitem", { name: "History" })).toBeVisible();
+  await expect(page.getByRole("menuitem", { name: tool })).toHaveCount(count);
+  await page.keyboard.press("Escape");
+  await expect(menu).toBeFocused();
+}
 for (const [name, path, waits, control, tool] of LATE)
   for (const pressed of [false, true])
     test(`a late mode moves no control · ${name}, ${pressed ? "pressed" : "last used"}`, async ({
@@ -529,6 +533,10 @@ for (const [name, path, waits, control, tool] of LATE)
       await page.emulateMedia({ reducedMotion: "reduce" });
       const { soup } = await recipes(page);
       const address = path.replace("ID", soup.id);
+      const expectTool = (count: 0 | 1) =>
+        path === "/recipes/ID"
+          ? expectInMenu(page, tool, count)
+          : expect(button(page, tool)).toHaveCount(count);
       // In time: the control comes together with the tools.
       let release = await holdMode(page);
       await page.goto(address);
@@ -538,14 +546,14 @@ for (const [name, path, waits, control, tool] of LATE)
       } else await expect(button(page, control)).toBeVisible();
       await release();
       await expect(button(page, control)).toBeVisible();
-      await expect(button(page, tool)).toBeVisible();
+      await expectTool(1);
       // Later than two seconds: the page shows without the tools.
       release = await holdMode(page);
       await page.reload();
       const used = button(page, control);
       await expect(used).toBeVisible();
-      await expect(button(page, tool)).toHaveCount(0);
       if (path === "/recipes/ID") await recipeLoaded(page);
+      await expectTool(0);
       const place = async () => Math.round((await used.boundingBox())!.y);
       // Until everything that is not held back is drawn.
       await expect(async () => {
@@ -569,9 +577,11 @@ for (const [name, path, waits, control, tool] of LATE)
         await used.focus();
         const before = await place();
         await release();
-        await expect(button(page, tool)).toHaveCount(1);
+        await frames(page, 2);
         expect(Math.abs((await place()) - before)).toBeLessThanOrEqual(1);
         await expect(used).toBeFocused();
+        await expectTool(1);
+        expect(Math.abs((await place()) - before)).toBeLessThanOrEqual(1);
       }
     });
 

@@ -5,6 +5,7 @@ import { Button, buttonLook } from "../parts/Button";
 import { Menu, MenuItem } from "../parts/Menu";
 import { focusInPlace } from "../steadyPage";
 import { errorText } from "../usePanelRequest";
+import { useOnline } from "../pages/useOnline";
 import { useFocusLost } from "../useFocusLost";
 import { useTurned } from "../useTurned";
 import {
@@ -276,6 +277,7 @@ function CookRow({ cook }: { cook: Cook }) {
  */
 export function CookBar() {
   const { cooks, old, sound } = useCooking();
+  const online = useOnline();
   useSeconds(!!cooks?.some((cook) => cook.timers.length));
   if (!cooks?.length) return null;
   return (
@@ -290,7 +292,8 @@ export function CookBar() {
     >
       {old && (
         <p role="status" className="py-1 text-sm">
-          No connection, so this may be out of date. Timers go on.
+          {online ? "No answer" : "No connection"}, so this may be out of date.
+          Timers go on.
         </p>
       )}
       {sound === "blocked" && (

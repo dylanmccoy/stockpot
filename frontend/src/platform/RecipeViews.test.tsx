@@ -20,6 +20,7 @@ import {
 import type { Mode } from "./mode";
 import type { CookPlanView } from "./recipe/planView";
 import {
+  fromMenu,
   pageOpened,
   pageReply,
   recipePage,
@@ -261,6 +262,7 @@ test("a temporary switch overrides the saved view without writing", async () => 
   mockServer({ view: { recipe_override: "engineering" } });
   const user = userEvent.setup();
   show();
+  await fromMenu("How this recipe opens");
   expect(await screen.findByRole("table")).toBeInTheDocument();
   await user.click(tab("Recipe"));
   expect(screen.queryByRole("table")).toBeNull();
@@ -294,6 +296,7 @@ test("explicit saves write one override, default or clear", async () => {
   mockServer();
   const user = userEvent.setup();
   show();
+  await fromMenu("How this recipe opens");
   const engineering = await screen.findByRole("tab", { name: "Diagram" });
   await waitFor(() => expect(engineering).toBeEnabled());
   await user.click(engineering);
@@ -320,6 +323,7 @@ test("explicit saves write one override, default or clear", async () => {
 test("a disabled save says why", async () => {
   mockServer({ view: { recipe_override: "traditional" } });
   show();
+  await fromMenu("How this recipe opens");
   expect(
     await screen.findByText(/Recipe is already saved for this recipe/),
   ).toBeInTheDocument();
@@ -336,6 +340,7 @@ test("a stale save keeps the reader's current view and says so", async () => {
   });
   const user = userEvent.setup();
   show();
+  await fromMenu("How this recipe opens");
   const engineering = await screen.findByRole("tab", { name: "Diagram" });
   await waitFor(() => expect(engineering).toBeEnabled());
   await user.click(engineering);
@@ -352,6 +357,7 @@ test("a lost response keeps the operation key for an identical retry", async () 
   mockServer({ putError: new TypeError("network down") });
   const user = userEvent.setup();
   show();
+  await fromMenu("How this recipe opens");
   const save = await screen.findByRole("button", {
     name: "Make this my default",
   });
@@ -387,6 +393,7 @@ test("a late response for a previous recipe is dropped", async () => {
   });
   const user = userEvent.setup();
   const { rerender } = show();
+  await fromMenu("How this recipe opens");
   const engineering = await screen.findByRole("tab", { name: "Diagram" });
   await waitFor(() => expect(engineering).toBeEnabled());
   await user.click(engineering);
@@ -481,6 +488,7 @@ test("the reader's selection stays intact until a conflicting save has refreshed
   });
   const user = userEvent.setup();
   show();
+  await fromMenu("How this recipe opens");
   const engineering = tab("Diagram");
   await waitFor(() => expect(engineering).toBeEnabled());
   await user.click(engineering);
@@ -1100,6 +1108,7 @@ test("printing the other format and cancelling keeps format, layout, trace and c
   await user.click(screen.getByRole("button", { name: "Table" }));
   await user.click(screen.getByRole("button", { name: /^Trace 125 g flour/ }));
   await user.click(group);
+  await fromMenu("Print");
   await waitFor(() => expect(printButton()).toBeEnabled());
   await user.selectOptions(
     screen.getByLabelText("Print format"),
@@ -1130,6 +1139,7 @@ test("print expands collapsed groups and leaves out the trace highlight", async 
   await user.click(await screen.findByRole("button", { name: "Table" }));
   await user.click(screen.getByRole("button", { name: /^Trace 125 g flour/ }));
   await user.click(screen.getByRole("button", { name: "Dry (1)" }));
+  await fromMenu("Print");
   await waitFor(() => expect(printButton()).toBeEnabled());
   printEvent("beforeprint");
   expect(sheet()).toHaveTextContent("125 g flour");
@@ -1149,6 +1159,7 @@ test("a plan that cannot load is explained on the sheet", async () => {
   const plain = recipe();
   plain.document.engineering = null;
   show({ recipe: plain });
+  await fromMenu("Print");
   await waitFor(() => expect(printButton()).toBeEnabled());
   printEvent("beforeprint");
   expect(sheet()).toHaveTextContent("plan is not applied");
@@ -1159,6 +1170,7 @@ test("a plain recipe explains why it has no diagram to print", async () => {
   const plain = recipe();
   plain.document.engineering = null;
   show({ recipe: plain });
+  await fromMenu("Print");
   expect(screen.getByRole("option", { name: "Diagram" })).toBeDisabled();
   expect(
     screen.getByText(
@@ -1180,6 +1192,7 @@ test("a late plan for an earlier revision never reaches the printed sheet", asyn
   });
   const { rerender } = show();
   rerender(recipePage({ recipe: { ...recipe(), revision_id: "rev2" } }));
+  await fromMenu("Print");
   await waitFor(() => expect(printButton()).toBeEnabled());
   await act(async () => late(savedPlan({ version: 1, ...plan("rev2") })));
   printEvent("beforeprint");
@@ -1364,6 +1377,7 @@ test("the cooking plan previews as one dish", async () => {
 
   // Drawing the linked recipes again adds no second copy of what is beside them.
   const user = userEvent.setup();
+  await fromMenu("Print", user);
   await user.click(tab("Recipe"));
   await user.click(tab("Diagram"));
   await stir();

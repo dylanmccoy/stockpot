@@ -428,7 +428,7 @@ test("a pasted text is kept", async () => {
   await send();
   expect(await within.findByText("No recipe was found.")).toBeVisible();
   await send();
-  await within.findByText("Failed to fetch");
+  await within.findByText("The server gave no answer.");
   expect(within.getByRole("textbox")).toHaveValue("Dal");
   const keys = uploads().map(({ headers }) => headers["X-Operation-Key"]);
   expect(keys[1]).not.toBe(keys[0]);
@@ -767,7 +767,7 @@ test.each<[string, ImportLink, string, unknown, RegExp, object?]>([
     });
     await card(card_);
     await press(name);
-    expect(await screen.findByText("Failed to fetch.")).toBeVisible();
+    expect(await screen.findByText("The server gave no answer.")).toBeVisible();
     await press(name);
     await waitFor(() =>
       expect(screen.queryByRole("group", { name: card_ })).toBeNull(),
@@ -821,6 +821,42 @@ test("older open imports", async () => {
     "href",
     "/imports/o3",
   );
+});
+
+test("lost imports are asked for again, although the recipes came", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const { calls } = visit({
+    "GET /imports": inTurn(lost, lost, { imports: [open("a", "Old soup")] }),
+  });
+  await list();
+  expect(screen.queryByRole("alert")).toBeNull();
+  await act(() => vi.advanceTimersByTimeAsync(3100));
+  // Now nothing else hides it.
+  expect(screen.getByText(/Connection interrupted/)).toBeVisible();
+  await act(() => vi.advanceTimersByTimeAsync(3100));
+  await card("Old soup");
+  expect(screen.queryByText(/Connection interrupted/)).toBeNull();
+  await act(() => vi.advanceTimersByTimeAsync(10_000));
+  expect(calls.filter(({ path }) => path === "/imports")).toHaveLength(3);
+});
+
+test("lost imports are asked for again when the server hangs meanwhile", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const hanging = held();
+  visit({
+    "GET /imports": inTurn(lost, hanging.route, {
+      imports: [open("a", "Old soup")],
+    }),
+  });
+  await list();
+  await act(() => vi.advanceTimersByTimeAsync(3100 + 10_000));
+  expect(screen.getByText(/Connection interrupted/)).toBeVisible();
+  expect(screen.queryByText("The server gave no answer.")).toBeNull();
+  await act(() => vi.advanceTimersByTimeAsync(3100));
+  await card("Old soup");
+  // Its late reply comes to nothing.
+  await hanging.answer({ imports: [] });
+  await card("Old soup");
 });
 
 test("one card for each import", async () => {

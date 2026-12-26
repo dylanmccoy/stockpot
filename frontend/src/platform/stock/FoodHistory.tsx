@@ -7,7 +7,7 @@ import { stockAction } from "../stockLevels";
 import { isHeld, type Fix } from "./Fix";
 import { newChange } from "./useCorrections";
 import { balanceAt, levelBalance } from "./units";
-import { balanceWords, MODES } from "./words";
+import { balanceWords, MODES, NEEDS_COUNT } from "./words";
 
 type Entry = Reply<"StockEntry">;
 const CAN_UNDO = ["add", "remove", "recalibrate"];
@@ -33,10 +33,16 @@ const valueWords = (entry: Entry, value: string, estimated: number) =>
   entry.unit === "mode"
     ? ((MODES as Record<string, string>)[value] ?? value)
     : balanceWords({ ...entry, value, estimated });
-
-/** What was there before it is not known. The server says 0. */
-const isFirstCount = ({ action, unit, version }: Entry) =>
-  action === "recalibrate" && unit !== "presence" && version === 1;
+/** What it was and what it is now. A first amount has nothing before it, and an undo can leave none. */
+function changeWords(entry: Entry) {
+  const { before_said, before_value, before_estimated, after_said } = entry;
+  const before =
+    before_said && valueWords(entry, before_value, before_estimated);
+  const after = after_said
+    ? valueWords(entry, entry.after_value, entry.estimated)
+    : NEEDS_COUNT;
+  return before ? `${before} → ${after}` : after;
+}
 
 /** The server ends the reason of a cook or a purchase with its ID. */
 const withoutId = (reason: string) =>
@@ -106,14 +112,7 @@ export function FoodHistory(fix: Fix) {
               >
                 <div className="grow basis-40">
                   <p>
-                    <b className="font-semibold">{did}</b>{" "}
-                    {!isFirstCount(entry) &&
-                      valueWords(
-                        entry,
-                        entry.before_value,
-                        entry.before_estimated,
-                      ) + " → "}
-                    {valueWords(entry, entry.after_value, entry.estimated)}
+                    <b className="font-semibold">{did}</b> {changeWords(entry)}
                   </p>
                   <p className="text-sm text-quiet">
                     {entry.actor}, {when.format(new Date(entry.created_at))}

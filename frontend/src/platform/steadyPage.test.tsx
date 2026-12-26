@@ -6,12 +6,15 @@ import {
   OpeningContext,
   pressOver,
   useOpening,
+  useSteadyPage,
 } from "./steadyPage";
 
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => {
   vi.runAllTimers();
   vi.useRealTimers();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 const drawn = async () => {
@@ -125,4 +128,88 @@ test("a page stays closed for what its last answer makes it ask", () => {
   expect(screen.getByText("opening")).toBeVisible();
   act(() => reads[2]());
   expect(screen.getByText("open")).toBeVisible();
+});
+
+/** A page of 1000 px in a window of 400 px, read at its end, with a button at 700 px. */
+function readAtTheEnd() {
+  const root = document.documentElement;
+  const page = { tall: 1000, button: 700, past: 0, closed: false };
+  let scrolled = 600;
+  const length = () =>
+    Math.max(400, page.tall, parseFloat(root.style.minHeight) || 0);
+  // The browser scrolls a page that got too short.
+  const top = () => (scrolled = Math.min(scrolled, length() - 400)) + page.past;
+  vi.spyOn(root, "clientHeight", "get").mockReturnValue(400);
+  vi.spyOn(root, "scrollHeight", "get").mockImplementation(length);
+  vi.spyOn(window, "scrollY", "get").mockImplementation(top);
+  vi.stubGlobal("innerHeight", 400);
+  vi.stubGlobal("scrollBy", (by: { top: number }) => {
+    scrolled = Math.max(0, scrolled + by.top);
+  });
+  const Page = () => {
+    useSteadyPage("a page");
+    return <button>Trace</button>;
+  };
+  const { unmount } = render(<Page />);
+  const button = screen.getByRole("button");
+  const box = () =>
+    page.closed ? new DOMRect() : new DOMRect(0, page.button - top(), 100, 44);
+  vi.spyOn(button, "getBoundingClientRect").mockImplementation(box);
+  vi.spyOn(button, "getClientRects").mockImplementation(
+    () => (page.closed ? [] : [box()]) as unknown as DOMRectList,
+  );
+  button.focus();
+  return {
+    page,
+    unmount,
+    /** Draws something, after which the page is like this. */
+    draw: async (next: Partial<typeof page>) => {
+      Object.assign(page, next);
+      button.toggleAttribute("data-drawn");
+      await Promise.resolve();
+    },
+    now: () => ({ length: length(), button: page.button - top() }),
+  };
+}
+
+test("a page that gets shorter by itself keeps the button in place", async () => {
+  const { draw, now, unmount } = readAtTheEnd();
+  await draw({ tall: 920 });
+  expect(now()).toEqual({ length: 1000, button: 100 });
+  await draw({});
+  expect(now()).toEqual({ length: 1000, button: 100 });
+
+  // The cook closes something large below the button. Only the room from before stays.
+  send("click");
+  await draw({ tall: 750 });
+  expect(now().length).toBe(830);
+  unmount();
+  expect(document.documentElement.style.minHeight).toBe("");
+});
+
+test("a button that goes with what it closes leaves only the room from before", async () => {
+  const { draw, now } = readAtTheEnd();
+  await draw({ tall: 920 });
+  send("click");
+  await draw({ tall: 500, closed: true });
+  expect(now().length).toBe(580);
+});
+
+test("a page that the cook makes shorter gets no room", async () => {
+  const { draw, now } = readAtTheEnd();
+  send("click");
+  await draw({ tall: 920 });
+  expect(now()).toEqual({ length: 920, button: 180 });
+});
+
+test("pulling past the end of a page adds nothing to it", async () => {
+  const { draw, now, page } = readAtTheEnd();
+  for (let pull = 0; pull < 4; pull++) {
+    page.past = 100;
+    window.dispatchEvent(new Event("scroll"));
+    await draw({});
+    page.past = 0;
+    window.dispatchEvent(new Event("scroll"));
+  }
+  expect(now()).toEqual({ length: 1000, button: 100 });
 });

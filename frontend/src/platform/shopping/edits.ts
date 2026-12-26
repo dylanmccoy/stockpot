@@ -156,9 +156,12 @@ export function settle(
   edits: Edits,
   items: Item[],
   bought: Item[],
+  /** What this cook removed. The edit went with it. */
+  removed: ReadonlySet<string>,
   typing: boolean,
 ): Edits {
   const kept = Object.entries(edits).flatMap(([id, edit]) => {
+    if (removed.has(id)) return [];
     const has = (item: Item) => item.id === id;
     const item = items.find(has);
     if (!item) return wasDone(edit, bought.find(has)) ? [] : [[id, edit]];

@@ -123,7 +123,8 @@ export const pressOver = () => press?.over;
 /**
  * Keeps the control last used, or else the topmost one in view, or else the topmost words, where
  * it is on the screen when the page changes. It replaces the browser's own anchoring, which Safari
- * lacks. `reading` names what is on the page, or null when it is not one to read. `first` selects
+ * lacks. Only one may be active at a time, since both would set the room at the end of the page.
+ * `reading` names what is on the page, or null when it is not one to read. `first` selects
  * what to keep before anything else that nobody has used, such as the lines of a recipe.
  */
 export function useSteadyPage(reading: string | null, first?: string) {
@@ -149,6 +150,9 @@ export function useSteadyPage(reading: string | null, first?: string) {
     let kept: { node: Element; place: number } | null = null;
     let scroll = 0;
     let room = 0;
+    /** How high the page is by itself, and how much is added at its end. */
+    let tall = 0;
+    let spare = 0;
     const leave = (next: number) => {
       room = next;
       body.style.paddingTop = room ? room + "px" : "";
@@ -162,6 +166,21 @@ export function useSteadyPage(reading: string | null, first?: string) {
           : (first && topmost(first)) || (topmost(CONTROLS) ?? topmost(WORDS));
       kept = node ? { node, place: place(node) } : null;
       scroll = window.scrollY;
+      tall = root.scrollHeight - spare;
+    };
+    /**
+     * Scrolls to `top`. A page too short for that gets longer if `needed` says so of its own height.
+     * Otherwise it only keeps the room it had, as far as that is still used.
+     */
+    const goTo = (top: number, needed: (own: number) => boolean) => {
+      if (spare) root.style.minHeight = "";
+      const own = root.scrollHeight;
+      const missing = top + root.clientHeight - own;
+      spare = Math.max(0, needed(own) ? missing : Math.min(spare, missing));
+      root.style.minHeight = spare ? own + spare + "px" : "";
+      const away = top - window.scrollY;
+      if (Math.abs(away) >= 1)
+        window.scrollBy({ top: away, behavior: "instant" });
     };
     const steady = () => {
       // A page that got too short for where it was is scrolled by the browser, as far as it still goes.
@@ -179,17 +198,16 @@ export function useSteadyPage(reading: string | null, first?: string) {
           leave(room - back);
           moved -= back;
         }
-        // A page too short to scroll that far gets longer.
-        const height = scroll + moved + root.clientHeight;
-        if (moved >= 1 && height > root.scrollHeight)
-          root.style.minHeight = height + "px";
-        const away = scroll + moved - window.scrollY;
-        if (Math.abs(away) >= 1)
-          window.scrollBy({ top: away, behavior: "instant" });
+        // Something above grew, or the page got shorter by itself. One that the cook made shorter may
+        // end higher.
+        goTo(
+          scroll + moved,
+          (own) => moved >= 1 || (!acting && tall - own >= 1),
+        );
         // At the top there is nothing to scroll back, so a late reply leaves the room it took.
         const lost = scroll - window.scrollY + moved;
         if (lost <= -1 && !acting) leave(room - lost);
-      }
+      } else if (spare) goTo(window.scrollY, () => false);
       mark();
     };
     mark();

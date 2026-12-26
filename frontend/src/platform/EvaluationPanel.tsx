@@ -479,13 +479,17 @@ export function EvaluationPanel({
   const live = run !== null && moving(run);
   usePoll({
     watch: live ? run.run_id + ":" + run.state : null,
-    ask: async () => {
+    ask: async (signal) => {
       const last = requested.current;
       const ticket = latest.current;
       // An open still loading has its own reply, so only a settled screen polls.
       if (!last || last !== shown.current) return null;
       try {
-        const next = await read<Run>(runPath(last.runId, last.compareTo));
+        const next = await read<Run>(
+          runPath(last.runId, last.compareTo),
+          undefined,
+          signal,
+        );
         return ticket === latest.current ? next : null;
       } catch (e) {
         if (ticket === latest.current) throw e;

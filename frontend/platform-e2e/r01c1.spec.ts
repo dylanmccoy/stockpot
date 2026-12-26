@@ -2,7 +2,14 @@ import { expect, type Page } from "@playwright/test";
 import { BUTTER, button, call, line, seed } from "./dinners";
 import { SCREENS, test, openLibrary, openCooks } from "./fixtures";
 import { pressEnter } from "./keyboard";
-import { deeper, openChoices, recipeLoaded, saveChoices } from "./loaded";
+import {
+  deeper,
+  expectRevision,
+  fromMenu,
+  openChoices,
+  recipeLoaded,
+  saveChoices,
+} from "./loaded";
 import { inStock, openShopping, said, tick } from "./shopping";
 
 // Release journeys that cross features. Each feature's own journeys are in its own file.
@@ -120,14 +127,14 @@ for (const [screen, viewport] of Object.entries(SCREENS))
         steps: [{ text: "Simmer for an hour." }],
       });
       const rewrite = async (step: string) => {
-        await press(page, "Edit recipe");
+        await fromMenu(page, "Edit recipe", pressEnter);
         await page.getByRole("textbox", { name: "Step 1" }).fill(step);
         await press(page, "Save recipe");
         await expect(steps(page)).toHaveText([step]);
       };
       await openRecipe(page, "Stew");
       await rewrite("Bake for an hour.");
-      await expect(page.getByText("Revision 2")).toBeVisible();
+      await expectRevision(page, 2);
 
       await saveChoices(await openChoices(page, pressEnter), pressEnter);
       await pressEnter(page.getByRole("button", { name: "Cook", exact: true }));
@@ -153,18 +160,18 @@ for (const [screen, viewport] of Object.entries(SCREENS))
       const before = await cooking();
 
       await openRecipe(page, "Stew");
-      await press(page, "History and lifecycle");
+      await fromMenu(page, "History", pressEnter);
       await press(page, "Compare");
       const comparison = page.getByRole("region", { name: "What changed" });
       await expect(comparison).toContainText("Simmer for an hour.");
       await expect(comparison).toContainText("Bake for an hour.");
       await press(page, "Bring back version 1");
       await press(page, "Bring back");
-      await expect(page.getByText("Revision 3")).toBeVisible();
+      await expectRevision(page, 3);
       // The cook goes on beside it, and its step is done.
       await expect(steps(page)).toHaveText(["Simmer for an hour. ✓ Done"]);
 
-      await press(page, "History and lifecycle");
+      await fromMenu(page, "History", pressEnter);
       await press(page, "Make a variant from version 3");
       await page.getByLabel("Its name").fill("Quick stew");
       await press(page, "Make a variant");
@@ -174,7 +181,7 @@ for (const [screen, viewport] of Object.entries(SCREENS))
       await rewrite("Pressure cook for ten minutes.");
 
       await openRecipe(page, "Stew");
-      await expect(page.getByText("Revision 3")).toBeVisible();
+      await expectRevision(page, 3);
       await expect(steps(page)).toHaveText(["Simmer for an hour. ✓ Done"]);
       await page.reload();
       await openCooks(page, pressEnter);

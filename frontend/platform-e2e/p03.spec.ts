@@ -3,7 +3,7 @@ import { call } from "./cooking";
 import { devMode, SCREENS, test, openLibrary } from "./fixtures";
 import { correctLine, openTools } from "./imports";
 import { pressEnter } from "./keyboard";
-import { recipeLoaded } from "./loaded";
+import { fromMenu, recipeLoaded } from "./loaded";
 
 test("review independent cards and conflicting evidence on a phone", async ({
   page,
@@ -148,6 +148,7 @@ for (const [screen, viewport] of Object.entries(SCREENS))
         "Simmer",
         "Top with basil",
       ]);
+      await fromMenu(page, "Where it came from", pressEnter);
       await press("Open the import");
       await openTools(page);
       await expect(

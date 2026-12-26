@@ -130,7 +130,8 @@ def test_items_for_one_need_share_what_is_short(platform, scale, expected, ticke
     assert amounts(before) == ["100", "200"]
     found = add_recipes(alice, asked(pie, scale), key="again")
     assert amounts(found) == expected == amounts(listed(alice)["items"])
-    assert {item["result"] for item in found} == {"kept" if scale == "3" else "changed"}
+    # The return leaves a 0 that nobody counted, so what they share is uncertain now, also where the amounts stay (U19-A13).
+    assert {(item["uncertain"], item["result"]) for item in found} == {(True, "changed")}
     assert {item["ticked_by"] is not None for item in found} == {ticked}
     assert {item["result"] for item in add_recipes(alice, asked(pie, scale), key="same")} == {"kept"}
     done(undo_add(alice, add="again"))

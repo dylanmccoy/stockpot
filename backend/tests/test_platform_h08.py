@@ -772,7 +772,9 @@ def test_an_item_whose_purchase_was_taken_back_shares_the_need(platform):
     assert (more["amount"], more["result"]) == ("200", "added")
     give_back(alice, received)
     again = add(alice, asked(pie, "3"), key="again")
-    assert [(each["id"], each["amount"], each["result"]) for each in again] == [(item["id"], "100", "kept"), (more["id"], "200", "kept")]
+    # The return leaves a 0 that nobody counted, so what they still share is uncertain now (U19-A13).
+    assert [(each["id"], each["amount"], each["uncertain"], each["result"]) for each in again] == [
+        (item["id"], "100", True, "changed"), (more["id"], "200", True, "changed")]
 
 
 @pytest.mark.parametrize("sent_back", [True, False])

@@ -1,7 +1,7 @@
 import { expect, type Page } from "@playwright/test";
 import { button, call, fits, focusShows, press } from "./cooking";
-import { register, SCREENS, test, openLibrary } from "./fixtures";
-import { recipeLoaded } from "./loaded";
+import { register, SCREENS, test, openLibrary, tap } from "./fixtures";
+import { fromMenu, recipeLoaded } from "./loaded";
 
 const shots = "shots/b02-";
 const servings = (page: Page) => page.getByLabel("Servings", { exact: true });
@@ -38,7 +38,7 @@ test("fills and saves both numbers by keyboard, and history names the change", a
   signedInPage: page,
 }) => {
   const { id } = await soup(page);
-  await press(page, button(page, "Edit recipe"));
+  await fromMenu(page, "Edit recipe", (control) => press(page, control));
   await expect(servings(page)).toHaveValue("");
   await page.getByLabel("Title").focus();
   await page.keyboard.press("Tab");
@@ -55,12 +55,12 @@ test("fills and saves both numbers by keyboard, and history names the change", a
   expect(await stored(page, id)).toEqual([4, 90]);
 
   await openSoup(page);
-  await button(page, "Edit recipe").click();
+  await fromMenu(page, "Edit recipe");
   await expect(servings(page)).toHaveValue("4");
   await expect(minutes(page)).toHaveValue("90");
   await button(page, "Cancel").click();
   await recipeLoaded(page);
-  await button(page, "History and lifecycle").click();
+  await fromMenu(page, "History");
   await expect(page.getByText("Servings: 4, new")).toBeVisible();
   await expect(page.getByText("Total time: 90 min, new")).toBeVisible();
   await page.screenshot({ path: shots + "history.png" });
@@ -70,7 +70,7 @@ test("a conflict shows the other cook's numbers and keeps the typed one", async 
   signedInPage: page,
 }) => {
   const saved = await soup(page, { servings: 4, total_minutes: 30 });
-  await button(page, "Edit recipe").click();
+  await fromMenu(page, "Edit recipe");
   await servings(page).fill("6");
   await call(page, "PUT", "/recipes/" + saved.id, {
     base_revision: saved.revision_id,
@@ -95,7 +95,7 @@ test.describe("on a phone", () => {
   test("fills and saves both by touch at 390 px", async ({ page }) => {
     await register(page);
     const { id } = await soup(page);
-    await button(page, "Edit recipe").tap();
+    await fromMenu(page, "Edit recipe", tap);
     await servings(page).tap();
     // A value that cannot be saved is refused where it was typed.
     await page.keyboard.type("0");
@@ -116,7 +116,7 @@ test.describe("on a phone", () => {
     await recipeLoaded(page);
     expect(await stored(page, id)).toEqual([4, 90]);
     await openSoup(page);
-    await button(page, "Edit recipe").tap();
+    await fromMenu(page, "Edit recipe", tap);
     await expect(servings(page)).toHaveValue("4");
     await expect(minutes(page)).toHaveValue("90");
   });

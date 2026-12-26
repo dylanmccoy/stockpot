@@ -886,6 +886,8 @@ const entry = (changes: object) => ({
   before_value: "100",
   after_value: "600",
   before_estimated: 0,
+  before_said: true,
+  after_said: true,
   estimated: 1,
   version: 3,
   actor_id: "a",
@@ -924,10 +926,19 @@ test("history and its Undo", async () => {
           id: "seven",
           action: "recalibrate",
           before_value: "0",
+          before_said: false,
           after_value: "9",
           estimated: 0,
           version: 1,
           reason: "",
+        }),
+        entry({
+          ...{ id: "eight", action: "reverse", estimated: 0 },
+          ...{ before_value: "3", after_value: "0", after_said: false },
+        }),
+        entry({
+          ...{ id: "nine", reversed_by: "eight", estimated: 0 },
+          ...{ before_value: "0", before_said: false, after_value: "3" },
         }),
       ],
     },
@@ -949,9 +960,11 @@ test("history and its Undo", async () => {
   );
   expect(
     lines.map((each) => within(each).queryAllByRole("button").length),
-  ).toEqual([1, 0, 0, 0, 0, 1, 1]);
+  ).toEqual([1, 0, 0, 0, 0, 1, 1, 0, 0]);
   expect(lines[6]).toHaveTextContent(/9 g/);
   expect(lines[6]).not.toHaveTextContent("→");
+  expect(lines[7]).toHaveTextContent(/^Undone 3 g → Needs a countmia/);
+  expect(lines[8]).toHaveTextContent(/^Added 3 gmia/);
   // The ID of a cook is only for dev mode.
   expect(lines[5]).toHaveTextContent(/ · Ran out in cookUndo/);
   await user.click(within(lines[0]).getByRole("button", { name: /^Undo/ }));

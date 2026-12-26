@@ -31,13 +31,22 @@ export type Ask =
   /** What was bought of an item that says no amount of its own. */
   | { kind: "receive"; items: Item[]; bought: Record<string, Bought> }
   | { kind: "return"; purchase: string }
-  /** `left` holds what is still to be asked, each with a key of its own. */
-  | { kind: "takeOff"; left: Array<Named & { key: string }>; said: TakenOff[] }
+  /**
+   * `left` holds what is still to be asked, each with a key of its own. It is the Undo of an add,
+   * or one item that a cook `removed`.
+   */
+  | {
+      kind: "takeOff";
+      left: Array<Named & { key: string }>;
+      said: TakenOff[];
+      removed?: true;
+    }
   | { kind: "recipes"; about: string; dishes: Dish[] }
   | { kind: "undoRecipes"; add: string };
 
 /** How taking one thing off the list again ended. */
 export type TakenOff = {
+  id: string;
   title: string;
   end: "taken" | "gone" | "changed" | "bought" | "refused";
 };
@@ -86,6 +95,14 @@ export function renumber(
         : each,
   );
 }
+
+/** What a cook removed and nobody confirmed yet, by its ID. */
+export const beingRemoved = (waiting: Waiting[]) =>
+  waiting.flatMap((each) =>
+    each.kind === "takeOff" && each.removed
+      ? each.left.map(({ id }) => id)
+      : [],
+  );
 
 /** The list as the last press of this tab left it. */
 export function shownItems(items: Item[], waiting: Waiting[]): ShownItem[] {
@@ -200,7 +217,7 @@ export const listedText = (items: Item[]) =>
     : "Added " + titleOf(items);
 
 /** What Undo of an add did, in one message. */
-export function takenOffText(said: TakenOff[]) {
+export function takenOffText(said: Array<Omit<TakenOff, "id">>) {
   const names = (...ends: Array<TakenOff["end"]>) =>
     said.filter(({ end }) => ends.includes(end)).map(({ title }) => title);
   /** Whether it is “2 eggs were” and not “milk was”. */
@@ -223,6 +240,22 @@ export function takenOffText(said: TakenOff[]) {
   ]
     .filter(Boolean)
     .join(" ");
+}
+
+/** How removing one item ended. */
+export function removedText({ title, end }: TakenOff) {
+  switch (end) {
+    case "taken":
+      return "Removed " + title;
+    case "gone":
+      return `“${title}” was already off the list.`;
+    case "changed":
+      return `“${title}” was not removed, because someone changed it since.`;
+    case "bought":
+      return `“${title}” was not removed, because someone bought it since.`;
+    case "refused":
+      return `“${title}” was not removed.`;
+  }
 }
 
 /** What adding recipes did, in one message, in the words of the recipe page. */

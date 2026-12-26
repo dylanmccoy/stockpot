@@ -1,7 +1,7 @@
 import { expect, type Locator, type Page } from "@playwright/test";
 import { test, openLibrary } from "./fixtures";
 import { pressEnter } from "./keyboard";
-import { openLine, recipeLoaded } from "./loaded";
+import { expectRevision, openLine, recipeLoaded } from "./loaded";
 
 const LEMON = "🍋 2 cups flour, sifted twice";
 
@@ -98,9 +98,9 @@ test("review and approve parts", async ({ signedInPage: page }) => {
   await confirm
     .getByRole("button", { name: "Approve selected parts of " + LEMON })
     .click();
-  await expect(page.getByText("Revision 2")).toBeVisible();
+  await expectRevision(page, 2);
   await reopen(page, LEMON);
-  await expect(page.getByText("Revision 2")).toBeVisible();
+  await expectRevision(page, 2);
   await expect(
     page.getByText(/^A part of this line is not counted: /),
   ).toBeVisible();
@@ -144,7 +144,7 @@ test("edit by hand", async ({ signedInPage: page }) => {
     .getByRole("textbox", { name: "Ingredient 1", exact: true })
     .fill("2 cups milk");
   await page.getByRole("button", { name: "Save recipe" }).click();
-  await expect(page.getByText("Revision 2")).toBeVisible();
+  await expectRevision(page, 2);
   await expect(page.getByText("2 cups milk").first()).toBeVisible();
 });
 
@@ -170,7 +170,8 @@ test("two devices", async ({ signedInPage: page }) => {
   await expect(
     panel.getByText("Someone else changed this recipe, so nothing was saved."),
   ).toBeVisible();
-  await expect(page.getByText("Revision 2")).toBeVisible();
+  await expectRevision(page, 2);
+  await expect(page.getByText("Bake.")).toBeVisible();
   await expect(
     panel.getByText("The recipe changed since this review."),
   ).toBeVisible();
@@ -218,7 +219,7 @@ test("by keyboard", async ({ signedInPage: page }) => {
   });
   await tabTo(approve);
   await pressEnter(approve);
-  await expect(page.getByText("Revision 2")).toBeVisible();
+  await expectRevision(page, 2);
 });
 
 test.describe("on a phone", () => {
@@ -249,7 +250,7 @@ test.describe("on a phone", () => {
     await panel
       .getByRole("button", { name: "Approve selected parts of " + LEMON })
       .tap();
-    await expect(page.getByText("Revision 2")).toBeVisible();
+    await expectRevision(page, 2);
     expect(await fits()).toBeTruthy();
   });
 });
