@@ -181,7 +181,7 @@ test("a late review without a food asks nothing", async () => {
   );
 });
 
-test("a review that fails shows the rest at once, and its foods come behind a row", async () => {
+test("a refused review shows the rest at once, and its foods come behind a row", async () => {
   finishing({
     routes: { [REVIEW]: inTurn(refuse(503, "Too busy"), THREE) },
   });
