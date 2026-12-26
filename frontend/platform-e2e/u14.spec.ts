@@ -580,6 +580,8 @@ test("the next person sees nothing of it", async ({ page }) => {
   await details(page, "2 eggs").click();
   await page.getByLabel("Name").fill("Private eggs");
   await page.keyboard.press("Escape");
+  // The sheet gives the focus back once it is gone. Then Enter would open it again.
+  await expect(details(page, "2 eggs")).toBeFocused();
   await page.route(/shopping-list\/(items(\/.*)?|tick)$/, (route) =>
     route.abort("failed"),
   );
