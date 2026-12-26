@@ -497,12 +497,8 @@ test.describe("Back", () => {
   });
 });
 
-/** A cake in the archive, with an old grocery list, as `u06b.spec.ts` has it. */
-async function withOldList(page: Page) {
-  const made = await seed(
-    page,
-    chain("Lemon cake", [butter("200")], ["Beat the butter"]),
-  );
+/** Saves a cooking plan of two batches. */
+async function planned(page: Page, made: { id: string; revision_id: string }) {
   const path = `/recipes/${made.id}/cooking-plan`;
   type Plan = { version: number; selections: object };
   const plan = await call<Plan>(page, "GET", path);
@@ -510,6 +506,15 @@ async function withOldList(page: Page) {
     ...{ base_revision: made.revision_id, version: plan.version, scale: "2" },
     ...{ selections: plan.selections, checked: [], component_choices: [] },
   });
+  return { path, version };
+}
+/** A cake in the archive, with an old grocery list, as `u06b.spec.ts` has it. */
+async function withOldList(page: Page) {
+  const made = await seed(
+    page,
+    chain("Lemon cake", [butter("200")], ["Beat the butter"]),
+  );
+  const { path, version } = await planned(page, made);
   await call(page, "POST", path + "/groceries", { version });
   await call(page, "DELETE", path, { version });
   await call(page, "POST", `/recipes/${made.id}/archive`, {
@@ -724,3 +729,43 @@ test.describe("a low screen", () => {
     await expect(line).toBeInViewport({ ratio: 1 });
   });
 });
+
+for (const width of [390, 768, 1280])
+  test(`a cook that shows up late · ${width} px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await register(page, { chef: true });
+    // Without servings it says its batches.
+    const made = await makeRecipe(page, { ...curry(), servings: null });
+    await planned(page, made);
+    await call(page, "POST", "/cook-sessions", {
+      ...{ recipe_id: made.id, scale: "1" },
+    });
+    // The list of cooks comes only when the page no longer waits for it.
+    let release = () => undefined as void;
+    const held = new Promise<void>((go) => (release = go));
+    await page.route(/\/api\/cook-sessions$/, async (route) => {
+      await held;
+      await route.fallback();
+    });
+    await page.goto("/recipes/" + made.id);
+    await expect(button(page, "More actions")).toBeVisible();
+    await expect(page.getByText("2 batches", { exact: true })).toBeVisible();
+    await page.evaluate(() => document.fonts.ready);
+    await page.locator("article button:visible").last().focus();
+    // Another button can be the last one later.
+    const last = page.locator("article button:focus");
+    const place = async () => (await last.boundingBox())!.y;
+    await last.evaluate((node) =>
+      node.scrollIntoView({ block: "center", behavior: "instant" }),
+    );
+    // Its scroll is known by the next frame.
+    await page.evaluate(() => new Promise((go) => requestAnimationFrame(go)));
+    const before = await place();
+    release();
+    await expect(page.getByRole("region", { name: "Now cooking" })).toHaveCount(
+      1,
+    );
+    await expect(page.getByText("2 batches", { exact: true })).toHaveCount(0);
+    await recipeLoaded(page);
+    expect(Math.abs((await place()) - before)).toBeLessThanOrEqual(1);
+  });

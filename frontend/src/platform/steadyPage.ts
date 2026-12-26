@@ -123,7 +123,10 @@ export const pressOver = () => press?.over;
 /**
  * Keeps the control last used, or else the topmost one in view, or else the topmost words, where
  * it is on the screen when the page changes. It replaces the browser's own anchoring, which Safari
- * lacks. Only one may be active at a time, since both would set the room at the end of the page.
+ * lacks. Only one may be active at a time, since both would set the height of the page.
+ *
+ * The page is held at the height it has. Else Safari scrolls it as soon as it is too short, also when
+ * that is only for a moment while it is drawn, and nobody could tell that from a scroll by the reader.
  * `reading` names what is on the page, or null when it is not one to read. `first` selects
  * what to keep before anything else that nobody has used, such as the lines of a recipe.
  */
@@ -173,25 +176,21 @@ export function useSteadyPage(reading: string | null, first?: string) {
      * Otherwise it only keeps the room it had, as far as that is still used.
      */
     const goTo = (top: number, needed: (own: number) => boolean) => {
-      if (spare) root.style.minHeight = "";
+      root.style.minHeight = "";
       const own = root.scrollHeight;
       const missing = top + root.clientHeight - own;
       spare = Math.max(0, needed(own) ? missing : Math.min(spare, missing));
-      root.style.minHeight = spare ? own + spare + "px" : "";
+      root.style.minHeight = own + spare + "px";
       const away = top - window.scrollY;
       if (Math.abs(away) >= 1)
         window.scrollBy({ top: away, behavior: "instant" });
     };
     const steady = () => {
-      // A page that got too short for where it was is scrolled by the browser, as far as it still goes.
-      const cut =
-        window.scrollY < scroll &&
-        window.scrollY >= root.scrollHeight - root.clientHeight - 1;
-      // One that was scrolled otherwise is where the reader or a panel wants it.
-      if (
-        kept?.node.getClientRects().length &&
-        (window.scrollY === scroll || cut)
-      ) {
+      const node = kept?.node;
+      /** What a scroll in whole pixels leaves out. It goes with the next correction. */
+      let rest = 0;
+      // One that was scrolled since is where the reader or a panel wants it.
+      if (kept?.node.getClientRects().length && window.scrollY === scroll) {
         let moved = place(kept.node) - kept.place;
         if (moved > 0 && room) {
           const back = Math.min(moved, room);
@@ -207,9 +206,14 @@ export function useSteadyPage(reading: string | null, first?: string) {
         // At the top there is nothing to scroll back, so a late reply leaves the room it took.
         const lost = scroll - window.scrollY + moved;
         if (lost <= -1 && !acting) leave(room - lost);
-      } else if (spare) goTo(window.scrollY, () => false);
+        if (Math.abs(lost) < 1) rest = lost;
+      } else hold();
       mark();
+      if (kept?.node === node) kept!.place -= rest;
     };
+    /** Takes the height that the page has by now. */
+    const hold = () => goTo(window.scrollY, () => false);
+    hold();
     mark();
     const changes = new MutationObserver(steady);
     changes.observe(document.body, {
@@ -218,11 +222,24 @@ export function useSteadyPage(reading: string | null, first?: string) {
       characterData: true,
       attributes: true,
     });
-    const events = ["scroll", "pointerdown", "focusin", "resize"];
+    // It is set on the page as a whole, and changes how high everything is.
+    changes.observe(root, {
+      attributeFilter: ["data-kitchen", "data-kitchen-density"],
+    });
+    /** The scroll of a correction comes back as an event, and is known by now. */
+    const scrolled = ({ target }: Event) => {
+      if (target !== document || window.scrollY !== scroll) mark();
+    };
+    const events = ["pointerdown", "focusin", "resize"];
     const listen = { capture: true, passive: true };
+    // Turned on its side, it is a page of another height.
+    window.addEventListener("resize", hold, listen);
+    window.addEventListener("scroll", scrolled, listen);
     for (const type of events) window.addEventListener(type, mark, listen);
     return () => {
       changes.disconnect();
+      window.removeEventListener("resize", hold, listen);
+      window.removeEventListener("scroll", scrolled, listen);
       for (const type of events) window.removeEventListener(type, mark, listen);
       root.style.overflowAnchor = anchoring;
       root.style.minHeight = "";
