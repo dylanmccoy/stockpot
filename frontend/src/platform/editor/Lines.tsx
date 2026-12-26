@@ -1,5 +1,6 @@
 import { useId, useRef, useState, type ReactNode } from "react";
-import { groupTitle, updateLineGroup, type Document, type Line } from "../api";
+import type { Document, Line } from "../api";
+import { groupTitle, updateLineGroup } from "../recipeDocument";
 import { decidedWords, isOutdated, type LineReader } from "../lineReading";
 import { Button } from "../parts/Button";
 import { Input, TextArea } from "../parts/Field";

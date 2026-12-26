@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { numberChangeText, type NumberChange } from "./api";
+import type { NumberChange } from "./api";
+import { numberChangeText } from "./recipeDocument";
 import { Button } from "./parts/Button";
 import { Card } from "./parts/Card";
 import { Select, TextArea } from "./parts/Field";

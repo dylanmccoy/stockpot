@@ -91,12 +91,14 @@ module.exports = {
         "no-restricted-imports": [
           "error",
           {
-            paths: ["./api", "../api"].map((name) => ({
-              name,
-              importNames: ["request"],
-              message:
-                "Use usePanelRequest. It owns idempotency keys, the submit lock, late replies and sign-out.",
-            })),
+            patterns: [
+              {
+                group: ["**/api"],
+                importNames: ["request"],
+                message:
+                  "Use usePanelRequest. It owns idempotency keys, the submit lock, late replies and sign-out.",
+              },
+            ],
           },
         ],
       },

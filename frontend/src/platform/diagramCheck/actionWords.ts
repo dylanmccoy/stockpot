@@ -1,5 +1,5 @@
 import type { Document, EngineeringAction, EngineeringInput } from "../api";
-import { formatAmount, sumAmounts, unitIn } from "../EngineeringTable";
+import { formatAmount, sumAmounts, unitIn } from "../planAmounts";
 import { typedAmount } from "../readableAmount";
 import { exact, isNone, mixed } from "../recipe/exact";
 

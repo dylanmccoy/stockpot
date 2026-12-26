@@ -1,6 +1,7 @@
 import { type ReactNode } from "react";
 import { IngredientReview } from "../IngredientReview";
-import { groupTitle, type Document, type Line } from "../api";
+import type { Document, Line } from "../api";
+import { groupTitle } from "../recipeDocument";
 import { Button } from "../parts/Button";
 import { Input, TextArea } from "../parts/Field";
 import { Words } from "../recipe/Words";

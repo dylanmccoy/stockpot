@@ -5,6 +5,7 @@ import type {
   EngineeringInput,
   RecipeOutput,
 } from "./api";
+import type { PlanNote } from "./EngineeringTable";
 import {
   formatAmount,
   NOT_WORKED_OUT,
@@ -14,8 +15,7 @@ import {
   sharesResult,
   sumAmounts,
   unitIn,
-  type PlanNote,
-} from "./EngineeringTable";
+} from "./planAmounts";
 import type { PlannedLine } from "./mealApi";
 import type { CookPlanView } from "./recipe/planView";
 

@@ -1,6 +1,6 @@
 import { LinkReview, useLinkStates, yieldText } from "../ComponentLinks";
 import type { Recipe } from "../api";
-import { NOT_WORKED_OUT } from "../EngineeringTable";
+import { NOT_WORKED_OUT } from "../planAmounts";
 import type { PlannedBatch } from "../mealApi";
 import { Button } from "../parts/Button";
 import { Card } from "../parts/Card";

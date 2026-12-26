@@ -1,10 +1,5 @@
-import {
-  prepareDraft,
-  reconcileDraftWithLatest,
-  RequestError,
-  type Document,
-  type Line,
-} from "../api";
+import { RequestError, type Document, type Line } from "../api";
+import { prepareDraft, reconcileDraftWithLatest } from "../recipeDocument";
 import { isAmount, NO_LABEL } from "../ComponentLinks";
 import { sameValue } from "../draftMerge";
 import type { Interpretation } from "../IngredientReview";

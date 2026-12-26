@@ -6,14 +6,13 @@ import {
   useRef,
   useState,
 } from "react";
+import type { Body, Document } from "../api";
 import {
   adoptIdentities,
   prepareDraft,
   reconcileDraftWithLatest,
   withFacts,
-  type Body,
-  type Document,
-} from "../api";
+} from "../recipeDocument";
 import { sameValue } from "../draftMerge";
 import { isImage } from "../images/image";
 import { say } from "../parts/Toast";

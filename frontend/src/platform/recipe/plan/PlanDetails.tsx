@@ -1,9 +1,5 @@
 import type { Recipe } from "../../api";
-import {
-  NOT_WORKED_OUT,
-  resultScale,
-  sharesResult,
-} from "../../EngineeringTable";
+import { NOT_WORKED_OUT, resultScale, sharesResult } from "../../planAmounts";
 import { More } from "../../parts/More";
 import {
   readable,
