@@ -26,7 +26,8 @@ from platform_app import (
 from platform_app.catalog_values import key
 from platform_app.draw_down import shares_of
 from platform_app.food_merge_commit import name_in
-from platform_app.food_merge_undo import SHARED, every_requirement
+from platform_app.food_merge_undo import SHARED
+from platform_app.ingredient_models import every_requirement
 from platform_app.merge_preview import digest_of
 from platform_app.persistence import encode, execute
 from platform_app.preference_subjects import CAPABILITIES, split_subject

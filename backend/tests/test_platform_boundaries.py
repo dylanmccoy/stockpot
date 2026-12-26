@@ -55,7 +55,6 @@ LOOPS_ALLOWED = {
     "engineering.check_total": "Not moved yet",
     "engineering.states_no_amount": "Not moved yet",
     "engineering.validate_graph": "Not moved yet",
-    "food_merge_undo._Asked._named": "Not moved yet",
     "food_redirects.live_document": "Not moved yet",
     "food_resolution.choices_of": "Not moved yet",
     "food_resolution.create.mutate": "Not moved yet",
@@ -358,7 +357,7 @@ def loops_of(sources):
 
 
 def refused_loops(found, allowed):
-    return [f"{name}, line {', '.join(map(str, lines))}" for name, lines in found.items() if name not in allowed]
+    return [f"{name}, line {', '.join(map(str, lines))}" for name, lines in sorted(found.items()) if name not in allowed]
 
 
 @pytest.fixture(scope="module")

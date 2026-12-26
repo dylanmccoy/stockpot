@@ -29,6 +29,7 @@ from platform_app.database import one
 from platform_app.food_merge import returns_to_itself
 from platform_app.food_merge_commit import BALANCES, CHOICES, SETTLED, Row
 from platform_app.food_redirects import alike, standing_for
+from platform_app.ingredient_models import every_requirement
 from platform_app.lists import capped
 from platform_app.merge_preview import LIMIT, Hidden, Names, digest_of, reference
 from platform_app.persistence import encode, execute
@@ -580,12 +581,6 @@ class Work:
     def _next_version(place):
         """Above every version that anyone read, for either food."""
         return max(sum(row.values.get("version", 0) for row in held.values()) for held in (place.before, place.now)) + 1
-
-
-def every_requirement(document):
-    """Each ingredient with one of its needs, also of a reading that still needs review, whose foods are saved all the same."""
-    return [(line, requirement) for line in document.get("ingredients") or []
-            for requirement in (line.get("interpretation") or {}).get("requirements") or []]
 
 
 class _Asked:
