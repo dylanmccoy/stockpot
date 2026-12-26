@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { pressEnter } from "./keyboard";
 import { button } from "./dinners";
+import { deeper, openChoices, saveChoices } from "./loaded";
 import { devMode, openLibrary } from "./fixtures";
 import { details, openShopping, said, tick } from "./shopping";
 
@@ -134,12 +135,15 @@ test("joint stock choices and editable grocery packages survive reload", async (
   await page.reload();
   await openLibrary(page, pressEnter);
   await pressEnter(page.getByRole("button", { name: "Stock check" }));
-  await pressEnter(page.getByRole("button", { name: "Open cooking plan" }));
-  const readiness = page.getByLabel("Stock readiness");
-  await expect(readiness.getByText(/Olive oil · sufficient/)).toBeVisible();
-  await expect(readiness.getByText(/Wheat flour · short/)).toBeVisible();
-  await pressEnter(page.getByRole("button", { name: "Save cooking plan" }));
-  await expect(page.getByText("Cooking plan saved.")).toBeVisible();
+  const section = await openChoices(page, pressEnter);
+  await expect(
+    section.getByRole("button", { name: /^Olive oil .*On hand/ }),
+  ).toBeVisible();
+  await expect(
+    section.getByRole("button", { name: /^Wheat flour .*Missing/ }),
+  ).toBeVisible();
+  await saveChoices(section, pressEnter);
+  await pressEnter(deeper(section, /More$/));
   await pressEnter(button(page, "Add to shopping list"));
   await expect(said(page, "Added 1 thing for Stock check")).toBeVisible();
   await openShopping(page, pressEnter);

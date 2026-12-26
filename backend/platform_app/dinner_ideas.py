@@ -11,8 +11,8 @@ from zoneinfo import ZoneInfo
 from fastapi import Depends
 
 from platform_app import buy_soon, component_batches, meals, planned_meals, recipe_summaries, stock
-from platform_app.database import read_transaction
 from platform_app.shortages import MISSING
+from platform_app.turns import read_in_turn
 
 LIMIT = 5
 # Food of these categories does not keep. A category that the household made says nothing about that.
@@ -185,6 +185,5 @@ def _chosen(candidates):
 
 def install(app, authenticate, engine):
     @app.get("/api/dinner-ideas", responses={200: {"model": DinnerIdeas}})
-    def dinner_ideas(planned_on: planned_meals.Day, time_zone: buy_soon.Zone, actor=Depends(authenticate)):
-        with read_transaction(engine) as connection:
-            return read(connection, actor, planned_on, time_zone)
+    async def dinner_ideas(planned_on: planned_meals.Day, time_zone: buy_soon.Zone, actor=Depends(authenticate)):
+        return await read_in_turn(engine, lambda connection: read(connection, actor, planned_on, time_zone))

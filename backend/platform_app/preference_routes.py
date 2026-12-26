@@ -45,12 +45,12 @@ def install(app, authenticate, engine):
     def save_interface_preference(payload: view_preferences.InterfaceWrite, actor=Depends(authenticate)):
         return view_preferences.save_interface(engine, actor, payload)
 
-    @app.get("/api/preferences/household")
+    @app.get("/api/preferences/household", responses={200: {"model": view_preferences.HouseholdSettings}})
     def household_settings(actor=Depends(authenticate)):
         with read_transaction(engine) as connection:
             return view_preferences.read_household(connection, actor)
 
-    @app.put("/api/preferences/household")
+    @app.put("/api/preferences/household", responses={200: {"model": view_preferences.HouseholdSettings}})
     def save_household_settings(payload: view_preferences.HouseholdWrite, actor=Depends(authenticate)):
         return view_preferences.save_household(engine, actor, payload)
 

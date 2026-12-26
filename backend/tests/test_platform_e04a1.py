@@ -443,8 +443,9 @@ def test_linking_adds_no_shopping_demand_or_stock_effect(client):
                         json={"operation_id": "shop", "version": plan.json()["version"]})
     assert draft.status_code == 201, draft.text
     assert "pasta" in draft.text
-    # E04B lists linked needs per batch. They still reach no requirement, stock row or grocery line.
-    linked = ("component_choices", "uses", "batches", "expansion")
+    # E04B lists linked needs per batch, and U11A judges them with the rest in `summary`.
+    # They still reach no requirement, stock row or grocery line.
+    linked = ("component_choices", "uses", "batches", "expansion", "summary")
     own = json.dumps({name: value for name, value in plan.json().items() if name not in linked})
     for text in (own, draft.text):
         assert "tomato" not in text and "Sauce" not in text

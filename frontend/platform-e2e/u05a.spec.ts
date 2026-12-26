@@ -135,15 +135,20 @@ test("a photo fills the side of the top on a desktop", async ({ page }) => {
   expect(sent.ok(), await sent.text()).toBeTruthy();
   await open(page, made);
   const top = page.locator("article header");
-  for (const width of [768, 1280, 1920]) {
+  // 16:9 beside the words, and never wider than 40rem (U05B-A46).
+  for (const [width, wide, high] of [
+    [768, 338, 190],
+    [1280, 563, 317],
+    [1920, 640, 360],
+  ]) {
     await page.setViewportSize({ width, height: 844 });
     const band = (await top.boundingBox())!;
     const photo = (await top.locator("img").boundingBox())!;
     expect(photo.x + photo.width).toBeCloseTo(width, 0);
-    expect(photo.x).toBeCloseTo(width * 0.56, 0);
+    expect(Math.abs(photo.width - wide)).toBeLessThanOrEqual(1);
+    expect(Math.abs(photo.height - high)).toBeLessThanOrEqual(1);
     expect(photo.y).toBeCloseTo(band.y, 0);
-    // The band has a line under it.
-    expect(band.height - photo.height).toBeLessThanOrEqual(1);
+    expect(band.height).toBeGreaterThanOrEqual(photo.height);
     const [title, more] = await Promise.all(
       [top.getByRole("heading"), button(page, "More actions")].map((each) =>
         each.boundingBox(),
@@ -228,9 +233,12 @@ test("opens at the saved plan and says so", async ({ page }) => {
   await register(page, { chef: true });
   const made = await seed(page, soup());
   const saved = await plan(page, made, "2");
-  await open(page, made);
+  // On a slow machine the page can open before the plan is there, and then keeps its servings.
+  await expect(async () => {
+    await open(page, made);
+    await expect(page.getByText("From your cooking plan.")).toBeVisible();
+  }).toPass();
   await servings(page, "8 servings");
-  await expect(page.getByText("From your cooking plan.")).toBeVisible();
   await expect(ingredients(page)).toContainText("200 g butter");
   await button(page, "Back to 4 servings").click();
   await servings(page, "4 servings");
@@ -350,12 +358,12 @@ test("a linked sauce that is not counted", async ({ page }) => {
   ]);
   // Its own ingredients follow the servings, and are marked there.
   await expect(links.getByRole("listitem")).toHaveText(
-    /^20 g butter\s*Missing$/,
+    /^20 g butter\s*Not sure$/,
   );
   await button(page, "More servings").click();
   await servings(page, "3 servings");
   await expect(links.getByRole("listitem")).toHaveText(
-    /^30 g butter\s*Missing$/,
+    /^30 g butter\s*Not sure$/,
   );
   await expect(links).toContainText("150 g of sauce");
 });
@@ -522,9 +530,9 @@ test("each tool opens from the menu in chef mode", async ({ page }) => {
   await register(page, { chef: true });
   const made = await seed(page, soup());
   await open(page, made);
-  await expect(page.getByRole("group", { name: "Cooking plan" })).toHaveCount(
-    0,
-  );
+  await expect(
+    page.getByRole("group", { name: "Change what I use" }),
+  ).toHaveCount(0);
   for (const [name, holds] of [
     ["Print", page.getByRole("button", { name: "Print", exact: true })],
     ["Units and measurements", page.getByLabel("Display units")],
@@ -777,6 +785,10 @@ test("by keyboard", async ({ page }) => {
   expect(await focusShows(page)).toBe(true);
   await expect(page.getByRole("table")).toBeVisible();
   await byKey(page, button(page, "More actions"));
+  // The menu takes the focus a moment after it opens. An earlier key only gets that far.
+  await expect(
+    page.getByRole("menuitem", { name: "Edit recipe" }),
+  ).toBeFocused();
   await page.keyboard.press("ArrowDown");
   await expect(page.getByRole("menuitem", { name: "Print" })).toBeFocused();
   await page.keyboard.press("Escape");

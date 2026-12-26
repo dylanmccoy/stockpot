@@ -6,13 +6,12 @@ import { useMode } from "../mode";
 import { Button } from "../parts/Button";
 import { RecipePrint } from "../RecipePrintSheet";
 import { RefreshPanel } from "../RefreshPanel";
-import { CookingPanel } from "./CookingPanel";
 import { HowItOpens } from "./HowItOpens";
 import type { AmountsOnPage } from "./useAmounts";
 import type { RecipeView } from "./useRecipeView";
 
 const TITLES = {
-  cook: "Cooking plan",
+  cook: "Change what I use",
   print: "Print",
   units: "Units and measurements",
   opens: "How this recipe opens",
@@ -28,7 +27,7 @@ export const toolPlace = (tool: ToolName) =>
 /**
  * The tools of a recipe, below it. In chef mode only the last one that was opened shows, and one
  * that was open stays mounted, so its unsaved work stays. In dev mode all of them always stand here
- * (U05A-D7), but for the units, which open from the menu in both modes.
+ * (U05A-D7), but for the new parts, which open from the menu in both modes.
  */
 export function RecipeTools({
   recipe,
@@ -39,7 +38,7 @@ export function RecipeTools({
   view,
   rowOrder,
   hidden,
-  cooking,
+  used,
   onChange,
   onRefresh,
   onImport,
@@ -60,7 +59,8 @@ export function RecipeTools({
   rowOrder: string[];
   /** Kitchen view hides them all. */
   hidden: boolean;
-  cooking: Omit<Parameters<typeof CookingPanel>[0], "recipe">;
+  /** Where to change what the recipe uses. */
+  used: ReactNode;
   onChange: (recipe: Recipe) => void;
   onRefresh: () => void;
   onImport: (importId: string) => void;
@@ -80,12 +80,9 @@ export function RecipeTools({
     content: ReactNode,
     {
       alone = false,
-      old = false,
     }: {
       /** It opens from the menu alone, in dev mode too. */
       alone?: boolean;
-      /** It still has its old look, and says its own name. */
-      old?: boolean;
     } = {},
   ) => {
     const always = dev && !alone;
@@ -104,19 +101,15 @@ export function RecipeTools({
             "grid min-w-0 content-start gap-3" + (always ? "" : " min-h-dvh")
           }
         >
-          {!(always && old) && (
-            <div className="flex items-center justify-between gap-3">
-              <h2 className="text-xl font-bold">{TITLES[name]}</h2>
-              {!always && (
-                <Button look="bare" className="flex-none" onClick={onClose}>
-                  Close
-                </Button>
-              )}
-            </div>
-          )}
-          <div data-old={old ? "" : undefined} className="min-w-0">
-            {content}
+          <div className="flex items-center justify-between gap-3">
+            <h2 className="text-xl font-bold">{TITLES[name]}</h2>
+            {!always && (
+              <Button look="bare" className="flex-none" onClick={onClose}>
+                Close
+              </Button>
+            )}
           </div>
+          <div className="min-w-0">{content}</div>
         </div>
       )
     );
@@ -131,9 +124,7 @@ export function RecipeTools({
   );
   return (
     <div hidden={hidden} className="grid gap-5">
-      {tool("cook", true, <CookingPanel recipe={recipe} {...cooking} />, {
-        old: true,
-      })}
+      {tool("cook", true, used, { alone: true })}
       {/* The browser's own print command needs it too. */}
       {dev || opened.includes("print") ? (
         tool("print", true, print)

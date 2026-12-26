@@ -5,9 +5,8 @@ import { App } from "./App";
 import { carbonara } from "./connections.fixture";
 import { pancakes } from "./placements.fixture";
 import type { Document } from "./api";
-import { summaryOf } from "./recipePage.fixture";
+import { noDiagrams, savedPlan, summaryOf } from "./recipePage.fixture";
 import { readLine } from "./reading.fixture";
-import { noDiagrams } from "./recipePage.fixture";
 import { summarized } from "./recipes.fixture";
 import {
   ALWAYS,
@@ -35,6 +34,14 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+/** What the page of a recipe asks about its amounts, for a person without a cooking plan. */
+const nothingSaved = (url: string) =>
+  url.endsWith("/cooking-plan")
+    ? savedPlan()
+    : url.includes("/recipe-summaries/")
+      ? summaryOf({ plan_version: url.includes("plan=true") ? 0 : null })
+      : undefined;
+
 /** The editor loads the diagram layout, and the app what it asks for everyone. Answers them apart from a test's queued replies. */
 function stubFetch(answer: (url: string, init: RequestInit) => unknown) {
   const layout = {
@@ -48,9 +55,7 @@ function stubFetch(answer: (url: string, init: RequestInit) => unknown) {
   const apart = (url: string, method = "GET") =>
     url.includes("/preferences/diagram-layout")
       ? layout
-      : url.includes("/recipe-summaries/")
-        ? summaryOf()
-        : ALWAYS[method + " " + url.replace(/^\/api/, "")];
+      : (nothingSaved(url) ?? ALWAYS[method + " " + url.replace(/^\/api/, "")]);
   vi.stubGlobal("fetch", (url: string, init: RequestInit) => {
     const body = apart(url, init?.method);
     return body
@@ -276,12 +281,7 @@ test("grouped ordinary-editor conflict merge clears dangling removed group refs"
           ? Promise.resolve({ ok: true, json: async () => noDiagrams })
           : url.endsWith("/preferences/kitchen-view")
             ? Promise.resolve({ ok: true, json: async () => ({ version: 0 }) })
-            : url.endsWith("/cooking-plan")
-              ? Promise.resolve({
-                  ok: true,
-                  json: async () => ({ revision_id: "rev1", requirements: [] }),
-                })
-              : fetchMock(url, init),
+            : fetchMock(url, init),
   );
   const user = userEvent.setup();
   render(<App />);
@@ -756,7 +756,7 @@ test("kitchen view opens and closes while another request is unanswered", async 
         return json({ recipes: [summarized(recipe)] });
       if (url === "/api/recipes/r1") return json(recipe);
       if (url === "/api/cook-sessions") return new Promise(() => {});
-      if (url.includes("/recipe-summaries/")) return json(summaryOf());
+      if (nothingSaved(url)) return json(nothingSaved(url));
       if (url.includes("kitchen-view"))
         return json({
           version: 0,
@@ -833,10 +833,11 @@ test("late kitchen settings leave the next person’s theme", async () => {
       if (!url.includes("kitchen-view"))
         return Promise.resolve(
           json(
-            ALWAYS["GET " + url.slice(4)] ?? {
-              version: 0,
-              format: "traditional",
-            },
+            nothingSaved(url) ??
+              ALWAYS["GET " + url.slice(4)] ?? {
+                version: 0,
+                format: "traditional",
+              },
           ),
         );
       if (token === "Bearer bob")
@@ -890,8 +891,7 @@ test("leaving the recipe with Back ends kitchen view", async () => {
       if (url === "/api/recipe-summaries")
         return Promise.resolve(json({ recipes: [summarized(recipe)] }));
       if (url === "/api/recipes/r1") return Promise.resolve(json(recipe));
-      if (url.includes("/recipe-summaries/"))
-        return Promise.resolve(json(summaryOf()));
+      if (nothingSaved(url)) return Promise.resolve(json(nothingSaved(url)));
       if (url.includes("kitchen-view"))
         return Promise.resolve(
           json({
@@ -1085,7 +1085,7 @@ test("signing out clears the pasted response", async () => {
     vi.fn(async (url: string) => ({
       ok: true,
       status: 200,
-      json: async () => answers[url] ?? [],
+      json: async () => answers[url] ?? nothingSaved(url) ?? [],
     })),
   );
   const user = userEvent.setup();
@@ -1174,6 +1174,7 @@ test("signing out discards an unsaved diagram arrangement", async () => {
         recipe_override: null,
         effective: "engineering",
       });
+    if (nothingSaved(url)) return reply(nothingSaved(url));
     if (url.includes("/preferences/diagram-layout"))
       return reply({
         recipe_id: "r1",
@@ -1183,8 +1184,6 @@ test("signing out discards an unsaved diagram arrangement", async () => {
         widths: {},
         labels: {},
       });
-    if (url.endsWith("/cooking-plan"))
-      return reply({ revision_id: "rev1", requirements: [] });
     return reply({ ok: true });
   });
   const user = userEvent.setup();
@@ -1463,6 +1462,7 @@ async function openDinner(routes: Record<string, unknown> = {}) {
   const click = (name: string | RegExp) =>
     user.click(screen.getByRole("button", { name }));
   await user.click(await screen.findByRole("link", { name: "Meals" }));
+  await user.click(await screen.findByRole("link", { name: "Saved meals" }));
   await user.click(
     await screen.findByRole("button", { name: /^Steak dinner/ }),
   );
@@ -1526,6 +1526,7 @@ test("kitchen view for a meal needs it open to read, names it and hides its cont
     "Monochrome",
     "Recipe",
     "Diagram",
+    "…",
     "Auto",
     "Table",
     "Vertical",

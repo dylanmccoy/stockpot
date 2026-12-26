@@ -20,11 +20,11 @@ from pydantic import AfterValidator, Field
 
 from platform_app import (component_batches, cook_plan, cook_remainder, cook_start, draw_down, food_redirects, meal_plan, meals,
                           planned_meals, recipe_summaries, session_schedule, shopping, stock, stock_check)
-from platform_app.database import read_transaction
 from platform_app.lists import capped
 from platform_app.persistence import execute
 from platform_app.plan_lines import factor
 from platform_app.shortages import HAD, MISSING, UNSURE, needs
+from platform_app.turns import read_in_turn
 
 WEEK_DAYS, USUAL_DAYS = 7, 90
 # On how many days a food has to be bought before that says anything.
@@ -551,6 +551,5 @@ class ShoppingOffers(TypedDict):
 
 def install(app, authenticate, engine):
     @app.get("/api/shopping-offers", responses={200: {"model": ShoppingOffers}})
-    def shopping_offers(today: planned_meals.Day, time_zone: Zone, actor=Depends(authenticate)):
-        with read_transaction(engine) as connection:
-            return read(connection, actor, today, time_zone)
+    async def shopping_offers(today: planned_meals.Day, time_zone: Zone, actor=Depends(authenticate)):
+        return await read_in_turn(engine, lambda connection: read(connection, actor, today, time_zone))

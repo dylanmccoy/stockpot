@@ -1,15 +1,19 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { Body, Reply, Recipe } from "../api";
 import { say } from "../parts/Toast";
 import { errorText, isFinal, usePanelRequest } from "../usePanelRequest";
 import { addedWords } from "./shoppingWords";
+import { choicesOf } from "./planView";
 import { sameScale } from "./servings";
+import type { AmountsOnPage } from "./useAmounts";
 
 type Add = {
   /** Kept until the server has answered, so that trying again adds nothing twice. */
   id: string;
   of: string;
   scale: string;
+  /** What was asked for. The same press never asks for anything else. */
+  recipes: Body<"AddRecipes">["recipes"];
   /** The words that this left out. */
   left: string[];
   state: "adding" | "failed" | "added";
@@ -19,9 +23,14 @@ type Add = {
 /**
  * Puts what a recipe lacks on the shopping list, and takes it off again. `added` is what the last
  * press did. It is null again after Undo and once the page shows other servings or another
- * revision, because the list then says something else.
+ * revision, because the list then says something else. It asks for the foods that this person saved
+ * for the recipe, or for those of the cook that is on.
  */
-export function useShopping(recipe: Recipe, scale: string) {
+export function useShopping(
+  recipe: Recipe,
+  scale: string,
+  { cook, cooking }: Pick<AmountsOnPage["plan"], "cook" | "cooking">,
+) {
   const { write } = usePanelRequest();
   const [last, setLast] = useState<Add | null>(null);
   const [problem, setProblem] = useState("");
@@ -38,7 +47,15 @@ export function useShopping(recipe: Recipe, scale: string) {
       here.current = false;
     };
   }, []);
-  const of = recipe.revision_id;
+  const chosen = cooking || cook?.version ? cook : null;
+  const choices = useMemo(
+    () => (chosen ? choicesOf(chosen, cooking) : {}),
+    [chosen, cooking],
+  );
+  const of = useMemo(
+    () => JSON.stringify([recipe.revision_id, cooking, choices]),
+    [recipe.revision_id, cooking, choices],
+  );
   const applies = !!last && last.of === of && sameScale(last.scale, scale);
   const add = applies ? last : null;
 
@@ -76,12 +93,16 @@ export function useShopping(recipe: Recipe, scale: string) {
         : {
             ...{ id: crypto.randomUUID(), of, scale, left },
             ...{ state: "adding", items: [] },
+            recipes: [
+              {
+                ...{ recipe_id: recipe.id, scale },
+                ...choices,
+              } as Add["recipes"][number],
+            ],
           };
     keep(mine);
     setProblem("");
-    const body: Body<"AddRecipes"> = {
-      recipes: [{ recipe_id: recipe.id, scale }],
-    };
+    const body: Body<"AddRecipes"> = { recipes: mine.recipes };
     try {
       const reply = await write<Reply<"AddedToList">>(
         "/shopping-list/recipes",

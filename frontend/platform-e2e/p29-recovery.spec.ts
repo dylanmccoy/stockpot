@@ -1,6 +1,6 @@
 import { expect, type Page } from "@playwright/test";
 import { test, openLibrary, openMore, devMode } from "./fixtures";
-import { fromMenu } from "./loaded";
+import { deeper, fromMenu, openChoices, saveChoices } from "./loaded";
 
 test("a committed recipe with a lost response is recovered after reload", async ({
   page,
@@ -117,45 +117,55 @@ test("a cooking plan saved without a reply reopens as saved", async ({
       expect((await route.fetch()).ok()).toBe(true);
       await route.abort("failed");
     });
+  const section = page.getByRole("group", { name: "Change what I use" });
+  const multiplier = section.getByLabel("Exact multiplier");
+  // One that is worked out after the lost save finds it, and the page then settles it by itself.
+  const use = async (scale: string) => {
+    const workedOut = page.waitForResponse(/\/cooking-plan\/preview$/);
+    await multiplier.fill(scale);
+    await section.getByRole("button", { name: "Use this multiplier" }).click();
+    await workedOut;
+  };
+  const save = section.getByRole("button", { name: "Save", exact: true });
+  const unanswered = section.getByText(/^No answer came/);
   const reopenPlan = async () => {
     await page.reload();
     await openLibrary(page);
     await page.getByRole("button", { name: "Bread" }).click();
-    await page.getByRole("button", { name: "Open cooking plan" }).click();
+    await openChoices(page);
+    await deeper(section, /More$/).click();
   };
 
   await loseNextSave(/\/cooking-plan$/);
-  await page.getByRole("button", { name: "Open cooking plan" }).click();
-  await page.getByLabel("Cooking scale", { exact: true }).fill("2");
-  await page.getByRole("button", { name: "Save cooking plan" }).click();
-  await expect(page.getByRole("alert").first()).toBeVisible();
+  await openChoices(page);
+  await deeper(section, /More$/).click();
+  await use("2");
+  await save.click();
+  await expect(unanswered).toBeVisible();
   await reopenPlan();
-  await expect(page.getByText("Saved plan", { exact: true })).toBeVisible();
-  await expect(page.getByLabel("Cooking scale", { exact: true })).toHaveValue(
-    "2",
-  );
-  await expect(page.getByRole("region", { name: "Plan conflict" })).toHaveCount(
-    0,
-  );
+  await expect(multiplier).toHaveValue("2");
+  await expect(
+    section.getByText(/^(Not saved yet|Nothing is saved|No answer came)/),
+  ).toHaveCount(0);
+  await expect(
+    section.getByText("Your choices were changed on another device"),
+  ).toHaveCount(0);
 
-  expect(operations).toHaveLength(2);
-  expect(operations[1]).toBe(operations[0]);
+  // The page asks as soon as it opens, so leaving it at once can lose an answer and ask again.
+  expect(operations.length).toBeGreaterThan(1);
+  expect(new Set(operations).size).toBe(1);
 
-  // A preview made while a save is unconfirmed is no later edit to review.
+  // What is worked out while a save is unconfirmed is no later edit to review.
   await page.unrouteAll();
   await page.route(/\/cooking-plan$/, (route) => route.abort("failed"), {
     times: 1,
   });
-  await page.getByLabel("Cooking scale", { exact: true }).fill("3");
-  await page.getByRole("button", { name: "Save cooking plan" }).click();
-  await expect(page.getByRole("alert").first()).toBeVisible();
-  await page.getByRole("button", { name: "Preview plan" }).click();
-  await expect(page.getByText(/^Preview updated/)).toBeVisible();
-  await page.getByRole("button", { name: "Save cooking plan" }).click();
-  await expect(page.getByText("Cooking plan saved.")).toBeVisible();
-  await expect(page.getByLabel("Cooking scale", { exact: true })).toHaveValue(
-    "3",
-  );
+  await use("3");
+  await save.click();
+  await expect(unanswered).toBeVisible();
+  for (const scale of ["4", "3"]) await use(scale);
+  await saveChoices(section);
+  await expect(multiplier).toHaveValue("3");
 });
 
 /** Lets the server make the next write to `path`, and loses its reply. Returns the keys sent. */

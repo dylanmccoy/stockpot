@@ -1,7 +1,8 @@
 import { expect, type Locator, type Page } from "@playwright/test";
 import { register, test, openLibrary, signOut } from "./fixtures";
+import { press as byKey } from "./cooking";
 import { expectFocusShown, pressEnter } from "./keyboard";
-import { recipeLoaded } from "./loaded";
+import { deeper, openChoices, saveChoices } from "./loaded";
 
 type Seeded = {
   id: string;
@@ -134,6 +135,10 @@ async function tabTo(page: Page, target: Locator) {
 }
 
 async function enter(page: Page, target: Locator) {
+  await expect(target).toBeEnabled();
+  // The arrows move inside a menu, and Tab does not.
+  if ((await target.getAttribute("role")) === "menuitem")
+    return byKey(page, target);
   await tabTo(page, target);
   await pressEnter(target);
 }
@@ -142,15 +147,23 @@ async function openPlan(page: Page, press: (target: Locator) => Promise<void>) {
   await page.reload();
   await openLibrary(page, press);
   await press(page.getByRole("button", { name: "Dinner", exact: true }));
-  await recipeLoaded(page);
-  await press(page.getByRole("button", { name: "Open cooking plan" }));
+  await openChoices(page, press);
   await expect(linked(page)).toBeVisible();
 }
 
+const section = (page: Page) =>
+  page.getByRole("group", { name: "Change what I use" });
 const linked = (page: Page) =>
-  page.getByRole("region", { name: "Linked recipes", exact: true });
-const shared = (page: Page) =>
-  page.getByRole("group", { name: "Sauce batch for Sauce, Pie › Sauce" });
+  page.getByRole("region", { name: "Recipes in this one" });
+/** What one batch takes, for the uses that share it. */
+const batch = (page: Page, of: string) =>
+  linked(page)
+    .getByRole("heading", { level: 4, name: new RegExp(" of " + of + "$") })
+    .locator("..");
+const shared = (page: Page) => batch(page, "Sauce, Pie › Sauce");
+/** The row of a linked recipe or of a food. A press shows what can be changed about it. */
+const row = (part: Locator, name: string) =>
+  part.getByRole("button", { name: new RegExp("^" + name + " ") });
 const phoneWidth = (page: Page) =>
   page.evaluate(() => document.documentElement.scrollWidth);
 
@@ -164,63 +177,49 @@ test("a changed sauce is approved, saved and reopened by keyboard", async ({
   const links = linked(page);
   await openPlan(page, press);
   await expect(shared(page)).toContainText(
-    "200 g · Scale 1/2 of a 400 g batch",
+    "To make 200 g of Sauce, Pie › Sauce",
   );
-  await expect(shared(page)).toContainText("100 g tomatoes");
-  await expect(shared(page)).toContainText(
-    "1 unit bay leaf · Set by the recipe",
-  );
+  const details = deeper(section(page), "How this is worked out");
+  await press(details);
+  await expect(section(page)).toContainText("Scale 1/2 of a 400 g batch");
+  await expect(shared(page)).toContainText("tomatoes 100 g");
+  await expect(shared(page)).toContainText("bay leaf 1, set by the recipe");
 
   await reyield(page, sauce, "200");
   await openPlan(page, press);
+  await expect(links.getByText("Changed since last review")).toHaveCount(2);
   await expect(
-    links.getByText("Not expanded · Changed since last review"),
+    links.getByText("It made 400 g, and makes 200 g now."),
   ).toHaveCount(2);
-  await expect(links.getByText("Red sauce — 400 g")).toHaveCount(2);
-  await expect(links.getByText("Red sauce — 200 g")).toHaveCount(2);
   await expect(shared(page)).toHaveCount(0);
   await press(
-    links.getByRole("button", {
-      name: "Keep reviewed revision for Sauce",
-      exact: true,
-    }),
+    links.getByRole("button", { name: "Use the newer Sauce", exact: true }),
   );
-  await expect(
-    page.getByText(
-      "Kept the reviewed revision for Sauce. It stays unexpanded.",
-    ),
-  ).toBeVisible();
-  await press(
-    links.getByRole("button", {
-      name: "Use current revision for Sauce",
-      exact: true,
-    }),
+  await expect(links.getByText("Changed since last review")).toHaveCount(1);
+  await press(links.getByRole("button", { name: "Use the newer Pie › Sauce" }));
+  await expect(shared(page)).toContainText(
+    "To make 200 g of Sauce, Pie › Sauce",
   );
-  await expect(
-    links.getByText("Not expanded · Changed since last review"),
-  ).toHaveCount(1);
-  await press(
-    links.getByRole("button", { name: "Use current revision for Pie › Sauce" }),
-  );
-  await expect(shared(page)).toContainText("200 g · Scale 1 of a 200 g batch");
-  await expect(shared(page)).toContainText("200 g tomatoes");
+  await expect(shared(page)).toContainText("tomatoes 200 g");
+  await press(details);
+  await expect(section(page)).toContainText("Scale 1 of a 200 g batch");
+  await press(row(links, "Sauce"));
   const separate = links.getByLabel("Make a separate batch for Sauce", {
     exact: true,
   });
   await tabTo(page, separate);
   await page.keyboard.press("Space");
-  await expect(
-    page.getByRole("group", { name: "Sauce batch for Pie › Sauce" }),
-  ).toContainText("80 g");
+  await expect(batch(page, "Pie › Sauce")).toContainText("80 g");
   await tabTo(page, separate);
   await page.keyboard.press("Space");
-  await expect(shared(page)).toContainText("200 g tomatoes");
-  await press(page.getByRole("button", { name: "Save cooking plan" }));
-  await expect(page.getByText("Cooking plan saved.")).toBeVisible();
+  await expect(shared(page)).toContainText("tomatoes 200 g");
+  await saveChoices(section(page), press);
 
   await openPlan(page, press);
-  await expect(page.getByText("Saved plan", { exact: true })).toBeVisible();
-  await expect(shared(page)).toContainText("200 g tomatoes");
+  await expect(
+    section(page).getByText(/^(Not saved yet|Nothing is saved)/),
+  ).toHaveCount(0);
+  await expect(shared(page)).toContainText("tomatoes 200 g");
   expect(await phoneWidth(page)).toBeLessThanOrEqual(390);
 });
 
@@ -237,22 +236,16 @@ test("archiving an approved sauce blocks its saved plan by keyboard, until it is
   await openPlan(page, (target) => target.click());
   for (const use of ["Sauce", "Pie › Sauce"])
     await links
-      .getByRole("button", {
-        name: "Use current revision for " + use,
-        exact: true,
-      })
+      .getByRole("button", { name: "Use the newer " + use, exact: true })
       .click();
-  await expect(shared(page)).toContainText("200 g tomatoes");
-  await page.getByRole("button", { name: "Save cooking plan" }).click();
-  await expect(page.getByText("Cooking plan saved.")).toBeVisible();
+  await expect(shared(page)).toContainText("tomatoes 200 g");
+  await saveChoices(section(page));
 
   await call(page, "POST", "/recipes/" + sauce.id + "/archive", {
     base_revision: newer.revision_id,
   });
   await openPlan(page, press);
-  await expect(
-    links.getByText("Not expanded · Linked recipe is archived"),
-  ).toHaveCount(2);
+  await expect(links.getByText("Linked recipe is archived")).toHaveCount(2);
   await expect(shared(page)).toHaveCount(0);
   // The reviewed method stays readable from the recipe that links it.
   const method = page.getByRole("region", {
@@ -265,7 +258,7 @@ test("archiving an approved sauce blocks its saved plan by keyboard, until it is
     base_revision: newer.revision_id,
   });
   await openPlan(page, press);
-  await expect(shared(page)).toContainText("200 g tomatoes");
+  await expect(shared(page)).toContainText("tomatoes 200 g");
 });
 
 test("the cook's own factor replaces the recipe's by keyboard, until they return to its scaling", async ({
@@ -279,23 +272,23 @@ test("the cook's own factor replaces the recipe's by keyboard, until they return
   const leaf = shared(page)
     .getByRole("listitem")
     .filter({ hasText: "bay leaf" });
-  const scaling = leaf.getByLabel("Scaling for bay leaf");
+  const of = "bay leaf for Sauce, Pie › Sauce";
+  const scaling = leaf.getByLabel("Amount of " + of);
+  await press(row(leaf, "bay leaf"));
   await tabTo(page, scaling);
   await scaling.selectOption("custom");
-  await tabTo(page, leaf.getByLabel("Custom multiplier for bay leaf"));
+  await tabTo(page, leaf.getByLabel(`Multiply ${of} by`));
   await page.keyboard.press("ControlOrMeta+A");
   await page.keyboard.type("5");
-  await press(page.getByRole("button", { name: "Preview plan" }));
-  await expect(leaf).toContainText("5 unit bay leaf");
-  await expect(leaf).not.toContainText("Set by the recipe");
+  await expect(row(leaf, "bay leaf")).toContainText("bay leaf 5");
+  await expect(leaf).not.toContainText("set by the recipe");
   expect(await phoneWidth(page)).toBeLessThanOrEqual(390);
-  await press(page.getByRole("button", { name: "Save cooking plan" }));
-  await expect(page.getByText("Cooking plan saved.")).toBeVisible();
+  await saveChoices(section(page), press);
   await openPlan(page, press);
-  await expect(leaf).toContainText("5 unit bay leaf");
+  await expect(row(leaf, "bay leaf")).toContainText("bay leaf 5");
+  await press(row(leaf, "bay leaf"));
   await scaling.selectOption("normal");
-  await press(page.getByRole("button", { name: "Preview plan" }));
-  await expect(leaf).toContainText("1 unit bay leaf · Set by the recipe");
+  await expect(leaf).toContainText("bay leaf 1, set by the recipe");
 });
 
 test.describe("on a touch phone", () => {
@@ -316,36 +309,29 @@ test.describe("on a touch phone", () => {
     await openPlan(page, tap);
 
     await links
-      .getByRole("button", {
-        name: "Use current revision for Sauce",
-        exact: true,
-      })
+      .getByRole("button", { name: "Use the newer Sauce", exact: true })
       .tap();
-    await expect(
-      page.getByText("Preview updated. Save to keep these choices."),
-    ).toBeVisible();
+    await expect(links.getByText("Changed since last review")).toHaveCount(1);
     await links
-      .getByRole("button", { name: "Use current revision for Pie › Sauce" })
+      .getByRole("button", { name: "Use the newer Pie › Sauce" })
       .tap();
+    await row(links, "Sauce").tap();
     await links
       .getByLabel("Make a separate batch for Sauce", { exact: true })
       .tap();
-    await expect(
-      page.getByRole("group", { name: "Sauce batch for Sauce", exact: true }),
-    ).toContainText("1 unit bay leaf");
-    await expect(
-      page.getByRole("group", { name: "Sauce batch for Pie › Sauce" }),
-    ).toContainText("80 g tomatoes");
-    await page.getByRole("button", { name: "Save cooking plan" }).tap();
-    await expect(page.getByText("Cooking plan saved.")).toBeVisible();
+    await expect(batch(page, "Sauce")).toContainText("bay leaf 1");
+    await expect(batch(page, "Pie › Sauce")).toContainText("tomatoes 80 g");
+    await saveChoices(section(page), tap);
     expect(await phoneWidth(page)).toBeLessThanOrEqual(390);
 
     await openPlan(page, tap);
+    await row(links, "Sauce").tap();
     await expect(
       links.getByLabel("Make a separate batch for Sauce", { exact: true }),
     ).toBeChecked();
+    await deeper(links, "How it is measured").tap();
     await links
-      .getByLabel("Measurement context for Sauce (optional)", { exact: true })
+      .getByLabel("How Sauce is measured", { exact: true })
       .fill("warm");
     await expect
       .poll(() => page.evaluate(() => JSON.stringify(sessionStorage)))

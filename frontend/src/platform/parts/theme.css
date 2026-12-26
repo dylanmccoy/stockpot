@@ -195,6 +195,8 @@
     --text-base: 1rem;
     --text-lg: 1.125rem;
     --text-xl: 1.375rem;
+    /* As large as a title, where something stands beside it on a phone. */
+    --text-lead: clamp(1.75rem, 1.35rem + 1.65vw, 2.625rem);
     --text-title: clamp(2.25rem, 1.9rem + 1.6vw, 2.875rem);
     --text-hero: clamp(2.375rem, 1.6rem + 3.3vw, 3.375rem);
     --leading-title: 1.05;
@@ -203,6 +205,8 @@
     --tracking-title: -0.025em;
 
     --spacing: 0.25rem;
+    /* A list narrower than this is on a phone with large text. */
+    --container-list-row: 20rem;
     --container-dialog: 28rem;
     --container-text: 38rem;
     /* 780px and the room beside it. */
@@ -224,8 +228,14 @@
     --default-transition-duration: 150ms;
     --default-transition-timing-function: cubic-bezier(0.2, 0.8, 0.3, 1);
     --transition-duration-slow: 260ms;
+    --animate-turn: turn 7s linear;
     --animate-wait: wait 1s ease-in-out infinite alternate;
 
+    @keyframes turn {
+      from {
+        transform: scaleX(0);
+      }
+    }
     @keyframes wait {
       to {
         opacity: 0.45;

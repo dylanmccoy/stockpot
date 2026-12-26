@@ -1,4 +1,4 @@
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { KitchenControls } from "../KitchenControls";
 import { useSteadyPage } from "../steadyPage";
 import { useVisit } from "./visit";
@@ -17,19 +17,31 @@ export function useReading(
   kitchen: boolean;
   controls: ReactNode;
   enter: () => void;
+  /** Whether the settings of kitchen view are in, so that opening it moves nothing afterwards. */
+  isOffered: boolean;
 } {
   const { kitchenFor, update } = useVisit();
   const kitchen = !!reading && kitchenFor === reading;
+  const [offered, setOffered] = useState<string | null>(null);
   useSteadyPage(reading);
-  useEffect(() => () => update({ kitchenFor: null }), [reading, update]);
+  useEffect(
+    () => () => {
+      update({ kitchenFor: null });
+      // It loads its settings again once this is opened anew.
+      setOffered(null);
+    },
+    [reading, update],
+  );
   return {
     kitchen,
+    isOffered: !!reading && offered === reading,
     enter: () => update({ kitchenFor: reading }),
     controls: reading && (
       <KitchenControls
         key={reading}
         open={kitchen}
         offer={offer}
+        onOffered={() => setOffered(reading)}
         onOpenChange={(open) => update({ kitchenFor: open ? reading : null })}
       />
     ),

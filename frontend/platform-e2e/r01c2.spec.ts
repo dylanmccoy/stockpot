@@ -18,12 +18,12 @@ import {
   register,
   test,
   openLibrary,
-  place,
   tap,
   openCooks,
+  openMeals,
 } from "./fixtures";
 import { saveImport } from "./imports";
-import { fromMenu, recipeLoaded } from "./loaded";
+import { fromMenu, openChoices, recipeLoaded } from "./loaded";
 
 // Release journeys that cross features: a nested meal, one dinner's times, a guided cook
 // and recovery on one recipe. Each feature's own journeys are in its own file.
@@ -111,7 +111,7 @@ const nestedMeal = async (page: Page, other: Page) => {
   await sunday(page);
   const open = async (device: Page) => {
     await device.reload();
-    await place(device, "Meals").tap();
+    await openMeals(device, tap);
     await button(device, "Sunday (3 dishes)").tap();
     await expect(device.getByText("Ready to use.")).toBeVisible();
     await button(device, "Show totals").tap();
@@ -182,7 +182,7 @@ const nestedMeal = async (page: Page, other: Page) => {
   await expect(salt(other)).toContainText("50 g salt");
   await expect(linked(other, "dish 2: Pizza")).toContainText("Make 150 g");
   await page.reload();
-  await place(page, "Meals").tap();
+  await openMeals(page, tap);
   await button(page, "Sunday (3 dishes)").tap();
   await button(page, "Discard changes").tap();
   await expect(page.getByLabel("Include dish 3: Greens")).toBeChecked();
@@ -503,7 +503,7 @@ const relabelledFile = async (page: Page) => {
   await expect(links(page)).toContainText("400 g of Filling");
   await expect(links(page)).not.toContainText("Needs relinking");
   await page.reload();
-  await place(page, "Meals").tap();
+  await openMeals(page, tap);
   await button(page, "Lasagna night (1 dish)").tap();
   await button(page, "Review changes to dish 1: Lasagna").tap();
   await button(page, "Use current revision for dish 1: Lasagna").tap();
@@ -540,13 +540,11 @@ const badAnswer = async (page: Page, stranger: Page) => {
   await button(page, "Approve import").tap();
   await expect(links(page)).toContainText("Needs relinking");
   await openRecipe(page, "Lasagna copy");
-  await button(page, "Open cooking plan").tap();
-  const uses = page.getByRole("region", {
-    name: "Linked recipes",
-    exact: true,
-  });
-  await expect(uses).toContainText("Not expanded · Needs relinking");
-  await expect(uses.getByRole("group")).toHaveCount(0);
+  await openChoices(page, tap);
+  const uses = page.getByRole("region", { name: "Recipes in this one" });
+  await expect(uses).toContainText("Needs relinking");
+  // No batch, so there is nothing of the sauce to choose.
+  await expect(uses.getByRole("heading", { level: 4 })).toHaveCount(0);
   await expect(uses).not.toContainText("tomatoes");
 
   // An answer cannot point that use at someone else's recipe. Kept as it is, it is named.

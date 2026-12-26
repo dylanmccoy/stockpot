@@ -1,7 +1,7 @@
-import { act, cleanup, render, screen, within } from "@testing-library/react";
+import { act, cleanup, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, test, vi } from "vitest";
-import { serve } from "./fakeServer";
+import { renderPanel, serve } from "./fakeServer";
 import type { Totals } from "./mealApi";
 import {
   batchOf,
@@ -28,7 +28,7 @@ beforeEach(() => {
 
 async function open(plan: Totals | null, over: Partial<Props> = {}) {
   cleanup();
-  render(
+  renderPanel(
     <MealReference
       title="Sunday dinner"
       unsaved=""
@@ -178,7 +178,7 @@ test("print waits for the plan on screen, and the browser command never prints a
   expect(document.querySelector("[data-print-sheet]")).toBeNull();
 });
 
-test("Engineering print keeps plain dishes and every step", async () => {
+test("a printed diagram keeps plain dishes and every step", async () => {
   const main = lasagna();
   main.document.steps.push({ id: "loose", text: "Warm the plates." });
   const mash = plainMash();
@@ -332,14 +332,14 @@ test("stock states stay off paper, and stored portions say nothing is taken", as
   expect(sheet()).not.toHaveTextContent("reserved");
 });
 
-test("Engineering print says that no dish has a complete graph", async () => {
+test("print says that no dish has a finished diagram", async () => {
   format = "engineering";
   await open(planOf([plainMash()]));
   expect(list()).toHaveValue("traditional");
   expect(screen.getByRole("option", { name: "Diagram" })).toBeDisabled();
   expect(
     screen.getByText(
-      "Engineering print needs a dish with a complete engineering graph.",
+      "No dish has a finished diagram, so only the recipes can be printed.",
     ),
   ).toBeVisible();
 });

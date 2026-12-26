@@ -16,7 +16,7 @@ export function ViewRecipe() {
   const go = useGo();
   const { enter } = useInside();
   const { recipe, show, reload, error, setRequest } = useRecipe();
-  const { plan, update, diagramOf } = useVisit();
+  const { diagramOf } = useVisit();
   const [onDiagram] = useState(() => diagramOf.current === recipe.id);
   useEffect(() => {
     diagramOf.current = "";
@@ -26,8 +26,6 @@ export function ViewRecipe() {
   const { dev, waiting } = useMode();
   const reading = useReading("recipe:" + recipe.id, dev);
   const address = "/recipes/" + recipe.id;
-  // A plan belongs to the revision it was made for.
-  const planKey = recipe.id + ":" + recipe.revision_id;
   return (
     <main data-ui>
       {reading.controls}
@@ -38,11 +36,6 @@ export function ViewRecipe() {
         waiting={waiting}
         kitchen={reading.kitchen}
         onKitchen={reading.enter}
-        plan={plan?.key === planKey ? plan.plan : null}
-        onPlan={(shown) =>
-          update({ plan: shown && { key: planKey, plan: shown } })
-        }
-        onCook={(id) => enter("/cooking/" + id)}
         onFinish={(id) => enter(finishOf({ id }))}
         onChange={show}
         onReload={() => void reload()}

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { expect, type Locator, type Page } from "@playwright/test";
-import { register, test, place, tap } from "./fixtures";
+import { register, test, tap, openMeals } from "./fixtures";
+import { expectFocusShown } from "./keyboard";
 import { details, inStock, listed, openShopping, said, tick } from "./shopping";
 
 type Seeded = { id: string; revision_id: string };
@@ -75,9 +76,7 @@ async function tabTo(page: Page, target: Locator) {
     if (
       await target.evaluate((node) => node === node.ownerDocument.activeElement)
     ) {
-      expect(
-        await target.evaluate((node) => getComputedStyle(node).outlineStyle),
-      ).not.toBe("none");
+      await expectFocusShown(target);
       return;
     }
     await page.keyboard.press("Tab");
@@ -109,7 +108,7 @@ test("the steak dinner is shopped by keyboard on desktop", async ({
     })),
   });
 
-  await press(page, place(page, "Meals"));
+  await openMeals(page, (control) => press(page, control));
   await press(page, button(page, "Steak dinner (3 dishes)"));
   await press(page, button(page, "Add to shopping list"));
   await expect(
@@ -140,7 +139,7 @@ test("the steak dinner is shopped by keyboard on desktop", async ({
   expect(await butterNow(page)).toBe("350");
 
   // The dinner lacks nothing now, so it adds nothing twice.
-  await press(page, place(page, "Meals"));
+  await openMeals(page, (control) => press(page, control));
   await press(page, button(page, "Steak dinner (3 dishes)"));
   await press(page, button(page, "Add to shopping list"));
   await expect(said(page, "Nothing to add")).toBeVisible();
@@ -171,7 +170,7 @@ test.describe("on a touch phone", () => {
     const pie = await cook(page, "Pie", "120");
     const buns = await cook(page, "Buns", "30");
     await page.reload();
-    await place(page, "Meals").tap();
+    await openMeals(page, tap);
     await button(page, "New meal").tap();
     for (const { id } of [pie, buns])
       await page.getByLabel("Add a dish").selectOption(id);

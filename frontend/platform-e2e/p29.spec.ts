@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { tabTo } from "./dinners";
 import { pressEnter } from "./keyboard";
 import { devMode, openLibrary, place, signOut, tap } from "./fixtures";
-import { openLine } from "./loaded";
+import { deeper, openChoices, openLine, saveChoices } from "./loaded";
 import { fillExact, openFood, saveChange } from "./pantry";
 
 test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
@@ -52,10 +52,14 @@ test("keyboard and touch conversion preserve checklist, drafts and account isola
   await page.reload();
   await openLibrary(page, pressEnter);
   await pressEnter(page.getByRole("button", { name: "P29 soup" }));
-  await pressEnter(page.getByRole("button", { name: "Open cooking plan" }));
-  const checklist = page.getByLabel("Cooking checklist");
-  await checklist.getByRole("checkbox", { name: "1 cup milk" }).check();
-  await checklist.getByRole("checkbox", { name: "Simmer." }).check();
+  const section = await openChoices(page, pressEnter);
+  const openChecklist = async () => {
+    await pressEnter(deeper(section, /More$/));
+    await pressEnter(deeper(section, "Checklist"));
+  };
+  await openChecklist();
+  await section.getByRole("checkbox", { name: "1 cup milk" }).check();
+  await section.getByRole("checkbox", { name: "Simmer." }).check();
   await openLine(page, "1 cup milk", pressEnter);
   await tabTo(page, page.getByLabel("Unit for Milk"));
   await page.setViewportSize({ width: 780, height: 844 });
@@ -82,21 +86,19 @@ test("keyboard and touch conversion preserve checklist, drafts and account isola
       .getByRole("button", { name: "1 cup milk" }),
   ).toBeFocused();
   await expect(
-    checklist.getByRole("checkbox", { name: "1 cup milk" }),
+    section.getByRole("checkbox", { name: "1 cup milk" }),
   ).toBeChecked();
   await expect(
-    checklist.getByRole("checkbox", { name: "Simmer." }),
+    section.getByRole("checkbox", { name: "Simmer." }),
   ).toBeChecked();
-  await pressEnter(page.getByRole("button", { name: "Save cooking plan" }));
-  await expect(page.getByText("Cooking plan saved.")).toBeVisible();
+  await saveChoices(section, pressEnter);
   await page.reload();
   await openLibrary(page, pressEnter);
   await pressEnter(page.getByRole("button", { name: "P29 soup" }));
-  await pressEnter(page.getByRole("button", { name: "Open cooking plan" }));
+  await openChoices(page, pressEnter);
+  await openChecklist();
   await expect(
-    page
-      .getByLabel("Cooking checklist")
-      .getByRole("checkbox", { name: "Simmer." }),
+    section.getByRole("checkbox", { name: "Simmer." }),
   ).toBeChecked();
   await pressEnter(page.getByRole("button", { name: "Edit recipe" }));
   await page.getByLabel("Title").fill("Private unsaved soup");

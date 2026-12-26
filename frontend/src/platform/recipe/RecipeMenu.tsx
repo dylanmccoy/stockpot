@@ -13,6 +13,7 @@ export type MenuActions = {
   onTool: (tool: ToolName) => void;
   onPastCooks: () => void;
   onHistory: () => void;
+  onPicture: () => void;
   onVariant: () => void;
   onArchive: () => void;
   onUnarchive: () => void;
@@ -29,6 +30,7 @@ export function RecipeMenu({
   onTool,
   onPastCooks,
   onHistory,
+  onPicture,
   onVariant,
   onArchive,
   onUnarchive,
@@ -54,9 +56,7 @@ export function RecipeMenu({
       </MenuItem>
       <MenuItem onClick={() => onTool("print")}>Print</MenuItem>
       <MenuItem onClick={onKitchen}>Kitchen view</MenuItem>
-      <MenuItem disabled={archived} onClick={() => onTool("cook")}>
-        Cooking plan
-      </MenuItem>
+      <MenuItem onClick={() => onTool("cook")}>Change what I use</MenuItem>
       <MenuItem onClick={() => onTool("units")}>
         Units and measurements
       </MenuItem>
@@ -67,6 +67,7 @@ export function RecipeMenu({
       )}
       <MenuItem onClick={onPastCooks}>Past cooks</MenuItem>
       <MenuItem onClick={onHistory}>History</MenuItem>
+      <MenuItem onClick={onPicture}>Change picture</MenuItem>
       <MenuItem disabled={archived} onClick={onVariant}>
         Make a variant
       </MenuItem>

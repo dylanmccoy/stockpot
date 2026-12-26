@@ -6,7 +6,7 @@ import { renderPanel, scripted } from "../fakeServer";
 import { curry } from "../lanes.fixture";
 import { dishOf, recipeOf } from "../mealGraph.fixture";
 import type { Mode } from "../mode";
-import { pageReply, recipePage, tab } from "../recipePage.fixture";
+import { pageReply, recipePage, tab, savedPlan } from "../recipePage.fixture";
 
 const recipe = (over: Partial<Recipe> = {}): Recipe => ({
   ...{ id: "r1", revision_id: "rev1", number: 1, document: curry() },
@@ -82,7 +82,7 @@ beforeEach(() => {
         ...{ version: 0, source_revision: null },
         ...{ rows: [], widths: {}, labels: {}, ...server.layout },
       };
-    if (path.endsWith("/cooking-plan")) return server.plan;
+    if (path.endsWith("/cooking-plan")) return savedPlan(server.plan);
     return pageReply(path, body);
   });
 });
@@ -321,7 +321,7 @@ test("a late reply for another recipe", async () => {
   await waitFor(() => expect(answer).toBeDefined());
   rerender(page("r2", "Second"));
   await options();
-  await act(async () => answer(eight()));
+  await act(async () => answer(savedPlan(eight())));
   expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Second");
   expect(step("Toss")).toHaveTextContent("30 g of 100 g butter");
   expect(diagram()).not.toHaveTextContent("200 g");

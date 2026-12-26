@@ -12,6 +12,16 @@ export type SteadyLoad<T> = Shown<T> & {
   retry: () => Promise<void>;
 };
 
+/** Only some of it could be read. `data` is what shows all the same, `why` the first failure. */
+export class PartlyRead<T> extends Error {
+  constructor(
+    readonly data: T,
+    readonly why: unknown,
+  ) {
+    super(errorText(why));
+  }
+}
+
 /**
  * `useLoad` for a page with hundreds of cards: what it says and why it failed are both drawn with
  * `drawInPlace`, so neither moves a card under a finger. What was there stays until the new is in.
@@ -44,8 +54,11 @@ export function useSteadyLoad<T>(
         draw({ data, problem: "" });
         return true;
       } catch (e) {
-        draw({ ...latest.current, problem: errorText(e) });
-        throw e;
+        const partly = e instanceof PartlyRead;
+        const data = partly ? (e.data as T) : latest.current.data;
+        draw({ data, problem: errorText(e) });
+        // The page has to know that the server did not answer.
+        throw partly ? e.why : e;
       }
     },
     { key },
