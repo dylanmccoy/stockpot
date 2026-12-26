@@ -8,7 +8,13 @@ import {
 import { press as byKey, focusShows } from "./cooking";
 import { BUTTER, call, chain, count, line, seed, type Seeded } from "./dinners";
 import { devMode, place, register, SCREENS, tap, test } from "./fixtures";
-import { deeper, fromMenu, openLine, recipeLoaded } from "./loaded";
+import {
+  deeper,
+  expectRevision,
+  fromMenu,
+  openLine,
+  recipeLoaded,
+} from "./loaded";
 import { expectNoSideways, expectReadable, expectTouchable } from "./looks";
 
 // The sheet of one ingredient as a cook in chef mode meets it.
@@ -390,7 +396,7 @@ test("units from the menu in both modes", async ({ page }) => {
       await place(page, "Recipes").click();
       await devMode(page);
       await open(page, made);
-      await expect(page.getByText("Revision 1")).toBeVisible();
+      await expectRevision(page, 1);
     }
     await expect(page.getByLabel("Display units")).toHaveCount(0);
     await fromMenu(page, "Units and measurements");

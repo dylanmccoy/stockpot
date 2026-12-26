@@ -20,7 +20,7 @@ import {
   signOut,
   settings,
 } from "./fixtures";
-import { recipeLoaded } from "./loaded";
+import { expectRevision, fromMenu, recipeLoaded } from "./loaded";
 import { expectNoSideways, expectReadable, expectTouchable } from "./looks";
 import { details, inStock, said, tick } from "./shopping";
 
@@ -165,7 +165,7 @@ async function addresses(page: Page) {
       ["/recipes/import-text", (on) => on.getByLabel("Recipe YAML document")],
     ],
     "one recipe": [
-      [recipe, (on) => button(on, "Edit recipe")],
+      [recipe, (on) => button(on, "More actions")],
       [recipe + "/edit", (on) => heading(on, "Edit recipe")],
       [recipe + "/history", (on) => heading(on, "Versions")],
       [recipe + "/cooks", (on) => heading(on, "Past cooks")],
@@ -268,11 +268,11 @@ test("the app keeps its history without loading again", async ({
   await openLibrary(page);
   await button(page, "Soup").click();
   await recipeLoaded(page);
-  await button(page, "Edit recipe").click();
+  await fromMenu(page, "Edit recipe");
   await expect(heading(page, "Edit recipe")).toBeVisible();
   // Cancel goes back, so Back does not open the editor again.
   await button(page, "Cancel").click();
-  await expect(button(page, "Edit recipe")).toBeVisible();
+  await expect(button(page, "More actions")).toBeVisible();
   expect(at(page)).toBe("/recipes/" + soup.id);
   await page.goBack();
   await expect(button(page, "Soup")).toBeVisible();
@@ -369,7 +369,7 @@ test("no menu while signed out or in Kitchen view", async ({
   await page.goto("/recipes/" + soup.id);
   await recipeLoaded(page);
   await expect(cooking(page)).toBeVisible();
-  await button(page, "Kitchen view").first().click();
+  await fromMenu(page, "Kitchen view");
   await expect(button(page, "Exit kitchen view")).toBeVisible();
   await expect(menu(page)).toHaveCount(0);
   await expect(cooking(page)).toBeVisible();
@@ -485,7 +485,7 @@ test("a conflict survives leaving", async ({ signedInPage: page }) => {
   await expect(page.getByLabel("Title")).toHaveValue("Mine");
   await keep.click();
   await button(page, "Save recipe").click();
-  await expect(page.getByText("Revision 3")).toBeVisible();
+  await expectRevision(page, 3);
   await expect(heading(page, "Mine").first()).toBeVisible();
 });
 
@@ -522,7 +522,7 @@ test("two presses send one request", async ({ signedInPage: page }) => {
   await button(page, "Save recipe").dblclick();
   await expect.poll(() => save.sent.length).toBe(1);
   save.release();
-  await expect(page.getByText("Revision 1")).toBeVisible();
+  await expectRevision(page, 1);
   expect(save.sent).toHaveLength(1);
   const { recipes } = await call<{ recipes: object[] }>(
     page,
@@ -539,7 +539,7 @@ test("a saved recipe and list after a reload", async ({
   await page.goto(`/recipes/${soup.id}/edit`);
   await page.getByLabel("Title").fill("Better soup");
   await button(page, "Save recipe").click();
-  await expect(page.getByText("Revision 2")).toBeVisible();
+  await expectRevision(page, 2);
   await page.reload();
   await expect(heading(page, "Better soup").first()).toBeVisible();
   await page.goto("/shopping");
@@ -753,7 +753,7 @@ test("by keyboard", async ({ signedInPage: page }) => {
   await household(page);
   await openLibrary(page, (link) => press(page, link));
   await press(page, button(page, "Soup"));
-  await expect(button(page, "Edit recipe")).toBeVisible();
+  await expect(button(page, "More actions")).toBeVisible();
   await press(page, place(page, "Shopping"));
   await press(page, details(page, BOUGHT));
   await expect(list(page)).toBeVisible();
