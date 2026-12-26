@@ -97,7 +97,6 @@ The counts include the screen rules at the end of each screen ticket.
 | [T06](tickets/T06.md) · Cup weights | Guided | 8 | Match food, state and preparation by hand, and keep the table out of the app. |
 | [T01](tickets/T01.md) · Generated API types | Guided | 9 | Describe replies without changing one byte of them, saved replies included. |
 | [T02](tickets/T02.md) · Generated amount tests | Guided | 7 | Break each rule on purpose and see its test fail. Keep every run the same and short. |
-| [T03](tickets/T03.md) · TanStack Query trial | Expert | 10 | Never show one person's list to the next, and never let an older reply undo a tick. |
 
 ## Release checks
 
@@ -123,6 +122,7 @@ These are estimates for after the [individual triggers](tickets/README.md#deferr
 | [P30](tickets/P30.md) · Subscription adapter | Expert | 33 | Prove the chosen CLI can enforce account mode, isolation and no paid fallback with a fake executable. This ticket concerns the app itself. |
 | [P31A](tickets/P31A.md) · Retention preview | Guided | 21 | Use a fixed cutoff and one blob shared by eligible and protected references. Count only actually reclaimable bytes. |
 | [P31B](tickets/P31B.md) · Retention execution | Expert | 22 | Recheck policy and protections under lock per batch. Test interruption and a new reference before last-copy removal. |
+| [T03](tickets/T03.md) · TanStack Query trial | Expert | 10 | Never show one person's list to the next, and never let an older reply undo a tick. |
 | [P24](tickets/P24.md) · Rule evaluation | Guided | 29 | Define a reviewed redacted packet, matching baseline and candidate fixtures, separate sealed evaluation and rollback. Keep sharing manual. |
 
 ## Using the plans in Pi
