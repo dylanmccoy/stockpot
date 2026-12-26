@@ -6,7 +6,7 @@ import pytest
 from pydantic import TypeAdapter
 from sqlalchemy.exc import OperationalError
 
-from platform_app import plan_replies, recipe_summaries
+from platform_app import operations, plan_replies, recipe_summaries
 from tests.platform_fixtures import dish_of, fail_after_write, race_writes, recipe
 from tests.test_platform_b07 import cooks, kitchen, noon, press, pressed, refused, step, timer
 from tests.test_platform_b09 import eggs, judged, of, sauce, summary
@@ -407,9 +407,14 @@ def test_a_lost_save_gets_its_first_reply(kitchen, alice):
     assert ok(alice.put(url(made), json=sent)) == {**first, "summary": ok(alice.get(url(made)))["summary"]}
 
 
-@pytest.mark.parametrize("problem", [RuntimeError("No summary"), OperationalError("SELECT", {}, sqlite3.OperationalError("database is locked"))])
-def test_a_plan_is_saved_whether_or_not_what_it_lacks_is_known(kitchen, alice, monkeypatch, problem):
-    """It is worked out after the commit, so other writes do not wait for it."""
+LOCKED = OperationalError("SELECT", {}, sqlite3.OperationalError("database is locked"))
+
+
+@pytest.mark.parametrize("module, name, problem", [
+    (recipe_summaries, "with_summary", RuntimeError("No summary")), (recipe_summaries, "with_summary", LOCKED),
+    (operations, "complete", LOCKED)])
+def test_a_plan_is_saved_whether_or_not_what_it_lacks_is_known(kitchen, alice, monkeypatch, module, name, problem):
+    """It is worked out and kept after the commit, so other writes do not wait for it."""
     made = pasta(alice, either("100"))
     sent = {"operation_id": "save", **body(ok(alice.get(url(made))), picked(made, 0, 1))}
     seen = []
@@ -421,7 +426,7 @@ def test_a_plan_is_saved_whether_or_not_what_it_lacks_is_known(kitchen, alice, m
         raise problem
 
     with monkeypatch.context() as failing:
-        failing.setattr(recipe_summaries, "with_summary", broken)
+        failing.setattr(module, name, broken)
         saved = ok(alice.put(url(made), json=sent))
     assert seen == [1] and "summary" not in saved
     TypeAdapter(plan_replies.SavedCookingPlan).validate_python(saved)
