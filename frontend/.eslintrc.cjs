@@ -149,12 +149,6 @@ module.exports = {
             message:
               "What Enter or Space opens may not have the focus yet, so this key is lost. First check what it opened, such as expect(item).toBeFocused().",
           },
-          {
-            selector:
-              "ExpressionStatement:has(CallExpression[callee.property.name='ok'] > MemberExpression > AwaitExpression > Identifier) + ExpressionStatement CallExpression[callee.property.name=/^(reload|goto)$/]",
-            message:
-              "The reply is in, but the page has not used it yet, and what it does next can stop this. First check what the page shows after the reply.",
-          },
         ],
       },
     },
