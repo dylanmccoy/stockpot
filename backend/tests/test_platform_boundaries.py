@@ -41,8 +41,7 @@ CYCLES_ALLOWED = {
 # The one place that goes through the ingredients, needs and choices of a recipe. Everyone else asks it.
 READERS = ("ingredient_models", {"requirements", "every_requirement", "needs_in", "choices_in"})
 # The functions that may still go from needs to choices themselves, with the reason. Never one that only reads.
-LOOPS_ALLOWED = {
-}
+LOOPS_ALLOWED: dict[str, str] = {}
 BY_NAME = {"import_module", "__import__"}  # They import what only the running program knows.
 
 
@@ -331,8 +330,16 @@ def test_only_the_shared_readers_go_from_needs_to_choices(recipe_loops):
     assert not found, "\n".join([f"Ask {READERS[0]} instead: {', '.join(sorted(READERS[1]))}", *found])
 
 
+def no_longer_loops(found, allowed):
+    """The allowed functions that ask the shared readers by now, or are gone."""
+    return [name for name in allowed if name not in found]
+
+
 def test_an_exception_must_still_loop(recipe_loops):
-    assert LOOPS_ALLOWED.keys() - recipe_loops.keys() == set(), "Remove the exception"
+    assert no_longer_loops(recipe_loops, LOOPS_ALLOWED) == [], "Remove the exception"
+    assert all(LOOPS_ALLOWED.values()), "Give the reason"
+    found = loops_of({"a": "def f(x):\n    return [c for n in x['requirements'] for c in n['choices']]\ndef g(x):\n    return needs_in(x)"})
+    assert no_longer_loops(found, {"a.f": "A reason", "a.g": "It asks by now", "b.f": "It is gone"}) == ["a.g", "b.f"]
 
 
 def test_a_loop_to_the_choices_is_named():

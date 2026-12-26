@@ -94,6 +94,23 @@ Start with one row. Test links open the matching HTTP or pure fixture suite in `
 | [Reading a preference](../../.scratch/preferences/spec.md) | [`preferences`](preferences.py) (value, origin and reason for every setting), [`preference_subjects`](preference_subjects.py) (owners and subject keys), [`preference_names`](preference_names.py) (what a cook reads for a key and a value), [`learning_evidence`](learning_evidence.py) (what was learned) | [Preferences](../tests/test_platform_preferences.py), [U03B](../tests/test_platform_u03b.py) (names) |
 | [Learning and overrides](../../docs/platform/spec.md#learning-without-maintenance) | [`observations`](observations.py), [`learning`](learning.py) (routes and writes), [`learning_schema`](learning_schema.py), [`learning_scoring`](learning_scoring.py) | [P25](../tests/test_platform_p25.py), [P26](../tests/test_platform_p26.py) |
 
+## Read the foods of a recipe
+
+A saved ingredient line has a reading, a reading has needs, and a need has the choices that meet it. Go from one to the next with [`ingredient_models`](ingredient_models.py) only. The [boundary test](../tests/test_platform_boundaries.py) refuses a loop of your own. For one of these, look here first:
+
+| You want | Use |
+| --- | --- |
+| Each line and need whose amounts and foods can be trusted, for amounts, stock, plans and cooking | `requirements(document)` |
+| Each line and need, also of a line that still needs review, to check, change or find every saved food or ID | `every_requirement(document)` |
+| Whether one line can be trusted | `needs_no_review(line)` |
+| The needs of one reading | `needs_in(reading)` |
+| The choices of one reading by place, `(need, choice)` | `choices_in(reading)` |
+
+- `requirements` leaves a line out without a word. Where a cook must see that line, use `every_requirement` or go through the lines.
+- The first two skip a line without needs. To show or rebuild every line, go through `document["ingredients"]` and use `needs_in`.
+- They give the parts of the document, not copies. A change to one changes the document.
+- The first two can be read once. Make a list to read twice or to count.
+
 ## Schema owners
 
 Each module holds one feature's tables, indexes, triggers and seeds.
