@@ -6,7 +6,7 @@ import { register, test, openLibrary } from "./fixtures";
 import { pressEnter } from "./keyboard";
 
 // The two P09 cases as one file. The backend test spells out its lines.
-const SHA = "4b0330c5cc8a6022ed6ece095e6d01c3290fad0838dfc538fb73ac2eabbdceee";
+const SHA = "d8df1b5d1aed36a381abebe81973c0c105ce63735be090f342befd02c90eacf0";
 
 const panel = (page: Page) =>
   page.getByRole("region", { name: "Training examples" });

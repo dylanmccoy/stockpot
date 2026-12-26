@@ -24,7 +24,7 @@ from tests.test_platform_p23b1a import preview as preview_export
 BACKEND = Path(__file__).resolve().parents[1]
 IMPORT, NAMESPACES = "/api/evaluation-bundles/import", "/api/evaluation-namespaces"
 FILE = (BACKEND / "tests/fixtures/bundle_v1.json").read_bytes()
-FILE_SHA = "677f59b9abdca198ff9bf1c3829f2a189e998266f9c8323524a809aaa0f34263"
+FILE_SHA = "2dc85550c0791bc8d87c5e639f96c5e75befe32764aa46133d65a3e8c3400ec2"
 COUNTS = {"dataset_version": "p09-synthetic-1", "case_count": 2, "attachment_count": 0}
 
 

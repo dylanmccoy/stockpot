@@ -29,7 +29,7 @@ from platform_app.stale import stale_edit
 
 FORMAT, VERSION = "stockpot-evaluation-bundle", 1
 # Names the rules of `_redact`. A change to them, to `redact_text` or to `session_values`, needs a new name.
-REDACTION = "bundle-redaction/1"
+REDACTION = "bundle-redaction/2"
 CASE_LIMIT, IMPORT_LIMIT, BYTE_LIMIT = 500, 10, 10 * 1024 * 1024
 LISTED_CASES, LISTED_IMPORTS = 1000, 100
 FILE_NAME = "stockpot-evaluation-bundle-v1.json"

@@ -82,7 +82,7 @@ def test_redaction_strips_secrets_emails_and_phones_without_leaking():
     "10000 - 12000 g dough", "simmer 10 - 12 (15 - 20) minutes", "250-300 g (9-10 1/2 oz)", "1 1/2 - 2 1/4 cups",
     "Serves 8 - 10 (makes 24)", "Chill 12-24 hours, 2-3 (4-5) turns", "Secret ingredient: 200 g fish sauce",
     "500 - 1500 g flour", "1000 - 2500 ml water", "1. 1000 - 1200 ml stock", "Bake 25 - 30. 10 minutes later, stir",
-    "Add 2 tokens of love", "The password is not needed", "Rest 1.5 - 2.5 (3.5) hours", "Reduce 1500 - 2000 (500) ml",
+    "Basic buttermilk pancakes", "Basic: 500 g flour", "Add 2 tokens of love", "The password is not needed", "Rest 1.5 - 2.5 (3.5) hours", "Reduce 1500 - 2000 (500) ml",
 ])
 def test_redaction_keeps_cooking_wording(wording):
     assert redact_text(wording) == (wording, 0, [])
@@ -90,7 +90,7 @@ def test_redaction_keeps_cooking_wording(wording):
 
 @pytest.mark.parametrize("wording,secret", [
     ("OPENAI_API_KEY=sk-abcdef123456", "sk-abcdef"), ("DB_PASSWORD=hunter2xyz", "hunter2"),
-    ("client_secret=abc123def", "abc123"), ("aws-secret-access-key: AbC123", "AbC123"),
+    ("client_secret=abc123def", "abc123"), ("Authorization: Basic dXNlcjpwYXNz", "dXNl"), ("aws-secret-access-key: AbC123", "AbC123"),
     ('"password": "hunter2xyz"', "hunter2"), ("'api_key': 'hunter2xyz'", "hunter2"),
     ("password: p@ss,w0rd!", "w0rd"), ("wifi password: my dog rex", "rex"), ("Wifi password:\thunter2", "hunter2"),
     ("wifi password: \nhunter2", "hunter2"), ("Passphrase: correct horse battery", "battery"),

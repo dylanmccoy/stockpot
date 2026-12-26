@@ -142,9 +142,17 @@ _NEXT = rf"""(?<!\[REDACTED)[^A-Za-z0-9_-]["']?[A-Za-z0-9_-]*?(?:{_PASSWORD_KEYS
 # A comma, semicolon or full stop belongs to a password unless the clause ends there.
 _ENDS = rf"[,;.](?:\s|$)|{_NEXT}"
 
+_ANY_QUOTE = r"""(?:\\*["'`]|\\+u002[27]|&quot;|&#(?:0?3[49]|x2[27]);)"""
+
 # Each pattern keeps its first group. Quotes around a removed value stay too.
 _SECRET_RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("bearer_token", re.compile(r"(\bBearer\s+)[A-Za-z0-9._~+/=-]{8,}", re.I)),
+    # The word "Basic" says nothing on its own: only the header's name before it does. Between quotes a comma
+    # does too, and so does `"name": "Authorization", "value": "Basic …"`.
+    ("secret_assignment", re.compile(
+        rf"(Authorization(?:{_ANY_QUOTE}?\]?\s*(?:=>?|:)\s*{_ANY_QUOTE}?"
+        rf"|{_ANY_QUOTE}\s*(?:,\s*)?(?:{_ANY_QUOTE}?value{_ANY_QUOTE}?\s*[:=]\s*)?{_ANY_QUOTE})"
+        r"Basic\s+)[A-Za-z0-9._~+/=-]{4,}", re.I)),
     ("credential_url", re.compile(r"(https?://)[^\s/<>@:]{1,200}:[^\s/<>@]{1,200}(?=@)", re.I)),
     ("secret_query", re.compile(rf"([?&](?:{_QUERY_SECRET_KEYS})=)[^&\s\"'<>]+", re.I)),
     # A written password can hold spaces, so it runs to the end of its clause.
