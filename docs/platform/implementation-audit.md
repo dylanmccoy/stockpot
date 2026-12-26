@@ -86,6 +86,7 @@ The counts include the screen rules at the end of each screen ticket.
 | [U18](tickets/U18.md) · Motion and the final check | Expert | 12 | Automate the whole journey without dev mode, and tick each coverage line in the running app. |
 | [U19](tickets/U19.md) · Small faults before the final check | Guided | 12 | Reproduce each row first. Only reads get a time limit, because a write that is cut off may have been saved. |
 | [U20](tickets/U20.md) · The cook's own page | Guided | 17 | List every control and message first. Checks that are not saved keep their words, and a poll moves nothing. |
+| [U21](tickets/U21.md) · What could mislead a cook | Guided | 20 | Reproduce each row first. One Escape or Back closes one sheet, and only a read is cut off. |
 
 ## Developer tools
 

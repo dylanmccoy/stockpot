@@ -15,7 +15,7 @@ Dylan approved this design and its tickets on 2026-12-23. [Roadmap rows](tickets
 | 5 | [B05](tickets/B05.md), [B10B](tickets/B10B.md), [B11A](tickets/B11A.md), [U04B](tickets/U04B.md), [U05A](tickets/U05A.md), [U14](tickets/U14.md), [U15](tickets/U15.md), [U17A](tickets/U17A.md) | U14 and U15 can start before U05A |
 | 6 | [B15](tickets/B15.md), [U05B](tickets/U05B.md), [U06A](tickets/U06A.md), [U06B](tickets/U06B.md), [U07](tickets/U07.md), [U08A](tickets/U08A.md), [U09A](tickets/U09A.md), [U10](tickets/U10.md), [U17B](tickets/U17B.md) | U05A gave each its own file on the recipe page |
 | 7 | [U08B](tickets/U08B.md), [U09B](tickets/U09B.md), [U11B](tickets/U11B.md), [U12](tickets/U12.md), [U13](tickets/U13.md) |  |
-| 8 | [U11A](tickets/U11A.md), [U17C](tickets/U17C.md), [U19](tickets/U19.md), [U20](tickets/U20.md) | U12 takes `CookReviewPanel` out of the plan panel first |
+| 8 | [U11A](tickets/U11A.md), [U17C](tickets/U17C.md), [U19](tickets/U19.md), [U20](tickets/U20.md), [U21](tickets/U21.md) | U12 takes `CookReviewPanel` out of the plan panel first |
 | 9 | [U18](tickets/U18.md) | Then R01B1 |
 
 - [H02](tickets/H02.md) waits for [H06](tickets/H06.md), [H07](tickets/H07.md), B01 and B12, and for nothing else here.
