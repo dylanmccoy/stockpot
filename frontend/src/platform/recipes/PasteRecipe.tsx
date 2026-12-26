@@ -174,7 +174,7 @@ export function PasteRecipe({
         Text of the recipe
         <textarea
           rows={10}
-          className="w-full rounded-lg border border-edge bg-card px-4 py-2 font-normal text-ink disabled:border-dashed disabled:text-quiet"
+          className="max-h-[30dvh] min-h-30 w-full rounded-lg border border-edge bg-card px-4 py-2 font-normal text-ink disabled:border-dashed disabled:text-quiet"
           value={text}
           disabled={!!file}
           readOnly={busy}

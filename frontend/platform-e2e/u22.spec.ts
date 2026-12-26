@@ -606,6 +606,9 @@ test.describe("a low screen", () => {
       await page.goto("/recipes");
       await openMore(page);
       await button(page, "Paste or upload a recipe").click();
+      // Not so high either that nothing after it can be seen on a phone held upright.
+      if (page.viewportSize()!.width === 375)
+        await expect(page.getByLabel("Or a saved web page")).toBeInViewport();
     });
 
     await page.goto("/recipes/" + made.id);
