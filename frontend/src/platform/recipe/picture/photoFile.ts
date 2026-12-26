@@ -92,5 +92,5 @@ export function cut({ photo, turns, crop }: Cropped) {
     pen.drawImage(photo.image, -photo.size.width / 2, -photo.size.height / 2);
   })(0.9);
   if (!jpeg) throw new PhotoRefusal(NOT_CROPPED);
-  return jpeg.buffer;
+  return jpeg.bytes().buffer;
 }

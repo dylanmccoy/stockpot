@@ -32,6 +32,17 @@ export function drawJpeg(
     // Not with `toBlob`: Chromium encodes that when it is idle, which can take seven seconds.
     const [type, data] = canvas.toDataURL("image/jpeg", quality).split(",");
     if (type !== "data:image/jpeg;base64" || !data) return null;
-    return Uint8Array.from(atob(data), (each) => each.charCodeAt(0));
+    const filler = data.endsWith("==") ? 2 : data.endsWith("=") ? 1 : 0;
+    const size = (data.length / 4) * 3 - filler;
+    return {
+      size,
+      /** Tens of megabytes take a second each, so ask only for what is kept. */
+      bytes() {
+        const text = atob(data);
+        const bytes = new Uint8Array(size);
+        for (let at = 0; at < size; at++) bytes[at] = text.charCodeAt(at);
+        return bytes;
+      },
+    };
   };
 }

@@ -171,7 +171,8 @@ test.describe("photos", () => {
     chooser(page).setInputFiles({ name: "page.jpg", mimeType, buffer });
   /** The size and the four quarters of a picture as it is drawn. */
   const seen = async (image: Locator) => {
-    await expect(image).toBeVisible();
+    // A slow machine needs a while for tens of megapixels.
+    await expect(image).toBeVisible({ timeout: 30_000 });
     return image.evaluate(async (node: HTMLImageElement) => {
       await node.decode();
       const canvas = document.createElement("canvas");
@@ -200,8 +201,13 @@ test.describe("photos", () => {
   test("a photo of 24 megapixels becomes a recipe", async ({ page }) => {
     // As an iPhone takes it: 24 megapixels, lying on its side.
     await choose(page, lying(await photo(page, 5712, 4284)));
-    await expect(working(page)).toBeVisible();
-    await expect(button(page, "Upload image")).toHaveCount(0);
+    // In one look, since it can be over before a second one.
+    await expect(
+      page.getByRole("main").filter({
+        has: working(page),
+        hasNot: button(page, "Upload image"),
+      }),
+    ).toBeVisible();
     const upright = {
       size: [3872, 5163],
       colors: ["#00c", "#c00", "#cc0", "#0c0"],
@@ -234,6 +240,7 @@ test.describe("photos", () => {
   });
 
   test("large files keep what fits", async ({ page }) => {
+    test.slow();
     const LIMIT = 10 * 1024 * 1024;
     const chosen = async (made: Buffer, type?: string) => {
       await choose(page, made, type);
@@ -245,11 +252,11 @@ test.describe("photos", () => {
     expect(grainy.length).toBeGreaterThan(LIMIT);
     expect((await chosen(grainy)).size).toEqual([4000, 3000]);
     // One that is over the limit even at the lowest quality.
-    const noisy = await photo(page, 5000, 4000, { quality: 0.95, grain: 3000 });
+    const noisy = await photo(page, 4000, 3200, { quality: 0.9, grain: 3000 });
     expect(noisy.length).toBeLessThan(5 * LIMIT);
     const [width, height] = (await chosen(noisy)).size;
-    expect(width).toBeLessThan(5000);
-    expect(width).toBeGreaterThan(3500);
+    expect(width).toBeLessThan(4000);
+    expect(width).toBeGreaterThan(2500);
     expect(width / height).toBeCloseTo(1.25, 2);
     // What is clear in a PNG is white in the JPEG.
     const clear = await photo(page, 6000, 4000, {

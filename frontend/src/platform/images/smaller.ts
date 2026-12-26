@@ -28,7 +28,11 @@ function isEmpty(pen: CanvasRenderingContext2D) {
 }
 
 /** The picture as a JPEG that the server takes, drawn with at most this many pixels. */
-function drawn(image: HTMLImageElement, most: number) {
+function drawn(
+  image: HTMLImageElement,
+  most: number,
+  qualities = QUALITIES,
+): Uint8Array<ArrayBuffer> | null {
   const { width, height } = fitting(image, most);
   let empty = true;
   const jpeg = drawJpeg(width, height, (pen) => {
@@ -36,14 +40,15 @@ function drawn(image: HTMLImageElement, most: number) {
     empty = isEmpty(pen);
   });
   if (empty) return null;
-  let bytes: Uint8Array<ArrayBuffer> | null = null;
-  for (const quality of QUALITIES) {
-    bytes = jpeg(quality);
-    if (!bytes || bytes.length <= SENT_BYTES) return bytes;
+  let size = 0;
+  for (const quality of qualities) {
+    const made = jpeg(quality);
+    if (!made || made.size <= SENT_BYTES) return made?.bytes() ?? null;
+    size = made.size;
   }
-  // As good as its bytes allow.
-  const share = (SENT_BYTES / bytes!.length) * 0.95;
-  return drawn(image, Math.floor(width * height * share));
+  // As many pixels as its bytes allow. No better quality can fit by now, and each one takes long.
+  const share = (SENT_BYTES / size) * 0.95;
+  return drawn(image, Math.floor(width * height * share), QUALITIES.slice(-1));
 }
 
 /**
