@@ -5,6 +5,7 @@
 import ast
 import re
 import subprocess
+from itertools import product
 from pathlib import Path
 
 import pytest
@@ -30,7 +31,8 @@ OWNED = {
     "stock_settings": ("stock_settings", {"preferences"}),
 }
 
-# Links that may close an import cycle, with the reason. Rather move what both modules need to a module below them.
+# The cycles that may stay, module by module, with the reason for the first link. No other cycle may use their links.
+# Rather move what both modules need to a module below them.
 CYCLES_ALLOWED = {
     ("evaluation_bundle", "evaluation_import"):
         "The documented command `evaluation_bundle unpack` calls the import, which reads bundles with `evaluation_bundle`.",
@@ -146,8 +148,17 @@ def cycles(graph):
     return sorted(loops)
 
 
-def without(graph, links):
-    return {module: {each for each in found if (module, each) not in links} for module, found in graph.items()}
+def links(loop):
+    return [*zip(loop, [*loop[1:], loop[0]])]
+
+
+def new_cycles(graph, allowed):
+    """Every cycle but the allowed ones. Another one lacks a link of each of those, so it is still there without it."""
+    found = set()
+    for left_out in product(*map(links, allowed)):
+        found.update(cycles({module: {each for each in targets if (module, each) not in left_out}
+                             for module, targets in graph.items()}))
+    return sorted(found)
 
 
 @pytest.fixture(scope="module")
@@ -163,30 +174,27 @@ def test_no_import_cycle(platform_imports):
     graph, lost = platform_imports
     assert {"recipes", "imports", "main"} <= graph.keys()
     assert lost == [], "Write each import so that this test can follow it"
-    assert cycles(without(graph, CYCLES_ALLOWED)) == [], "Move what both need to a module below them"
+    found = new_cycles(graph, CYCLES_ALLOWED)
+    assert not found, "\n".join(["Move what both modules need to a module below them", *found])  # Pytest shortens a list.
 
 
-@pytest.mark.parametrize("module, target", CYCLES_ALLOWED)
-def test_an_exception_must_still_be_a_cycle(platform_imports, module, target):
-    graph, _ = platform_imports
-    assert closes_a_cycle(graph, module, target), "Remove the exception"
+def gone(graph, allowed):
+    """The allowed cycles that are none any more."""
+    return [loop for loop in allowed if any(target not in graph.get(module, ()) for module, target in links(loop))]
+
+
+def test_an_exception_must_still_be_a_cycle(platform_imports):
+    assert gone(platform_imports[0], CYCLES_ALLOWED) == [], "Remove the exception"
+    there, back = "from platform_app import b", "from platform_app import a"
+    for a, b, expected in [(there, back, []), (there, "", [("a", "b")]), ("", back, [("a", "b")]), ("", "", [("a", "b")])]:
+        assert gone(follow({"a": a, "b": b})[0], [("a", "b")]) == expected
+    assert gone({}, [("a", "b")]) == [("a", "b")]
 
 
 def test_the_shared_modules_reach_no_more_than_they_may(platform_imports):
     graph, _ = platform_imports
     assert graph["contracts"] == set()
     assert reach(graph, "food_matching").isdisjoint({"recipes", "food_resolution"})
-
-
-def closes_a_cycle(graph, module, target):
-    return target in graph.get(module, ()) and module in reach(without(graph, CYCLES_ALLOWED), target)
-
-
-def test_an_exception_that_is_no_cycle_is_found():
-    link = ("evaluation_bundle", "evaluation_import")
-    there, back = "from platform_app import evaluation_import", "from platform_app import evaluation_bundle"
-    for texts, needed in [((there, back), True), ((there, ""), False), (("", back), False), (("", ""), False)]:
-        assert closes_a_cycle(follow(dict(zip(link, texts)))[0], *link) == needed, texts
 
 
 def test_a_cycle_is_named():
@@ -200,8 +208,20 @@ def test_a_cycle_is_named():
     })
     assert lost == []
     assert cycles(graph) == ["a → b → c → a", "own → own"]
-    # An exception is one link, so another way round still counts.
-    assert cycles(without(graph | {"c": {"a", "b"}}, {("c", "a")})) == ["b → c → b", "own → own"]
+
+
+@pytest.mark.parametrize("changed, named", [
+    ({}, []),
+    ({"b": {"a", "x"}, "x": {"a"}}, ["a → b → x → a"]),  # Through the excused link.
+    ({"b": {"x"}, "x": {"a"}}, ["a → b → x → a"]),  # Instead of the excused cycle.
+    ({"a": {"b", "x"}, "x": {"b"}}, ["a → x → b → a"]),
+    ({"x": {"b"}, "b": {"a", "x"}}, ["b → x → b"]),
+    ({"x": {"y"}, "y": {"x"}}, ["x → y → x"]),
+])
+def test_an_exception_excuses_no_other_cycle(changed, named):
+    graph = {"a": {"b"}, "b": {"a"}, "x": set(), "y": set()} | changed
+    assert new_cycles(graph, [("a", "b")]) == named
+    assert new_cycles(graph | {"c": {"d"}, "d": {"c"}}, [("a", "b"), ("c", "d")]) == named
 
 
 @pytest.mark.parametrize("text", [
