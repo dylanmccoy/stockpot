@@ -15,7 +15,7 @@ from platform_app import card_lines, page_lines, recipe_facts
 from platform_app.capture import BLOCKS, extract, part_fractions
 from platform_app.text_repair import repaired
 
-VERSION = "recipe-cards/5"
+VERSION = "recipe-cards/6"
 LINE_LIMIT = card_lines.LONGEST
 STEP_LIMIT = 500
 STEP_LABEL = re.compile(r"[\s#]*(?:(?:step|direction)[\s:.#]*)?\d+[\s:.]*", re.I)
@@ -23,6 +23,9 @@ LABELS = {"ingredients": "ingredients", "ingredient": "ingredients",
           "directions": "steps", "instructions": "steps", "method": "steps",
           "steps": "steps", "preparation": "steps"}
 BULLET = re.compile(r"\s*[*•]\s+")
+# A list of these only chooses the measures or servings of what follows it.
+MEASURES = r"(?:(?:us|uk|imperial|metric)(?: customary)?|\d{1,2}x)"
+CHOICE = re.compile(rf"{MEASURES}(?:[\s/|]+{MEASURES})*", re.I)
 LINE_FIELDS = ("ingredients", "steps")
 SEARCHES = 6  # Fields to look for in the lists of one page.
 
@@ -437,7 +440,7 @@ def visible_cards(spans):
             continue
         if current and field:
             if span["kind"] == "item":
-                list_started = True
+                list_started = list_started or not (span.get("button") or CHOICE.fullmatch(value))
             elif list_started:
                 continue
             if line := page_lines.line(span, group):

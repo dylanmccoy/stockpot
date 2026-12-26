@@ -1,6 +1,7 @@
 """E04C supplies prepared portions from one stock balance before expanding what is left to make."""
 
 from copy import deepcopy
+from fractions import Fraction
 import hashlib
 
 import pytest
@@ -346,6 +347,29 @@ def test_unusable_stock_supplies_nothing_and_stays_visible(platform, arrange, re
     assert (supply["review"], supply["coverage"]) == (review, coverage)
     assert [entry["value"] for entry in supply["recorded"]] == recorded
     assert supply["shares"] == []
+
+
+@pytest.mark.parametrize("unit, basis, size", [
+    ("bottle", "16 US fl oz bottle", "473.176473"), ("bottle", "16 us fluid ounces", "473.176473"),
+    ("jar", "1 UK pint jar", "568.26125"), ("can", "2 metric cups", "500"), ("bottle", "500 ml bottle", "500"),
+    ("ml", "16 US fl oz bottle", "1"),  # Counted in millilitres, so the size of a full one does not matter.
+    # The region decides the size of a volume, and nothing says it here.
+    ("bottle", "16 fl oz bottle", None), ("bottle", "16 fl oz", None), ("can", "2 cups", None),
+    # An ounce of a region can be a weight or a volume.
+    ("bottle", "16 imperial oz bottle", None), ("bottle", "16 US oz", None),
+    # It describes another package, or no measure that the region has.
+    ("bottle", "16 US fl oz can", None), ("can", "8 metric fl oz can", None), ("can", "2 US cans", None),
+])
+def test_a_package_in_a_volume_of_a_region_counts(platform, unit, basis, size):
+    client = platform.register()
+    food_id = stocked(client, "120" if unit == "ml" else "1", unit=unit, basis=basis)
+    red, dinner, uses = direct(client, food_id, ("120",), yield_={"amount": "400", "unit": "ml"}, unit="ml")
+
+    supply = used(view(client, dinner), uses[0])["supply"]
+
+    assert (supply["stored"], supply["review"]) == (("120", []) if size else ("0", ["measure"]))
+    assert [(share["unit"], share["amount"]) for share in supply["shares"]] == (
+        [(unit, str(120 / Fraction(size)))] if size else [])
 
 
 def test_stock_of_another_form_supplies_nothing(platform):

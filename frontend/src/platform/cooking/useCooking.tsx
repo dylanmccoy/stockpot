@@ -415,11 +415,15 @@ export function CookingProvider({ children }: { children: ReactNode }) {
           try {
             // Before it goes, because the page can close while it is on its way.
             change((all) => [
-              // Of two places only the later one is still wanted.
+              // Of two moves on a page only the later one is still wanted.
               ...all.filter(
                 (each) =>
                   each.name !== name &&
-                  !(kind === "move" && each.kind === kind),
+                  !(
+                    kind === "move" &&
+                    each.kind === kind &&
+                    each.recipe === recipe
+                  ),
               ),
               made,
             ]);

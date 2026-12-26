@@ -19,6 +19,7 @@ from threading import Event, Thread
 import pytest
 from fastapi.testclient import TestClient
 
+from platform_app import worker_supervisor
 from platform_app.database import write_transaction
 from platform_app.main import create_app
 from platform_app.persistence import execute
@@ -380,6 +381,25 @@ def test_concurrent_starts_leave_one_consumer(installation):
     with ThreadPoolExecutor(2) as pool:
         results = list(pool.map(lambda _: installation.command("start"), range(2)))
     assert sorted(result.returncode for result in results) == [0, ALREADY_RUNNING], [r.stderr for r in results]
+    installation.running()
+
+
+def test_start_looks_past_a_lock_on_another_file_with_the_same_inode(installation, monkeypatch):
+    read_text = Path.read_text
+
+    def with_foreign_lock(path, *args, **options):
+        """The kernel can list a lock on another file system first. Two of them cannot be made without mounting."""
+        text = read_text(path, *args, **options)
+        lock = installation.file(".worker.lock")
+        if path != Path("/proc/locks") or not lock.exists():
+            return text
+        return f"1: FLOCK  ADVISORY  WRITE {os.getpid()} 00:4f:{lock.stat().st_ino} 0 EOF\n{text}"
+
+    monkeypatch.setattr(Path, "read_text", with_foreign_lock)
+    for name in ("STOCKPOT_PLATFORM_DB", "STOCKPOT_PLATFORM_INFERENCE_URL", "RECIPE_DEPLOY_DATA_DIR"):
+        monkeypatch.setenv(name, installation.env[name])
+    target = worker_supervisor.Installation(installation.root, installation.database)
+    assert worker_supervisor.start(target) == 0, installation.log()
     installation.running()
 
 

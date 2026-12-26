@@ -18,9 +18,9 @@ BACKEND = Path(__file__).resolve().parents[1]
 BUNDLES = "/api/evaluation-bundles"
 TWO = ["rep_grouped_bread", "chal_temp_conflict"]
 FILE = BACKEND / "tests/fixtures/bundle_v1.json"
-FILE_SHA = "677f59b9abdca198ff9bf1c3829f2a189e998266f9c8323524a809aaa0f34263"
-DIGESTS = {"chal_temp_conflict": "94a952a7eb0d096b8e8b3d10a2c5f1db84bdca4ce7e8b10ec01d28eae3c72aee",
-           "rep_grouped_bread": "e10fd32e693cbb078e9b5b72fb32ba2ef1ce18a272bef5dd77eb829601e3383a"}
+FILE_SHA = "2dc85550c0791bc8d87c5e639f96c5e75befe32764aa46133d65a3e8c3400ec2"
+DIGESTS = {"chal_temp_conflict": "e9e1bf99794b86a1abea4b29b20fb9b900007b289912ac014b7c9010453b82b7",
+           "rep_grouped_bread": "d87d13244d9602f939f9839e47da09544e6cea3334e8760d2369fce166a818c9"}
 
 
 def preview(client, case_ids=TWO, manifest_id="p09", **more):
@@ -132,7 +132,7 @@ def test_an_entry_has_exactly_the_v1_fields(platform):
             "reason": "Checked visible headings, duplicate salt lines, and ordered steps against saved HTML."},
         "provenance": "Synthetic fixture authored for P09 replay",
         "license": "Synthetic fixture written for Stockpot. No third-party content.",
-        "versions": {"dataset": "p09-synthetic-1", "scorer": evaluation.SCORER, "redaction": "bundle-redaction/1"},
+        "versions": {"dataset": "p09-synthetic-1", "scorer": evaluation.SCORER, "redaction": "bundle-redaction/2"},
         "digest": DIGESTS["rep_grouped_bread"]}
     assert entry["expected"].keys() == {"title", "ingredients", "steps"}
 
@@ -277,6 +277,36 @@ COOKIE = "9c1f0d2ab34cd56ef7890a1b2c3d4e5f"
      ["token"]),
     (f'<input name="PHPSESSID" value="{COOKIE}">', '<input name="PHPSESSID" value="[REDACTED]">', ["token"]),
     ("Authorization: Bearer abc.def.ghi-123", "Authorization: Bearer [REDACTED]", ["bearer_token"]),
+    ("Authorization: Basic dXNlcjpwYXNz", "Authorization: Basic [REDACTED]", ["secret_assignment"]),
+    # Long enough for the last rules, which would leave its end.
+    ('{"Proxy-Authorization": "Basic dXNlcm5hbWU6UGFzc3dvcmQxMjM0NQ=="}',
+     '{"Proxy-Authorization": "Basic [REDACTED]"}', ["secret_assignment"]),
+    (r'{\"Authorization\":\"Basic YTpi\"}', r'{\"Authorization\":\"Basic [REDACTED]\"}', ["secret_assignment"]),
+    # The ways that scripts, settings and escaped page data write the header.
+    ('x.setRequestHeader("Authorization", "Basic dXNlcjpwYXNz")',
+     'x.setRequestHeader("Authorization", "Basic [REDACTED]")', ["secret_assignment"]),
+    ("headers: {Authorization: `Basic dXNlcjpwYXNz`}", "headers: {Authorization: `Basic [REDACTED]`}",
+     ["secret_assignment"]),
+    ("headers['Authorization'] = 'Basic dXNlcjpwYXNz'", "headers['Authorization'] = 'Basic [REDACTED]'",
+     ["secret_assignment"]),
+    ("{&quot;Authorization&quot;:&quot;Basic dXNlcjpwYXNz&quot;}",
+     "{&quot;Authorization&quot;:&quot;Basic [REDACTED]&quot;}", ["secret_assignment"]),
+    ("f(&#39;Authorization&#39;, &#39;Basic dXNlcjpwYXNz&#39;)",
+     "f(&#39;Authorization&#39;, &#39;Basic [REDACTED]&#39;)", ["secret_assignment"]),
+    *((f"{{{mark}Authorization{mark}: {mark}Basic dXNlcjpwYXNz{mark}}}",
+       f"{{{mark}Authorization{mark}: {mark}Basic [REDACTED]{mark}}}", ["secret_assignment"])
+      for mark in ("&#34;", "&#039;", "&#x27;", "&#x22;", r"\u0022", r"\u0027")),
+    ('{"name": "Authorization", "value": "Basic dXNlcjpwYXNz"}', '{"name": "Authorization", "value": "Basic [REDACTED]"}',
+     ["secret_assignment"]),
+    (r'{\"key\":\"Authorization\",\"value\":\"Basic dXNlcjpwYXNz\"}',
+     r'{\"key\":\"Authorization\",\"value\":\"Basic [REDACTED]\"}', ["secret_assignment"]),
+    ('<add key="Authorization" value="Basic dXNlcjpwYXNz"/>', '<add key="Authorization" value="Basic [REDACTED]"/>',
+     ["secret_assignment"]),
+    ("HTTP_AUTHORIZATION=Basic dXNlcjpwYXNz", "HTTP_AUTHORIZATION=Basic [REDACTED]", ["secret_assignment"]),
+    ("proxy_authorization: Basic dXNlcjpwYXNz", "proxy_authorization: Basic [REDACTED]", ["secret_assignment"]),
+    ("'Authorization' => \"Basic dXNlcjpwYXNz\"", "'Authorization' => \"Basic [REDACTED]\"", ["secret_assignment"]),
+    ("Basic buttermilk pancakes", "Basic buttermilk pancakes", None),
+    ("With authorization, basic training starts", "With authorization, basic training starts", None),
     ("password: hunter2", "password: [REDACTED]", ["secret_assignment"]),
     ("Mail cook@home.example or call 555-867-5309", "Mail [REDACTED] or call [REDACTED]", ["email", "phone"]),
     ("Mail alice@home.example", "Mail [REDACTED]", ["email"]),
@@ -373,14 +403,14 @@ def test_redaction_table(platform, dataset, wording, expected, kinds):
         [("case", "one", path, kinds) for path in ("input.text", "provenance")] if kinds else [])
     file = export(alice, shown, manifest_id="one", case_ids=["one"])
     assert file.json() == shown["bundle"]
-    for secret in (TOKEN, COOKIE, "0b9f7a52", "short1", "hunter2", "abc.def", "home.example", "867-5309", "Hunter", "eyJ",
+    for secret in (TOKEN, COOKIE, "0b9f7a52", "short1", "hunter2", "abc.def", "home.example", "867-5309", "Hunter", "eyJ", "dXNl", "YTpi",
                    "c2ln", "k9", "481516", "hckk", "RM0", "HhlH", "horse", "s3cr3t", "smith", "MIIE", "VJTU", "Zm9v", "1234567890"):
         assert secret not in response.text and secret not in file.text
 
 
 @pytest.mark.parametrize("unit", [
     " ", "\n", "\\", '\\"', "'\"`", "{", "}", "(", "session={\n", "session={</", "sid='</", "session:", "session=a:sid=",
-    '"sid" value:', "session[", "{'", "Cookie: a=(\n", "1.", 'f("sid",', "a+"])
+    '"sid" value:', "session[", "{'", "Cookie: a=(\n", "Authorization: Basic ", "Authorization&quot;", '"Authorization" , ', '"Authorization" value', "Authorization\\u0022", "1.", 'f("sid",', "a+"])
 def test_hostile_text_is_read_in_one_pass(unit):
     """A pattern that reads the same text again and again would take minutes here."""
     identifiers = evaluation_bundle.Identifiers("household", [{"id": "member", "username": "alice"}])
@@ -592,7 +622,7 @@ def test_changed_bundle_is_refused(platform, dataset, monkeypatch):
     assert answer() == changed
     monkeypatch.delitem(evaluation_runs.MANIFESTS, "two")
     with monkeypatch.context() as patch:
-        patch.setattr(evaluation_bundle, "REDACTION", "bundle-redaction/2")
+        patch.setattr(evaluation_bundle, "REDACTION", "bundle-redaction/3")
         assert answer() == changed
     member(platform, "nobody")
     assert answer() == 200

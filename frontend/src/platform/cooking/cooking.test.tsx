@@ -422,6 +422,93 @@ test("a lost move is asked about until the place shows", async () => {
   expect(sent()).toHaveLength(1);
 });
 
+test("a lost move is asked about until a later one on its page", async () => {
+  // Two dishes of one cook, and one of another. Each recipe has its own page.
+  const dish = (recipe_id: string) =>
+    partAt(curryDocument(), 4, { recipe_id, scope_id: recipe_id + "-pot" });
+  household({
+    cooks: [
+      listedCook({ parts: [dish("r1"), dish("r2")] }),
+      listedCook({ id: "c2", parts: [dish("r3")] }),
+    ],
+    routes: {
+      "POST /cook-sessions/c1/move": lost,
+      "POST /cook-sessions/c2/move": lost,
+    },
+  });
+  function Moves() {
+    const { move, presses } = useCooking();
+    const to = (cook: string, recipe: string, step: number) => (
+      <button
+        onClick={() =>
+          void move(recipe, cook, {
+            scope_id: recipe + "-pot",
+            step_id: "step" + step,
+          })
+        }
+      >
+        {`${recipe} ${step}`}
+      </button>
+    );
+    return (
+      <>
+        {to("c1", "r1", 6)}
+        {to("c1", "r1", 7)}
+        {to("c1", "r2", 6)}
+        {to("c2", "r3", 6)}
+        <output>
+          {presses
+            .map(({ recipe, body }) => {
+              const { step_id } = body.step as Record<string, string>;
+              return `${recipe} ${step_id}`;
+            })
+            .join(", ")}
+        </output>
+      </>
+    );
+  }
+  render(around(<Moves />));
+  await pass(0.1);
+  await press("r1 6");
+  await press("r3 6");
+  await press("r2 6");
+  const asked = screen.getByRole("status");
+  expect(asked).toHaveTextContent("r1 step6, r3 step6, r2 step6");
+  await press("r1 7");
+  expect(asked).toHaveTextContent("r3 step6, r2 step6, r1 step7");
+});
+
+const pot = (scope_id: string, over: Partial<Cook["parts"][number]> = {}) =>
+  partAt(curryDocument(), 4, { scope_id, dish_id: scope_id, ...over });
+test.each([
+  ["a newer cook of the recipe", [at(4)], [at(4, { id: "c2" }), at(4)]],
+  [
+    "the next pot of the recipe",
+    [listedCook({ parts: [pot("one"), pot("two")] })],
+    [listedCook({ parts: [pot("one", { recorded: true }), pot("two")] })],
+  ],
+  [
+    "a cook without that pot",
+    [listedCook({ parts: [pot("one"), pot("two")] })],
+    [listedCook({ parts: [pot("two")] })],
+  ],
+])(
+  "a lost move is not asked about once the page follows %s",
+  async (_, before, after) => {
+    const { world } = household({
+      cooks: before,
+      routes: { "POST /cook-sessions/c1/move": lost },
+    });
+    await openPage();
+    await press("Go to step 6");
+    expect(page()).toHaveTextContent("Press the step again to make sure");
+    world.cooks = after;
+    await pass(3.1);
+    expect(panel()).toBeInTheDocument();
+    expect(page()).not.toHaveTextContent(QUESTION);
+  },
+);
+
 test("a phone that slept", async () => {
   const slow = held();
   let asleep = false;

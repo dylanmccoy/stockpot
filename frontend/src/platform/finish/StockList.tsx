@@ -7,6 +7,7 @@ import {
   isChanged,
   keyOf,
   takingOf,
+  takingWords,
   type Answers,
   type LineAnswer,
   type Review,
@@ -126,7 +127,7 @@ function Line({
           <span className="font-normal">
             {!deduct || none
               ? "takes nothing"
-              : `${taking.upTo ? "up to " : ""}${measured(taking.amount, unit)}${estimated ? ", an estimate" : ""}`}
+              : `${takingWords(taking, unit)}${estimated ? ", an estimate" : ""}`}
           </span>
           {why && (
             <span className="block text-sm font-normal text-quiet">{why}</span>

@@ -828,7 +828,7 @@ def test_an_unknown_exports_with_its_abstention(bench):
                          "verified_at": decision["decided_at"], "reason": "Checked against the source."},
         "provenance": "Stockpot challenge: unfamiliar", "license": None,
         "versions": {"dataset": "stockpot-challenges-1", "scorer": "measurement-spans-score/1",
-                     "redaction": "bundle-redaction/1"}}
+                     "redaction": "bundle-redaction/2"}}
     exported = bench.export(case)
     assert exported.status_code == 200 and hashlib.sha256(exported.content).hexdigest() == shown["preview_digest"]
     assert len(exported.content) == shown["byte_size"] and json.loads(exported.content) == shown["bundle"]

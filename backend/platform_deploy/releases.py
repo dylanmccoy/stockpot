@@ -13,6 +13,7 @@ from platform_deploy.installation import now, read_json, write
 from platform_deploy.problems import UNUSABLE, Problem
 from platform_deploy.settings import clean_environment
 
+BACKUPS = ("backup", "backup-by-hand")  # The roles of the daily one, which a new supervisor ends, and of the command.
 PARTS = ("backend", "frontend", "deploy")
 COMPLETE = "complete.json"
 PAGE = "frontend/dist-platform"
@@ -82,11 +83,11 @@ def task(installation, hold, command, folder):
         raise Problem(f"{command[0]} {command[1]} failed with {code}")
 
 
-def admin(installation, commit, command, *arguments, locks=()):
+def admin(installation, commit, command, *arguments, locks=(), role="look"):
     """Run an operator command of a release. Returns its exit code and what it printed, by name."""
     folder = installation.releases / commit
     # The next command that takes the locks ends every "task", and one without them is none of its business.
-    role = "task" if locks else "look"
+    role = "task" if locks else role
     code, printed = _finish(processes.start(
         installation.home, role, [python(folder), "-m", "platform_app.admin", command, *arguments],
         folder=folder / "backend", environment=clean_environment(), locks=locks, capture=True))

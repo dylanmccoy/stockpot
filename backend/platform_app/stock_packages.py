@@ -37,8 +37,10 @@ def package_check(c, actor, payload):
     if not default:
         raise HTTPException(422, "Remember a package size before recalibrating by fraction")
     amount = F(default["size"]) * F(payload.fraction)
-    changed = stock.change(c, actor, stock.Change(operation_id=payload.operation_id, food_id=payload.food_id,
+    if amount > 10**12:
+        raise HTTPException(422, stock.UNBOUNDED)
+    changed = stock.write(c, actor, stock.Change(operation_id=payload.operation_id, food_id=payload.food_id,
         action="recalibrate", version=payload.version, unit=unit, state=payload.state,
-        basis=payload.basis, amount=str(amount), estimated=False,
-        reason="Physical check: " + payload.fraction + " of a " + number_text(F(default["size"]))[0] + " " + unit + " package"))
+        basis=payload.basis, estimated=False,
+        reason="Physical check: " + payload.fraction + " of a " + number_text(F(default["size"]))[0] + " " + unit + " package"), amount)[0]
     return {**changed, "fraction": payload.fraction}

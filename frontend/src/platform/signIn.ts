@@ -10,9 +10,37 @@ const TAB = "platform-token";
 /** Set once this tab's copy was shared, so that a missing shared one means signed out. */
 const WAS_SHARED = "platform-token-shared";
 const SHARED = "stockpot.sign-in";
+const TRIAL = "stockpot.trial";
+
+/**
+ * This tab's copy while there is no room to store it. A reload loses it, so `SignedOut` says so
+ * beforehand if no other copy outlives that.
+ */
+let unstored: Record<string, string> | null = null;
+function readInTab(name: string) {
+  try {
+    return unstored ? (unstored[name] ?? null) : sessionStorage.getItem(name);
+  } catch {
+    return null;
+  }
+}
+/** Whether the browser keeps nothing for this site. Then a sign-in ends with a reload. */
+export function keepsNothing() {
+  const refuses = (storage: () => Storage) => {
+    try {
+      // It can be readable and still take nothing.
+      storage().setItem(TRIAL, "1");
+      storage().removeItem(TRIAL);
+      return false;
+    } catch {
+      return true;
+    }
+  };
+  return refuses(() => sessionStorage) && refuses(() => localStorage);
+}
 
 /** The session token this tab uses, or null when it shows nobody. */
-export const tabToken = () => sessionStorage.getItem(TAB);
+export const tabToken = () => readInTab(TAB);
 
 /** Goes up with every change, because this tab can show nobody twice with someone in between. */
 let changes = 0;
@@ -34,17 +62,25 @@ function sharedToken() {
 
 function keepInTab(token: string | null, shared: boolean) {
   changes++;
-  if (token) sessionStorage.setItem(TAB, token);
-  else sessionStorage.removeItem(TAB);
-  if (token && shared) sessionStorage.setItem(WAS_SHARED, "1");
-  else sessionStorage.removeItem(WAS_SHARED);
+  const copy: Record<string, string> = token
+    ? { ...(shared && { [WAS_SHARED]: "1" }), [TAB]: token }
+    : {};
+  unstored = null;
+  try {
+    // First, so that nothing of the last person stays when there is no room for the next.
+    for (const name of [TAB, WAS_SHARED]) sessionStorage.removeItem(name);
+    // The token comes last, because after a reload one alone would miss that another tab signed out.
+    for (const name in copy) sessionStorage.setItem(name, copy[name]);
+  } catch {
+    unstored = copy;
+  }
 }
 
 /** Whether another tab has signed out or signed in since this one last followed. */
 export function outOfDate() {
   const shared = sharedToken();
   if (shared === undefined || shared === tabToken()) return false;
-  return !!shared || !!sessionStorage.getItem(WAS_SHARED);
+  return !!shared || !!readInTab(WAS_SHARED);
 }
 
 /** Takes over what the other tabs have. Clear what this tab holds of the previous person first. */

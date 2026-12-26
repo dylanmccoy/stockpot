@@ -676,3 +676,89 @@ def test_refresh_of_an_older_import_without_cards(world, after, outcome):
         connection.execute(text("UPDATE import_runs SET evidence = json_remove(evidence, '$.candidates', '$.selected')"))
     found, title = checked(client, people["alice"], remote, recipe, *after)
     assert (found["outcome"], title) == (outcome, "Cake" if outcome == "proposed" else None)
+
+
+def test_a_retry_after_a_lost_reply_needs_no_page(world):
+    client, _, remote, people = world
+    alice = people["alice"]
+    recipe = approved_recipe(client, alice, remote)
+    remote.body = page(minutes="40 minutes")
+    first = refresh(client, alice, recipe).json()
+    calls = remote.calls
+    remote.error = "The page is blocked. Paste it instead."
+    again = refresh(client, alice, recipe)
+    assert (again.status_code, again.json()) == (200, first)
+    # The page as it first was would read as unchanged.
+    remote.error, remote.body = None, page()
+    assert refresh(client, alice, recipe).json() == first
+    assert remote.calls == calls
+
+
+def test_a_key_belongs_to_the_refresh_of_one_recipe(world):
+    """Two recipes can have the same saved address, because it leaves out the query."""
+    client, _, remote, people = world
+    alice = people["alice"]
+    recipes = []
+    for number, name in enumerate(("Cake", "Soup")):
+        remote.body = page(sugar=f"{number + 1} cups sugar").replace(b"Cake", name.encode())
+        draft = client.post("/api/imports/url", headers=alice, json={
+            "operation_id": f"import-{name}", "url": f"{URL}?id={number}"}).json()
+        saved = client.post(f"/api/imports/{draft['id']}/approve", headers=alice, json={
+            "operation_id": f"approve-{name}", "draft_id": draft["draft_id"]}).json()
+        recipes.append(client.get(f"/api/recipes/{saved['recipe_id']}", headers=alice).json())
+    remote.body = page(sugar="3 cups sugar")
+    assert refresh(client, alice, recipes[0], key="same").json()["outcome"] == "proposed"
+    refused = refresh(client, alice, recipes[1], key="same")
+    assert (refused.status_code, refused.json()["detail"]["code"]) == (409, "key_reused")
+
+
+def test_a_choice_for_an_unknown_part_is_refused(world):
+    client, _, remote, people = world
+    alice = people["alice"]
+    recipe = approved_recipe(client, alice, remote)
+    remote.body = page(minutes="40 minutes")
+    proposal = refresh(client, alice, recipe).json()
+    refused = merge(client, alice, proposal, {"bogus": "incoming"})
+    assert (refused.status_code, refused.json()["detail"]["code"]) == (422, "invalid_request")
+    assert merge(client, alice, proposal, {"steps": "incoming"}).status_code == 200
+
+
+def with_diagram(client, auth, import_id):
+    """A correction that adds a finished diagram to an open import. No screen sends one."""
+    imported = client.get(f"/api/imports/{import_id}", headers=auth).json()
+    document = imported["document"]
+    sugar, eggs = (line["id"] for line in document["ingredients"])
+    document["engineering"] = {"complete": True, "totals": [], "actions": [{
+        "id": "bake", "step_id": document["steps"][0]["id"], "label": "Bake", "outputs": [{"id": "cake", "label": "Cake"}],
+        "inputs": [{"source": "ingredient", "source_id": each} for each in (sugar, eggs)]}]}
+    corrected = client.put(f"/api/imports/{import_id}", headers=auth, json={
+        "operation_id": "diagram-" + import_id, "draft_id": imported["draft_id"], "document": document})
+    assert corrected.status_code == 200, corrected.text
+    return corrected.json()
+
+
+def names_its_own_lines(document):
+    action, = document["engineering"]["actions"]
+    return (action["step_id"] == document["steps"][0]["id"]
+            and [each["source_id"] for each in action["inputs"]] == [line["id"] for line in document["ingredients"]])
+
+
+def test_a_diagram_in_an_import_keeps_its_lines(world):
+    """Approval and a merge give every line a new ID, so the diagram has to follow."""
+    client, _, remote, people = world
+    alice = people["alice"]
+    draft = client.post("/api/imports/url", headers=alice, json={"operation_id": "first", "url": URL}).json()
+    draft = with_diagram(client, alice, draft["id"])
+    approved = client.post(f"/api/imports/{draft['id']}/approve", headers=alice, json={
+        "operation_id": "approve", "draft_id": draft["draft_id"]})
+    assert approved.status_code == 200, approved.text
+    recipe = client.get(f"/api/recipes/{approved.json()['recipe_id']}", headers=alice).json()
+    assert names_its_own_lines(recipe["document"])
+
+    remote.body = page("120 g sugar", "40 minutes")
+    with_diagram(client, alice, refresh(client, alice, recipe).json()["import"]["id"])
+    proposal = client.get(f"/api/recipes/{recipe['id']}/refresh", headers=alice).json()["proposal"]
+    applied = merge(client, alice, proposal, dict.fromkeys(("ingredients", "steps", "engineering"), "incoming"))
+    assert applied.status_code == 200, applied.text
+    saved = applied.json()["recipe"]["document"]
+    assert saved["ingredients"][0]["text"] == "120 g sugar" and names_its_own_lines(saved)

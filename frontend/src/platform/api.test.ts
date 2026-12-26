@@ -36,6 +36,7 @@ beforeEach(() => {
 afterEach(() => {
   sessionStorage.clear();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 const reply = (status: number, body: unknown) => ({
@@ -215,6 +216,43 @@ test("storage that cannot be read is not a missing sign-in", () => {
   // Readable again, with the sign-in from before still in it.
   localStorage.clear();
   expect(outOfDate()).toBe(false);
+});
+
+/** The browser has no room left for what `isRefused` names. */
+function refuseWrites(isRefused: (name: string) => boolean = () => true) {
+  const write = Storage.prototype.setItem;
+  const full = vi.spyOn(Storage.prototype, "setItem");
+  full.mockImplementation(function (this: Storage, name, value) {
+    if (isRefused(name)) throw new DOMException("full", "QuotaExceededError");
+    write.call(this, name, value);
+  });
+  return full;
+}
+
+test("a tab whose storage is full still changes person", () => {
+  startSignIn("alice");
+  const full = refuseWrites();
+  startSignIn("bob");
+  expect(tabToken()).toBe("bob");
+  // Nothing of the last person comes back with a reload.
+  expect(sessionStorage.getItem("platform-token")).toBeNull();
+  full.mockRestore();
+  endSignIn();
+  expect(tabToken()).toBeNull();
+});
+
+test("a tab with room for only a part of its sign-in still sees a sign-out", async () => {
+  const full = refuseWrites((name) => name === "platform-token-shared");
+  startSignIn("alice");
+  full.mockRestore();
+  expect(tabToken()).toBe("alice");
+  // Another tab signs out, and this one loads again.
+  localStorage.removeItem("stockpot.sign-in");
+  expect(outOfDate()).toBe(true);
+  vi.resetModules();
+  const reloaded = await import("./signIn");
+  expect(reloaded.tabToken()).toBeNull();
+  endSignIn();
 });
 
 test("a sign-in that came and went drops the reply to an earlier one", async () => {

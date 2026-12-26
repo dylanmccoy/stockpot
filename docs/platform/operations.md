@@ -166,7 +166,7 @@ git -C "$CHECKOUT" fetch origin
 ```
 
 1. It builds the release while the app keeps running.
-2. It stops the app and worker, makes a backup, moves a copy of the database to the new version and tries the new release on that copy.
+2. It lets a backup that is running finish, for up to 30 minutes. Then it stops the app and worker, makes a backup, moves a copy of the database to the new version and tries the new release on that copy. An app that crashes during the wait comes back when the command ends.
 3. It switches, and confirms once the new release answers. Everyone stays signed in.
 
 If a step fails, it goes back to the release and database from before, and exits 1. The app is away for less than a minute as a rule.
@@ -180,7 +180,7 @@ If a step fails, it goes back to the release and database from before, and exits
 - **Same database version** · Keeps everything that was recorded, and asks nothing.
 - **Earlier database version** · Goes back to the file from before the update. It lists what was recorded since, for each table, and goes on only after `yes`. The newer file stays, and `left_behind` names it.
 
-Several rollbacks in a row go back further.
+A rollback to a release with the same database version first lets a running backup finish, as an update does. Several rollbacks in a row go back further.
 
 ## Back up
 

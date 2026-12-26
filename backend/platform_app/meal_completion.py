@@ -72,6 +72,9 @@ def review(engine, actor, identity, payload, clock):
                  **_meal(connection, identity, snapshot, chosen, meal_deductions.propose(connection, actor, found), outputs)}
         used = {line.key: line.food_id for line in found}
         shown["foods"] = cook_answers.foods(connection, actor["household_id"], filter(None, (used[key] for key in _lines(shown))))
+        redirects = food_redirects.saved(connection, actor["household_id"])
+        for key, line in _lines(shown).items():
+            line["food_id"] = used[key] and food_redirects.resolve(redirects, used[key])
         earlier = one(connection, "SELECT id FROM meal_cook_reviews WHERE cook_session_id=:session AND actor_id=:actor",
                       session=identity, actor=actor["id"])
         if earlier:
@@ -183,6 +186,9 @@ def complete(engine, actor, identity, payload, clock):
         if "foods" not in shown:
             raise stale_edit("stock_changed", "This cook review is from before an update. Review the meal again.")
         reviewed, chosen = _lines(shown), {scope["scope_id"] for scope in shown["scopes"]}
+        for line in reviewed.values():
+            # It only tells the page which lines share stock. A merge that moves any shows in the amounts and changes.
+            line.pop("food_id", None)
         edits = _checked(payload.edits, reviewed)
         snapshot, record_id = _snapshot(connection, actor, row), uid()
         batches = _batches(snapshot)

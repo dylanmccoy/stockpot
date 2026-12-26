@@ -52,7 +52,11 @@ class _StockLine(TypedDict):
 
 
 class CookReviewLine(_StockLine):
-    """`taken` is what Done takes if nobody changes a line. `available` is null when nothing can be taken for it."""
+    """`taken` is what Done takes if nobody changes a line. `available` is null when nothing can be taken for it.
+
+    `food_id` is the food in use, or null when it is left out, made here or nobody knows.
+    """
+    food_id: NotRequired[str | None]
     available: str | None
     on_hand: list[CountedStock]
     needs_approval: bool

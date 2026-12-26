@@ -18,7 +18,7 @@ from tests.test_platform_p23b1a import capture, case, compact, dataset, dump, me
 
 P09 = Path(__file__).resolve().parent / "fixtures/p09"
 TWO = ["chal_temp_conflict", "rep_grouped_bread"]
-TWO_SHA = "4b0330c5cc8a6022ed6ece095e6d01c3290fad0838dfc538fb73ac2eabbdceee"
+TWO_SHA = "d8df1b5d1aed36a381abebe81973c0c105ce63735be090f342befd02c90eacf0"
 OPEN = "CC0-1.0"
 NOTE = "Synthetic fixture written for Stockpot. No third-party content."
 
@@ -320,7 +320,7 @@ def test_the_file_matches_the_worked_example(platform):
         source, page = p09[case_id], (P09 / p09[case_id]["input_path"]).read_text()
         assert line == {
             "schema": "stockpot-training-example/1", "case_id": case_id, "dataset_version": "p09-synthetic-1",
-            "redaction": "bundle-redaction/1", "input": {
+            "redaction": "bundle-redaction/2", "input": {
                 "media_type": "text/html", "origin": source["origin"], "text": page,
                 "sha256": hashlib.sha256(page.encode()).hexdigest()},
             "target": source["expected"], "abstention": None, "provenance": source["provenance"], "license": NOTE}
@@ -450,7 +450,7 @@ def test_changed_after_the_preview(platform, dataset, monkeypatch):
     changed = (409, "preview_changed")
     assert refusal(download(alice, preview(alice, ["two"]).json(), reviewed_case_ids=["one"], key="other")) == changed
     with monkeypatch.context() as patch:
-        patch.setattr(evaluation_bundle, "REDACTION", "bundle-redaction/2")
+        patch.setattr(evaluation_bundle, "REDACTION", "bundle-redaction/3")
         assert refusal(download(alice, shown)) == changed
     # Sealing says nothing about consent, so it only drops the case.
     dataset(example("s", "<p>held</p>", split="held_out", source_family="family-one"), name="held")

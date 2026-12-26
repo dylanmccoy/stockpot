@@ -293,20 +293,20 @@ def test_failed_second_credit_rolls_back_everything(tmp_path, monkeypatch):
         current = mark(client, auth, draft(client, auth, r))
         flour, butter = line_for(current, "food:flour"), line_for(current, "food:butter")
         stock_before = len(client.get("/api/stock/history/food:flour", headers=auth).json()["changes"])
-        original = stock_module.change
+        original = stock_module.write
         calls = []
 
-        def fail_second(c, actor, p):
+        def fail_second(c, actor, p, *more):
             calls.append(p.food_id)
             if len(calls) == 2:
                 raise HTTPException(409, "Count this stock before using it again")
-            return original(c, actor, p)
+            return original(c, actor, p, *more)
 
         operation = op()
-        monkeypatch.setattr(stock_module, "change", fail_second)
+        monkeypatch.setattr(stock_module, "write", fail_second)
         failed = receive(client, auth, current, [{"id": flour["id"], "packages": 2},
                                                  {"id": butter["id"], "packages": 1}], operation=operation)
-        monkeypatch.setattr(stock_module, "change", original)
+        monkeypatch.setattr(stock_module, "write", original)
         assert failed.status_code == 409
         assert len(client.get("/api/stock/history/food:flour", headers=auth).json()["changes"]) == stock_before
         assert balance(client, auth, "food:flour") == "0"

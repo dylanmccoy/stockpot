@@ -649,8 +649,8 @@ def test_an_import_from_before_keeps_its_doubts(platform, monkeypatch, name):
         response = alice.post(f"/api/imports/{imported['id']}/regenerate/preview", json={
             "draft_id": imported["draft_id"], "task": "extraction"})
         return response.json()["previous_version"]["extractor"], response.json()["current_version"]["extractor"]
-    assert version(draft) == ("recipe-cards/4", "recipe-cards/5")
-    assert version(new) == ("recipe-cards/5", "recipe-cards/5")
+    assert version(draft) == ("recipe-cards/4", "recipe-cards/6")
+    assert version(new) == ("recipe-cards/6", "recipe-cards/6")
 
 
 def test_a_clear_page_with_repaired_faults_saves_itself(platform):

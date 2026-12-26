@@ -7,7 +7,7 @@ import { pressEnter } from "./keyboard";
 
 // The two-case file that P23B1b imports, and the file this journey must save.
 const FIXTURE = "../backend/tests/fixtures/bundle_v1.json";
-const SHA = "677f59b9abdca198ff9bf1c3829f2a189e998266f9c8323524a809aaa0f34263";
+const SHA = "2dc85550c0791bc8d87c5e639f96c5e75befe32764aa46133d65a3e8c3400ec2";
 
 const panel = (page: Page) =>
   page.getByRole("region", { name: "Evaluation bundle" });

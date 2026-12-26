@@ -108,9 +108,9 @@ class Blocks(HTMLParser):
         self.level = None
         self.items = []  # The list items that are open, by number.
         self.item_count = 0
-        self.lists = []  # The lists that are open, by number.
+        self.lists = []  # The lists that are open, by number and by how many items were open before.
         self.list_count = 0
-        self.buttons = 0  # The buttons that are open in a list item.
+        self.buttons = []  # The buttons that are open in a list item, by how many blocks are around each.
         self.captions = 0  # The picture captions that are open.
         self.blocks = []  # The blocks that are open, by tag.
         self.ignored = []
@@ -126,7 +126,7 @@ class Blocks(HTMLParser):
             kind = "item" if self.items and self.kind != "heading" else self.kind
             self.spans.append({"locator": len(self.spans), "kind": kind, "text": value, "tag": self.blocks[-1] if self.blocks else "",
                                **({"level": self.level} if self.level else {}),
-                               **({"list": self.lists[-1]} if kind == "item" and self.lists else {}),
+                               **({"list": self.lists[-1][0]} if kind == "item" and self.lists else {}),
                                **({"item": self.items[-1]} if kind == "item" and self.items else {}),
                                **({"button": True} if self.buttons else {}),
                                **({"caption": True} if self.captions else {})})
@@ -145,7 +145,7 @@ class Blocks(HTMLParser):
             self.flush()
             if tag in {"ul", "ol"}:
                 self.list_count += 1
-                self.lists.append(self.list_count)
+                self.lists.append((self.list_count, len(self.items)))
             if tag == "li":
                 self.item_count += 1
                 self.items.append(self.item_count)
@@ -162,7 +162,8 @@ class Blocks(HTMLParser):
             self.captions += 1
         elif tag == "button" and self.items and self.kind != "heading":
             self.flush()
-            self.buttons += 1
+            # The end of a paragraph does not end a button in it, so that one does not count.
+            self.buttons.append(len(self.blocks) - (self.blocks[-1:] == ["p"]))
 
     def handle_endtag(self, tag):
         if self.ignored:
@@ -172,18 +173,24 @@ class Blocks(HTMLParser):
         if tag in BLOCKS:
             self.flush()
             if tag in self.blocks:
-                del self.blocks[len(self.blocks) - 1 - self.blocks[::-1].index(tag):]
+                start = len(self.blocks) - 1 - self.blocks[::-1].index(tag)
+                ended = self.blocks[start:]
+                del self.blocks[start:]
+                # The end of a block ends each button in it. An end too many in a list item ends none.
+                if tag in {"ul", "ol"} or "li" not in ended:
+                    while self.buttons and self.buttons[-1] > start:
+                        self.buttons.pop()
             if tag in {"ul", "ol"} and self.lists:
-                self.lists.pop()
-            if tag == "li" and self.items:
-                self.items.pop()
-                self.buttons = 0
+                del self.items[self.lists.pop()[1]:]  # An item may leave out its end.
+            if tag == "li":
+                del self.items[-1:]
+                self.buttons = []
         elif tag == "figcaption" and self.captions:
             self.flush()
             self.captions -= 1
         elif tag == "button" and self.buttons:
             self.flush()
-            self.buttons -= 1
+            self.buttons.pop()
 
     def handle_data(self, data):
         if not self.ignored:

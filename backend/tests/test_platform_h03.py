@@ -18,11 +18,12 @@ import time
 import pytest
 from fastapi.testclient import TestClient
 
+from platform_app import backup
 from platform_app.database import open_database
 from platform_app.main import create_app
 from platform_deploy import change, keeper, processes, settings as operator
 from platform_deploy.__main__ import COMMANDS
-from platform_deploy.installation import Installation
+from platform_deploy.installation import Installation, holder
 from platform_deploy.problems import FAILED, IN_USE, NO_WAY_BACK, OTHER_VERSION, TOO_OLD, UNUSABLE, Problem
 from tests.fake_queue import FakeQueue
 from tests.household import BACKEND, CODE, PASSWORD, Checkout, Household, alive, built_once, rows, until
@@ -1154,6 +1155,135 @@ def test_a_command_leaves_a_running_backup_alone(household):
     done = household.try_to("backup")
     assert done.returncode not in (0, 143) and "Errno" not in done.stderr
     assert json.loads((household.home / "run/backup.json").read_text())["problem"]
+
+
+@pytest.mark.long
+def test_a_change_lets_a_running_backup_finish(household, newer):
+    """The app stays up meanwhile, also when the backup has not taken its folder yet."""
+    first = household.checkout.first
+
+    def slow(commit):
+        """Let the first backup of this release wait for a file before it does anything."""
+        program = household.home / "releases" / commit / "backend/platform_app/backup.py"
+        began, finish = household.base / f"began-{commit}", household.base / f"finish-{commit}"
+        start = "    source_db = Path(source_db)\n    dest_dir = Path(dest_dir)\n"
+        text = program.read_text()
+        assert text.count(start) == 1
+        program.write_text(text.replace(start, start + (
+            f"    first = not Path({str(began)!r}).exists()\n    Path({str(began)!r}).touch()\n"
+            f"    while first and not Path({str(finish)!r}).exists():\n        time.sleep(0.05)\n")))
+        return began, finish
+
+    def change(finish, before, after, *command):
+        running = household.begin(*command)
+        assert any("running backup" in line for line in iter(running.stdout.readline, "")), "it did not wait"
+        assert holder(household.home / "archives") is None
+        time.sleep(1)
+        assert running.poll() is None and household.health()["build"] == before
+        finish.touch()
+        said, _ = running.communicate(timeout=120)
+        assert running.returncode == 0 and household.health()["build"] == after, said
+
+    began, finish = slow(first)
+    household.run()  # The first daily backup is due at once.
+    until(began.exists, message="the daily backup")
+    change(finish, first, newer, "update", "--checkout", household.checkout.path, "--commit", newer)
+    assert json.loads((household.home / "run/backup.json").read_text())["problem"] is None
+
+    began, finish = slow(newer)
+    by_hand = household.begin("backup")
+    until(began.exists, message="the backup by hand")
+    change(finish, newer, first, "rollback")
+    assert by_hand.wait(30) == 0, by_hand.stdout.read()
+
+
+def test_a_change_gives_up_on_an_endless_backup(household, newer):
+    program = household.home / "releases" / household.checkout.first / "backend/platform_deploy/keeper.py"
+    text = program.read_text()
+    assert text.count("BACKUP_SECONDS = 1800\n") == 1
+    program.write_text(text.replace("BACKUP_SECONDS = 1800\n", "BACKUP_SECONDS = 6\n"))
+    household.run()
+    until(lambda: (household.home / "run/backup.json").exists(), message="the first backup")
+    before, app = household.record(), household.pids("app")
+    with backup._only_writer(household.home / "archives"):
+        update = "update", "--checkout", household.checkout.path, "--commit", newer
+        done = household.try_to(*update)
+        assert done.returncode == IN_USE and "a backup is still running" in done.stderr, done.stderr
+        assert "stopping" not in done.stderr
+        assert (household.record(), household.pids("app")) == (before, app) and household.health()
+        # H03-A14: an app that crashes meanwhile stays down until the command gives up.
+        running = household.begin(*update)
+        assert any("running backup" in line for line in iter(running.stdout.readline, "")), "it did not wait"
+        os.kill(*app, signal.SIGKILL)
+        time.sleep(3)
+        assert running.poll() is None and not household.pids("app")
+        said, _ = running.communicate(timeout=60)
+        assert running.returncode == IN_USE and household.health(), said
+    assert household.record() == before
+
+
+def listed(monkeypatch, path, *pids):
+    """Let the kernel name these first for a lock on this file, as it does for one with that number elsewhere."""
+    read_text = Path.read_text
+
+    def with_more(self, *arguments, **options):
+        text = read_text(self, *arguments, **options)
+        if self != Path("/proc/locks"):
+            return text
+        return "".join(f"1: FLOCK  ADVISORY  WRITE {pid} 00:4f:{path.stat().st_ino} 0 EOF\n" for pid in pids) + text
+    monkeypatch.setattr(Path, "read_text", with_more)
+
+
+def test_a_lock_on_another_file_is_not_ours(household, monkeypatch):
+    installation = Installation(operator.load(str(household.file)))
+    process = household.run()
+    stranger = subprocess.Popen(["sleep", "300"])
+    try:
+        for name in ("command.lock", "keeper.lock"):
+            (installation.run / name).touch()
+            with monkeypatch.context() as patched:
+                listed(patched, installation.run / name, stranger.pid)
+                assert holder(installation.run / name) == (process.pid if name == "keeper.lock" else None)
+        with monkeypatch.context() as patched:
+            listed(patched, installation.run / "keeper.lock", stranger.pid)
+            keeper.end(installation)
+            assert process.wait(5) == 0 and not installation.kept_running()
+            keeper.end(installation)
+        assert stranger.poll() is None
+    finally:
+        stranger.kill()
+        stranger.wait()
+
+
+def test_a_lock_outlives_the_process_that_took_it(household):
+    installation = Installation(operator.load(str(household.file)))
+    take = ("import fcntl, subprocess, sys\nlock = open(sys.argv[1], 'a')\nfcntl.flock(lock, fcntl.LOCK_EX)\n"
+            "print(subprocess.Popen(['sleep', '300'], pass_fds=[lock.fileno()], stdout=subprocess.DEVNULL,\n"
+            "                       stderr=subprocess.DEVNULL).pid)")
+    taken = subprocess.run([sys.executable, "-c", take, str(installation.run / "command.lock")], check=True,
+                           capture_output=True, text=True)
+    child = int(taken.stdout)
+    try:
+        assert holder(installation.run / "command.lock") == child and installation.busy()
+    finally:
+        os.kill(child, signal.SIGKILL)
+    until(lambda: not installation.busy(), 10, "the lock to be free")
+
+
+def test_a_lock_of_an_unknown_process_counts_and_gets_no_signal(household, monkeypatch):
+    installation = Installation(operator.load(str(household.file)))
+    lock = installation.run / "keeper.lock"
+    lock.touch()
+    gone = subprocess.Popen(["true"])
+    gone.wait()
+    # The first process belongs to root, whose files nobody else can see.
+    for pid in (gone.pid, *([1] if os.geteuid() else [])):
+        with monkeypatch.context() as patched:
+            listed(patched, lock, pid)
+            assert installation.kept_running()
+            with pytest.raises(Problem, match="cannot tell"):
+                keeper.end(installation)
+    assert not installation.kept_running()
 
 
 # --- The private address ----------------------------------------------------------

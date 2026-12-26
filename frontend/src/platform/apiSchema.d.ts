@@ -5325,6 +5325,8 @@ export interface components {
         /**
          * CookReviewLine
          * @description `taken` is what Done takes if nobody changes a line. `available` is null when nothing can be taken for it.
+         *
+         *     `food_id` is the food in use, or null when it is left out, made here or nobody knows.
          */
         CookReviewLine: {
             /** Actual */
@@ -5337,6 +5339,8 @@ export interface components {
             estimated: boolean;
             /** Food */
             food: string;
+            /** Food Id */
+            food_id?: string | null;
             /**
              * Kind
              * @enum {string}
