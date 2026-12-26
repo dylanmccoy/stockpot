@@ -27,11 +27,11 @@ from fastapi import HTTPException
 from pydantic import Field, StringConstraints, field_validator, model_validator
 
 from platform_app import cook_steps, equipment, meal_deductions, meal_plan, meals, operations, session_schedule, task_reports
+from platform_app.contracts import StrictModel
 from platform_app.database import one
 from platform_app.engineering import normalize_quantity
 from platform_app.food_uses import IMMUTABLE, PINNED, Use, reading
 from platform_app.persistence import encode, execute, uid
-from platform_app.recipes import StrictModel
 from platform_app.refusals import refuse
 from platform_app.schedule import ScheduleError, scope_of
 from platform_app.stale import stale_edit

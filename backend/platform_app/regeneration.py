@@ -12,11 +12,12 @@ from fastapi import Depends, HTTPException
 from pydantic import Field
 
 from platform_app import cards, import_decisions, operations, owned_jobs, refresh, stages
+from platform_app.contracts import StrictModel
 from platform_app.database import one, read_transaction
 from platform_app.imports import (add_import, extract_document, normalized_candidate, now, read_import,
                                   source_bytes)
 from platform_app.observations import Observation, record
-from platform_app.recipes import StrictModel, encode, read_recipe
+from platform_app.recipes import encode, read_recipe
 from platform_app.stale import stale_edit
 
 EXTRACTION = "extraction"

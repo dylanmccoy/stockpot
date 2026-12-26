@@ -6,10 +6,11 @@ from fastapi import HTTPException
 from pydantic import Field
 
 from platform_app import automatic_foods, history, import_doubts, operations
+from platform_app.contracts import StrictModel
 from platform_app.database import one, read_transaction
 from platform_app.imports import correct, doubts_of, now, operation, read_import, remove_import, save_as_recipe
 from platform_app.observations import Observation, record
-from platform_app.recipes import StrictModel, execute, normalize, read_recipe, with_empty_fields
+from platform_app.recipes import execute, normalize, read_recipe, with_empty_fields
 from platform_app.refusals import refuse
 from platform_app.stages import finished
 from platform_app.stale import stale_edit

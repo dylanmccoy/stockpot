@@ -15,10 +15,10 @@ from pydantic import Field
 
 from platform_app import (catalog, cook_sessions, food_redirects, meal_completion, meal_deductions, planned_meals, shopping,
                           shopping_purchases, stock)
+from platform_app.contracts import StrictModel
 from platform_app.database import one
 from platform_app.observations import Observation, record
 from platform_app.persistence import encode, execute
-from platform_app.recipes import StrictModel
 from platform_app.refusals import refuse
 
 # Why a cook cannot be taken back, apart from its stock.

@@ -12,6 +12,7 @@ from pydantic import AfterValidator, Field, model_validator
 
 from platform_app.capture import MAX_BYTES, HoldsCredential
 from platform_app.cards import extract_cards
+from platform_app.contracts import StrictModel
 from platform_app.database import one, read_transaction, write_transaction
 from platform_app.lists import capped
 from platform_app import (automatic_foods, challenge_decisions, conversion_suggestions,
@@ -20,7 +21,7 @@ from platform_app.food_uses import EDITABLE, IMMUTABLE, Use, reading
 from platform_app.observations import Choice, Observation, record
 from platform_app.refusals import refuse
 from platform_app.stages import finished, queue_new_import, stop_import
-from platform_app.recipes import (Document, Save, StrictModel, WholeDocument, encode, with_empty_fields, execute, normalize,
+from platform_app.recipes import (Document, Save, WholeDocument, encode, with_empty_fields, execute, normalize,
     promote_group_labels, reidentify, uid, write_recipe)
 from platform_app.stale import stale_edit
 

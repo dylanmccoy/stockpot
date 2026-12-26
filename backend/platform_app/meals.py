@@ -10,6 +10,7 @@ from pydantic import Field, StringConstraints, model_validator
 from platform_app import component_batches, food_redirects, operations, preferences
 from platform_app.catalog import visible
 from platform_app.components import identify
+from platform_app.contracts import StrictModel, Whole
 from platform_app.cook_plan import ComponentChoice, optional_default, optional_lines
 from platform_app.database import one
 from platform_app.food_uses import EDITABLE, Use, reading, repicked, selected
@@ -17,7 +18,6 @@ from platform_app.ingredient_models import requirements
 from platform_app.observations import Observation, record
 from platform_app.persistence import encode, execute, uid
 from platform_app.plan_lines import Selection, choice_label, factor, resolve_plan
-from platform_app.recipes import StrictModel, Whole
 from platform_app.stale import stale_edit
 
 Identity = Annotated[str, Field(min_length=1, max_length=128)]

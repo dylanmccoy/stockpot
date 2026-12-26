@@ -7,6 +7,7 @@ from starlette.concurrency import run_in_threadpool
 
 from platform_app import import_links, import_saving, operations, refresh, stages
 from platform_app.capture import MAX_BYTES
+from platform_app.contracts import StrictModel
 from platform_app.database import read_transaction
 from platform_app.imports import (
     Approval, Candidate, CapturedImport, Correction, Edited, ImportList, ReasonsNow, Rejection, capture, capture_identity, delete_import,
@@ -14,7 +15,6 @@ from platform_app.imports import (
     record_url_failure, review, select_candidate, saved_url_reply, source_bytes,
 )
 from platform_app.public_url import FetchError, destination, fetch_public
-from platform_app.recipes import StrictModel
 from platform_app.worker import worker_status
 
 

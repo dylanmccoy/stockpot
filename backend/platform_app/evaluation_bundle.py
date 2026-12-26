@@ -18,11 +18,11 @@ from fastapi import Depends, HTTPException, Query, Response
 from pydantic import Field, ValidationInfo, field_validator
 
 from platform_app import evaluation, evaluation_runs, imports, source_families
+from platform_app.contracts import StrictModel
 from platform_app.database import one, read_transaction
 from platform_app.lists import capped
 from platform_app.persistence import execute
 from platform_app.prompt_exchange import REDACTED, redact_text, refuse_leaks, refuse_split_keys, walk
-from platform_app.recipes import StrictModel
 from platform_app.refusals import refuse
 from platform_app.session_values import LONG_TOKEN, NESTED_SESSIONS, SESSIONS, UUID, mark
 from platform_app.stale import stale_edit

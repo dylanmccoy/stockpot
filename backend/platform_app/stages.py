@@ -9,10 +9,10 @@ from fastapi import HTTPException
 from pydantic import Field
 
 from platform_app import import_decisions, import_limits, operations, owned_jobs, selection
+from platform_app.contracts import StrictModel
 from platform_app.database import one, write_transaction
 from platform_app.observations import Observation, record
 from platform_app.persistence import encode, execute, uid
-from platform_app.recipes import StrictModel
 from platform_app.refusals import refuse
 from platform_app.stale import stale_edit
 

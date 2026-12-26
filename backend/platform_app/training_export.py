@@ -13,10 +13,10 @@ from fastapi import Depends, HTTPException, Response
 from pydantic import AfterValidator, Field, ValidationInfo, field_validator
 
 from platform_app import evaluation, evaluation_bundle, operations, source_families
+from platform_app.contracts import StrictModel
 from platform_app.database import one, read_transaction
 from platform_app.lists import capped
 from platform_app.persistence import encode, execute, uid
-from platform_app.recipes import StrictModel
 from platform_app.refusals import refuse
 from platform_app.stale import stale_edit
 

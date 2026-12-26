@@ -11,9 +11,9 @@ from pydantic import AfterValidator, Field, ValidationInfo, field_validator
 from platform_app import (challenge_decisions, evaluation_bundle as bundles, evaluation_workflows as workflows,
                           operations, source_families, span_resolution_benchmark as line_scorer)
 from platform_app.challenge_cases import LINE, Case, Cases, Evidence
+from platform_app.contracts import StrictModel
 from platform_app.database import read_transaction
 from platform_app.lists import capped
-from platform_app.recipes import StrictModel
 from platform_app.refusals import refuse
 from platform_app.stale import stale_edit
 

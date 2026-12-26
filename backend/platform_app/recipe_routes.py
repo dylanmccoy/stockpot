@@ -7,10 +7,11 @@ from pydantic import Field
 
 from platform_app import automatic_foods, components, recipe_pictures, recipe_summaries, step_details
 from platform_app import history as lifecycle
+from platform_app.contracts import StrictModel
 from platform_app.database import read_transaction
 from platform_app.turns import read_in_turn
 from platform_app.ingredient_backup import read_line
-from platform_app.recipes import Replace, Save, StrictModel, execute, read_recipe, save_recipe
+from platform_app.recipes import Replace, Save, execute, read_recipe, save_recipe
 
 
 class IngredientPreview(StrictModel):

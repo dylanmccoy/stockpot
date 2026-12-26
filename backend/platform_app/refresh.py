@@ -16,12 +16,13 @@ from pydantic import Field
 
 from platform_app import automatic_foods, import_decisions, operations
 from platform_app.cards import fingerprint
+from platform_app.contracts import StrictModel
 from platform_app.database import one, read_transaction, write_transaction
 from platform_app.imports import (CapturedImport, capture, extract_document, fresh_copy, normalized_candidate, now, operation,
                                   origin_url, read_import, record_url_failure)
 from platform_app.observations import Observation, record
 from platform_app.persistence import encode, execute
-from platform_app.recipes import Document, Save, StrictModel, latest_source, read_recipe, write_recipe
+from platform_app.recipes import Document, Save, latest_source, read_recipe, write_recipe
 from platform_app.refusals import refuse
 from platform_app.stages import stop_import
 from platform_app.stale import recipe_changed, stale_edit

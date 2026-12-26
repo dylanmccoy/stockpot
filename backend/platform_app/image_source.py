@@ -17,13 +17,14 @@ from starlette.concurrency import run_in_threadpool
 from platform_app import (automatic_foods, conversion_suggestions, image_replies as replies, import_doubts, operations,
     recipe_drawings, recognition_jobs)
 from platform_app.capture import check_secrets, extract
+from platform_app.contracts import StrictModel
 from platform_app.database import one, read_transaction
 from platform_app.image_copy import ImageRefused, sanitize
 from platform_app.image_http import image_response, image_type, receive_image
 from platform_app.import_saving import already_saved, recipe_to_save, same_recipe
 from platform_app.imports import Answered, Edited, ReasonsNow, keep_bytes, origin_url, release_bytes, stored_bytes
 from platform_app.observations import Observation, record
-from platform_app.recipes import Document, Save, StrictModel, execute, normalize, uid, with_empty_fields, write_recipe
+from platform_app.recipes import Document, Save, execute, normalize, uid, with_empty_fields, write_recipe
 from platform_app.stale import stale_edit
 
 

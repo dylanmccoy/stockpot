@@ -10,7 +10,7 @@ from fastapi import HTTPException
 from pydantic import BeforeValidator, Field
 
 from platform_app import catalog, food_redirects, meals, planned_meals, shopping, stock
-from platform_app.recipes import StrictModel
+from platform_app.contracts import StrictModel
 from platform_app.stale import stale_edit
 
 

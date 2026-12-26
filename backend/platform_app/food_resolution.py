@@ -19,6 +19,7 @@ from pydantic import Field, field_validator
 from platform_app import (card_lines, catalog, challenge_decisions, food_redirects, operations, owned_jobs, owner_work, source_families,
                           span_resolution)
 from platform_app.catalog_values import counted, key, plurals, same_but_for_number
+from platform_app.contracts import StrictModel
 from platform_app.database import one, read_transaction
 from platform_app.food_replies import FoodComparison, ProposalList, WordingReview
 from platform_app.food_uses import IMMUTABLE, PINNED, Use, reading
@@ -28,7 +29,7 @@ from platform_app.ingredient_parser import (COUNTED, DESCRIPTIONS, INFORMAL, JOI
 from platform_app.line_foods import CANNED, PARTS_OF_A_FOOD, asks_for
 from platform_app.lists import capped
 from platform_app.observations import Observation, record
-from platform_app.recipes import (Document, StrictModel, encode, execute, normalize, persist_document,
+from platform_app.recipes import (Document, encode, execute, normalize, persist_document,
     promote_group_labels, read_recipe, uid)
 from platform_app.refusals import refuse
 from platform_app.stale import recipe_changed, stale_edit

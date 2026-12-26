@@ -14,9 +14,10 @@ from platform_app import (
     challenge_decisions, components, conversion_jobs, cook_sessions, food_resolution, groceries, grocery_meals, meal_completion, meals,
     operations, planned_meals, recipe_facts, recipe_pictures, shopping,
 )
+from platform_app.contracts import StrictModel
 from platform_app.database import one
 from platform_app.observations import Observation, record
-from platform_app.recipes import canonical_document, Document, Save, StrictModel, encode, execute, promote_group_labels, read_recipe, reidentify, uid, write_recipe
+from platform_app.recipes import canonical_document, Document, Save, encode, execute, promote_group_labels, read_recipe, reidentify, uid, write_recipe
 from platform_app.refusals import refuse
 from platform_app.stale import recipe_changed, stale_edit
 

@@ -15,6 +15,7 @@ from pydantic import Field, field_validator
 
 from platform_app import automatic_foods, conversion_jobs, operations, review_records
 from platform_app.amount_evidence import MARKER, stated_numbers, unsupported_shares
+from platform_app.contracts import StrictModel
 from platform_app.conversion_transfer import merge, placed
 from platform_app.database import one, read_transaction
 from platform_app.engineering import resolved_inputs, states_no_amount, validate_graph
@@ -22,7 +23,7 @@ from platform_app.food_uses import EDITABLE, IMMUTABLE, Use, reading
 from platform_app.ingredient_parser import interpret
 from platform_app.interchange import unlinked_uses
 from platform_app.observations import Choice, Observation, record
-from platform_app.recipes import (Document, StrictModel, canonical_document, encode, with_empty_fields, execute,
+from platform_app.recipes import (Document, canonical_document, encode, with_empty_fields, execute,
     normalize, persist_document, read_recipe, uid)
 from platform_app.refusals import refuse
 from platform_app.stale import recipe_changed, stale_edit

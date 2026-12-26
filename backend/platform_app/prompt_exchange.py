@@ -18,6 +18,7 @@ import yaml
 
 from platform_app import automatic_foods, operations
 from platform_app.amount_evidence import MARKER
+from platform_app.contracts import StrictModel
 from platform_app.conversion import ENGINEERING_VERSION, response_digest, response_errors
 from platform_app.database import one, read_transaction, write_transaction
 from platform_app.food_uses import EDITABLE, IMMUTABLE, Use, found, mentioned
@@ -32,7 +33,6 @@ from platform_app.interchange import (
 )
 from platform_app.observations import Observation, record
 from platform_app.recipes import (
-    StrictModel,
     encode,
     execute,
     persist_document,
