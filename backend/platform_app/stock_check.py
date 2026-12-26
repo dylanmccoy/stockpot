@@ -189,13 +189,19 @@ def matches_form(requested, actual):
     return not requested or set(key(requested).split()) <= set(key(actual or "").split())
 
 
+# What one package holds, and then the kind of package. A cup, pint or fluid ounce needs its region.
+PACKAGE = re.compile(r"(\d+(?:\.\d+|/\d+)?)\s*("
+                     r"(?i:(?:us|metric|uk|imperial)\s+(?:fl\s+oz|fluid\s+ounces?|cups?|pints?|quarts?|gallons?))"
+                     r"|[a-zA-Z]+)(?:\s+([a-zA-Z]+))?")
+
+
 def balance_measure(row, choice):
     """Return the physical quantity represented by one recorded stock unit."""
     unit, basis = row["unit"], (row["basis"] or "").strip()
     size = key(choice.get("size") or "")
     if size and key(basis) != size:
         return None
-    parsed = re.fullmatch(r"(\d+(?:\.\d+|/\d+)?)\s*([a-zA-Z]+)(?:\s+([a-zA-Z]+))?", basis) if basis else None
+    parsed = PACKAGE.fullmatch(basis) if basis else None
     if basis and not parsed and not size:
         return None
     if parsed and unit not in ("g", "ml", "unit"):

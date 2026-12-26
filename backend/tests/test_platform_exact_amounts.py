@@ -4,6 +4,8 @@ Flour is counted as 1 lb, 1 US cup of it is 120 g and most cooks take 300 ml.
 """
 from fractions import Fraction
 from itertools import count as counter
+import json
+import sqlite3
 
 from hypothesis import settings, strategies as st
 from hypothesis.stateful import RuleBasedStateMachine, invariant, precondition, rule, run_state_machine_as_test
@@ -18,7 +20,7 @@ from tests.test_platform_e04c import prepared_food
 from tests.test_platform_e05b import choice, line
 from tests.test_platform_e09a import change, lines, recorded
 from tests.test_platform_e09a import review as review_meal
-from tests.test_platform_e09b import part, split
+from tests.test_platform_e09b import Kitchen as Leftovers, complete, part, review as part_review, split
 from tests.test_platform_p13b1 import Kitchen as Foods
 
 FLOUR = "food:flour"
@@ -213,6 +215,27 @@ def test_a_batch_uses_up_a_long_balance_and_its_output_adds_up(platform, yielded
     assert Fraction(held(client, dough)["value"]) == (made - used) * (POUND if unit == "lb" else 1)
 
 
+def test_leftovers_that_are_a_long_amount_in_millilitres_are_kept(platform):
+    client = platform.register()
+    pizza = Leftovers(client, unit="tsp", yield_="2", amount="3", extra="1", convention="us_customary")
+    pizza.record(pizza.keep(made="3.33333", used="3", kept="0.33333"))
+    left = Fraction("0.33333") * CUP / 48
+    assert Fraction(held(client, pizza.food)["value"]) == left and left.denominator > 10**12
+    added = client.get("/api/stock/history/" + pizza.food).json()["changes"][0]
+    done(ask(client, "reverse", food=pizza.food, reverse_id=added["id"]))
+    assert held(client, pizza.food)["value"] == "0"
+
+
+def test_leftovers_too_large_for_stock_are_still_refused(platform):
+    client = platform.register()
+    pizza = Leftovers(client, unit="kg", yield_="1/2", amount="1/3", extra="2/3")
+    shown = part_review(client, pizza.session, pizza.batch)
+    kept = pizza.keep(made="1000000000", used="0", kept="1000000000")
+    assert why(complete(client, pizza.session, shown, {**kept, "actual_amount": "1000000001", "retained_amount": "1000000001"})) == (422, STOCK)
+    done(complete(client, pizza.session, shown, kept))
+    assert held(client, pizza.food)["value"] == "1000000000000"
+
+
 # Shopping
 
 
@@ -252,6 +275,93 @@ def test_packages_too_large_for_stock_are_still_refused(platform):
     assert why(receive(client, listed, None)) == (422, STOCK)
 
 
+def without_an_amount(client):
+    """A list with flour that has no unit yet, and butter."""
+    return shopping(client, made_with(client, line("flour", {"food": "wheat flour", "food_id": FLOUR}),
+                                      line("100 g butter", choice("butter", "food:butter", "100"))))
+
+
+def test_a_package_that_is_a_long_amount_in_grams_is_saved_remembered_and_received(platform):
+    """A line that names no amount has no unit yet, so its package can be in pounds."""
+    client = platform.register()
+    listed = without_an_amount(client)
+    size = str(Fraction("0.33333333") * POUND)
+    assert of_flour(listed)["unit"] is None and Fraction(size).denominator > 10**12
+    packed = {"purchase_amount": None, "packages": 3, "remember_size": True}
+    kept = done(edited(client, listed, **packed, package_size="0.33333333", unit="lb", default_version=0))
+    assert (of_flour(kept)["package_size"], of_flour(kept)["remembered_size"]) == (size, size)
+    # Every edit sends all lines, so a size that is refused as it was shown would block the whole list.
+    kept = done(edited(client, kept, **packed, package_size=size, default_version=of_flour(kept)["default_version"]))
+    for typed in TYPED:
+        assert why(edited(client, kept, purchase_amount=None, package_size=typed)) == (422, GROCERY)
+    last = done(receive(client, kept, None))
+    assert not last["skipped"] and not of_flour(last)["outstanding"]
+    assert Fraction(held(client)["value"]) == 3 * Fraction(size)
+
+
+def test_a_remembered_long_size_can_be_chosen_on_another_list(platform):
+    client = platform.register()
+    packed = {"purchase_amount": None, "packages": 1}
+    done(edited(client, without_an_amount(client), **packed, package_size="0.33333333", unit="lb", remember_size=True, default_version=0))
+    second = without_an_amount(client)
+    [offer] = of_flour(second)["available_defaults"]
+    assert of_flour(second)["package_size"] is None and Fraction(offer["size"]).denominator > 10**12
+    # It is offered in grams. As a number of anything else it is typed.
+    for unit in ("ml", "lb"):
+        assert why(edited(client, second, **packed, package_size=offer["size"], unit=unit)) == (422, GROCERY)
+    kept = done(edited(client, second, **packed, package_size=offer["size"], unit="g"))
+    done(receive(client, kept, None))
+    assert held(client)["value"] == offer["size"]
+
+
+@pytest.mark.parametrize("sent", [{"package_size": "5000000000", "packages": 1, "purchase_amount": None},
+                                  {"purchase_amount": "5000000000"}])
+@pytest.mark.parametrize("remember", [False, True])
+def test_a_purchase_too_large_once_converted_is_not_saved(platform, sent, remember):
+    client = platform.register()
+    listed = without_an_amount(client)
+    remembered = {"remember_size": True, "default_version": 0} if remember else {}
+    assert why(edited(client, listed, **sent, **remembered, unit="lb")) == (422, GROCERY)
+    assert client.get("/api/groceries/" + listed["id"]).json() == listed
+
+
+def remember(client, size, unit):
+    return client.post("/api/groceries/purchase-defaults", json={
+        "operation_id": next(keys), "food_id": FLOUR, "unit": unit, "size": size, "version": 0})
+
+
+def test_a_size_too_large_once_converted_is_not_remembered(platform):
+    client = platform.register()
+    assert why(remember(client, "5000000000", "lb")) == (422, GROCERY)
+    assert of_flour(without_an_amount(client))["available_defaults"] == []
+    assert done(remember(client, "1000000000", "kg"))["size"] == "1000000000000"
+
+
+def test_a_line_saved_with_too_large_a_package_does_not_lock_its_list(platform):
+    """Such a size could be saved once. It stays as it was until the cook changes it, and is neither received nor remembered."""
+    client = platform.register()
+    listed, huge = without_an_amount(client), str(5 * 10**9 * POUND)
+    with sqlite3.connect(platform.path) as database:
+        [data] = database.execute("SELECT data FROM grocery_lists").fetchone()
+        stored = json.loads(data)
+        of_flour({"lines": stored}).update(unit="g", package_size=huge, packages=1, purchase_amount=huge)
+        database.execute("UPDATE grocery_lists SET data=?", [json.dumps(stored)])
+        database.execute("INSERT INTO purchase_defaults(household_id,food_id,unit,state,basis,size,version) "
+                         "SELECT household_id,?,'g','','',?,1 FROM grocery_lists", [FLOUR, huge])
+    packed = {"purchase_amount": None, "packages": 1, "package_size": huge}
+    kept = done(edited(client, listed, **packed, unit="g"))
+    assert of_flour(kept)["package_size"] == huge and all(each["selected"] for each in kept["lines"])
+    assert why(edited(client, kept, **packed, remember_size=True, default_version=1)) == (422, GROCERY)
+    assert why(edited(client, kept, **{**packed, "package_size": str(Fraction(huge) + 1)})) == (422, GROCERY)
+    assert why(receive(client, kept, None)) == (422, STOCK)
+    # Another line cannot take it from what was remembered.
+    second = without_an_amount(client)
+    assert of_flour(second)["available_defaults"][0]["size"] == huge
+    assert why(edited(client, second, **packed, unit="g")) == (422, GROCERY)
+    done(receive(client, done(edited(client, kept, **{**packed, "package_size": "500"})), None))
+    assert held(client)["value"] == "500"
+
+
 # The stock screen
 
 
@@ -274,6 +384,41 @@ def test_what_is_on_hand_can_be_removed_as_shown(platform):
     assert gone["value"] == "0"
     assert done(ask(client, "reverse", reverse_id=gone["id"]))["value"] == LEFT
     assert done(ask(client, "recalibrate", "5"))["value"] == "5"
+
+
+def part_left(client, fraction, version, **changes):
+    return client.post("/api/stock/recalibrate-package", json={
+        "operation_id": next(keys), "food_id": FLOUR, "unit": "g", "fraction": fraction, "version": version, "default_version": 1, **changes})
+
+
+@pytest.mark.parametrize("size, unit, fraction", [
+    ("0.33333", "US tsp", "1"), ("0.33333", "US tsp", "3/4"), ("0.333333333333", "g", "1/4"), ("0.33333333", "lb", "1/2")])
+def test_a_part_of_a_package_can_be_a_long_amount(platform, size, unit, fraction):
+    client = platform.register()
+    remembered = done(remember(client, size, unit))
+    part_ = Fraction(remembered["size"]) * Fraction(fraction)
+    assert part_.denominator > 10**12
+    sent = {"operation_id": next(keys), "unit": remembered["unit"]}
+    first = done(part_left(client, fraction, 0, **sent))
+    assert Fraction(first["value"]) == Fraction(held(client)["value"]) == part_
+
+    assert done(part_left(client, fraction, 0, **sent)) == first
+    before = held(client)
+    for versions, code in (({"version": 0}, "stock_changed"), ({"version": 1, "default_version": 2}, "package_size_changed")):
+        refused = part_left(client, fraction, **{**versions, "unit": remembered["unit"]})
+        assert (refused.status_code, refused.json()["detail"]["code"]) == (409, code)
+    assert held(client) == before
+    assert done(part_left(client, "0", 1, unit=remembered["unit"]))["value"] == "0"
+
+
+def test_a_part_of_a_package_too_large_for_stock_is_still_refused(platform):
+    """A size from before large ones were refused."""
+    client = platform.register()
+    done(remember(client, "1", "g"))
+    with sqlite3.connect(platform.path) as database:
+        database.execute("UPDATE purchase_defaults SET size='2000000000000'")
+    assert why(part_left(client, "1", 0)) == (422, STOCK)
+    assert done(part_left(client, "1/2", 0))["value"] == "1000000000000"
 
 
 def test_a_long_amount_survives_a_merge_its_undo_and_a_cook_from_both_rows(platform):

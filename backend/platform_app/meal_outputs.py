@@ -150,7 +150,8 @@ def _credited(output, batch):
         raise HTTPException(422, f"Stock cannot count “{batch['unit']}”. Record this batch without adding it to stock.")
     info = unit_info(batch["unit"], convention)
     amount = Fraction(output.retained_amount) * (info[2] if info else 1)
-    quantity(str(amount))  # Refuses one too large or too precise for a stock record.
+    if amount > 10**12:  # What was kept can be typed, so its size is limited after the conversion too.
+        raise HTTPException(422, stock.UNBOUNDED)
     return amount, unit
 
 
@@ -216,9 +217,9 @@ def _add(connection, actor, output, batch, created, operation_id, reason):
         created[key(name)] = food_id
     food, balance = _target(connection, actor, food_id, unit)
     # With no form and no package, or a later linked use could not draw on it.
-    change = stock.change(connection, actor, stock.Change(
+    change = stock.write(connection, actor, stock.Change(
         operation_id=operation_id, food_id=food["id"], action="add", version=balance["version"] if balance else 0,
-        amount=str(amount), unit=unit, reason=reason))
+        unit=unit, reason=reason), amount)[0]
     return {"food_id": food["id"], "food": food["name"], "new_food": bool(name), "unit": unit, "amount": str(amount),
             "before": balance["value"] if balance else "0", "after": change["value"], "stock_change_id": change["id"]}
 
