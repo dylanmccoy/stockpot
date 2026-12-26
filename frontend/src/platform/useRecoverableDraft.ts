@@ -97,7 +97,8 @@ export function dropConfirmed(scope: string, revision: string, id: string) {
  *
  * - `open` restores this tab's copy of the draft. Without one it starts from `saved`, or
  *   from `proposed` edits to it. It returns a promise when an unconfirmed save must be
- *   sent again first. Until that settles there is no draft to show. It resolves to whether
+ *   sent again first. Until that settles there is no
+ *   draft, and `settling` holds what it will read. It resolves to whether
  *   `latest` is only that save, so nobody else changed anything. It rejects only when the
  *   save is still unconfirmed. A copy that already reads as a newer `saved` does is
  *   dropped, since there is nothing to choose.

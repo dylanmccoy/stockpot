@@ -75,7 +75,7 @@ type Unanswered = { version: number; seen: unknown; busy?: boolean };
 const because = (e: unknown) =>
   e instanceof TypeError
     ? "The server did not answer."
-    : errorText(e).replace(/cook session/g, "cook");
+    : errorText(e).replace(/(cook) session/gi, "$1");
 /** Runs it, and says why it failed in those words. */
 async function plainly<T>(action: () => Promise<T>) {
   try {

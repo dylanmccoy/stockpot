@@ -239,7 +239,9 @@ test("a dish without a graph shows its scaled amount beside the pinned line", as
   const line = box("Ingredient 1 of Mash, 1 of 2: 50 g butter").closest("li")!;
   expect(line).toHaveTextContent("Plan: 100 g butter");
   expect(screen.queryByRole("group", { name: "Format" })).toBeNull();
-  expect(box(melt).closest("li")).toHaveTextContent("Plan: Use butter · 100 g");
+  expect(box(melt).closest("li")).toHaveTextContent(
+    "Plan: Use butter · 100 g in all",
+  );
 });
 
 test("a check is saved at once and belongs to one dish", async () => {
@@ -1220,6 +1222,17 @@ test("abandoning after an unsaved check still asks about a timer it finds", asyn
   await user.click(button("Drop this cook"));
   await user.click(button("Yes, drop it"));
   expect(await screen.findByText("Dropped.")).toBeVisible();
+});
+
+test("a refused timer says why in the words of a cook", async () => {
+  const { user } = await open({
+    [READ]: withTimer("12:03"),
+    [PAUSE]: refuse(422, "Cook session is not yours"),
+  });
+  await user.click(button("Pause Boil"));
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    /^It was not done\. Cook is not yours$/,
+  );
 });
 
 test("a cook session removed elsewhere stops here too", async () => {
@@ -2988,9 +3001,25 @@ test("a read without an answer is asked again", async () => {
   expect(box(rest)).not.toBeChecked();
   await act(() => vi.advanceTimersByTimeAsync(POLL_MS + 100));
   expect(screen.getByText(/may be out of date/)).toBeVisible();
+  button("Try again").focus();
   await act(() => vi.advanceTimersByTimeAsync(POLL_MS + 100));
   expect(screen.queryByText(/may be out of date/)).toBeNull();
+  expect(screen.getByRole("heading", { level: 1 })).toHaveFocus();
   expect(box(rest)).toBeChecked();
+});
+
+test("a check on its way takes no room until that lasts", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const slow = held();
+  const { user } = await open({ [CHECK]: slow.route });
+  await user.click(box(melt));
+  const line = within(box(melt).closest("li")!);
+  // It is read aloud at once, but the lines below stay where they are.
+  expect(line.getByText("Not saved yet")).toHaveClass("sr-only");
+  await act(() => vi.advanceTimersByTimeAsync(1100));
+  expect(line.getByText("Not saved yet")).not.toHaveClass("sr-only");
+  await slow.answer(progress(2, step("s1")));
+  expect(line.queryByText("Not saved yet")).toBeNull();
 });
 
 test("a refused drop says so where it was pressed", async () => {
@@ -3004,7 +3033,7 @@ test("a refused drop says so where it was pressed", async () => {
   await drop(user);
   const question = () => within(screen.getByRole("dialog"));
   expect(await question().findByRole("alert")).toHaveTextContent(
-    "It was not dropped. Not of this cook",
+    /^It was not dropped\. Not of this cook$/,
   );
   await user.click(button("Yes, drop it"));
   await waitFor(() =>
@@ -3124,6 +3153,10 @@ test.each([
   const first = screen.getByText(words);
   const line = screen.getByText(/Melt it/).closest("li")!;
   expect(line).toHaveTextContent("Melt it · Checked");
+  expect(within(line).getByText("1.")).not.toHaveAttribute(
+    "aria-hidden",
+    "true",
+  );
   expect(
     first.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING,
   ).toBeTruthy();

@@ -199,7 +199,13 @@ function Forgotten({ cook, name }: { cook: Cook; name: string }) {
         <Link to={finishOf(cook)} className={buttonLook({ look: "bar" })}>
           Finish
         </Link>
-        <Button look="bar" onClick={() => setAsking(true)}>
+        <Button
+          look="bar"
+          onClick={() => {
+            setError("");
+            setAsking(true);
+          }}
+        >
           Drop it
         </Button>
       </div>
@@ -213,7 +219,15 @@ function Forgotten({ cook, name }: { cook: Cook; name: string }) {
         recorded={cook.parts.some((part) => part.recorded)}
         open={asking}
         onClose={() => setAsking(false)}
-        onDrop={() => drop(cook)}
+        onDrop={async () => {
+          try {
+            await drop(cook);
+          } catch (e) {
+            // The question says so itself while it is open.
+            if (!asked.current) setError(errorText(e));
+            throw e;
+          }
+        }}
       />
     </>
   );

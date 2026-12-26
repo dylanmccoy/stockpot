@@ -32,6 +32,7 @@ import { Failed, Loading } from "./parts/States";
 import { Problem } from "./parts/Section";
 import { useSteadyPage } from "./steadyPage";
 import { recordedIn, useCookSession } from "./useCookSession";
+import { useFocusLost } from "./useFocusLost";
 import { errorText } from "./usePanelRequest";
 
 type Cooked = ReturnType<typeof useCookSession>;
@@ -222,6 +223,25 @@ function Ended({
   );
 }
 
+/** The last read failed. It goes by itself once one arrives. */
+function Behind({ cook, onGone }: { cook: Cooked; onGone: () => void }) {
+  const box = useFocusLost<HTMLDivElement>(onGone);
+  return (
+    <div ref={box}>
+      <Card
+        tone="notice"
+        role="alert"
+        className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3"
+      >
+        <p className="grow basis-60">
+          The progress shown may be out of date. {cook.behind}
+        </p>
+        <Button onClick={() => void cook.look()}>Try again</Button>
+      </Card>
+    </div>
+  );
+}
+
 /** One dish at a time with its lines, and which one that is if there are several. */
 function Dishes({
   cook,
@@ -258,7 +278,7 @@ function Dishes({
   return (
     <>
       {parts.length > 1 && (
-        <Chips label="Dish or batch" className="flex-wrap">
+        <Chips label="Dish or batch" wrap>
           {parts.map((each) => (
             <Chip
               key={each.scope.scope_id}
@@ -292,6 +312,7 @@ function Dishes({
               : conflict
                 ? `Your change is not saved: ${changes[key] ? "check" : "uncheck"}`
                 : "Not saved yet",
+            sending: cook.checks.saving,
             held,
             onCheck: active
               ? (checked) => cook.checks.check(key, checked)
@@ -467,18 +488,9 @@ export function CookSession({
           ) : (
             <Loading words="Loading the cook…" />
           ))}
-        {shown && !cook.behind && error && <p role="alert">{error}</p>}
+        {shown && !cook.behind && error && <Problem>{error}</Problem>}
         {cook.behind && (
-          <Card
-            tone="notice"
-            role="alert"
-            className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3"
-          >
-            <p className="grow basis-60">
-              The progress shown may be out of date. {cook.behind}
-            </p>
-            <Button onClick={() => void cook.look()}>Try again</Button>
-          </Card>
+          <Behind cook={cook} onGone={() => heading.current?.focus()} />
         )}
         {shown && ended && <Ended cook={cook} session={shown} />}
         {ended && history}

@@ -83,7 +83,8 @@ export function UnsavedChecks({
             </Button>
           }
         >
-          <p role={fails ? "alert" : "status"}>
+          {/* A new element, because a changed role is not always read aloud. */}
+          <p key={String(fails)} role={fails ? "alert" : "status"}>
             <strong className="font-bold">Not saved yet:</strong>{" "}
             {pending.map(describe).join("; ")}.{" "}
             {online ? !saving && error : "There is no connection."}

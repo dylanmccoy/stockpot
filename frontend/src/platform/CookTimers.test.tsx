@@ -151,7 +151,7 @@ test("a refused or unanswered start keeps the form and claims nothing", async ()
   const start = vi
     .fn<(timer: object) => Promise<boolean>>()
     .mockRejectedValueOnce(new NoAnswer(new TypeError("Failed to fetch")))
-    .mockRejectedValueOnce(new RequestError("Not of this cook session", 422))
+    .mockRejectedValueOnce(new RequestError("Not of this cook", 422))
     .mockResolvedValueOnce(true);
   const { user } = show([], { start });
   await user.click(screen.getByText("Start a timer"));

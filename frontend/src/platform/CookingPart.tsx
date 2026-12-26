@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import type { Line } from "./api";
 import { FLAGS } from "./ComponentLinks";
 import type { CheckKind, Part } from "./cookSessionApi";
@@ -24,7 +24,6 @@ import { Grouped } from "./recipe/Grouped";
 import { FORMAT_LABEL } from "./RecipeProse";
 import { servingsText } from "./recipe/servings";
 import { PlanNote } from "./recipe/Words";
-
 import { VerticalStages } from "./VerticalStages";
 
 /** Where the linked portion comes from. Cooking has no method for a use without a recipe. */
@@ -77,6 +76,11 @@ function concern({ code, text, fragments }: MealWarning): string | null {
   return null;
 }
 
+/** The plan gives a step the amount of the whole line, and the step may take only a part of it. */
+const inStep = (adjustment: string) =>
+  readableAdjustment(adjustment) +
+  (/^Use .* · [^·]*\d/.test(adjustment) ? " in all" : "");
+
 /** How one line stands. */
 export type LineCheck = {
   /** Finds its box again, to give it the focus. */
@@ -84,11 +88,38 @@ export type LineCheck = {
   checked: boolean;
   /** What is not saved about it. */
   note?: string;
+  /** That change is on its way. */
+  sending?: boolean;
   /** It waits for a choice, so a tap changes nothing now. */
   held?: boolean;
   /** Absent once the cook has ended. */
   onCheck?: (checked: boolean) => void;
 };
+
+/**
+ * What is not saved about a line. Most checks are saved at once, and the lines below would jump
+ * down and back each time. So it takes room only once that fails or lasts.
+ */
+function Unsaved({
+  sending,
+  children,
+}: {
+  sending?: boolean;
+  children: string;
+}) {
+  const [shown, show] = useState(!sending);
+  if (!sending && !shown) show(true);
+  useEffect(() => {
+    const lasts = setTimeout(() => show(true), 1000);
+    return () => clearTimeout(lasts);
+  }, []);
+  return (
+    <span className={shown ? "block text-sm font-semibold" : "sr-only"}>
+      {" "}
+      {children}
+    </span>
+  );
+}
 
 /** One line with its box. A tap anywhere on it checks it. */
 function CheckLine({
@@ -97,7 +128,7 @@ function CheckLine({
   number,
   dish,
   plan,
-  check: { id, checked, note, held, onCheck },
+  check: { id, checked, note, sending, held, onCheck },
 }: {
   kind: CheckKind;
   line: Line;
@@ -112,7 +143,7 @@ function CheckLine({
   const words = (
     <>
       {kind === "step" && (
-        <span aria-hidden className="font-bold">
+        <span aria-hidden={!!onCheck} className="font-bold">
           {number}.{" "}
         </span>
       )}
@@ -155,7 +186,7 @@ function CheckLine({
             {kind === "step" ? "Step" : "Ingredient"} {number} of {dish}:{" "}
           </span>
           {words}
-          {note && <span className="block text-sm font-semibold"> {note}</span>}
+          {note && <Unsaved sending={sending}>{note}</Unsaved>}
         </Checkbox>
       ) : (
         <div className="py-2 wrap-anywhere">{words}</div>
@@ -244,7 +275,7 @@ export function CookingPart({
                 dish={part.name}
                 plan={
                   kind === "step"
-                    ? (adjusted.get(line.id) ?? []).map(readableAdjustment)
+                    ? (adjusted.get(line.id) ?? []).map(inStep)
                     : (notes?.get(line.id!) ?? []).map(({ text }) => text)
                 }
                 check={check(kind, line)}
