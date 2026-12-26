@@ -149,6 +149,9 @@ export function useSteadyPage(reading: string | null, first?: string) {
     let kept: { node: Element; place: number } | null = null;
     let scroll = 0;
     let room = 0;
+    /** How high the page is by itself, and how much is added at its end. */
+    let tall = 0;
+    let spare = 0;
     const leave = (next: number) => {
       room = next;
       body.style.paddingTop = room ? room + "px" : "";
@@ -162,6 +165,7 @@ export function useSteadyPage(reading: string | null, first?: string) {
           : (first && topmost(first)) || (topmost(CONTROLS) ?? topmost(WORDS));
       kept = node ? { node, place: place(node) } : null;
       scroll = window.scrollY;
+      tall = root.scrollHeight - spare;
     };
     const steady = () => {
       // A page that got too short for where it was is scrolled by the browser, as far as it still goes.
@@ -179,10 +183,14 @@ export function useSteadyPage(reading: string | null, first?: string) {
           leave(room - back);
           moved -= back;
         }
-        // A page too short to scroll that far gets longer. One that the cook made shorter may end higher.
-        const height = scroll + moved + root.clientHeight;
-        if ((moved >= 1 || !acting) && height > root.scrollHeight)
-          root.style.minHeight = height + "px";
+        // A page too short to scroll that far gets longer, if something above grew or if it got shorter
+        // by itself. One that the cook made shorter may end higher, so it only keeps the room it had.
+        if (spare) root.style.minHeight = "";
+        const own = root.scrollHeight;
+        const missing = scroll + moved + root.clientHeight - own;
+        const wanted = moved >= 1 || (!acting && tall - own >= 1);
+        spare = Math.max(0, wanted ? missing : Math.min(spare, missing));
+        root.style.minHeight = spare ? own + spare + "px" : "";
         const away = scroll + moved - window.scrollY;
         if (Math.abs(away) >= 1)
           window.scrollBy({ top: away, behavior: "instant" });
