@@ -25,6 +25,7 @@ import { ScheduleForm } from "../ScheduleForm";
 import { useTaskMemory } from "../TaskActions";
 import { Timeline } from "../Timeline";
 import { recordedIn, type Place, type useCookSession } from "../useCookSession";
+import { focusInPlace } from "../steadyPage";
 import { useFocusLost } from "../useFocusLost";
 import { usePanelRequest } from "../usePanelRequest";
 import { clockOf, placeOf } from "./planClock";
@@ -388,7 +389,7 @@ export function CookSchedule({
           <Button onClick={() => void cook.refresh()}>Load the plan</Button>
         )}
         {plan && (
-          <PlanShown onGone={() => headingRef.current?.focus()}>
+          <PlanShown onGone={() => focusInPlace(headingRef.current)}>
             <Outcome {...told} schedule={plan} />
           </PlanShown>
         )}
@@ -411,7 +412,7 @@ export function CookSchedule({
               onSaved={() => {
                 // The plan stands above, so the focus stays close to it.
                 if (form.current?.contains(document.activeElement))
-                  form.current.querySelector("summary")?.focus();
+                  focusInPlace(form.current.querySelector("summary"));
                 setOpen(false);
               }}
             />
@@ -425,7 +426,7 @@ export function CookSchedule({
           planned={!!schedule}
         />
         {plan && (
-          <PlanShown onGone={() => headingRef.current?.focus()}>
+          <PlanShown onGone={() => focusInPlace(headingRef.current)}>
             <Tasks
               {...{ ...told, answers, memory, onOpenRecipe }}
               schedule={plan}

@@ -15,6 +15,7 @@ import { More } from "./parts/More";
 import { Problem, Section } from "./parts/Section";
 import { NoAnswer, type NewTimer, type TimerAction } from "./useCookSession";
 import { useFocusLost } from "./useFocusLost";
+import { focusInPlace } from "./steadyPage";
 import { usePanelRequest } from "./usePanelRequest";
 import { useTurned } from "./useTurned";
 
@@ -63,7 +64,7 @@ function TimerRow({
   const cancelRef = useCallback(
     (node: HTMLButtonElement | null) => {
       if (!node && cancel.current === document.activeElement)
-        row.current?.focus();
+        focusInPlace(row.current);
       cancel.current = node;
     },
     [row],
@@ -184,7 +185,11 @@ function StartTimer({
       try {
         if (await start(timer)) {
           empty(timer);
-          labelInput.current?.focus();
+          // The cook may be somewhere else by the time the answer comes.
+          const { activeElement, body } = document;
+          const form = labelInput.current?.form;
+          if (activeElement === body || form?.contains(activeElement))
+            focusInPlace(labelInput.current);
         }
         sent.current = null;
       } catch (e) {
@@ -341,7 +346,7 @@ export function CookTimers({
               }
               now={Date.now() + offset}
               change={change}
-              onGone={() => heading.current?.focus()}
+              onGone={() => focusInPlace(heading.current)}
             />
           ))}
         </ul>

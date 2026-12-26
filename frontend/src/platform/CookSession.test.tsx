@@ -3008,6 +3008,18 @@ test("a read without an answer is asked again", async () => {
   expect(box(rest)).toBeChecked();
 });
 
+test("the title takes the focus when the cook ends under an unsaved check", async () => {
+  const { user } = await open({
+    [READ]: inTurn(session(), session({ version: 2, state: "abandoned" })),
+    [CHECK]: lost,
+  });
+  await user.click(box(melt));
+  (await screen.findByRole("button", { name: "Save checks again" })).focus();
+  show("visible");
+  expect(await screen.findByText("Dropped.")).toBeVisible();
+  expect(screen.getByRole("heading", { level: 1 })).toHaveFocus();
+});
+
 test("a check on its way takes no room until that lasts", async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   const slow = held();

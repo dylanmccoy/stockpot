@@ -30,7 +30,7 @@ import { Card } from "./parts/Card";
 import { Chip, Chips } from "./parts/Chip";
 import { Failed, Loading } from "./parts/States";
 import { Problem } from "./parts/Section";
-import { useSteadyPage } from "./steadyPage";
+import { focusInPlace, useSteadyPage } from "./steadyPage";
 import { recordedIn, useCookSession } from "./useCookSession";
 import { useFocusLost } from "./useFocusLost";
 import { errorText } from "./usePanelRequest";
@@ -227,7 +227,8 @@ function Ended({
 function Behind({ cook, onGone }: { cook: Cooked; onGone: () => void }) {
   const box = useFocusLost<HTMLDivElement>(onGone);
   return (
-    <div ref={box}>
+    // It comes and goes by itself, so it is not what keeps its place on the page.
+    <div ref={box} data-stays>
       <Card
         tone="notice"
         role="alert"
@@ -419,6 +420,8 @@ export function CookSession({
 
   const active = shown?.state === "active";
   const ended = !!shown && !active;
+  const going = useRef(active);
+  going.current = active;
   useEffect(() => {
     if (ended) onEnded();
   }, [ended]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -490,7 +493,7 @@ export function CookSession({
           ))}
         {shown && !cook.behind && error && <Problem>{error}</Problem>}
         {cook.behind && (
-          <Behind cook={cook} onGone={() => heading.current?.focus()} />
+          <Behind cook={cook} onGone={() => focusInPlace(heading.current)} />
         )}
         {shown && ended && <Ended cook={cook} session={shown} />}
         {ended && history}
@@ -506,7 +509,7 @@ export function CookSession({
             <CookSchedule
               {...{ cook, session: shown, parts, names, onOpenRecipe }}
               headingRef={planned}
-              onGone={() => heading.current?.focus()}
+              onGone={() => focusInPlace(heading.current)}
             />
           </div>
         )}
@@ -523,11 +526,13 @@ export function CookSession({
         <UnsavedChecks
           checks={checks}
           describe={(key) => checkInWords(parts, key, checks.changes[key])}
-          // The line is still there unless another dish is on screen.
+          // The line has no box once the cook has ended, or while another dish is on screen.
           onGone={(key) =>
-            (
-              window.document.getElementById(controlId(key)) ?? heading.current
-            )?.focus()
+            focusInPlace(
+              (going.current &&
+                window.document.getElementById(controlId(key))) ||
+                heading.current,
+            )
           }
         />
       )}

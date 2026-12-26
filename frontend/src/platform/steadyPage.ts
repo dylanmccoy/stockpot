@@ -110,6 +110,13 @@ if (typeof window !== "undefined") {
   window.addEventListener("blur", () => window.setTimeout(endPress));
 }
 
+/**
+ * Gives the focus to `to`, for example because what had it has gone. Only a press may scroll there.
+ * After a poll or a late reply the page stays where the cook reads.
+ */
+export const focusInPlace = (to: HTMLElement | null | undefined) =>
+  to?.focus({ preventScroll: !acting });
+
 /** Set while a finger or button is down or its click is due. A reply drawn now could move the target. */
 export const pressOver = () => press?.over;
 

@@ -181,9 +181,11 @@ test.describe("on a phone", () => {
     const kitchen = await dinner(page);
     await kitchen.open();
     const sent = patched(page);
-    // The server saves it, and its answer gets lost.
+    // The server saves it, and only its first answer gets lost.
+    let lost = false;
     await page.route(CHECKS, async (route) => {
-      if (route.request().method() !== "PATCH") return route.fallback();
+      if (lost || route.request().method() !== "PATCH") return route.fallback();
+      lost = true;
       await route.fetch();
       await route.abort();
     });
@@ -212,7 +214,6 @@ test.describe("on a phone", () => {
     const { checks, version } = await kitchen.now();
     expect(checks).toHaveLength(1);
     expect(version).toBe(2);
-    await page.unroute(CHECKS);
 
     // Without a connection it says so, and the button works once there is one.
     await context.setOffline(true);
@@ -312,7 +313,9 @@ for (const [device, viewport] of Object.entries(SCREENS))
       const before = await top(control);
       await change();
       await expect(arrived).toBeAttached();
-      expect(Math.abs((await top(control)) - before)).toBeLessThanOrEqual(1);
+      await expect
+        .poll(async () => Math.abs((await top(control)) - before))
+        .toBeLessThanOrEqual(1);
     };
     // Nothing was used yet, so the first line in sight stays.
     const first = page.locator("[data-cook-line]").first();
@@ -332,6 +335,43 @@ for (const [device, viewport] of Object.entries(SCREENS))
     await button(unsaved(page), "Save checks again").click();
     await press(page, button(conflict(page), "Drop my changes"));
     await expect(line).toBeFocused();
+
+    // A read failed. The card about it goes by itself while she reads further down.
+    let failing = true;
+    await page.route(CHECKS, (route) =>
+      failing && route.request().method() === "GET"
+        ? route.abort()
+        : route.fallback(),
+    );
+    await samChecks(kitchen, 0);
+    const again = button(page, "Try again");
+    const title = page.getByRole("heading", { level: 1 });
+    const lower = box(page, rest);
+    const readOn = async () => {
+      await lower.evaluate((node) => node.scrollIntoView({ block: "start" }));
+      await expect(title).not.toBeInViewport();
+    };
+    await again.click();
+    await expect(again).toBeFocused();
+    await readOn();
+    await expect(again).not.toBeInViewport();
+    await still(
+      lower,
+      async () => {
+        failing = false;
+      },
+      page.locator("h1:focus"),
+    );
+    // So does a timer that she pressed last, which Sam cancels.
+    await button(page, "Pause One").click();
+    await expect(button(page, "Resume One")).toBeFocused();
+    await readOn();
+    const one = (await kitchen.now()).timers[0].id;
+    await still(
+      lower,
+      () => kitchen.write(`/timers/${one}/cancel`),
+      page.locator("h2:focus"),
+    );
 
     // What she types for a timer stays, with the focus.
     await timers(page).getByText("Start a timer").click();
