@@ -12,6 +12,7 @@ import copy
 import hashlib
 
 from platform_app.amount_evidence import MARKER
+from platform_app.ingredient_models import every_requirement
 from platform_app.recipes import canonical_reading
 
 # What an input takes from its source. A custom factor is scaling, and stays.
@@ -84,9 +85,8 @@ def _identities(document):
     """IDs the recipe's own lines, groups and readings hold, which no action or result may reuse."""
     found = {item["id"] for field in ("ingredients", "steps", "ingredient_groups", "instruction_groups")
              for item in document.get(field, [])}
-    for line in document.get("ingredients", []):
-        for requirement in (line.get("interpretation") or {}).get("requirements", []):
-            found |= {item["id"] for item in [requirement, *requirement["choices"]] if item.get("id")}
+    for _, requirement in every_requirement(document):
+        found |= {item["id"] for item in [requirement, *requirement["choices"]] if item.get("id")}
     return found
 
 
