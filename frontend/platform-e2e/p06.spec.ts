@@ -70,11 +70,10 @@ const keepHistory = async ({ signedInPage: page }: { signedInPage: Page }) => {
     .getByRole("link", { name: "Soup variant (archived)" })
     .click();
   await fromMenu(page, "History");
-  const restored = page.waitForResponse(
-    (r) => r.request().method() === "POST" && r.url().endsWith("/unarchive"),
-  );
   await page.getByRole("button", { name: "Unarchive" }).click();
-  expect((await restored).ok()).toBeTruthy();
+  await expect(
+    page.getByRole("button", { name: "Archive", exact: true }),
+  ).toBeVisible();
   await page.reload();
   await openLibrary(page);
   await page.getByRole("button", { name: "Soup variant" }).click();

@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { test as base, type Locator, type Page } from "@playwright/test";
+import { watchFrozen } from "./frozen";
 
 /** A new person in dev mode, where the technical tools show. With `chef` they start as anyone does. */
 export async function register(page: Page, { chef = false } = {}) {
@@ -152,9 +153,14 @@ export function keepRequests(page: Page) {
 
 // Playwright owns the page and its fresh context, including teardown on failure.
 export const test = base.extend<{ signedInPage: Page }>({
-  page: async ({ page }, runTest) => {
+  page: async ({ page }, runTest, info) => {
     keepRequests(page);
+    // Only in CI, where F02-G2 comes, because a debugger has to be there before the page freezes.
+    const whereFrozen = process.env.CI ? await watchFrozen(page) : null;
     await runTest(page);
+    if (!whereFrozen || info.status === info.expectedStatus) return;
+    const body = await whereFrozen();
+    if (body) await info.attach("frozen-page", { body });
   },
   signedInPage: async ({ page }, runTest) => {
     await register(page);

@@ -25,6 +25,9 @@ export default defineConfig({
   use: {
     baseURL: webUrl,
     browserName: "chromium",
+    // Without a limit, a press inside `toPass` waits until the test ends for a button that has
+    // just gone, and nothing is tried again.
+    actionTimeout: 15_000,
     // CI uploads these. No retries, so a flaky journey still fails and gets fixed.
     trace: process.env.CI ? "retain-on-failure" : "off",
   },
