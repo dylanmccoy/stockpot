@@ -25,7 +25,7 @@ import {
   whyRefused,
   type Refusal,
 } from "./usePanelRequest";
-import { usePoll } from "./usePoll";
+import { inTime, usePoll } from "./usePoll";
 import { useRecoverableDraft } from "./useRecoverableDraft";
 
 /** The checks this device wants to change, by line, and the version a save of them names. */
@@ -365,7 +365,10 @@ export function useCookSession(id: string, onMissing: () => void) {
       const asked = Date.now();
       let found: StoredCookSession | null;
       try {
-        found = await main.read<StoredCookSession>(url);
+        const ask = (signal?: AbortSignal) =>
+          main.read<StoredCookSession>(url, undefined, signal);
+        // Once it is on screen it is read again anyway, so a server that hangs must not stop that.
+        found = await (known.current ? inTime(ask) : ask());
       } catch (e) {
         if (!known.current || whyRefused(e)?.code !== "not_found") {
           if (!slow || !first) throw e;

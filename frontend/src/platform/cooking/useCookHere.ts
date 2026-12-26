@@ -4,6 +4,7 @@ import { partsOf, type Part, type StoredCookSession } from "../cookSessionApi";
 import type { CookPlanView } from "../recipe/planView";
 import { usePastLimit } from "../steadyPage";
 import { usePanelRequest } from "../usePanelRequest";
+import { inTime } from "../usePoll";
 import { cookOf, partOf, type Cook, type ReadCook } from "./cooks";
 import { urlOf } from "./presses";
 import { HAS_ENDED, useCooking } from "./useCooking";
@@ -127,7 +128,9 @@ function useNewest(
     if (!about) return;
     let current = true;
     let again: ReturnType<typeof setTimeout>;
-    read<Recipe>("/recipes/" + encodeURIComponent(id)).then(
+    inTime((signal) =>
+      read<Recipe>("/recipes/" + encodeURIComponent(id), undefined, signal),
+    ).then(
       (now) => {
         if (!now || !current) return;
         if (now.revision_id !== revision_id) latest.current();

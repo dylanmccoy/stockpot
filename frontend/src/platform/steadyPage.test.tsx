@@ -133,7 +133,7 @@ test("a page stays closed for what its last answer makes it ask", () => {
 /** A page of 1000 px in a window of 400 px, read at its end, with a button at 700 px. */
 function readAtTheEnd() {
   const root = document.documentElement;
-  const page = { tall: 1000, button: 700, past: 0 };
+  const page = { tall: 1000, button: 700, past: 0, closed: false };
   let scrolled = 600;
   const length = () =>
     Math.max(400, page.tall, parseFloat(root.style.minHeight) || 0);
@@ -152,10 +152,11 @@ function readAtTheEnd() {
   };
   const { unmount } = render(<Page />);
   const button = screen.getByRole("button");
-  const box = () => new DOMRect(0, page.button - top(), 100, 44);
+  const box = () =>
+    page.closed ? new DOMRect() : new DOMRect(0, page.button - top(), 100, 44);
   vi.spyOn(button, "getBoundingClientRect").mockImplementation(box);
   vi.spyOn(button, "getClientRects").mockImplementation(
-    () => [box()] as unknown as DOMRectList,
+    () => (page.closed ? [] : [box()]) as unknown as DOMRectList,
   );
   button.focus();
   return {
@@ -184,6 +185,14 @@ test("a page that gets shorter by itself keeps the button in place", async () =>
   expect(now().length).toBe(830);
   unmount();
   expect(document.documentElement.style.minHeight).toBe("");
+});
+
+test("a button that goes with what it closes leaves only the room from before", async () => {
+  const { draw, now } = readAtTheEnd();
+  await draw({ tall: 920 });
+  send("click");
+  await draw({ tall: 500, closed: true });
+  expect(now().length).toBe(580);
 });
 
 test("a page that the cook makes shorter gets no room", async () => {

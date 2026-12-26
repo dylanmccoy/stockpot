@@ -34,7 +34,7 @@ import {
 } from "./fakeServer";
 import type { Mode } from "./mode";
 import { VisitProvider } from "./pages/visit";
-import { POLL_MS } from "./usePoll";
+import { ANSWER_MS, POLL_MS } from "./usePoll";
 
 const Around = ({
   children,
@@ -3013,6 +3013,42 @@ test("a read without an answer is asked again", async () => {
   expect(screen.queryByText(/may be out of date/)).toBeNull();
   expect(screen.getByRole("heading", { level: 1 })).toHaveFocus();
   expect(box(rest)).toBeChecked();
+});
+
+test("a read that hangs is given up, so what Sam does still comes", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const hangs = held();
+  await open({
+    [READ]: inTurn(
+      session(),
+      hangs.route,
+      session({ version: 2, checks: [step("s2")] }),
+    ),
+  });
+  show("visible");
+  await act(() => vi.advanceTimersByTimeAsync(ANSWER_MS - 100));
+  expect(screen.queryByText(/may be out of date/)).toBeNull();
+  await act(() => vi.advanceTimersByTimeAsync(200));
+  expect(screen.getByText(/may be out of date/)).toHaveTextContent(
+    "The progress shown may be out of date. The server gave no answer.",
+  );
+  await act(() => vi.advanceTimersByTimeAsync(POLL_MS + 100));
+  expect(screen.queryByText(/may be out of date/)).toBeNull();
+  expect(box(rest)).toBeChecked();
+});
+
+test("a save that takes long is not cut off", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const saves = held();
+  const { calls } = await open({ [CHECK]: saves.route });
+  fireEvent.click(box(melt));
+  await act(() => vi.advanceTimersByTimeAsync(ANSWER_MS + 100));
+  expect(sent(calls, CHECK)).toHaveLength(1);
+  await saves.answer(session({ checks_version: 2, checks: [step("s1")] }));
+  expect(
+    screen.queryByRole("button", { name: "Save checks again" }),
+  ).toBeNull();
+  expect(box(melt)).toBeChecked();
 });
 
 test("the title takes the focus when the cook ends under an unsaved check", async () => {

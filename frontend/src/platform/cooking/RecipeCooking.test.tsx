@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Document } from "../api";
-import { held, lost, refuse } from "../fakeServer";
+import { held, inTurn, lost, refuse } from "../fakeServer";
 import { fakeAudio } from "./audio.fixture";
 import {
   curryDocument,
@@ -13,6 +13,7 @@ import {
 } from "./cooking.fixture";
 import type { Cook } from "./cooks";
 import { savedPlan, summaryOf } from "../recipePage.fixture";
+import { ANSWER_MS } from "../usePoll";
 import { household, NOON, openPage, panel, pass } from "./household.fixture";
 
 beforeEach(() => {
@@ -865,6 +866,22 @@ test("a page left open is read again for a newer cook", async () => {
   await pass(3.1);
   expect(onReload).toHaveBeenCalledTimes(1);
   expect(page()).not.toHaveTextContent("earlier one");
+});
+
+test("a newer recipe is asked for again when the server hangs", async () => {
+  const onReload = vi.fn();
+  const newer = { ...curryRecipe(), revision_id: "rev2" };
+  const { world } = await kitchen(
+    { routes: { "GET /recipes/r1": inTurn(held().route, newer) } },
+    { onReload },
+  );
+  const part = partAt(curryDocument(), 1, { revision_id: "rev2" });
+  world.cooks = [listedCook({ parts: [part] })];
+  await pass(3.1);
+  await pass(ANSWER_MS / 1000);
+  expect(onReload).not.toHaveBeenCalled();
+  await pass(5.1);
+  expect(onReload).toHaveBeenCalledTimes(1);
 });
 
 test("the same soup twice", async () => {
