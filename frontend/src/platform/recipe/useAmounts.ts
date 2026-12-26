@@ -272,6 +272,8 @@ export function useAmounts({
     failed,
     change,
     startAt,
+    /** Goes to the servings of the plan, as a page does that opens with it. */
+    followPlan: () => ask({ scale: planScale, by: "plan" }),
     /** Asks once more for what failed. */
     retry: () => {
       if (failed?.stale) reload.current();

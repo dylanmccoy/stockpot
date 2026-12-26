@@ -24,7 +24,6 @@ import { marksOf } from "./recipe/marks";
 import { PageBand, type SavedPicture } from "./recipe/PageBand";
 import { ChangePicture } from "./recipe/picture/ChangePicture";
 import { ChangeWhatIUse } from "./recipe/plan/ChangeWhatIUse";
-import { planShown } from "./recipe/plan/choices";
 import { useChoices } from "./recipe/plan/useChoices";
 import { RecipeDiagram, useDiagram } from "./recipe/RecipeDiagram";
 import { RecipeMenu } from "./recipe/RecipeMenu";
@@ -182,7 +181,7 @@ function Page({
   const question = { recipe, onReload, returnTo: toMenu };
   const edit = () => onEdit();
   const cook = useCookPresses({
-    ...{ recipe, here, amounts, plan: planShown(recipe, choices.saved) },
+    ...{ recipe, here, amounts, saved: choices.saved },
     onOld: (changed) =>
       changed === "recipe"
         ? onReload()

@@ -152,7 +152,7 @@ const OLD: Record<string, "plan" | "recipe" | undefined> = {
   cooking_plan_changed: "plan",
   recipe_changed: "recipe",
 };
-const NOW_SHOWN = {
+export const NOW_SHOWN = {
   plan: "Your saved choices had changed. This page loads them as they are now. Look, and press Cook again.",
   recipe:
     "Someone changed the recipe. This page loads it as it is now. Look, and press Cook again.",

@@ -366,30 +366,44 @@ async function slowPlan() {
   return { sent, slow };
 }
 
+const FOLLOWED = "Cooking for 8 servings, as in your cooking plan.";
+const UNFOLLOWED =
+  "Cooking for 4 servings, because your cooking plan did not load.";
+
 test.each([
-  ["for other servings", { ...saved(1), scale: "2" }, false],
-  ["for these servings", saved(1), true],
-  ["that nobody saved", saved(0), true],
-])("Cook waits for a slow plan %s", async (_, plan, starts) => {
+  ["for other servings", { ...saved(1), scale: "2" }],
+  ["for these servings", saved(1)],
+  ["that nobody saved", saved(0)],
+])("one press on Cook waits for a slow plan %s", async (_, plan) => {
   const { sent, slow } = await slowPlan();
   await press("Cook");
-  expect(button("Starting…")).toBeVisible();
+  await press("Starting…");
   expect(sent()).toEqual([]);
   await slow.answer(savedPlan(plan));
   await pass(0.1);
-  if (!starts) {
-    expect(page()).toHaveTextContent(
-      "Nothing started. Your cooking plan is for 8 servings. Choose the servings, and press Cook again.",
-    );
-    // The amounts under the reader stay as they were.
-    expect(page()).toHaveTextContent("4 servings");
-    expect(sent()).toEqual([]);
-    await press("Show 8 servings");
-    await press("Cook");
-  }
   expect(sent().map(({ body }) => [body.scale, body.plan])).toEqual([
     [plan.scale, { version: plan.version, base_revision: "rev1" }],
   ]);
+  expect(panel()).toHaveTextContent("Step 1 of 8");
+  if (plan.scale === "2") {
+    expect(page()).toHaveTextContent(FOLLOWED);
+    expect(page()).toHaveTextContent("8 servings");
+  } else expect(page()).not.toHaveTextContent(FOLLOWED);
+  // Nothing is left that could start another.
+  await pass(10);
+  expect(sent()).toHaveLength(1);
+});
+
+test("a time waits for a slow plan too, and two taps are one", async () => {
+  const { sent, slow } = await slowPlan();
+  fireEvent.click(time("8 minutes"));
+  fireEvent.click(time("8 minutes"));
+  await slow.answer(savedPlan({ ...saved(1), scale: "2" }));
+  await pass(0.1);
+  expect(sent()).toHaveLength(1);
+  expect(sent()[0].body).toMatchObject({
+    ...{ scale: "2", timer: { duration_seconds: 480 }, plan: { version: 1 } },
+  });
 });
 
 test("servings that were picked while the plan was on its way count", async () => {
@@ -401,19 +415,115 @@ test("servings that were picked while the plan was on its way count", async () =
   expect(sent()[0].body).toMatchObject({
     ...{ scale: "5/4", plan: { version: 1 } },
   });
+  expect(page()).not.toHaveTextContent(FOLLOWED);
 });
 
-test("a plan that never comes is asked about, and keeps nobody from cooking", async () => {
+test("without a plan after 5 seconds Cook starts by itself, and a later plan is named", async () => {
+  const { sent, slow } = await slowPlan();
+  await press("Cook");
+  await pass(4.8);
+  expect(sent()).toEqual([]);
+  await pass(0.3);
+  // The server takes what this cook has saved.
+  expect(sent().map(({ body }) => [body.scale, body.plan])).toEqual([
+    ["1", { version: null }],
+  ]);
+  expect(panel()).toHaveTextContent("Step 1 of 8");
+  expect(page()).toHaveTextContent(UNFOLLOWED);
+  await slow.answer(savedPlan({ ...saved(1), scale: "2" }));
+  await pass(0.1);
+  expect(page()).toHaveTextContent("Your cooking plan is for 8 servings.");
+  expect(button("Show 8 servings")).toBeVisible();
+  expect(sent()).toHaveLength(1);
+});
+
+test("servings that are picked while Cook waits count, also without a plan", async () => {
   const { sent } = await slowPlan();
   await press("Cook");
+  await press("More servings");
   await pass(5);
-  expect(page()).toHaveTextContent(
-    "Nothing started. Your cooking plan has not loaded yet. Press Cook again to start for 4 servings anyway.",
-  );
-  expect(sent()).toEqual([]);
+  expect(sent().map(({ body }) => body.scale)).toEqual(["5/4"]);
+  expect(page()).not.toHaveTextContent("your cooking plan did not load");
+});
+
+test("a plan that fails while Cook waits", async () => {
+  const { sent, slow } = await slowPlan();
   await press("Cook");
-  // The server takes what this cook has saved.
-  expect(plans(sent())).toEqual([{ version: null }]);
+  await slow.answer(refuse(503, "Too busy."));
+  await pass(0.1);
+  expect(sent().map(({ body }) => [body.scale, body.plan])).toEqual([
+    ["1", { version: null }],
+  ]);
+  expect(page()).toHaveTextContent(UNFOLLOWED);
+});
+
+test.each([false, true])(
+  "a lost answer to a Cook that waited is asked for again as it was (after a reload: %s)",
+  async (reload) => {
+    const slow = held();
+    let lose = true;
+    const { sent, world } = await kitchen({
+      routes: {
+        "GET /recipes/r1/cooking-plan": slow.route,
+        "POST /cook-sessions": (body: { scale: string }) =>
+          lose ? lost() : starts({ world }, at(1, {}, body.scale)),
+      },
+    });
+    await pass(3);
+    await press("Cook");
+    await pass(5.1);
+    expect(page()).toHaveTextContent("No answer came");
+    lose = false;
+    if (reload) {
+      cleanup();
+      await openPage();
+      await pass(3);
+    } else {
+      await slow.answer(savedPlan({ ...saved(1), scale: "2" }));
+      await pass(0.1);
+    }
+    // It waits for no plan now, because what was sent is fixed.
+    await press("Cook");
+    const bodies = sent().map(({ body }) => body);
+    expect(bodies).toHaveLength(2);
+    expect(bodies[1]).toEqual(bodies[0]);
+    expect(panel()).toHaveTextContent("Step 1 of 8");
+  },
+);
+
+test("a page that is left while Cook waits starts nothing", async () => {
+  const { sent, slow } = await slowPlan();
+  await press("Cook");
+  cleanup();
+  await slow.answer(savedPlan(saved(1)));
+  await pass(10);
+  expect(sent()).toEqual([]);
+});
+
+test("a cook that someone else starts while Cook waits is the only one", async () => {
+  const slow = held();
+  const theirs = at(4, { started_by: "sam" });
+  const { sent, world } = await kitchen({
+    routes: {
+      "GET /recipes/r1/cooking-plan": slow.route,
+      // The server gives the cook that runs.
+      "POST /cook-sessions": () => {
+        world.cooks = [theirs];
+        return { ...readCook(theirs), reused: true, timer_id: null };
+      },
+    },
+  });
+  await pass(3);
+  await press("Cook");
+  await slow.answer(savedPlan({ ...saved(1), scale: "2" }));
+  await pass(0.1);
+  expect(sent()).toHaveLength(1);
+  expect(page()).toHaveTextContent(
+    "Already cooking for 4 servings, started by sam",
+  );
+  expect(page()).not.toHaveTextContent(FOLLOWED);
+  // The page goes to that cook.
+  expect(page()).not.toHaveTextContent("You are cooking for");
 });
 
 test("the choices saved for 16 servings, opened from a dinner planned for 8", async () => {

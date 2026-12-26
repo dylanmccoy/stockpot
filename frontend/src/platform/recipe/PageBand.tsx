@@ -71,6 +71,14 @@ function About({
         ? "is the most."
         : null;
   const say = (scale: string) => servingsText(scale, servings);
+  const planFor = (scale: string) => (
+    <>
+      Your cooking plan is for {say(scale)}.{" "}
+      <Button look="inline" onClick={() => change(scale)}>
+        Show {say(scale)}
+      </Button>
+    </>
+  );
   const used = cook.cooking ? (
     <span className="block">{COOK_KEEPS}</span>
   ) : (
@@ -101,7 +109,9 @@ function About({
       {waiting ? (
         `Amounts are still for ${say(shown.scale)}`
       ) : cook.scale !== null ? (
-        !sameScale(cook.scale, asked) && (
+        sameScale(cook.scale, asked) ? (
+          cook.planned && planFor(cook.planned)
+        ) : (
           <>
             You are cooking for {say(cook.scale)}.{" "}
             <Button look="inline" onClick={() => change(cook.scale!)}>
@@ -122,14 +132,8 @@ function About({
         </>
       ) : (
         !!plan.cook?.version &&
-        !sameScale(plan.scale, asked) && (
-          <>
-            Your cooking plan is for {say(plan.scale)}.{" "}
-            <Button look="inline" onClick={() => change(plan.scale)}>
-              Show {say(plan.scale)}
-            </Button>
-          </>
-        )
+        !sameScale(plan.scale, asked) &&
+        planFor(plan.scale)
       )}
       {used}
       {!waiting && limit && (
@@ -151,7 +155,9 @@ export type CookState = {
   cooking: boolean;
   /** The size it is cooked at. Null while nothing cooks, or when that follows an earlier recipe. */
   scale: string | null;
-  /** The press on Cook is on its way. */
+  /** The servings of a plan that came after the cook had started without it. */
+  planned: string | null;
+  /** The press on Cook is on its way, or waits for the plan. */
   starting: boolean;
 };
 

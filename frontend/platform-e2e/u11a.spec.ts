@@ -436,7 +436,8 @@ test("every size, light and dark", async ({ page }) => {
   await check();
 });
 
-test("a cooking plan that comes after the buttons", async ({ page }) => {
+/** Pasta with a plan for 8 servings, on a page whose plan stays away until `arrive`. */
+async function slowPlan(page: Page) {
   const made = await kitchen(page);
   const path = `/recipes/${made.id}/cooking-plan`;
   const plan = await call<Record<string, unknown>>(page, "GET", path);
@@ -456,23 +457,39 @@ test("a cooking plan that comes after the buttons", async ({ page }) => {
   await page.goto("/recipes/" + made.id);
   await expect(cook(page)).toBeVisible();
   await expect(lines(page)).toContainText("100 g butter");
-  await cook(page).click();
-  await expect(button(page, "Starting…")).toBeVisible();
+  return { arrive: () => arrive() };
+}
+const scalesCooked = async (page: Page) =>
+  (
+    await call<{ cook_sessions: Array<{ parts: Array<{ scale: string }> }> }>(
+      page,
+      "GET",
+      "/cook-sessions",
+    )
+  ).cook_sessions.map(({ parts }) => parts[0].scale);
+
+test("a cooking plan that comes after the buttons", async ({ page }) => {
+  const { arrive } = await slowPlan(page);
   arrive();
   await expect(
-    page.getByText(
-      "Nothing started. Your cooking plan is for 8 servings. Choose the servings, and press Cook again.",
-    ),
+    page.getByText("Your cooking plan is for 8 servings."),
   ).toBeVisible();
+  // It moves no amounts under a reader.
   await expect(lines(page)).toContainText("100 g butter");
   await button(page, "Show 8 servings").click();
   await expect(lines(page)).toContainText("200 g butter");
+});
+
+test("Cook before the cooking plan is there", async ({ page }) => {
+  const { arrive } = await slowPlan(page);
   await cook(page).click();
-  await expect(page.getByRole("region", { name: "Now cooking" })).toContainText(
-    "8 servings",
-  );
-  const { cook_sessions } = await call<{
-    cook_sessions: Array<{ parts: Array<{ scale: string }> }>;
-  }>(page, "GET", "/cook-sessions");
-  expect(cook_sessions.map(({ parts }) => parts[0].scale)).toEqual(["2"]);
+  await expect(button(page, "Starting…")).toBeVisible();
+  expect(await scalesCooked(page)).toEqual([]);
+  arrive();
+  await expect(
+    page.getByText("Cooking for 8 servings, as in your cooking plan."),
+  ).toBeVisible();
+  await expect(lines(page)).toContainText("200 g butter");
+  await expect(page.getByText(KEEPS).first()).toBeVisible();
+  expect(await scalesCooked(page)).toEqual(["2"]);
 });

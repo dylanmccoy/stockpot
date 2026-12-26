@@ -7,9 +7,10 @@ from fastapi.testclient import TestClient
 
 from platform_app import recipe_summaries
 from platform_app.database import read_transaction
-from tests.test_platform_b07 import cooks, kitchen, noon
+from tests.test_platform_b07 import kitchen, noon, scope, step, timer
 from tests.test_platform_e05a import rows
 from tests.test_platform_e05b import either, picked
+from tests.test_platform_h02 import until
 from tests.test_platform_u11a import alice, body, ok, pasta, url
 
 # More than the threads that all requests share, which are 40.
@@ -64,11 +65,14 @@ def test_others_do_not_wait_for_a_pile_of_reads(kitchen, alice, server, pool, mo
         assert ok(server.get("/api/recipes"))
         started = ok(server.post("/api/cook-sessions", json={
             "operation_id": "cook", "recipe_id": made["id"], "scale": "1"}))
-        assert started and not any(read.done() for read in reads)
+        ok(server.post(f"/api/cook-sessions/{started['id']}/timers", json={
+            "operation_id": "timer", "version": started["version"],
+            **timer(step(made, 0), scope(server, started["id"]))}))
+        ok(server.post("/api/login", json={"username": "alice", "password": "password123"}))
+        assert not any(read.done() for read in reads)
         # A plan is saved at once. Only its answer waits, because it says what the plan lacks.
         saving = pool.submit(server.put, url(made), json=sent)
-        while not rows(kitchen, "SELECT * FROM cook_plans"):
-            assert not saving.done()
+        until(lambda: rows(kitchen, "SELECT * FROM cook_plans"))
         assert not saving.done()
     finally:
         held.go.set()
