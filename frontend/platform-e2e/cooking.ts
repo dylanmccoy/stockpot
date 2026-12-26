@@ -170,7 +170,12 @@ export async function press(page: Page, control: Locator) {
 
 // What the schedule journeys share.
 
-type Session = { id: string; version: number; schedule: object | null };
+type Session = {
+  id: string;
+  version: number;
+  schedule: object | null;
+  timers: Array<{ label: string; duration_seconds: number }>;
+};
 export const button = (page: Page, name: string | RegExp) =>
   page.getByRole("button", { name });
 export const plan = (page: Page) =>

@@ -69,7 +69,21 @@ function stillSo(
 type Made = Progress &
   Partial<Pick<StoredCookSession, "schedule">> & { timer_id?: string };
 /** A change to repeat. It may have been made, unless the server was `busy` each time. */
-type Unanswered = { version: number; seen: unknown; busy?: boolean };
+export type Unanswered = {
+  /** With another one the server takes it for a new change, and with another version for a mistake. */
+  operation_id: string;
+  version: number;
+  seen: unknown;
+  busy?: boolean;
+};
+/** Where a change without an answer is kept, so that doing it again repeats the same request. */
+export type Attempts = {
+  get: () => Unanswered | undefined;
+  /** Before each request goes out, so that not even a reload forgets it. */
+  keep: (attempt: Unanswered) => void;
+  /** The server refused it, or made it. The page may have been left by then. */
+  settle: (made: boolean) => void;
+};
 
 /** Why it failed, for a cook. The server has a word of its own for a cook. */
 const because = (e: unknown) => errorText(e).replace(/(cook) session/gi, "$1");
@@ -509,7 +523,14 @@ export function useCookSession(id: string, onMissing: () => void) {
       method = "POST",
       adds = false,
       at,
-    }: { method?: string; adds?: boolean; at?: Place } = {},
+      attempts,
+    }: {
+      method?: string;
+      adds?: boolean;
+      at?: Place;
+      /** Kept elsewhere than in this page. */
+      attempts?: Attempts;
+    } = {},
   ): Promise<Made | null> {
     setMessage("");
     setSaid(null);
@@ -517,19 +538,29 @@ export function useCookSession(id: string, onMissing: () => void) {
       throw new Error("There is no connection, so nothing was sent.");
     const key = requestKey(path, fields);
     const seen = about(known.current!);
-    const earlier = unanswered.current.get(key);
+    const { get, keep, settle }: Attempts = attempts ?? {
+      get: () => unanswered.current.get(key),
+      keep: (attempt) => void unanswered.current.set(key, attempt),
+      settle: () => void unanswered.current.delete(key),
+    };
+    const earlier = get();
     // What `adds` to an earlier one would count twice, so its first request is repeated whatever is on screen by now.
     let version =
       earlier && (adds || sameValue(earlier.seen, seen))
         ? earlier.version
         : known.current!.version;
     for (;;) {
-      unanswered.current.set(key, { version, seen });
+      const operation_id =
+        version === earlier?.version
+          ? earlier.operation_id
+          : crypto.randomUUID();
+      keep({ operation_id, version, seen });
       try {
-        const body = { ...fields, version };
-        const progress = await main.write<Made>(url + path, method, body);
+        const body = { operation_id, ...fields, version };
+        const progress = await main.write<Made>(url + path, method, body, () =>
+          settle(true),
+        );
         if (!progress) return null;
-        unanswered.current.delete(key);
         if (progress.schedule) ours.current.add(progress.schedule.version);
         learn(progress);
         // A read can have told of it before this reply did.
@@ -540,10 +571,10 @@ export function useCookSession(id: string, onMissing: () => void) {
       } catch (e) {
         if (!isFinal(e)) {
           const busy = onlyBusy(e, earlier);
-          unanswered.current.set(key, { version, seen, busy });
+          keep({ operation_id, version, seen, busy });
           throw new NoAnswer(e, busy);
         }
-        unanswered.current.delete(key);
+        settle(false);
         const why = whyRefused(e);
         if (why?.code === "already_closed") {
           setMessage(notSaved(why.state));
@@ -581,15 +612,12 @@ export function useCookSession(id: string, onMissing: () => void) {
       setMessage(`“${timer.label}” had started, and has ended since.`);
     return !!made;
   }
-  const startTimer = async (timer: NewTimer) =>
-    started(timer, await change("/timers", timer, () => null, ""));
-  /**
-   * A timer like the one of an unanswered start is on screen, so nothing is asked about it any more,
-   * and the next one is a new one. It is never sent again by itself: the first request may not have
-   * arrived, and then there would be two.
-   */
-  const forgetStart = (timer: NewTimer) =>
-    void unanswered.current.delete(requestKey("/timers", timer));
+  /** It is never sent again by itself. A cook who pressed long ago may not want it any more. */
+  const startTimer = async (timer: NewTimer, attempts: Attempts) =>
+    started(
+      timer,
+      await change("/timers", timer, () => null, "", { attempts }),
+    );
   const changeTimer = async (timer: Timer, action: TimerAction) =>
     void (await change(
       `/timers/${encodeURIComponent(timer.id)}/${action}`,
@@ -821,7 +849,6 @@ export function useCookSession(id: string, onMissing: () => void) {
       drop: () => draft.start(known.current!),
     },
     startTimer,
-    forgetStart,
     changeTimer,
     setPaused,
     setGuidance,

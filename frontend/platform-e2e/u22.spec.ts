@@ -9,6 +9,8 @@ import {
   place,
   register,
   SCREENS,
+  signOut,
+  storedText,
   tap,
   test,
 } from "./fixtures";
@@ -769,3 +771,154 @@ for (const width of [390, 768, 1280])
     await recipeLoaded(page);
     expect(Math.abs((await place()) - before)).toBeLessThanOrEqual(1);
   });
+
+test.describe("an own timer", () => {
+  test.use({ viewport: SCREENS.phone, hasTouch: true });
+  const timers = (page: Page) => page.getByRole("region", { name: "Timers" });
+  const opener = (page: Page) =>
+    timers(page).locator("summary").filter({ hasText: "Start a timer" });
+  const boxes = (page: Page) =>
+    ["Timer name", "Minutes", "Seconds"].map((name) =>
+      timers(page).getByLabel(name, { exact: true }),
+    );
+  const step = (page: Page) => timers(page).getByLabel("Step (optional)");
+  const holds = async (page: Page, ...words: string[]) => {
+    for (const [i, box] of boxes(page).entries())
+      await expect(box).toHaveValue(words[i]);
+  };
+  /** A cook with a cook of rice, on the page of it. */
+  async function cooking(page: Page) {
+    await register(page, { chef: true });
+    const now = await cook(page, [
+      chain("Rice", [butter("10")], ["Boil", "Rest"]),
+    ]);
+    const { id } = await now();
+    await page.goto("/cooking/" + id);
+    await expect(timers(page)).toBeVisible();
+    return { id, now };
+  }
+  async function type(page: Page, press = (it: Locator) => it.click()) {
+    await press(opener(page));
+    const words = ["Eggs", "8", "30"];
+    for (const [i, box] of boxes(page).entries()) {
+      await press(box);
+      await page.keyboard.type(words[i]);
+    }
+    await step(page).selectOption({ label: "Boil in Rice" });
+  }
+
+  test("an own timer is kept for its cook", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    const { id, now } = await cooking(page);
+    const other = await cook(page, [chain("Soup", [butter("5")], ["Stir"])]);
+    await type(page);
+    await place(page, "Stock").click();
+    await expect(page).toHaveURL(/stock$/);
+    await page.goBack();
+    // It is open, so what was typed can be seen.
+    await expect(boxes(page)[0]).toBeVisible();
+    await holds(page, "Eggs", "8", "30");
+    await expect(step(page)).toHaveValue(/./);
+    await page.reload();
+    await expect(boxes(page)[0]).toBeVisible();
+    await holds(page, "Eggs", "8", "30");
+    expect((await now()).timers).toEqual([]);
+
+    await page.goto("/cooking/" + (await other()).id);
+    await expect(opener(page)).toBeVisible();
+    await expect(boxes(page)[0]).toBeHidden();
+    await opener(page).click();
+    await holds(page, "", "", "");
+
+    await page.goto("/cooking/" + id);
+    await button(page, "Start timer").click();
+    await expect(timers(page).getByRole("listitem")).toContainText("Eggs");
+    await holds(page, "", "", "");
+    await expect(step(page)).toHaveValue("");
+    await page.reload();
+    await expect(timers(page).getByRole("listitem")).toContainText("Eggs");
+    await expect(boxes(page)[0]).toBeHidden();
+    expect((await now()).timers).toMatchObject([
+      { label: "Eggs", duration_seconds: 510 },
+    ]);
+  });
+
+  test("a lost start and a reload make one timer", async ({ page }) => {
+    const { id, now } = await cooking(page);
+    const path = "/cook-sessions/" + id;
+    const before = await now();
+    const sent: Array<{ operation_id: string; version: number }> = [];
+    let behind = true;
+    await page.route("**/api" + path + "/timers", async (route) => {
+      sent.push(route.request().postDataJSON() as (typeof sent)[number]);
+      behind = sent.length === 1;
+      const reply = await route.fetch();
+      // The first one arrives, and its reply is lost.
+      if (sent.length > 1) return route.fulfill({ response: reply });
+      await route.abort("failed");
+    });
+    // Until the second one the page reads the cook as it was before both.
+    await page.route("**/api" + path, (route) =>
+      behind ? route.fulfill({ json: before }) : route.fallback(),
+    );
+    await type(page);
+    await button(page, "Start timer").click();
+    await expect(timers(page).getByRole("alert")).toContainText(
+      "No answer came",
+    );
+    // Something else changes the cook, so another start would name another version.
+    await call(page, "POST", path + "/timers", {
+      ...{ version: (await now()).version, label: "Rice" },
+      duration_seconds: 600,
+    });
+    await page.reload();
+    await holds(page, "Eggs", "8", "30");
+    await button(page, "Start timer").click();
+    await expect(
+      timers(page).getByRole("listitem").filter({ hasText: "Eggs" }),
+    ).toHaveCount(1);
+    await holds(page, "", "", "");
+    expect(sent).toHaveLength(2);
+    expect(sent[1]).toEqual(sent[0]);
+    expect((await now()).timers.map(({ label }) => label).sort()).toEqual([
+      "Eggs",
+      "Rice",
+    ]);
+
+    // One that is in the list by the time the page shows needs no press.
+    await page.reload();
+    await type(page);
+    sent.length = 0;
+    await page.route("**/api" + path, () => undefined);
+    await button(page, "Start timer").click();
+    await expect(timers(page).getByRole("alert")).toContainText(
+      "No answer came",
+    );
+    await page.unroute("**/api" + path);
+    await page.reload();
+    await expect(
+      timers(page).getByRole("listitem").filter({ hasText: "Eggs" }),
+    ).toHaveCount(2);
+    await expect
+      .poll(() => page.evaluate(() => JSON.stringify(sessionStorage)))
+      .not.toContain("Eggs");
+  });
+
+  test("the next person sees no timer", async ({ page }) => {
+    const { id } = await cooking(page);
+    await type(page);
+    await signOut(page);
+    await register(page, { chef: true });
+    expect(await storedText(page)).not.toContain("Eggs");
+    await page.goto("/cooking/" + id);
+    await expect(page.getByRole("main")).not.toContainText("Eggs");
+  });
+
+  test("an own timer by touch", async ({ page }) => {
+    const { now } = await cooking(page);
+    await type(page, tap);
+    await tap(button(page, "Start timer"));
+    await expect(timers(page).getByRole("listitem")).toContainText("Eggs");
+    expect((await now()).timers).toHaveLength(1);
+  });
+});
