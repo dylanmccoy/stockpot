@@ -22,6 +22,7 @@ from platform_app.food_matching import ELIGIBLE, GONE, Foods, leave_unread_amoun
 from platform_app.food_replies import FoodComparison, ProposalList, WordingReview
 from platform_app.food_uses import IMMUTABLE, PINNED, Use, reading
 from platform_app.ingredient_backup import read_line
+from platform_app.ingredient_models import choices_in, needs_in
 from platform_app.ingredient_parser import VERSION as PARSER_VERSION
 from platform_app.line_foods import asks_for
 from platform_app.lists import capped
@@ -105,11 +106,9 @@ def choices_of(line, read=read_line):
     """The line's reading, whether approval must save it, and its choices by position."""
     saved = line.get("interpretation")
     reading = saved or read(line["text"]).model_dump()
-    requirements = reading.get("requirements") or []
-    if not requirements or reading.get("needs_review") or reading.get("source_text") not in (None, line["text"]):
+    if not needs_in(reading) or reading.get("needs_review") or reading.get("source_text") not in (None, line["text"]):
         raise HTTPException(422, UNREADABLE)
-    return reading, saved is None, {(r, c): choice for r, requirement in enumerate(requirements)
-                                    for c, choice in enumerate(requirement["choices"])}
+    return reading, saved is None, choices_in(reading)
 
 
 def _decided(choice):
@@ -484,7 +483,8 @@ def create(engine, actor, recipe_id, payload, provider):
             AND occurrence_id = :line AND requirement = :requirement AND choice = :choice AND state = 'open'""",
             recipe=recipe_id, line=line["id"], requirement=requirement, choice=position), recipe["revision_id"])
 
-        choice = reading["requirements"][requirement]["choices"][position]
+        beside = needs_in(reading)[requirement]["choices"]
+        choice = beside[position]
         required_form = choice.get("form_constraint")
         proposal_id = uid()
         frozen = {
@@ -493,8 +493,7 @@ def create(engine, actor, recipe_id, payload, provider):
             "text": line["text"], "wanted": choice["food"],
             "required_form": required_form, "reading": reading, "saves_reading": saves_reading,
             "alternatives": [{"food": other["food"], "food_id": other.get("food_id")}
-                             for index, other in enumerate(reading["requirements"][requirement]["choices"])
-                             if index != position],
+                             for index, other in enumerate(beside) if index != position],
             **shortlist(connection, actor["household_id"], asks_for(reading, requirement, position)),
             "conflict": source_conflict(connection, actor["household_id"], recipe_id, line["text"])[0],
         }
