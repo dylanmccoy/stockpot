@@ -231,23 +231,25 @@ test("the amount of a row", () => {
 
 describe("what a cook takes beside the saved choices", () => {
   type Lines = Record<string, object>;
-  /** A plan whose lines say the food that they take, as the server's do. */
-  const took = (lines: Lines = {}, over: object = {}) => {
+  /** A plan whose lines say the food that they take, as the server's do. `byStock` is what it picked. */
+  const took = (lines: Lines = {}, over: object = {}, byStock?: string) => {
     const made = plan(lines, { version: 3, ...over });
     return {
       ...made,
       requirements: made.requirements.map((need) => {
         const { selection } = need;
-        const choices = need.choices as Array<
-          Record<"id" | "food" | "food_id", string>
-        >;
-        const one = choices.find(({ id }) => id === selection.choice_id)!;
-        const stock = selection.stock_food_id;
-        const food_id = stock ?? one.food_id;
-        const food = stock ? stock.slice("food:".length) : one.food;
+        const choices = need.choices.map(({ id, food }) => ({ id, food }));
+        const { food: own } = choices.find(
+          ({ id }) => id === selection.choice_id,
+        )!;
+        const food =
+          (need.id === "fat" && byStock) ||
+          selection.stock_food_id?.slice("food:".length) ||
+          own;
         return {
-          ...{ ...need, food: selection.substitute ?? food },
-          choice: { food_id, food },
+          ...{ ...need, choices, food: selection.substitute ?? food },
+          choice: { food_id: "food:" + food, food },
+          source_choice: { food_id: "food:" + own, food: own },
         };
       }),
     } as unknown as Plan;
@@ -257,6 +259,7 @@ describe("what a cook takes beside the saved choices", () => {
     return beside && besideText(beside);
   };
   const oil = { ...picked("oil"), explicit: true };
+  const butter = { ...picked("butter"), explicit: true };
   const noParsley = {
     ...{ ...picked("parsley"), included: false, inclusion_explicit: true },
   };
@@ -295,7 +298,17 @@ describe("what a cook takes beside the saved choices", () => {
     [
       "stock picked the same oil by itself",
       took({ fat: oil }),
-      took({ fat: { ...picked("oil"), stock_food_id: "food:olive oil" } }),
+      took({ fat: picked("oil") }),
+    ],
+    [
+      "the cook used the saved butter while there was only margarine",
+      took({ fat: butter }),
+      took({ fat: butter }, {}, "margarine"),
+    ],
+    [
+      "stock has only margarine for the butter, now as then",
+      took({ fat: butter }, {}, "margarine"),
+      took({}, {}, "margarine"),
     ],
     [
       "the choices are for an earlier recipe",
@@ -353,8 +366,13 @@ describe("what a cook takes beside the saved choices", () => {
     ],
     [
       "margarine that stock picked for butter",
-      took({ fat: { ...picked("butter"), explicit: true } }),
-      took({ fat: { ...picked("butter"), stock_food_id: "food:margarine" } }),
+      took({ fat: butter }),
+      took({}, {}, "margarine"),
+    ],
+    [
+      "margarine that someone else picked for butter",
+      took({ fat: butter }),
+      took({ fat: { ...butter, stock_food_id: "food:margarine" } }),
     ],
   ])("%s", (_, saved, cooked) => expect(says(saved, cooked)).toBe(NOT_ALL));
 });

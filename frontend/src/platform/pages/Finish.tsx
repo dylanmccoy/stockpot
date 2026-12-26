@@ -142,7 +142,7 @@ function Form({ finish, id }: { finish: Cook; id: string }) {
   );
   const gone = review ? emptied(review, answers).map(({ name }) => name) : [];
   const ranOut = {
-    ...{ review, answers, kept: keptAs, moved: moved === "all" },
+    ...{ review, answers, kept: keptAs, moved: !!moved?.foods },
     lowers: !!review && answers.deduct && !!leaving(review, answers).count,
     onGone: (change: (gone: Cook["answers"]["gone"]) => typeof answers.gone) =>
       finish.change((now) => ({ ...now, gone: change(now.gone) })),

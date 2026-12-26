@@ -250,6 +250,13 @@ test("other foods take no press for a second", async () => {
   await tick("Rice");
   await press("Garlic");
   expect(button("Garlic")).toHaveAttribute("aria-pressed", "false");
+  await pass(0.8);
+  // They move once more, and the second starts again.
+  world.foods = [foodOf("Basil"), foodOf("Garlic")];
+  await tick("Rice");
+  await pass(0.5);
+  await press("Garlic");
+  expect(button("Garlic")).toHaveAttribute("aria-pressed", "false");
   await pass(1);
   await press("Garlic");
   expect(button("Garlic")).toHaveAttribute("aria-pressed", "true");

@@ -11,10 +11,10 @@ import {
   type PlannedNeed,
 } from "./choices";
 
-type Need = Pick<PlannedNeed, "id" | "food" | "included" | "choice"> & {
-  selection: PlanSelection;
-  choices: Array<{ id: string; food: string; food_id?: string | null }>;
-};
+type Need = Pick<
+  PlannedNeed,
+  "id" | "food" | "included" | "choice" | "choices" | "source_choice"
+> & { selection: PlanSelection };
 
 const named = (food: string | null | undefined) => food?.trim().toLowerCase();
 const chosenIn = ({ choices, selection }: Need) =>
@@ -27,12 +27,13 @@ function sameFood(mine: Need, cooked: Need) {
     return named(own.substitute) === named(its.substitute);
   // Two names of one food can come from a merge.
   if (named(mine.food) === named(cooked.food)) return true;
-  const food = own.stock_food_id ?? null;
-  if (food) return cooked.choice.food_id === food;
-  // Someone else can have picked another food for the same choice, such as margarine for butter.
-  if (its.stock_food_id)
-    return cooked.choice.food_id === chosenIn(mine)?.food_id;
-  return own.choice_id === its.choice_id;
+  const picked = own.stock_food_id ?? null;
+  const sameChoice = own.choice_id === its.choice_id;
+  // The same pick can take another food, such as margarine for butter, if that is all there was.
+  if (its.explicit) return sameChoice && picked === (its.stock_food_id ?? null);
+  // What stock picked is only in `choice`.
+  const food = picked ?? mine.source_choice.food_id;
+  return food ? cooked.choice.food_id === food : sameChoice;
 }
 
 /** What somebody decided about a linked recipe. Its version is no choice of a person. */

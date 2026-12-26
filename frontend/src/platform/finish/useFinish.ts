@@ -106,10 +106,12 @@ export function useFinish(id: string, room: RefObject<HTMLElement | null>) {
   /** Where Done was on the screen when the last review was asked for. */
   const doneBefore = useRef<number | null>(null);
   /** Foods that were not there before cannot have been aimed at. */
-  const [moved, setMoved] = useState<"done" | "all" | null>(null);
+  const [moved, setMoved] = useState<{ foods: boolean } | null>(null);
   useEffect(() => {
     if (!moved) return;
-    const over = window.setTimeout(() => setMoved(null), MOVED_MS);
+    // One that moved again since starts anew.
+    const end = () => setMoved((now) => (now === moved ? null : now));
+    const over = window.setTimeout(end, MOVED_MS);
     return () => window.clearTimeout(over);
   }, [moved]);
   const placeOfDone = useCallback(
@@ -132,7 +134,7 @@ export function useFinish(id: string, room: RefObject<HTMLElement | null>) {
         (now !== null &&
           (isAway(asked, now) || isAway(done, now) || isAway(page, top())))
       )
-        setMoved(shown ? "all" : "done");
+        setMoved({ foods: !!shown });
     },
     [placeOfDone, room],
   );
