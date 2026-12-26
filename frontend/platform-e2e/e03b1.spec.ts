@@ -122,13 +122,13 @@ test("a PDF and a wide image lead to manual entry", async ({
   await open(page);
   const requests = watch(page);
   const header = readFileSync(file("screenshot.png"));
-  header.writeUInt32BE(5001, 16);
-  header.writeUInt32BE(4000, 20);
+  header.writeUInt32BE(8001, 16);
+  header.writeUInt32BE(8000, 20);
   for (const [chosen, reason] of [
     [file("page.pdf"), "PDF files are not supported"],
     [
       { name: "wide.png", mimeType: "image/png", buffer: header },
-      "20 megapixels",
+      "64 megapixels",
     ],
   ] as const) {
     await picker(page).setInputFiles(chosen as string);

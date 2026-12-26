@@ -18,16 +18,18 @@ import { Problem, Section } from "../parts/Section";
 import { Empty, Failed, Loading } from "../parts/States";
 import { isFinal, usePanelRequest } from "../usePanelRequest";
 import { pathOf, type ImageSource } from "./image";
+import { makeSmaller } from "./smaller";
 import { WholeImage } from "./WholeImage";
 
 type Listed = Reply<"ListedImage">;
-type Chosen = ImageFile & { file: File };
+type Chosen = Pick<ImageFile, "type"> & { file: Blob };
 
 /** Takes one image. Nothing leaves this device before the press. */
 function Upload() {
   const go = useGo();
   const { read, run, busy, error, setError } = usePanelRequest();
   const [chosen, setChosen] = useState<Chosen | null>(null);
+  const [shrinking, setShrinking] = useState(false);
   const [attribution, setAttribution] = useState("");
   const [origin, setOrigin] = useState("");
   /** This image cannot be used, so typing the recipe is the way on. */
@@ -40,6 +42,7 @@ function Upload() {
     turn.current += 1;
     key.current = null;
     setChosen(null);
+    setShrinking(false);
     setRefused(false);
     setError("");
   }
@@ -49,6 +52,7 @@ function Upload() {
   }
   function refuse(message: string) {
     setChosen(null);
+    setShrinking(false);
     setRefused(true);
     setError(message);
     empty();
@@ -59,8 +63,14 @@ function Upload() {
     const mine = turn.current;
     const latest = () => mine === turn.current;
     try {
-      const details = await readImageFile(file);
-      if (latest()) setChosen({ file, ...details });
+      const { type, tooLarge } = await readImageFile(file);
+      if (!latest()) return;
+      if (!tooLarge) return setChosen({ file, type });
+      setShrinking(true);
+      const smaller = await makeSmaller(file);
+      if (!latest()) return;
+      setShrinking(false);
+      setChosen({ file: smaller, type: "image/jpeg" });
     } catch (e) {
       if (latest())
         refuse(
@@ -121,11 +131,12 @@ function Upload() {
           ref={chooser}
           type="file"
           label="Photo, screenshot or scanned page"
-          hint="A JPEG or PNG of one page, up to 10 MB and 20 megapixels. Nothing is uploaded before you press “Upload image”."
+          hint="A JPEG or PNG of one page. One over 20 megapixels or 10 MB is made smaller on this device first. Nothing is uploaded before you press “Upload image”."
           accept="image/jpeg,image/png"
           disabled={busy}
           onChange={(e) => void choose(e.target.files?.[0])}
         />
+        {shrinking && <Loading words="Making the photo smaller…" />}
         {chosen && (
           <>
             <WholeImage

@@ -3,6 +3,7 @@ import { cook } from "./cooking";
 import { curry, makeRecipe } from "./curry";
 import { call, chain, butter, seed } from "./dinners";
 import { openLibrary, place, register, SCREENS, tap, test } from "./fixtures";
+import { saveImport } from "./imports";
 import { fromMenu, openLine, recipeLoaded } from "./loaded";
 
 // The app on an iPhone (U22). These run in Chromium and in WebKit, the engine of Safari.
@@ -69,24 +70,196 @@ async function unsavedPhoto(page: Page) {
   await expect(sheet.getByRole("application")).toBeVisible();
   return sheet;
 }
-/** A JPEG that the browser draws: coloured stripes, so that nothing is empty. */
-const photo = async (page: Page, width: number, height: number) =>
+/** Red, green, blue and yellow, a quarter each, from the top left on. */
+const COLORS = ["#c00", "#0c0", "#00c", "#cc0"];
+/**
+ * A picture that the browser draws, so that no photo of a person is here. `grain` makes each pixel
+ * another one, which takes many bytes. `clear` leaves out the last quarter.
+ */
+const photo = async (
+  page: Page,
+  width: number,
+  height: number,
+  { type = "image/jpeg", quality = 0.9, grain = 0, clear = false } = {},
+) =>
   Buffer.from(
     await page.evaluate(
-      ([width, height]) => {
+      ({ width, height, type, quality, grain, clear, colors }) => {
         const canvas = document.createElement("canvas");
         Object.assign(canvas, { width, height });
         const pen = canvas.getContext("2d")!;
-        ["#a33", "#3a3", "#33a", "#aa3"].forEach((color, i) => {
+        colors.forEach((color, i) => {
+          if (clear && i === 3) return;
           pen.fillStyle = color;
-          pen.fillRect((width / 4) * i, 0, width / 4, height);
+          const [x, y] = [i % 2, Math.floor(i / 2)];
+          pen.fillRect(
+            ...([(x * width) / 2, (y * height) / 2] as const),
+            ...([width / 2, height / 2] as const),
+          );
         });
-        return canvas.toDataURL("image/jpeg", 0.9).split(",")[1];
+        for (let top = 0; grain && top < height; top += 500) {
+          const part = pen.getImageData(0, top, width, 500);
+          for (let i = 0; i < part.data.length; i++)
+            if (i % 4 !== 3) part.data[i] += (Math.random() - 0.5) * grain;
+          pen.putImageData(part, 0, top);
+        }
+        return canvas.toDataURL(type, quality).split(",")[1];
       },
-      [width, height],
+      { width, height, type, quality, grain, clear, colors: COLORS },
     ),
     "base64",
   );
+/** The same JPEG as a phone saves it when it is held upright: lying, with a note to turn it right. */
+const lying = (jpeg: Buffer) =>
+  Buffer.concat([
+    jpeg.subarray(0, 2),
+    Buffer.from("ffe10022457869660000", "hex"),
+    Buffer.from("4d4d002a00000008000101120003000000010006000000000000", "hex"),
+    jpeg.subarray(2),
+  ]);
+
+test.describe("photos", () => {
+  type Sent = { type: string; hash: string; bytes: number; key: string };
+  const chooser = (page: Page) => page.getByLabel(/^Photo, screenshot/);
+  const preview = (page: Page) =>
+    page.getByRole("img", { name: "Preview of the chosen image" });
+  const working = (page: Page) => page.getByText("Making the photo smaller…");
+
+  test.beforeEach(async ({ page }) => {
+    // What goes up, which a browser does not tell in any other way.
+    await page.addInitScript(() => {
+      const sent: unknown[] = [];
+      Object.assign(window, { sent });
+      const real = window.fetch;
+      window.fetch = async (address, init) => {
+        if (init?.body instanceof Blob) {
+          const bytes = await init.body.arrayBuffer();
+          const hash = await crypto.subtle.digest("SHA-256", bytes);
+          sent.push({
+            type: init.body.type,
+            bytes: bytes.byteLength,
+            hash: Array.from(new Uint8Array(hash), (each) =>
+              each.toString(16).padStart(2, "0"),
+            ).join(""),
+            key: (init.headers as Record<string, string>)["X-Operation-Key"],
+          });
+        }
+        return real(address, init);
+      };
+    });
+    await register(page, { chef: true });
+    await page.goto("/images");
+  });
+  const sent = (page: Page) =>
+    page.evaluate(() => (window as unknown as { sent: Sent[] }).sent);
+  const choose = (page: Page, buffer: Buffer, mimeType = "image/jpeg") =>
+    chooser(page).setInputFiles({ name: "page.jpg", mimeType, buffer });
+  /** The size and the four quarters of a picture as it is drawn. */
+  const seen = async (image: Locator) => {
+    await expect(image).toBeVisible();
+    return image.evaluate(async (node: HTMLImageElement) => {
+      await node.decode();
+      const canvas = document.createElement("canvas");
+      Object.assign(canvas, { width: 40, height: 40 });
+      const pen = canvas.getContext("2d")!;
+      pen.drawImage(node, 0, 0, 40, 40);
+      const at = (x: number, y: number) =>
+        "#" +
+        [...pen.getImageData(x, y, 1, 1).data.slice(0, 3)]
+          // To the nearest of 0, 4, 8, c and f+1, because a JPEG is never exact.
+          .map((value) => "048ccff"[Math.round(value / 51)] ?? "f")
+          .join("");
+      return {
+        size: [node.naturalWidth, node.naturalHeight],
+        colors: [at(10, 10), at(30, 10), at(10, 30), at(30, 30)],
+      };
+    });
+  };
+  /** Presses “Upload image” and gives the picture that the page of the image shows. */
+  async function upload(page: Page) {
+    await button(page, "Upload image").click();
+    await expect(page).toHaveURL(/\/images\/.+/);
+    return seen(page.getByRole("main").getByRole("img").first());
+  }
+
+  test("a photo of 24 megapixels becomes a recipe", async ({ page }) => {
+    // As an iPhone takes it: 24 megapixels, lying on its side.
+    await choose(page, lying(await photo(page, 5712, 4284)));
+    await expect(working(page)).toBeVisible();
+    await expect(button(page, "Upload image")).toHaveCount(0);
+    const upright = {
+      size: [3872, 5163],
+      colors: ["#00c", "#c00", "#cc0", "#0c0"],
+    };
+    expect(await seen(preview(page))).toEqual(upright);
+    await expect(working(page)).toHaveCount(0);
+    expect(await upload(page)).toEqual(upright);
+    expect(await sent(page)).toMatchObject([{ type: "image/jpeg" }]);
+    await page
+      .getByLabel("The text of the image")
+      .fill("Pancakes\nIngredients\n2 eggs\nSteps\nMix");
+    await button(page, "Use this text").click();
+    await saveImport(page);
+    await expect(page.getByRole("article")).toContainText("2 eggs");
+  });
+
+  test("a photo within the limits goes up as it is", async ({ page }) => {
+    for (const [made, type] of [
+      [lying(await photo(page, 1200, 800)), "image/jpeg"],
+      [await photo(page, 5000, 4000, { type: "image/png" }), "image/png"],
+    ] as const) {
+      await page.goto("/images");
+      await choose(page, made, type);
+      await upload(page);
+      const { createHash } = await import("node:crypto");
+      const hash = createHash("sha256").update(made).digest("hex");
+      const bytes = made.length;
+      expect(await sent(page)).toMatchObject([{ type, hash, bytes }]);
+    }
+  });
+
+  test("large files keep what fits", async ({ page }) => {
+    const LIMIT = 10 * 1024 * 1024;
+    const chosen = async (made: Buffer, type?: string) => {
+      await choose(page, made, type);
+      await expect(working(page)).toBeVisible();
+      return seen(preview(page));
+    };
+    // Many bytes, and fewer pixels than the limit: it keeps them all.
+    const grainy = await photo(page, 4000, 3000, { quality: 1, grain: 90 });
+    expect(grainy.length).toBeGreaterThan(LIMIT);
+    expect((await chosen(grainy)).size).toEqual([4000, 3000]);
+    // One that is over the limit even at the lowest quality.
+    const noisy = await photo(page, 5000, 4000, { quality: 0.95, grain: 3000 });
+    expect(noisy.length).toBeLessThan(5 * LIMIT);
+    const [width, height] = (await chosen(noisy)).size;
+    expect(width).toBeLessThan(5000);
+    expect(width).toBeGreaterThan(3500);
+    expect(width / height).toBeCloseTo(1.25, 2);
+    // What is clear in a PNG is white in the JPEG.
+    const clear = await photo(page, 6000, 4000, {
+      ...{ type: "image/png", clear: true },
+    });
+    expect(await chosen(clear, "image/png")).toEqual({
+      size: [5477, 3651],
+      colors: ["#c00", "#0c0", "#00c", "#fff"],
+    });
+    await upload(page);
+    const [{ type, bytes }] = await sent(page);
+    expect(type).toBe("image/jpeg");
+    expect(bytes).toBeLessThanOrEqual(LIMIT);
+  });
+
+  test("a photo that ends too early", async ({ page }) => {
+    const whole = await photo(page, 5712, 4284, { grain: 20 });
+    await choose(page, whole.subarray(0, whole.length - 5000));
+    await expect(page.getByRole("alert")).toHaveText(
+      "This image is damaged or cannot be read.",
+    );
+    await expect(preview(page)).toHaveCount(0);
+    expect(await sent(page)).toEqual([]);
+  });
+});
 
 test.describe("Back", () => {
   test.use({ viewport: SCREENS.phone, hasTouch: true });
