@@ -36,7 +36,10 @@ const go = (page: Page, path: string) =>
 const shot = async (page: Page, name: string) => {
   const folder = "shots/u19/" + (process.env.U19_SHOTS ?? "after");
   mkdirSync(folder, { recursive: true });
-  await page.screenshot({ path: `${folder}/${name}.png` });
+  await page.screenshot({
+    path: `${folder}/${name}.png`,
+    animations: "disabled",
+  });
 };
 const large = (page: Page) =>
   page.evaluate(() =>
