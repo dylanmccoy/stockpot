@@ -2,9 +2,21 @@ import { expect, type Locator, type Page } from "@playwright/test";
 import { cook } from "./cooking";
 import { curry, makeRecipe } from "./curry";
 import { call, chain, butter, seed } from "./dinners";
-import { openLibrary, place, register, SCREENS, tap, test } from "./fixtures";
-import { saveImport } from "./imports";
+import {
+  devMode,
+  openLibrary,
+  openMore,
+  place,
+  register,
+  SCREENS,
+  tap,
+  test,
+} from "./fixtures";
+import { imported, recipePage, saveImport } from "./imports";
 import { fromMenu, openLine, recipeLoaded } from "./loaded";
+import { expectNoSideways } from "./looks";
+import { counted } from "./pantry";
+import { details, inStock, openShopping, tick, typed } from "./shopping";
 
 // The app on an iPhone (U22). These run in Chromium and in WebKit, the engine of Safari.
 // See “In WebKit” in docs/platform/testing.md.
@@ -505,3 +517,210 @@ async function withOldList(page: Page) {
   });
   return made;
 }
+
+/** What of the popup lies over something else, is cut off or is too low to use. */
+const squeezed = (popup: Locator) =>
+  popup.evaluate((box) => {
+    const parts = [...box.children].filter((each) =>
+      each.checkVisibility({ visibilityProperty: true }),
+    );
+    const name = (part: Element) =>
+      part.tagName + " " + part.textContent?.trim().slice(0, 30);
+    const found: string[] = [];
+    // What stays at the end lies over the others until the end is reached.
+    box.scrollTop = box.scrollHeight;
+    parts.forEach((part, i) => {
+      const next = parts[i + 1]?.getBoundingClientRect();
+      if (next && part.getBoundingClientRect().bottom > next.top + 0.5)
+        found.push("covered · " + name(part));
+      const { height } = part.getBoundingClientRect();
+      const { style } = part as HTMLElement;
+      // One that scrolls by itself may give way.
+      const scrolls = getComputedStyle(part).overflowY !== "visible";
+      style.setProperty("flex-shrink", "0", "important");
+      const whole = part.getBoundingClientRect().height;
+      style.removeProperty("flex-shrink");
+      if (scrolls ? height < 96 : height < whole - 1)
+        found.push(`${height} of ${whole} px · ` + name(part));
+    });
+    for (const text of box.querySelectorAll("textarea"))
+      if (text.clientHeight < 4 * parseFloat(getComputedStyle(text).lineHeight))
+        found.push(`${text.clientHeight} px · a box for text`);
+    const { top, bottom } = box.getBoundingClientRect();
+    if (top < 0 || bottom > window.innerHeight + 0.5) found.push("off screen");
+    box.scrollTop = 0;
+    return found;
+  });
+const LOW = [
+  { width: 734, height: 331 },
+  { width: 375, height: 548 },
+];
+
+test.describe("a low screen", () => {
+  /** Opens it at each size, looks at it, and closes it. */
+  async function low(
+    page: Page,
+    name: string | RegExp,
+    open: () => Promise<unknown>,
+    { sizes = LOW, more = async () => {} } = {},
+  ) {
+    for (const size of sizes)
+      await test.step(`${name} at ${size.width}`, async () => {
+        await page.setViewportSize(size);
+        await open();
+        const shown = popup(page, name);
+        await expect(shown).toBeVisible();
+        await more();
+        // A list or a picture in it can still be on its way.
+        await expect.poll(() => squeezed(shown)).toEqual([]);
+        await expectNoSideways(page);
+        await button(shown, "Close").click();
+        await expect(shown).toHaveCount(0);
+      });
+  }
+  test.beforeEach(async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await register(page, { chef: true });
+  });
+
+  test("every sheet and question on a low screen", async ({ page }) => {
+    test.slow();
+    const made = await makeRecipe(page, curry());
+    await low(page, "Paste or upload a recipe", async () => {
+      await page.goto("/recipes");
+      await openMore(page);
+      await button(page, "Paste or upload a recipe").click();
+    });
+
+    await page.goto("/recipes/" + made.id);
+    await recipeLoaded(page);
+    await low(page, CLOVES, () => openLine(page, CLOVES), {
+      more: async () => {
+        for (const part of await popup(page, CLOVES).locator("summary").all())
+          await part.click();
+      },
+    });
+    await low(page, "Make a variant", () => fromMenu(page, "Make a variant"));
+    await low(page, "Archive this recipe?", () => fromMenu(page, "Archive"));
+    await low(page, "Change picture", () => fromMenu(page, "Change picture"));
+    const sheet = popup(page, "Change picture");
+    for (const size of LOW)
+      await test.step("a photo at " + size.width, async () => {
+        await page.setViewportSize(size);
+        await unsavedPhoto(page);
+        await expect.poll(() => squeezed(sheet)).toEqual([]);
+        // The press at the end is there from the start.
+        await expect(button(sheet, "Save photo")).toBeInViewport({ ratio: 1 });
+        await button(sheet, "Close").click();
+        const asks = popup(page, "Close without saving?");
+        await expect.poll(() => squeezed(asks)).toEqual([]);
+        await button(asks, "Close without saving").click();
+        await expect(sheet).toHaveCount(0);
+      });
+
+    // Salt is counted, so its amount is asked for.
+    await counted(page, "food:salt", "0");
+    await typed(page, "paper towels", "salt");
+    await openShopping(page);
+    await low(page, "Paper towels", () =>
+      details(page, "paper towels").click(),
+    );
+    await details(page, "paper towels").click();
+    await low(page, "Remove paper towels?", () =>
+      button(page, "Remove paper towels").click(),
+    );
+    await page.keyboard.press("Escape");
+    await tick(page, "salt").click();
+    await low(page, "How much did you buy?", () => inStock(page).click());
+
+    await page.goto("/meals");
+    await low(page, "Add to today", () => button(page, "Add to today").click());
+
+    await call(page, "POST", "/recipes", {
+      document: {
+        ...{ title: "Soup", steps: [{ text: "Cook." }] },
+        ingredients: [{ text: "1 tbsp zaatar" }],
+      },
+    });
+    await page.goto("/foods");
+    await low(page, "Choose a food for “zaatar”", () =>
+      button(page, /zaatar/)
+        .first()
+        .click(),
+    );
+  });
+
+  test("the sheets of an import on a low screen", async ({ page }) => {
+    const text = recipePage({
+      title: "Long stew",
+      ingredients: Array.from(
+        { length: 30 },
+        (_, i) => `${i + 1} g spice ${i}`,
+      ),
+      steps: Array.from({ length: 30 }, (_, i) => `Stir in spice ${i}.`),
+    });
+    const { id } = await imported(page, text);
+    await page.goto("/imports/" + id);
+    await low(
+      page,
+      "Original",
+      () => button(page, "Show original").first().click(),
+      // On a wider screen it stands beside the recipe.
+      { sizes: LOW.slice(1) },
+    );
+    await openLibrary(page);
+    await devMode(page);
+    const fetched = async () => {
+      await page.goto("/imports");
+      await page
+        .getByLabel("Public recipe URL")
+        .fill("https://recipes.example/soup");
+      await button(page, "Fetch URL for review").click();
+    };
+    await fetched();
+    await saveImport(page);
+    await fetched();
+    await button(page, "Recheck source").click();
+    await low(page, "The earlier import", () =>
+      button(page, /^Show the earlier one/).click(),
+    );
+  });
+
+  test("questions on a low screen", async ({ page }) => {
+    const { id } = await withOldList(page);
+    await page.goto(`/recipes/${id}/history`);
+    await low(page, "Remove this old grocery list?", () =>
+      button(page, /^Remove the old list/).click(),
+    );
+    await call(page, "POST", `/recipes/${id}/unarchive`, {
+      base_revision: (await call(page, "GET", "/recipes/" + id)).revision_id,
+    });
+    await page.reload();
+    await low(page, "Make a variant from version 1", () =>
+      button(page, "Make a variant from version 1").click(),
+    );
+    const session = await cook(page, [chain("Rice", [butter("10")], ["Boil"])]);
+    await page.goto("/cooking/" + (await session()).id);
+    await low(page, /^Drop /, () => button(page, "Drop this cook").click());
+  });
+
+  test("the tapped line of the original is in view", async ({ page }) => {
+    const { id } = await imported(
+      page,
+      recipePage({
+        title: "Long stew",
+        ingredients: Array.from(
+          { length: 30 },
+          (_, i) => `${i + 1} g spice ${i}`,
+        ),
+        steps: Array.from({ length: 30 }, (_, i) => `Stir in spice ${i}.`),
+      }),
+    );
+    await page.setViewportSize(LOW[1]);
+    await page.goto("/imports/" + id);
+    await button(page, /^Edit 28 g spice 27/).click();
+    await button(page, "Show original").first().click();
+    const line = popup(page, "Original").getByText("28 g spice 27");
+    await expect(line).toBeInViewport({ ratio: 1 });
+  });
+});

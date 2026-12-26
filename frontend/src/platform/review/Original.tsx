@@ -178,7 +178,11 @@ export function Original({
         onOpenChange={(next) => !next && onClose()}
         returnTo={returnTo}
       >
-        <div data-original className="grid gap-2 overflow-y-auto">
+        <div
+          data-original
+          // It scrolls by itself, to the line that was tapped.
+          className="grid min-h-32 shrink! gap-2 overflow-y-auto"
+        >
           <Texts {...texts} />
         </div>
       </Sheet>

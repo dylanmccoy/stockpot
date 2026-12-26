@@ -5,7 +5,8 @@ import { Button } from "./Button";
 import { useCloseRequests } from "./closeRequests";
 
 const popup = cva(
-  "fixed z-50 flex flex-col gap-4 overflow-y-auto border-edge bg-raised p-5 shadow-raised motion-safe:transition motion-safe:data-ending-style:opacity-0 motion-safe:data-starting-style:opacity-0",
+  // It scrolls as a whole. On a low screen its parts would else shrink and lie over each other.
+  "fixed z-50 flex flex-col gap-4 overflow-y-auto *:shrink-0 border-edge bg-raised p-5 shadow-raised motion-safe:transition motion-safe:data-ending-style:opacity-0 motion-safe:data-starting-style:opacity-0",
   {
     variants: {
       side: {
