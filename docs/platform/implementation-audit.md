@@ -97,6 +97,8 @@ The counts include the screen rules at the end of each screen ticket.
 | [T06](tickets/T06.md) · Cup weights | Guided | 8 | Match food, state and preparation by hand, and keep the table out of the app. |
 | [T01](tickets/T01.md) · Generated API types | Guided | 9 | Describe replies without changing one byte of them, saved replies included. |
 | [T02](tickets/T02.md) · Generated amount tests | Guided | 7 | Break each rule on purpose and see its test fail. Keep every run the same and short. |
+| [T07](tickets/T07.md) · Import cycles | Guided | 13 | Show that a fresh worker still has every handler, and that each patched name is the one the code calls. |
+| [T08](tickets/T08.md) · Rules of a recipe | Glimmer | 9 | Move whole functions and change no expected value. Try the lint rule on real files at each depth. |
 
 ## Release checks
 
