@@ -76,14 +76,17 @@ matching the backend defaulting to registration-closed.
 
 ## CI
 
-`.github/workflows/ci.yml` runs on every push to `main` and every pull
-request, as parallel jobs. `.github/actions/setup` installs the locked
-dependencies and caches them:
+Two workflows run parallel jobs on every push to `main` and on pull requests.
+`.github/workflows/checks.yml` has `backend-checks` and runs on every pull
+request. `.github/workflows/ci.yml` has the other jobs and skips a pull request
+that changes only `docs/` and Markdown. `.github/actions/setup` installs the
+locked dependencies and caches them:
 
 - **backend** — `uv run pytest -n auto --dist worksteal`, split in five with
-  `--shard 1/5` to `--shard 5/5`. Leaves out the tests marked `alone`.
+  `--shard 1/5` to `--shard 5/5`. Leaves out the tests marked `alone` or `docs`.
 - **backend-checks** — `uv run ruff check`, `uv run basedpyright`, the ticket
-  check and `uv run pytest -m alone`, the time limits that need a quiet machine.
+  check and `uv run pytest -m "alone or docs"`: the time limits that need a quiet
+  machine, and the tests that read docs.
 - **frontend** — `npm run test:run`.
 - **frontend-checks** — `npm run lint`, `npm run format:check`,
   `npm run api:check`, `npm run build` and the platform build.

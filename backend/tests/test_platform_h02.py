@@ -1143,6 +1143,7 @@ def table(text, heading):
     return found
 
 
+@pytest.mark.docs
 def test_the_guide_lists_every_tested_command_and_code():
     guide = (DOCS / "install.md").read_text()
     commands = {row[0].strip("`"): set(re.findall(r"--[a-z-]+", row[1])) for row in table(guide, "## Operator commands")}

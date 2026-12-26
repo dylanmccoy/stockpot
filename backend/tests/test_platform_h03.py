@@ -1217,6 +1217,7 @@ def test_the_address_command_touches_one_port(household):
     assert "reset" not in (household.base / "bin/calls").read_text()
 
 
+@pytest.mark.docs
 def test_the_runbook_lists_every_command_and_code():
     """A51. Each has a test above, which names the command and the constant of its code."""
     assert os.access(BACKEND.parent / "deploy/platform.sh", os.X_OK)
