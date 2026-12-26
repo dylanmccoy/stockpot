@@ -239,5 +239,5 @@ def apply(connection, job, result):
     _owned(connection, job)
 
 
-owner_work.HANDLERS[OWNER] = owner_work.Handler(
+HANDLER = owner_work.Handler(
     tasks=frozenset({TASK}), load=load, validate=validate, apply=apply, needs_images=True)

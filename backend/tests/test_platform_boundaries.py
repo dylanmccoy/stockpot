@@ -172,6 +172,12 @@ def test_an_exception_must_still_be_a_cycle(platform_imports, module, target):
     assert closes_a_cycle(graph, module, target), "Remove the exception"
 
 
+def test_the_shared_modules_reach_no_more_than_they_may(platform_imports):
+    graph, _ = platform_imports
+    assert graph["contracts"] == set()
+    assert reach(graph, "food_matching").isdisjoint({"recipes", "food_resolution"})
+
+
 def closes_a_cycle(graph, module, target):
     return target in graph.get(module, ()) and module in reach(without(graph, CYCLES_ALLOWED), target)
 

@@ -5,19 +5,26 @@ transaction open, then applies the answer only if the claim still holds. Ticks
 alternate between import stages here and owner jobs in `owner_work`.
 """
 
+from dataclasses import replace
 import json
 import time
 
-from platform_app import conversion_suggestions  # noqa: F401  registers the graph-conversion handler
-from platform_app import evaluation_queue  # noqa: F401  registers the evaluation run handler
-from platform_app import food_resolution  # noqa: F401  registers the food-rank handler
-from platform_app import recognition  # noqa: F401  registers the image-recognition handler
-from platform_app import import_decisions, import_limits, owned_jobs, owner_work, queue_client, selection, stages
+from platform_app import (conversion_generate, conversion_suggestions, evaluation_queue, food_resolution, import_decisions, import_limits,
+                          owned_jobs, owner_work, queue_client, recognition, selection, stages)
 from platform_app.database import one, read_transaction, write_transaction
 from platform_app.persistence import encode, execute, uid
 from platform_app.worker_log import log_failure
 
 LEASE_SECONDS = 120
+
+# Owner kind to handler. A job whose owner is not listed here is never sent.
+HANDLERS: dict[str, owner_work.Handler] = {
+    # `conversion_suggestions` imports `conversion_generate`, so the two only meet here.
+    conversion_generate.OWNER: replace(conversion_generate.HANDLER, advance=conversion_suggestions.advance),
+    evaluation_queue.OWNER: evaluation_queue.HANDLER,
+    food_resolution.OWNER: food_resolution.HANDLER,
+    recognition.OWNER: recognition.HANDLER,
+}
 
 DUE = """SELECT * FROM import_stages
     WHERE next_at <= :now AND (lease_until IS NULL OR lease_until <= :now)
@@ -34,7 +41,7 @@ class Worker:
         self.provider = provider
         self.clock = clock
         self._paths = [self._tick_import, owner_work.OwnerWork(
-            engine, provider, clock, owner_work.HANDLERS if handlers is None else handlers).tick]
+            engine, provider, clock, HANDLERS if handlers is None else handlers).tick]
 
     def tick(self) -> bool:
         """Make at most one queue call, for import stages and owner jobs in turn. False when nothing is due."""

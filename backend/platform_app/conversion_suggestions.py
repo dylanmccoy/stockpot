@@ -4,9 +4,7 @@ Such a suggestion is an ordinary conversion review whose `provenance.automatic` 
 or decides it takes it over (`conversion.take_over`). Until then a changed recipe closes it, and the worker opens one for
 the latest revision.
 """
-from dataclasses import replace
-
-from platform_app import conversion, conversion_generate, conversion_jobs, owner_work, queue_client
+from platform_app import conversion, conversion_generate, conversion_jobs, queue_client
 from platform_app.database import one, read_transaction, write_transaction
 from platform_app.persistence import execute
 from platform_app.recipes import read_recipe
@@ -65,6 +63,3 @@ def _ask(connection, actor, key, recipe, provider, *, now=None):
         "model_policy": provider.model_policy, "priority": provider.priority, "automatic": True})
     for name in ("opened", "generate_requested"):
         conversion._observe(connection, actor, key, name, identity, revision, choice="automatic")
-
-
-owner_work.HANDLERS[conversion_jobs.OWNER] = replace(owner_work.HANDLERS[conversion_jobs.OWNER], advance=advance)

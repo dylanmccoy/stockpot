@@ -777,14 +777,14 @@ def apply(connection, job, result):
         span_resolution.record_challenge(connection, row, span_resolution.fold(_results(connection, row)) or [], OWNER)
 
 
-owner_work.HANDLERS[OWNER] = owner_work.Handler(
+HANDLER = owner_work.Handler(
     tasks=frozenset({TASK, span_resolution.TASK}), load=load, validate=validate, apply=apply)
 
 
 # --- Routes ------------------------------------------------------------------
 
 def install(app, authenticate, engine, provider, worker_status):
-    """`worker_status()` is passed in because the worker imports this module to register its handler."""
+    """`worker_status()` is passed in because the worker imports this module for its handler."""
 
     def live(view):
         return {**view, "configured": provider is not None and provider.verification != "disabled",

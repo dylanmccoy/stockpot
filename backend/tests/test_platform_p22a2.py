@@ -1265,8 +1265,8 @@ def test_ownership(bench):
 
 
 def test_registration(bench):
-    code = ("from platform_app import owner_work, worker_ticks; "
-            "print({kind: sorted(h.tasks) for kind, h in owner_work.HANDLERS.items()})")
+    code = ("from platform_app import worker_ticks; "
+            "print({kind: sorted(h.tasks) for kind, h in worker_ticks.HANDLERS.items()})")
     run = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True,
                          cwd=Path(__file__).parents[1])
     assert run.stdout.strip() == ("{'conversion': ['graph-conversion'], "

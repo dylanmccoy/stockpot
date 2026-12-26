@@ -603,5 +603,5 @@ def apply(connection, job, result):
         now=datetime.now(timezone.utc).isoformat(), id=row["id"])
 
 
-owner_work.HANDLERS[OWNER] = owner_work.Handler(
+HANDLER = owner_work.Handler(
     tasks=frozenset({TASK}), load=load, validate=validate, apply=apply)
