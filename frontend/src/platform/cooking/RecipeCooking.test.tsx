@@ -966,6 +966,21 @@ test("the asking stops with the cook, and with the page", async () => {
   expect(reads()).toBe(left);
 });
 
+test("a read that was cut off changes nothing later", async () => {
+  const cook = forFive();
+  const slow = held();
+  await kitchen({
+    cooks: [cook],
+    routes: { "GET /cook-sessions/c1": inTurn(slow.route, readCook(cook)) },
+  });
+  await pass(ANSWER_MS / 1000 + 5.1);
+  expect(page()).toHaveTextContent("5 servings");
+  await slow.answer(readCook(at(7, {}, "2")));
+  await pass(1);
+  expect(page()).toHaveTextContent("5 servings");
+  expect(panel()).toHaveTextContent("Step 2 of 8");
+});
+
 test("a later read that hangs says nothing", async () => {
   const cook = at(2);
   const { world } = await kitchen({

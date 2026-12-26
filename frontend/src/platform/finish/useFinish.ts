@@ -105,10 +105,11 @@ export function useFinish(id: string, room: RefObject<HTMLElement | null>) {
   const doneButton = useRef<HTMLButtonElement>(null);
   /** Where Done was on the screen when the last review was asked for. */
   const doneBefore = useRef<number | null>(null);
-  const [moved, setMoved] = useState(false);
+  /** Foods that were not there before cannot have been aimed at. */
+  const [moved, setMoved] = useState<"done" | "all" | null>(null);
   useEffect(() => {
     if (!moved) return;
-    const over = window.setTimeout(() => setMoved(false), MOVED_MS);
+    const over = window.setTimeout(() => setMoved(null), MOVED_MS);
     return () => window.clearTimeout(over);
   }, [moved]);
   const placeOfDone = useCallback(
@@ -131,7 +132,7 @@ export function useFinish(id: string, room: RefObject<HTMLElement | null>) {
         (now !== null &&
           (isAway(asked, now) || isAway(done, now) || isAway(page, top())))
       )
-        setMoved(true);
+        setMoved(shown ? "all" : "done");
     },
     [placeOfDone, room],
   );
