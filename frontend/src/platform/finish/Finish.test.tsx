@@ -112,6 +112,11 @@ test("each state of the amounts", async () => {
     routes: { [REVIEW]: inTurn(slow.route, refuse(500, "Out of order")) },
   });
   await open();
+  // Only the faces can be used, for 2 seconds at most.
+  expect(main()).toContain("Working out what leaves stock…");
+  expect(button(CLEAN)).toBeEnabled();
+  expect(screen.queryByRole("button", { name: "Done" })).toBeNull();
+  await pass(2);
   expect(button("Done")).toHaveAttribute("aria-disabled", "true");
   expect(button("Done")).toHaveAccessibleDescription(/until it is known/);
   await slow.answer(refuse(503, "Too busy"));
@@ -123,40 +128,131 @@ test("each state of the amounts", async () => {
   expect(world.records).toHaveLength(0);
 });
 
-test("what leaves stock comes in above a control, which stays where it is", async () => {
+/** What the server says of three foods, without an amount that leaves stock. */
+const THREE = {
+  ...{ id: "rev1", cook_session_id: "c1", pins: [], warnings: [] },
+  ...{ foods: ["Chicken", "Basil", "Garlic"].map((food) => foodOf(food)) },
+  ...{ meal_name: null, scopes: [] },
+  expansion: { complete: true, problem: null },
+};
+/** The row that the foods stand behind. */
+const row = () => screen.getByText(ASKS).closest("details")!;
+const ASKS = "Did anything run out?";
+
+test("a late review waits behind its row", async () => {
   const slow = heldBack();
   finishing({ routes: { [REVIEW]: slow.route } });
   await open();
-  const lower = screen.getByRole("checkbox", {
-    name: "Lower stock by what was used",
-  });
-  // The question about what ran out is 140 px high, and stands above the box.
-  let scrolled = 0;
-  vi.spyOn(window, "scrollBy").mockImplementation(((by: ScrollToOptions) => {
-    scrolled += by.top!;
-  }) as typeof window.scrollBy);
-  vi.spyOn(lower, "getClientRects").mockReturnValue([
-    {},
-  ] as unknown as DOMRectList);
-  vi.spyOn(lower, "getBoundingClientRect").mockImplementation(
-    () =>
-      new DOMRect(
-        ...([16, 600 - scrolled + (shown(/run out\?$/) ? 140 : 0)] as const),
-        ...([28, 28] as const),
-      ),
-  );
-  // The control that was used last. A reply waits while a finger is down.
-  fireEvent.pointerDown(lower);
-  fireEvent.pointerUp(lower);
-  await pass(1);
-  await slow.answer({
-    ...{ id: "rev1", cook_session_id: "c1", foods: [foodOf("Chicken")] },
-    ...{ pins: [], warnings: [], meal_name: null, scopes: [] },
-    expansion: { complete: true, problem: null },
-  });
+  await pass(2);
+  await type(/^Note for next time/, "Less salt");
+  await press(CLEAN);
+  const summary = row().querySelector("summary")!;
+  expect(summary).toHaveAttribute("aria-disabled", "true");
+  expect(summary).toHaveTextContent("Still being worked out");
+  fireEvent.click(summary);
+  expect(row().open).toBe(false);
+  summary.focus();
+  await pass(3);
+  await slow.answer(THREE);
   await pass();
-  expect(shown(/run out\?$/)).toBeVisible();
-  expect(lower.getBoundingClientRect().top).toBe(600);
+  expect(row().open).toBe(false);
+  expect(row().querySelector("summary")).toBe(summary);
+  expect(summary).toHaveFocus();
+  expect(summary).not.toHaveAttribute("aria-disabled");
+  expect(button(CLEAN)).toHaveAttribute("aria-pressed", "true");
+  expect(screen.getByLabelText(/^Note for next time/)).toHaveValue("Less salt");
+  fireEvent.click(summary);
+  await pass();
+  await press("Basil");
+  expect(summary).toHaveTextContent("1 chosen");
+});
+
+test("a late review without a food asks nothing", async () => {
+  const slow = heldBack();
+  finishing({ routes: { [REVIEW]: slow.route } });
+  await open();
+  await pass(2);
+  await slow.answer({ ...THREE, foods: [] });
+  await pass();
+  expect(row().querySelector("summary")).toHaveTextContent("Nothing to choose");
+  expect(row().querySelector("summary")).toHaveAttribute(
+    "aria-disabled",
+    "true",
+  );
+});
+
+test("a review that fails shows the rest at once, and its foods come behind a row", async () => {
+  finishing({
+    routes: { [REVIEW]: inTurn(refuse(503, "Too busy"), THREE) },
+  });
+  await open();
+  expect(main()).toContain("What leaves stock could not load");
+  expect(row().querySelector("summary")).toHaveTextContent("Could not load");
+  await press("Try again");
+  expect(row().open).toBe(false);
+  expect(row().querySelector("summary")).toHaveTextContent("Tap to choose");
+});
+
+test("what was shown is not held back again", async () => {
+  const slow = heldBack();
+  let hold = false;
+  const { world } = finishing({
+    cook: dinner(),
+    routes: {
+      [REVIEW]: (body: Record<string, unknown>) =>
+        hold ? slow.route(body) : { ...THREE, scopes: world.reviews },
+    },
+  });
+  await open();
+  await type("Note for Curry", "Less salt");
+  hold = true;
+  await tick("Rice");
+  // It waits for a new review, and all of it stays.
+  expect(button("Done")).toHaveAccessibleDescription(/until it is known/);
+  expect(screen.getByLabelText("Note for Curry")).toHaveValue("Less salt");
+  expect(button("Basil")).toBeVisible();
+  await slow.answer(THREE);
+  await pass();
+  expect(button("Done")).toBeEnabled();
+});
+
+/** Where the button is on the screen, as this test says. */
+const standsAt = (control: HTMLElement, top: () => number) =>
+  vi
+    .spyOn(control, "getBoundingClientRect")
+    .mockImplementation(() => new DOMRect(16, top(), 300, 56));
+
+test("a Done that moved takes no press for a second", async () => {
+  const slow = heldBack();
+  const { dones } = finishing({ routes: { [REVIEW]: slow.route } });
+  await open();
+  await pass(2);
+  standsAt(button("Done"), () => (stock()!.includes("Nothing") ? 640 : 600));
+  await slow.answer(THREE);
+  await pass();
+  expect(stock()).toContain("Nothing leaves stock");
+  expect(button("Done")).toHaveAttribute("aria-disabled", "true");
+  expect(button("Done")).toHaveAccessibleDescription(
+    "One moment, this has just moved.",
+  );
+  await press("Done");
+  expect(dones()).toHaveLength(0);
+  await pass(1);
+  await press("Done");
+  expect(dones()).toHaveLength(1);
+});
+
+test("other foods take no press for a second", async () => {
+  const lines = { curry: [], rice: [] };
+  const { world } = finishing({ cook: dinner(), lines });
+  await open();
+  world.foods = [foodOf("Garlic"), foodOf("Basil")];
+  await tick("Rice");
+  await press("Garlic");
+  expect(button("Garlic")).toHaveAttribute("aria-pressed", "false");
+  await pass(1);
+  await press("Garlic");
+  expect(button("Garlic")).toHaveAttribute("aria-pressed", "true");
 });
 
 test("the line about stock", async () => {
