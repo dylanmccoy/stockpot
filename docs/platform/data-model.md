@@ -32,7 +32,7 @@ The table below adds eleven later ones. The owner map covers the rest.
 | `operations` | — | `operations.py` | One saved reply per client write, with the records whose removal erases it |
 | `observations` | — | `observations.py` | Versioned event per actor, operation and effect key |
 | `purge_authorizations` | — | `history.py` | Temporary revision deletion gate |
-| `source_blobs` | — | `imports.py` | Compressed bytes per household and uncompressed digest |
+| `source_blobs` | — | `source_blobs.py` | Compressed bytes per household and uncompressed digest |
 | `import_sources` | — | `imports.py` | Origin, method, media, capture date and blob reference |
 | `recipe_pictures` | `recipe_pictures_blob` | `recipe_pictures_schema.py` | A recipe’s one photo or chosen drawing, with its own version |
 | `imports` | — | `imports.py` | Source, draft head, state and optional saved recipe |
@@ -258,8 +258,8 @@ exists. An [import link](tickets/B04.md#for-later-tickets) is the owner ID of it
 Every other owner must authorize the actor via its own record and verify the
 current version before publishing. An ID in payload text grants no access.
 Import stages still use `external_id`. [Owner work](../../backend/platform_app/owner_work.py)
-dispatches owned jobs in turn with imports. Each owner kind registers one handler
-with its tasks and `load`, `validate` and `apply`. `food_proposal` has tasks `food-rank` ([P22A2](tickets/P22A2.md)) and `measurement-spans` ([P22B](tickets/P22B.md)).
+dispatches owned jobs in turn with imports. Each owner kind has one handler in `HANDLERS` of
+[worker_ticks](../../backend/platform_app/worker_ticks.py), with its tasks and `load`, `validate` and `apply`. `food_proposal` has tasks `food-rank` ([P22A2](tickets/P22A2.md)) and `measurement-spans` ([P22B](tickets/P22B.md)).
 
 Same key and frozen text replay the row. Different bytes under that key or a
 second digest at the same owner version conflict. Commit the 120-second claim

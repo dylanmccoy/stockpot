@@ -394,8 +394,9 @@ because the file can be copied as soon as the app has ended.
 
 [Worker.tick](../../backend/platform_app/worker_ticks.py) alternates between import stages
 and jobs tied to a proposal, evaluation run, conversion or image. For a new task, enqueue
-through [owned_jobs](../../backend/platform_app/owned_jobs.py) and register a `Handler`
-in `HANDLERS` of [owner_work](../../backend/platform_app/owner_work.py). Copy the
+through [owned_jobs](../../backend/platform_app/owned_jobs.py), offer a `Handler` of
+[owner_work](../../backend/platform_app/owner_work.py) as `HANDLER` and list it in `HANDLERS` of
+[worker_ticks](../../backend/platform_app/worker_ticks.py). Copy the
 synthetic one in [test_platform_p22a1b.py](../../backend/tests/test_platform_p22a1b.py).
 Keep selection and supplemental notes on the existing import path.
 
