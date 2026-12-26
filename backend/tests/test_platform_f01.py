@@ -10,6 +10,7 @@ from platform_app import evaluation, owned_jobs
 from platform_app.database import open_database, write_transaction
 from platform_app.recipes import Document
 
+pytestmark = pytest.mark.docs  # The examples are in docs.
 PLATFORM = Path(__file__).resolve().parents[2] / "docs" / "platform"
 EXAMPLES = PLATFORM / "examples"
 

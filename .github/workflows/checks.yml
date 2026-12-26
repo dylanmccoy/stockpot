@@ -1,0 +1,32 @@
+name: Checks
+
+# Runs on every pull request, also one that changes only docs. `ci.yml` has the slow suites.
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# A newer push to a pull request cancels its older run. Every push to main finishes.
+concurrency:
+  group: checks-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  backend-checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+        with:
+          backend: "true"
+      - run: uv run ruff check
+        working-directory: backend
+      - run: uv run basedpyright
+        working-directory: backend
+      - run: uv run python -m scripts.platform_tickets
+        working-directory: backend
+      # What the shards leave out: the time limits, since their six workers share four cores,
+      # and the tests that read docs, since a change to docs alone skips the shards.
+      - run: uv run pytest -m "alone or docs" -rP
+        working-directory: backend
+      - run: git ls-files '*.sh' | xargs shellcheck -x
