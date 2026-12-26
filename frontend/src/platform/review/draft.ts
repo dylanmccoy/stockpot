@@ -105,6 +105,8 @@ const textsOf = (doc: Document) =>
     ].map(({ title }) => title),
     ...[...doc.ingredients, ...doc.steps].map(({ text }) => text),
   ].map(unnumbered);
+/** “200g flour” and “200 g flour” say the same. */
+const unspaced = (words: string) => words.replaceAll(" ", "");
 const unnumbered = (text: string) => plain(text.replace(/^\s*\d+[.)]\s+/, ""));
 /** The lines of the original that an import left out and that the cook has not put in the recipe since. */
 export function stillLeftOut(
@@ -116,18 +118,23 @@ export function stillLeftOut(
   );
   const [first, now] = [original_document, doc].map(textsOf);
   // It can have been changed after it was taken.
-  const whole = new Set([
-    ...now,
-    ...evidence.spans
-      .filter(({ locator }) => taken.includes(locator))
-      .map(({ text }) => unnumbered(text)),
-  ]);
+  const whole = new Set(
+    [
+      ...now,
+      ...evidence.spans
+        .filter(({ locator }) => taken.includes(locator))
+        .map(({ text }) => unnumbered(text)),
+    ].map(unspaced),
+  );
   // It can also stand in a longer line. “1 tsp salt” does not put “Salt” in, if it was there before.
   const holding = (texts: string[], words: string) =>
     texts.filter((text) => ` ${text} `.includes(` ${words} `)).length;
   return left_out_lines.filter((text) => {
     const words = unnumbered(text);
-    return !whole.has(words) && holding(now, words) <= holding(first, words);
+    return (
+      !whole.has(unspaced(words)) &&
+      holding(now, words) <= holding(first, words)
+    );
   });
 }
 const madeFrom = (id: string) =>

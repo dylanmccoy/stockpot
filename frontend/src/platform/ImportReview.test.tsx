@@ -532,10 +532,19 @@ test("lines left out are named as text", async () => {
 });
 
 test("a line that is in the recipe in another way is not named", async () => {
-  const lines = ["Red dal, by Ann", "Serve with rice.", "½ tsp cumin", "Salt"];
+  const lines = [
+    "Red dal, by Ann",
+    "200g flour",
+    "Serve with rice.",
+    "½ tsp cumin",
+    "Salt",
+  ];
   const document = {
     ...dal,
-    ingredients: [{ id: "i1", text: "1 tsp salt" }],
+    ingredients: [
+      { id: "i1", text: "1 tsp salt" },
+      { id: "i2", text: "Rice" },
+    ],
     steps: [{ id: "s1", text: "Rinse them." }],
   };
   visit(
@@ -562,8 +571,10 @@ test("a line that is in the recipe in another way is not named", async () => {
   });
   await press("Done");
   await waitFor(() => expect(named()).toEqual(lines.slice(1)));
-  await edit(/^Edit step 1/, "Rinse them. Serve with rice.");
+  await edit(/^Edit Rice/, "200 g flour");
   await waitFor(() => expect(named()).toEqual(lines.slice(2)));
+  await edit(/^Edit step 1/, "Rinse them. Serve with rice.");
+  await waitFor(() => expect(named()).toEqual(lines.slice(3)));
   // Another amount of what was there puts nothing in.
   await edit(/^Edit 1 tsp salt/, "2 tsp salt");
   await edit(/^Edit step 1/, "Rinse them. Serve with rice. 1/2 tsp cumin");

@@ -16,7 +16,7 @@ import { useLoad } from "../pages/useLoad";
 import { say } from "../parts/Toast";
 import { useKept } from "../recipes/useKept";
 import { sentence } from "../recipes/words";
-import { drawInPlace, usePastLimit } from "../steadyPage";
+import { drawInPlace, focusInPlace, usePastLimit } from "../steadyPage";
 import { isFinal, usePanelRequest, whyRefused } from "../usePanelRequest";
 import {
   about,
@@ -107,10 +107,7 @@ export function useFinish(id: string, room: RefObject<HTMLElement | null>) {
   const stockRow = useRef<HTMLDetailsElement>(null);
   /** For what leaves the page while it has the focus. */
   const focusStock = useCallback(
-    () =>
-      stockRow.current
-        ?.querySelector("summary")
-        ?.focus({ preventScroll: true }),
+    () => focusInPlace(stockRow.current?.querySelector("summary")),
     [],
   );
   /** Where Done was on the screen when the last review was asked for. */
@@ -133,6 +130,8 @@ export function useFinish(id: string, room: RefObject<HTMLElement | null>) {
     (act: () => void, foods?: Review["foods"]) => {
       const top = () => room.current?.getBoundingClientRect().bottom ?? null;
       const [asked, done, page] = [doneBefore.current, placeOfDone(), top()];
+      // Until the next review is asked for, someone can scroll.
+      doneBefore.current = null;
       const shown = foodsOnScreen.current;
       drawInPlace(act, room.current);
       const now = placeOfDone();
