@@ -2,7 +2,7 @@
 
 [Planning index](../README.md) · [Dependency graph](dependency-graph.html) · [Parallel plan](parallel-plan.md) · [Implementation](../implementation.md) · [Testing](../testing.md) · [Acceptance criteria](../acceptance.md) · [Decisions and gaps](../followups.md)
 
-At `origin/main` `a0ba004`, **143 of 158 tickets merged**. None is in progress, seven tickets are planned and eight are deferred. **[U22](U22.md) is ready.**
+At `origin/main` `a0ba004`, **143 of 163 tickets merged**. None is in progress, 12 tickets are planned and eight are deferred. **[U22](U22.md) and [T10](T10.md) are ready.**
 
 Merged records a landed PR or merge commit. Check the linked handoffs for unfinished acceptance, including [P07 limitations](P07.md#limitations). `E02A` merge `056b8b7` added legacy/v1 coverage only (`frontend/src/pages/` and `frontend/e2e/`); platform slices [E02A1](E02A1.md) to [E02A4](E02A4.md) have since merged. Ready means all direct prerequisites merged. Deferred rows require their individual triggers. On merge the [ticket sync](../testing.md#after-a-merge) updates the ticket header, its row, the snapshot SHA, the counts, the ready list and the [graph data](dependency-graph.html).
 
@@ -162,7 +162,7 @@ Original IDs remain acceptance indexes. [P22A1b](P22A1b.md) owns the worker exte
 | [P13B1 — Undo a separable merge](P13B1.md) | P13A2b | Merged · #340 · `279bd8a` |
 | [P13B2 — Reconcile a manual food split](P13B2.md) | P13B1 | Merged · #345 · `80adee9` |
 | [R01A — Rehearse supervised worker recovery](R01A.md) | P20, P21B, F04, F05 | Merged · #215 · `18b2d61` |
-| [R01B1 — Verify fresh installation and restart](R01B1.md) | R01A, P07B, P13B2, P23B2, P23B3, E02B2, E03A2, E03B2, E06B, E08B, P23B4, E04A2, P23B1b, H03, H08, H09, U18, B13, B14 | Planned |
+| [R01B1 — Verify fresh installation and restart](R01B1.md) | R01A, P07B, P13B2, P23B2, P23B3, E02B2, E03A2, E03B2, E06B, E08B, P23B4, E04A2, P23B1b, H03, H08, H09, U18, B13, B14, T10 | Planned |
 | [R01B2 — Verify recovery and household isolation](R01B2.md) | R01B1 | Planned |
 | [R01C1 — Verify import, shopping and evaluation](R01C1.md) | R01B2 | Planned |
 | [R01C2 — Verify cooking and device coverage](R01C2.md) | R01C1 | Planned |
@@ -242,7 +242,7 @@ Dylan approved these on 2026-12-23. They rebuild every screen, and add the work 
 
 ## Developer tools
 
-Dylan asked for these on 2026-12-23. They change how we build and test, not what the household sees. [T07](T07.md) and [T08](T08.md) followed on 2026-12-26 from a review of the structure of the code, and [T09](T09.md) from an audit of the Law of Demeter. T stands for tool. **None of them blocks another ticket**, [R01B1](R01B1.md) or the switch. A T ticket still changes the tree that R01B1 pins, so merge it before the pin or after [R01D](R01D.md). The ingredient parsing library has its own ticket, [B13](B13.md).
+Dylan asked for these on 2026-12-23. They change how we build and test, not what the household sees. [T07](T07.md) and [T08](T08.md) followed on 2026-12-26 from a review of the structure of the code, and [T09](T09.md) from an audit of the Law of Demeter. [T10](T10.md) came the same day from a review of how recipes are stored. T stands for tool. **Only T10 blocks another ticket**: [R01B1](R01B1.md) waits for it, as Dylan decided. A T ticket changes the tree that R01B1 pins, so merge it before the pin or after [R01D](R01D.md). The ingredient parsing library has its own ticket, [B13](B13.md).
 
 | Ticket | Direct prerequisites | Status |
 | --- | --- | --- |
@@ -255,6 +255,18 @@ Dylan asked for these on 2026-12-23. They change how we build and test, not what
 | [T07 — No import cycles in the server](T07.md) | U21 | Merged · #469 · `a0ba004` |
 | [T08 — Rules of a recipe apart from requests and drawings](T08.md) | None | Merged · #466 · `59a43a6` |
 | [T09 — Modules ask the owner](T09.md) | None | Merged · #470 · `ec4c74f` |
+| [T10 — One way to read the foods of a recipe](T10.md) | None | Planned |
+
+## After the release checks
+
+Dylan added these on 2026-12-26 from a review of how recipes are stored ([ADR 0002](../../adr/0002-recipe-json-is-the-source-of-truth.md)), and put all four after [R01D](R01D.md). They hold up neither the release checks nor the switch. The household switches to the candidate that R01D tested. If one of these is to ship with it, rerun the affected R01 checks first. The order is B16, U23, U24, U25. [T10](T10.md) comes from the same review and lands before the checks.
+
+| Ticket | Direct prerequisites | Status |
+| --- | --- | --- |
+| [B16 — A fast library at 2,500 recipes](B16.md) | R01D | Planned |
+| [U23 — Find recipes by food](U23.md) | B16 | Planned |
+| [U24 — Search the words of a recipe](U24.md) | U23 | Planned |
+| [U25 — Tags on recipes](U25.md) | U24 | Planned |
 
 ## Deferred within this backlog
 

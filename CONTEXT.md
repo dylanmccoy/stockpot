@@ -96,6 +96,11 @@ What stands for a recipe on screen: one uploaded photo or one chosen drawing. It
 belongs to the recipe, not to a revision. With neither, the app draws the dish itself.
 _Avoid_: image (that is an uploaded page of recipe text)
 
+**Tag**:
+A word the household puts on a recipe to find it again, such as "weeknight". It belongs to
+the recipe, not to a revision, and every member sees and changes the same ones.
+_Avoid_: category (that groups foods), label
+
 **Variant**:
 An independently editable recipe descended from a particular revision.
 _Avoid_: fork

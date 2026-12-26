@@ -101,6 +101,18 @@ The counts include the screen rules at the end of each screen ticket.
 | [T07](tickets/T07.md) · Import cycles | Guided | 13 | Show that a fresh worker still has every handler, and that each patched name is the one the code calls. |
 | [T08](tickets/T08.md) · Rules of a recipe | Glimmer | 9 | Move whole functions and change no expected value. Try the lint rule on real files at each depth. |
 | [T09](tickets/T09.md) · Ask the owner | Glimmer | 17 | Rename without changing code. See each check refuse a line that is added for the moment. |
+| [T10](tickets/T10.md) · Reading the foods of a recipe | Guided | 9 | Two readings look alike: every line, and only those that need no review. Keep the one each function has. |
+
+## After the release checks
+
+U23 to U25 gain the nine screen rules in their Ready check. They are not in the counts.
+
+| Ticket | Lead | Checks | Focus for the Ready check and tests |
+| --- | --- | ---: | --- |
+| [B16](tickets/B16.md) · A fast library | Expert | 15 | Compare every kept result with a fresh one after each kind of change, before keeping any. Never show an old “ready”. |
+| [U23](tickets/U23.md) · Find by food | Guided | 13 | Show that migration and app write the same rows, also after a merge and its undo. |
+| [U24](tickets/U24.md) · Search | Expert | 15 | The schema check refuses a full-text table today. Solve that first, and leave no removed words behind. |
+| [U25](tickets/U25.md) · Tags | Guided | 14 | Race two people on one tag and on one recipe. Tags cannot be made again from anything else. |
 
 ## Release checks
 
