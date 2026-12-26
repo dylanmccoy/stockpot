@@ -155,7 +155,7 @@ it("names the files of each cycle", () => {
   ]);
 });
 
-it("fails on a path that leads nowhere", () => {
+it("names a path that leads nowhere", () => {
   expect(
     follow({
       "a.ts":
