@@ -2,6 +2,7 @@
 
 `ticket_workflow preflight` checks the first two for a ticket. A PR without a ticket skips it.
 """
+import ast
 import re
 import subprocess
 from pathlib import Path
@@ -28,6 +29,13 @@ OWNED = {
     "source_blobs": ("imports", {"backup", "evaluation_bundle", "image_source"}),
     "stock_settings": ("stock_settings", {"preferences"}),
 }
+
+# Links that may close an import cycle, with the reason. Rather move what both modules need to a module below them.
+CYCLES_ALLOWED = {
+    ("evaluation_bundle", "evaluation_import"):
+        "The documented command `evaluation_bundle unpack` calls the import, which reads bundles with `evaluation_bundle`.",
+}
+BY_NAME = {"import_module", "__import__"}  # They import what only the running program knows.
 
 
 def using(sources, table):
@@ -69,3 +77,165 @@ def test_only_its_owner_touches_a_table(table):
 ])
 def test_the_table_check_reads_sql(sql, found):
     assert using({"new": sql}, "stock_settings") == found
+
+
+def folders(module):
+    """The packages below `platform_app` that a module is in."""
+    parts = module.split(".")
+    return {".".join(parts[:count]) for count in range(1, len(parts))}
+
+
+def follow(sources):
+    """What each module imports, wherever the import stands, and each import that leads to no module.
+
+    `sources` has the text of each module by its name below `platform_app`. A package is named like its folder.
+    """
+    packages = {name.rpartition(".")[0] for name in sources}
+    graph, lost = {}, []
+    for module, text in sources.items():
+        found = graph[module] = set()
+        here = ["platform_app", *filter(None, module.split("."))]
+        for node in ast.walk(ast.parse(text)):
+            if isinstance(node, ast.Import):
+                names = [(each.name, None) for each in node.names]
+            elif isinstance(node, ast.ImportFrom):
+                # One dot is the folder of the module. For a package that is its own.
+                up = node.level - (module in packages)
+                start = here[:len(here) - up] if node.level else []
+                names = [(".".join([*start, *filter(None, [node.module])]), each.name) for each in node.names]
+            else:
+                names = []
+            for path, name in names:
+                if path.split(".")[0] != "platform_app" and not (isinstance(node, ast.ImportFrom) and node.level):
+                    continue  # Another package.
+                path = path.removeprefix("platform_app").removeprefix(".")
+                target = next((each for each in (".".join(filter(None, [path, name])), path) if each and each in sources), None)
+                if target is None:
+                    lost.append(f"{module}:{node.lineno} {ast.unparse(node)}")
+                else:
+                    # It runs the folders around the target first, unless this module is in them.
+                    found |= {target} | folders(target) & sources.keys() - folders(module) - {module}
+            if BY_NAME & {getattr(node, field, None) for field in ("id", "attr", "name")}:
+                lost.append(f"{module}:{node.lineno} {ast.unparse(node)}")
+    return graph, lost
+
+
+def reach(graph, start):
+    """Every module that importing `start` imports, through others too."""
+    seen, waiting = set(), [start]
+    while waiting:
+        new = graph[waiting.pop()] - seen
+        seen |= new
+        waiting += new
+    return seen
+
+
+def cycles(graph):
+    """The shortest way from each module back to itself. Each loop is named once."""
+    loops = set()
+    for start in graph:
+        seen, ways = set(), [[start]]
+        for way in ways:  # It grows while it is read, so the shortest ways come first.
+            if start in graph[way[-1]]:
+                first = way.index(min(way))
+                loops.add(" → ".join([*way[first:], *way[:first], way[first]]))
+                break
+            new = sorted(graph[way[-1]] - seen)
+            seen.update(new)
+            ways += [[*way, each] for each in new]
+    return sorted(loops)
+
+
+def without(graph, links):
+    return {module: {each for each in found if (module, each) not in links} for module, found in graph.items()}
+
+
+@pytest.fixture(scope="module")
+def platform_imports():
+    folder = ROOT / "backend/platform_app"
+    parts = {path: path.relative_to(folder).with_suffix("").parts for path in folder.rglob("*.py")}
+    sources = {".".join(name[:-1] if name[-1] == "__init__" else name): path.read_text(encoding="utf-8")
+               for path, name in parts.items()}
+    return follow(sources)
+
+
+def test_no_import_cycle(platform_imports):
+    graph, lost = platform_imports
+    assert {"recipes", "imports", "main"} <= graph.keys()
+    assert lost == [], "Write each import so that this test can follow it"
+    assert cycles(without(graph, CYCLES_ALLOWED)) == [], "Move what both need to a module below them"
+
+
+@pytest.mark.parametrize("module, target", CYCLES_ALLOWED)
+def test_an_exception_must_still_be_a_cycle(platform_imports, module, target):
+    graph, _ = platform_imports
+    assert closes_a_cycle(graph, module, target), "Remove the exception"
+
+
+def closes_a_cycle(graph, module, target):
+    return target in graph.get(module, ()) and module in reach(without(graph, CYCLES_ALLOWED), target)
+
+
+def test_an_exception_that_is_no_cycle_is_found():
+    link = ("evaluation_bundle", "evaluation_import")
+    there, back = "from platform_app import evaluation_import", "from platform_app import evaluation_bundle"
+    for texts, needed in [((there, back), True), ((there, ""), False), (("", back), False), (("", ""), False)]:
+        assert closes_a_cycle(follow(dict(zip(link, texts)))[0], *link) == needed, texts
+
+
+def test_a_cycle_is_named():
+    graph, lost = follow({
+        "a": "from platform_app import b, free",
+        "b": "def run():\n    from platform_app.c import x",
+        "c": "class C:\n    import platform_app.a, json",
+        "own": "import platform_app.own",
+        "free": "import json",
+        "into": "from platform_app import a",
+    })
+    assert lost == []
+    assert cycles(graph) == ["a → b → c → a", "own → own"]
+    # An exception is one link, so another way round still counts.
+    assert cycles(without(graph | {"c": {"a", "b"}}, {("c", "a")})) == ["b → c → b", "own → own"]
+
+
+@pytest.mark.parametrize("text", [
+    "import platform_app.a",
+    "import json, platform_app.a as other",
+    "from platform_app import a",
+    "from platform_app import a as other",
+    "from platform_app.a import x",
+    "from platform_app.a import *",
+    "from . import a",
+    "from .a import x",
+    "def run():\n    from platform_app import a",
+    "async def run():\n    if x:\n        from .a import x",
+    "try:\n    import platform_app.a\nexcept ImportError:\n    pass",
+    "if TYPE_CHECKING:\n    from platform_app.a import X",
+])
+def test_every_form_of_import_counts(text):
+    graph, lost = follow({"a": "from platform_app import b", "b": text})
+    assert (cycles(graph), lost) == (["a → b → a"], [])
+
+
+def test_imports_in_a_folder_count():
+    graph, lost = follow({
+        "": "from . import top",
+        "top": "from platform_app.folder import one, Name\nimport platform_app.folder.two",
+        "beside": "from .folder.one import x",
+        "folder": "from . import one\nfrom .two import x\nfrom .. import top",
+        "folder.one": "from . import two\nfrom .two import x\nfrom ..top import x",
+        "folder.two": "from .. import top",
+    })
+    assert lost == []
+    assert graph == {"": {"top"}, "beside": {"folder", "folder.one"}, "top": {"folder", "folder.one", "folder.two"}, "folder": {"folder.one", "folder.two", "top"},
+                     "folder.one": {"folder.two", "top"}, "folder.two": {"top"}}
+
+
+def test_an_import_that_cannot_be_followed_fails():
+    _, lost = follow({"": "", "a": "\n".join([
+        "import platform_app.gone", "from platform_app import a, gone", "from platform_app.gone import x", "from .gone import x",
+        "import platform_apps", "from importlib import resources", "# import platform_app.gone",
+        "from importlib import import_module", "importlib.import_module(name)", "__import__(name)"])})
+    assert lost == [
+        "a:1 import platform_app.gone", "a:2 from platform_app import a, gone", "a:3 from platform_app.gone import x",
+        "a:4 from .gone import x", "a:8 import_module", "a:9 importlib.import_module", "a:10 __import__"]
