@@ -1,5 +1,5 @@
-import { expect, test } from "@playwright/test";
-import { devMode, openLibrary } from "./fixtures";
+import { expect } from "@playwright/test";
+import { devMode, openLibrary, test } from "./fixtures";
 import { correctLine, openNewest, openTools, saveImport } from "./imports";
 
 test("an import correction committed before a lost response resumes safely", async ({

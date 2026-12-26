@@ -14,10 +14,11 @@ const WAYS: Array<
 for (const [way, { url, times }, remove] of WAYS)
   test(way + " of the last route loses no request", async ({ page }) => {
     await page.goto("/platform.html");
-    let lost = 0;
+    let lost: string[] = [];
     for (let round = 0; round < 12; round++) {
       await page.route(url, (route) => route.fallback(), { times });
-      const [answers] = await Promise.all([
+      const [, answers] = await Promise.all([
+        page.waitForRequest(TENTH).then(() => remove(page)),
         page.evaluate(async () => {
           const asked: Array<Promise<string>> = [];
           for (let i = 0; i < 40; i++) {
@@ -33,11 +34,10 @@ for (const [way, { url, times }, remove] of WAYS)
           }
           return Promise.all(asked);
         }),
-        page.waitForRequest(TENTH).then(() => remove(page)),
       ]);
-      lost += answers.filter((answer) => answer !== "answered").length;
+      lost = answers.filter((answer) => answer !== "answered");
       // Each round with a loss waits 10 seconds, and one is enough.
-      if (lost) break;
+      if (lost.length) break;
     }
-    expect(lost).toBe(0);
+    expect(lost).toEqual([]);
   });
