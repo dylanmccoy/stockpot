@@ -274,7 +274,10 @@ test("a save without an answer is sent again as it was, also after a reload", as
   again.unmount();
 });
 
-test("a repeated save says that it is saved, also when a preview finds the plan changed by it", async () => {
+test.each([
+  ["says that it is saved", false],
+  ["can be removed, and is no choice of another device", true],
+])("a repeated save that a preview finds first %s", async (_, removes) => {
   let arrives = false;
   let refusePreview = () => {};
   const readAgain = new Promise<void>((resolve) => (refusePreview = resolve));
@@ -306,15 +309,62 @@ test("a repeated save says that it is saved, also when a preview finds the plan 
   expect(await screen.findByText(/may not be saved/)).toBeVisible();
   first.unmount();
   arrives = true;
-  const { user } = await openSection();
+  const page = await openSection();
   await waitFor(() =>
     expect(
       server.calls.filter(({ path }) => path.endsWith("/preview")).length,
     ).toBeGreaterThan(1),
   );
-  await user.click(save());
+  if (removes) {
+    await goBack(page);
+    await screen.findByText("Cook follows the recipe as it is written.");
+    return expect(sent(server.calls, "DELETE " + PLAN)).toHaveLength(1);
+  }
+  await page.user.click(save());
   expect(await screen.findByText(SAVED)).toBeVisible();
   expect(saves(server.calls)).toHaveLength(2);
+});
+
+test("the same goes for what was changed before the second press", async () => {
+  let arrives = false;
+  let version = 0;
+  let refusePreview = () => {};
+  const savedAgain = new Promise<void>((resolve) => (refusePreview = resolve));
+  let wasRefused = () => {};
+  const refused = new Promise<void>((resolve) => (wasRefused = resolve));
+  const server = planServer({
+    routes: {
+      ["PUT " + PLAN]: async (body) => {
+        if (!arrives) return lost();
+        server.now = planOfWork(body as never, { version: ++version }) as never;
+        if (version === 1) return server.now;
+        // The save that follows is made, and its answer is on its way when the preview is refused.
+        refusePreview();
+        await refused;
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        return server.now;
+      },
+      ["POST " + PLAN + "/preview"]: async (body) => {
+        if (!arrives) return planOfWork(body as never);
+        await savedAgain;
+        // The page dropped the one from before the first save was made.
+        if ((body as { version: number }).version === 1) wasRefused();
+        return refuse(409, { code: "cooking_plan_changed", version: 2 });
+      },
+    },
+  });
+  const { user } = await openSection();
+  await user.click(row(/^olive oil/));
+  await user.click(radio(/^butter/));
+  await user.click(save());
+  expect(await screen.findByText(/may not be saved/)).toBeVisible();
+  arrives = true;
+  await user.click(radio(/^margarine/));
+  // An open row asks for a preview of its own.
+  await user.click(row(/ 100 g/));
+  await user.click(save());
+  expect(await screen.findByText(SAVED)).toBeVisible();
+  expect(saves(server.calls)).toHaveLength(3);
 });
 
 test("a save whose second answer is lost too is known by what is saved", async () => {

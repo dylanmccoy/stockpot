@@ -87,6 +87,8 @@ const NOBODY = {
       plan: PlanShown;
       /** Reads again what was changed meanwhile, so that nothing started. */
       onOld: (changed: "plan" | "recipe") => void;
+      /** Nothing started, for whatever reason. */
+      onRefused?: () => void;
     },
     timer?: NewTimer,
   ) => Promise<{ cook: Cook; reused: boolean } | null>,
@@ -485,6 +487,7 @@ export function CookingProvider({ children }: { children: ReactNode }) {
           tap: timer && tapOf(recipeId, timer.step_id, timer.duration_seconds),
         },
         (code, message) => {
+          page?.onRefused?.();
           const changed = OLD[code ?? ""];
           if (!changed) return "Nothing started. " + message;
           page?.onOld(changed);

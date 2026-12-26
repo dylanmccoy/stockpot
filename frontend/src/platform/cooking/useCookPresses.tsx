@@ -75,7 +75,9 @@ export function useCookPresses({
   /** `quiet` is for a press beside one that says it all. */
   async function begin(scale: string, timer?: NewTimer, quiet = false) {
     const plan = planShown(recipe, saved);
-    const made = await start(recipe.id, scale, { plan, onOld }, timer);
+    const onRefused = () => setBegun(null);
+    const page = { plan, onOld, onRefused };
+    const made = await start(recipe.id, scale, page, timer);
     const cooked = made && partOf(made.cook, recipe.id);
     if (!cooked || !made.reused || quiet) return;
     setBegun(null);

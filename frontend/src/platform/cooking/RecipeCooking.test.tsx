@@ -520,6 +520,25 @@ test("a cook whose answer was lost says why it is for these servings", async () 
   expect(page()).not.toHaveTextContent(UNFOLLOWED);
 });
 
+test("a refused Cook leaves no reason to the cook of someone else", async () => {
+  const slow = held();
+  const { world } = await kitchen({
+    routes: {
+      "GET /recipes/r1/cooking-plan": slow.route,
+      "POST /cook-sessions": refuse(409, "Not now."),
+    },
+  });
+  await pass(3);
+  await press("Cook");
+  await slow.answer(refuse(503, "Too busy."));
+  await pass(0.1);
+  expect(page()).toHaveTextContent("Nothing started. Not now.");
+  world.cooks = [at(1, { id: "c2", started_by: "sam" })];
+  await pass(60);
+  expect(panel()).toHaveTextContent("Step 1 of 8");
+  expect(page()).not.toHaveTextContent(UNFOLLOWED);
+});
+
 test.each([
   ["comes", savedPlan({ ...saved(1), scale: "2" }), "2", FOLLOWED],
   ["fails", refuse(503, "Too busy."), "1", UNFOLLOWED],

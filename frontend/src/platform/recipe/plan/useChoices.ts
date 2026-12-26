@@ -102,7 +102,11 @@ export function useChoices(recipe: Recipe, onReload: () => void) {
       () => undefined,
       () => undefined,
     );
-    saving.current = over.then(() => (saving.current = null));
+    // One that follows at once has its own.
+    const mine: Promise<unknown> = over.then(() => {
+      if (saving.current === mine) saving.current = null;
+    });
+    saving.current = mine;
     return sent;
   };
 
