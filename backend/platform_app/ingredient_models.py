@@ -253,7 +253,7 @@ def identify_interpretation(value, previous=None, *, external=False, text=None):
     """Assign identities within one occurrence and reject foreign or duplicate links."""
     result = Interpretation.model_validate(value).model_dump()
     old = previous or {}
-    old_requirements = {r["id"]: r for r in old.get("requirements", []) if r.get("id")}
+    old_requirements = {r["id"]: r for r in needs_in(old) if r.get("id")}
     seen = set()
 
     def identity(item, allowed):
@@ -264,7 +264,7 @@ def identify_interpretation(value, previous=None, *, external=False, text=None):
             seen.add(supplied)
         return str(uuid4()) if external or supplied is None else supplied
 
-    for requirement in result["requirements"]:
+    for requirement in needs_in(result):
         old_requirement = old_requirements.get(requirement.get("id"), {})
         requirement["id"] = identity(requirement, old_requirements)
         old_choices = {c["id"] for c in old_requirement.get("choices", []) if c.get("id")}
