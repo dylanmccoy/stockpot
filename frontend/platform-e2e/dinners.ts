@@ -9,7 +9,10 @@ export type Seeded = {
   document: { outputs?: Array<{ id: string }>; [field: string]: unknown };
 };
 
-/** Calls the API as the signed-in user, for the parts of a journey that are not under test. */
+/**
+ * Calls the API as the signed-in user, for the parts of a journey that are not under test. While the
+ * database is busy it sends the same again, as the app does.
+ */
 export async function call<T = Seeded>(
   page: Page,
   method: string,
@@ -17,14 +20,20 @@ export async function call<T = Seeded>(
   body?: object,
 ) {
   const token = await tabToken(page);
-  const response = await page.request.fetch("/api" + path, {
-    method,
-    data:
-      body && !path.endsWith("/preview")
-        ? { operation_id: randomUUID(), ...body }
-        : body,
-    headers: { Authorization: "Bearer " + token },
-  });
+  const data =
+    body && !path.endsWith("/preview")
+      ? { operation_id: randomUUID(), ...body }
+      : body;
+  const send = () =>
+    page.request.fetch("/api" + path, {
+      ...{ method, data },
+      headers: { Authorization: "Bearer " + token },
+    });
+  let response = await send();
+  for (let again = 0; again < 3 && response.status() === 503; again++) {
+    if ((await response.json()).detail?.code !== "busy") break;
+    response = await send();
+  }
   expect(response.ok(), await response.text()).toBeTruthy();
   return (await response.json()) as T;
 }
