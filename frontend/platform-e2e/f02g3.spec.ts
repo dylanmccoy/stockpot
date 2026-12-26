@@ -448,9 +448,7 @@ for (const width of WIDTHS)
       await call(page, "POST", "/cook-sessions", {
         operation_id: "cook " + id,
         recipe_id: id,
-        // As the saved plan says. The page shows that or 1 batch before the cook is there, depending
-        // on which reply is first. It must not get shorter, since then it cannot scroll far enough.
-        scale: "2",
+        scale: "1",
       });
       const panel = page.getByRole("region", { name: "Now cooking" });
       const last = lowest(page);
@@ -474,9 +472,12 @@ for (const width of WIDTHS)
       // Later: a press that has begun still lands on what it was meant for.
       await page.reload();
       await expect(loading(page)).toBeVisible();
+      await settled(page);
       await page.evaluate(() => window.probe.expire());
       await expect(menu(page)).toBeVisible();
       await expect(panel).toHaveCount(0);
+      // The saved plan says 2 batches and the cook 1, so the page gets shorter.
+      await expect(page.getByText("2 batches", { exact: true })).toBeVisible();
       await settled(page);
       const named = await markLowest(page);
       await last.evaluate((node) =>
@@ -496,7 +497,7 @@ for (const width of WIDTHS)
       await page.mouse.up();
       await clicked(page).toEqual([named]);
       await expect(panel).toHaveCount(1);
-      // The bar of the cook makes the page longer, and so can its amounts, which come after it.
+      // The bar of the cook makes the page longer, and its amounts, which come after it, shorter.
       await settled(page);
       await frames(page);
       expect(Math.abs((await place()) - before)).toBeLessThanOrEqual(1);

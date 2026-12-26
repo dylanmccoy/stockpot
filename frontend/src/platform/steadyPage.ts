@@ -179,9 +179,9 @@ export function useSteadyPage(reading: string | null, first?: string) {
           leave(room - back);
           moved -= back;
         }
-        // A page too short to scroll that far gets longer.
+        // A page too short to scroll that far gets longer. One that the cook made shorter may end higher.
         const height = scroll + moved + root.clientHeight;
-        if (moved >= 1 && height > root.scrollHeight)
+        if ((moved >= 1 || !acting) && height > root.scrollHeight)
           root.style.minHeight = height + "px";
         const away = scroll + moved - window.scrollY;
         if (Math.abs(away) >= 1)
