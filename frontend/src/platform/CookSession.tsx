@@ -447,10 +447,12 @@ export function CookSession({
   const names = Object.fromEntries(
     scopes.map((scope) => [scope.scope_id, partName(scopes, scope)]),
   );
-  /** What was recorded so far. After an undo it is no longer so. */
-  const history: ReactNode = !shown?.undone && !!records.length && (
-    <section aria-label="What was recorded" className="grid gap-4">
-      <h2 className="text-xl leading-snug font-bold">What was recorded</h2>
+  const recordedTitle = shown?.undone
+    ? "What was recorded, now undone"
+    : "What was recorded";
+  const history: ReactNode = !!records.length && (
+    <section aria-label={recordedTitle} className="grid gap-4">
+      <h2 className="text-xl leading-snug font-bold">{recordedTitle}</h2>
       {records.map(({ id }) => (
         <RecordOf key={id} id={id} names={names} said />
       ))}

@@ -412,9 +412,10 @@ export function CookSchedule({
               onSaved={(by) => {
                 // The plan stands above, so the focus stays close to it.
                 const summary = form.current?.querySelector("summary");
-                if (form.current?.contains(document.activeElement))
+                if (form.current?.contains(document.activeElement)) {
                   if (by === "reply") summary?.focus();
                   else focusInPlace(summary);
+                }
                 setOpen(false);
               }}
             />

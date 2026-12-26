@@ -3193,6 +3193,39 @@ test.each([
     );
 });
 
+test("a cook that was taken back still shows what was recorded, as undone", async () => {
+  await open({
+    [READ]: session({
+      version: 2,
+      state: "completed",
+      ...recordedBy,
+      undone: { undone_by: "mia", cook_session_id: "copy" },
+    } as Partial<StoredCookSession>),
+    "GET /cook-records/meals/record": recordedMeal,
+  });
+  const record = screen.getByRole("region", {
+    name: "What was recorded, now undone",
+  });
+  expect(
+    within(record).getByRole("heading", {
+      name: "What was recorded, now undone",
+    }),
+  ).toBeVisible();
+  expect(
+    await within(record).findByText(/^mia finished Mash, 1 of 2 on Wednesday/),
+  ).toBeVisible();
+  // It comes between what became of the cook and its lines, and nothing in it can be pressed.
+  const follows = (first: Element, next: Element) =>
+    first.compareDocumentPosition(next) & Node.DOCUMENT_POSITION_FOLLOWING;
+  expect(
+    follows(screen.getByText("mia took this cook back."), record),
+  ).toBeTruthy();
+  expect(follows(record, screen.getByText(/Melt it/))).toBeTruthy();
+  expect(within(record).queryAllByRole("button")).toEqual([]);
+  expect(within(record).queryAllByRole("link")).toEqual([]);
+  expect(screen.queryByText("What was recorded")).toBeNull();
+});
+
 test("a page that never loaded can be asked for again", async () => {
   serve({ [READ]: inTurn(lost, session()) });
   const nothing = vi.fn();
