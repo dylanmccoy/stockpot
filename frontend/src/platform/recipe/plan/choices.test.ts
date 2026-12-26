@@ -1,4 +1,4 @@
-import { expect, test } from "vitest";
+import { describe, expect, test } from "vitest";
 import {
   carryOver,
   chosen,
@@ -9,6 +9,7 @@ import {
   sameFoods,
   type Plan,
 } from "./choices";
+import { besideSaved, besideText } from "./cookBeside";
 import { pasta, picked, planOfWork } from "./plan.fixture";
 import { plannedAmount } from "./Row";
 
@@ -226,4 +227,134 @@ test("the amount of a row", () => {
   expect(says("9-inch pie crust", "9 unit", ["9", "1"])).toBe("");
   expect(says("9-inch pie crust", "18 unit", ["18", "2"])).toBe("");
   expect(says("2 9-inch pie crusts", "4 unit", ["4", "2"])).toBe("4");
+});
+
+describe("what a cook takes beside the saved choices", () => {
+  type Lines = Record<string, object>;
+  /** A plan whose lines say the food that they take, as the server's do. */
+  const took = (lines: Lines = {}, over: object = {}) => {
+    const made = plan(lines, { version: 3, ...over });
+    return {
+      ...made,
+      requirements: made.requirements.map((need) => {
+        const { selection } = need;
+        const choices = need.choices as Array<
+          Record<"id" | "food" | "food_id", string>
+        >;
+        const one = choices.find(({ id }) => id === selection.choice_id)!;
+        const stock = selection.stock_food_id;
+        const food_id = stock ?? one.food_id;
+        const food = stock ? stock.slice("food:".length) : one.food;
+        return {
+          ...{ ...need, food: selection.substitute ?? food },
+          choice: { food_id, food },
+        };
+      }),
+    } as unknown as Plan;
+  };
+  const says = (saved: Plan | null, cooked: Plan | null) => {
+    const beside = besideSaved(saved, cooked as never);
+    return beside && besideText(beside);
+  };
+  const oil = { ...picked("oil"), explicit: true };
+  const noParsley = {
+    ...{ ...picked("parsley"), included: false, inclusion_explicit: true },
+  };
+  const NOT_ALL = "This cook does not use all of your saved choices.";
+  const FOLLOWS =
+    "This cook follows the recipe as it is written, and not your saved choices.";
+  const linked = (over: object = {}) => ({
+    component_choices: [
+      {
+        ...{ path: ["use"], revision_id: "s1", output_id: "o1" },
+        ...{ separate: false, selections: {}, measurement_context: "" },
+        ...over,
+      },
+    ],
+  });
+
+  test.each<[string, Plan | null, Plan | null]>([
+    ["nothing is saved", took({}, { version: 0 }), took()],
+    ["the saved choices are not known", null, took()],
+    ["the cook is not known", took({ fat: oil }), null],
+    ["the cook uses them", took({ fat: oil }), took({ fat: oil })],
+    [
+      "only servings and ticks",
+      took({}, { scale: "2", checked: ["a"] }),
+      took(),
+    ],
+    [
+      "nobody decided about the parsley",
+      took({ fat: oil }),
+      took({
+        fat: oil,
+        parsley: { ...picked("parsley"), inclusion_explicit: true },
+      }),
+    ],
+    ["stock picked the oil for the cook", took(), took({ fat: picked("oil") })],
+    [
+      "stock picked the same oil by itself",
+      took({ fat: oil }),
+      took({ fat: { ...picked("oil"), stock_food_id: "food:olive oil" } }),
+    ],
+    [
+      "the choices are for an earlier recipe",
+      took({ fat: oil }, { current_revision: "rev2" }),
+      took(),
+    ],
+    [
+      "the cook is of an earlier recipe",
+      took({ fat: oil }),
+      took({}, { revision_id: "rev0" }),
+    ],
+    [
+      "a linked recipe has a newer version",
+      took({}, linked()),
+      took({}, linked({ revision_id: "s2" })),
+    ],
+  ])("nothing when %s", (_, saved, cooked) =>
+    expect(says(saved, cooked)).toBeNull(),
+  );
+
+  test("the food of the recipe instead of the saved one", () =>
+    expect(says(took({ fat: oil }), took())).toBe(
+      "This cook uses butter, as the recipe is written, and not your saved choices.",
+    ));
+
+  test("each of several foods", () =>
+    expect(says(took({ fat: oil, parsley: noParsley }), took())).toBe(
+      "This cook uses butter and parsley, as the recipe is written, and not your saved choices.",
+    ));
+
+  test.each<[string, Plan, Plan]>([
+    [
+      "an amount",
+      took({ fat: { ...picked("butter"), scale_mode: "fixed" } }),
+      took(),
+    ],
+    ["a linked recipe", took({}, linked({ sourcing: "buy" })), took()],
+  ])("%s that differs", (_, saved, cooked) =>
+    expect(says(saved, cooked)).toBe(FOLLOWS),
+  );
+
+  const ghee = { ...picked("butter"), explicit: true, substitute: "ghee" };
+  test.each<[string, Plan, Plan]>([
+    ["ghee of someone else", took({ fat: oil }), took({ fat: ghee })],
+    ["oil that was chosen since", took({ fat: oil }), took({ fat: ghee })],
+    [
+      "other choices for another line",
+      took({ fat: oil }),
+      took({ parsley: noParsley }),
+    ],
+    [
+      "a food that is left out for me",
+      took({ parsley: { ...picked("parsley"), inclusion_explicit: true } }),
+      took({ parsley: noParsley }),
+    ],
+    [
+      "margarine that stock picked for butter",
+      took({ fat: { ...picked("butter"), explicit: true } }),
+      took({ fat: { ...picked("butter"), stock_food_id: "food:margarine" } }),
+    ],
+  ])("%s", (_, saved, cooked) => expect(says(saved, cooked)).toBe(NOT_ALL));
 });

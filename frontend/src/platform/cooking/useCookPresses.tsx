@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { Line, Recipe } from "../api";
 import type { CookState } from "../recipe/PageBand";
 import { planShown, type Plan } from "../recipe/plan/choices";
+import { besideSaved } from "../recipe/plan/cookBeside";
 import { sameScale, servingsText } from "../recipe/servings";
 import type { Place } from "../recipe/Steps";
 import type { StepTime } from "../recipe/stepWords";
@@ -38,7 +39,7 @@ const NOT_LOADED = "because your cooking plan did not load";
  */
 export function useCookPresses({
   recipe,
-  here: { cook, part, document, same },
+  here: { cook, part, document, same, view, unread },
   amounts: { asked, untouched, change, startAt, followPlan, plan: known },
   saved,
   onOld,
@@ -211,8 +212,9 @@ export function useCookPresses({
         />
       );
     };
+  const beside = useMemo(() => besideSaved(saved, view), [saved, view]);
   const state: CookState = {
-    cooking: !!cook,
+    ...{ cooking: !!cook, unread, beside },
     scale: cook && same ? (part?.scale ?? null) : null,
     planned:
       begun?.noPlan &&

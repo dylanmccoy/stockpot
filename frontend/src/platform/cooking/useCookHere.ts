@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { Document, Recipe } from "../api";
+import { RequestError, type Document, type Recipe } from "../api";
 import { partsOf, type Part, type StoredCookSession } from "../cookSessionApi";
 import type { CookPlanView } from "../recipe/planView";
-import { usePastLimit } from "../steadyPage";
+import { OPENING_LIMIT_MS, usePastLimit } from "../steadyPage";
 import { usePanelRequest } from "../usePanelRequest";
 import { inTime } from "../usePoll";
 import { cookOf, partOf, type Cook, type ReadCook } from "./cooks";
@@ -15,9 +15,14 @@ export type Pinned = Part;
 
 const NOTHING: Pinned[] = [];
 
+const RETRY_MS = 5000;
+/** Asking again gives the same answer: signed out, or no such cook. */
+const isFinal = (error: unknown) =>
+  error instanceof RequestError && [401, 404].includes(error.status);
 /**
  * The recipes of a cook as they were when it started. It reads the cook again on each change, so that
  * the next move names the newest progress. What was pinned never changes, so it stays one object.
+ * Until it is known, a read that fails or hangs is asked again.
  */
 function usePinned(cook: Cook | null) {
   const { read } = usePanelRequest();
@@ -27,28 +32,36 @@ function usePinned(cook: Cook | null) {
     snapshot: Snapshot | null;
   } | null>(null);
   const { id, version } = cook ?? {};
+  const [tries, setTries] = useState(0);
+  const pinnedOf = useRef<string | null>(null);
   useEffect(() => {
     if (!id) return;
     let current = true;
-    read<ReadCook>(urlOf(id)).then(
+    let again: ReturnType<typeof setTimeout>;
+    inTime((signal) => read<ReadCook>(urlOf(id), undefined, signal)).then(
       (reply) => {
         if (!reply || !current) return;
         learn(id, reply);
+        pinnedOf.current = id;
         setFound((now) =>
           now?.id === id && now.snapshot
             ? now
             : { id, snapshot: reply.snapshot },
         );
       },
-      // The list already says where the cook is. The next change asks again.
-      () =>
-        current &&
-        setFound((now) => (now?.id === id ? now : { id, snapshot: null })),
+      (error) => {
+        if (!current) return;
+        setFound((now) => (now?.id === id ? now : { id, snapshot: null }));
+        // The list already says where the cook is, so what is pinned is all that is missing.
+        if (pinnedOf.current !== id && !isFinal(error))
+          again = setTimeout(() => setTries((n) => n + 1), RETRY_MS);
+      },
     );
     return () => {
       current = false;
+      clearTimeout(again);
     };
-  }, [read, learn, id, version]);
+  }, [read, learn, id, version, tries]);
   const known = found && found.id === id ? found : null;
   const snapshot = known?.snapshot ?? null;
   const parts = useMemo(
@@ -58,7 +71,7 @@ function usePinned(cook: Cook | null) {
         : NOTHING,
     [snapshot],
   );
-  return { parts, waiting: !!cook && !known };
+  return { parts, waiting: !!cook && !known, failed: !!known && !snapshot };
 }
 
 /** Says once that the cook of this page has ended, when nobody ended it on this device. */
@@ -106,7 +119,6 @@ function useEndedElsewhere(recipeId: string, cook: Cook | null) {
   }, [cook, cooks, dropped, read, recipeId, say, tell]);
 }
 
-const RETRY_MS = 5000;
 /**
  * Whether the recipe on the page is the newest one, for a cook of another revision. A page that was
  * left open can be the old one itself, and then it is read again. Null until that is known.
@@ -163,7 +175,18 @@ export function useCookHere(recipe: Recipe, onReload: () => void) {
   const waits = cooks === null || pinned.waiting || newest === null;
   const late = usePastLimit(waits);
   const [opened, setOpened] = useState(false);
-  if (!opened && (!waits || late)) setOpened(true);
+  // A cook that just began is read in a moment, so nothing is said of it before it takes long.
+  const [slow, setSlow] = useState<string | null>(null);
+  const unread = pinned.waiting ? (cook?.id ?? null) : null;
+  if (!opened && (!waits || late)) {
+    setOpened(true);
+    setSlow(unread);
+  }
+  useEffect(() => {
+    if (!unread) return;
+    const limit = setTimeout(() => setSlow(unread), OPENING_LIMIT_MS);
+    return () => clearTimeout(limit);
+  }, [unread]);
 
   const scope = part?.scope_id;
   const own = pinned.parts.find((each) => each.scope.scope_id === scope);
@@ -185,6 +208,8 @@ export function useCookHere(recipe: Recipe, onReload: () => void) {
     /** What was pinned of every part. Empty until it is known. */
     pinned: pinned.parts,
     view,
+    /** What was pinned could not be read, or takes long. */
+    unread: pinned.failed || (!!unread && slow === unread),
     /** Whether the cook follows the recipe on the page and not an earlier one. */
     same,
     /** The recipe was changed after this cook started. */
