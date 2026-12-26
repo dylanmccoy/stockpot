@@ -110,7 +110,11 @@ function About({
         `Amounts are still for ${say(shown.scale)}`
       ) : cook.scale !== null ? (
         sameScale(cook.scale, asked) ? (
-          cook.planned && planFor(cook.planned)
+          cook.planned ? (
+            planFor(cook.planned)
+          ) : (
+            cook.why
+          )
         ) : (
           <>
             You are cooking for {say(cook.scale)}.{" "}
@@ -157,6 +161,8 @@ export type CookState = {
   scale: string | null;
   /** The servings of a plan that came after the cook had started without it. */
   planned: string | null;
+  /** Why it is cooked for servings that nobody picked on this page. */
+  why: string | null;
   /** The press on Cook is on its way, or waits for the plan. */
   starting: boolean;
 };

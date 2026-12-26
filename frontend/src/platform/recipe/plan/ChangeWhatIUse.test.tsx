@@ -230,9 +230,7 @@ test.each([true, false])(
     await user.click(row(/^olive oil/));
     await user.click(radio(/^butter/));
     await user.click(save());
-    expect(
-      await screen.findByText("Saved as your cooking plan for this recipe"),
-    ).toBeVisible();
+    expect(await screen.findByText(SAVED)).toBeVisible();
     expect(screen.queryByText(/may not be saved/)).toBeNull();
     if (!readable) {
       expect(
@@ -274,6 +272,49 @@ test("a save without an answer is sent again as it was, also after a reload", as
   );
   expect(row(/^butter/)).toHaveTextContent("Missing");
   again.unmount();
+});
+
+test("a repeated save says that it is saved, also when a preview finds the plan changed by it", async () => {
+  let arrives = false;
+  let refusePreview = () => {};
+  const readAgain = new Promise<void>((resolve) => (refusePreview = resolve));
+  const server = planServer({
+    routes: {
+      ["PUT " + PLAN]: (body) => {
+        if (!arrives) return lost();
+        server.now = planOfWork(body as never, { version: 1 }) as never;
+        return server.now;
+      },
+      // The read after the repeated save is on its way when the preview is refused.
+      ["GET " + PLAN]: async () => {
+        if (!server.now.version) return server.now;
+        refusePreview();
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        return server.now;
+      },
+      ["POST " + PLAN + "/preview"]: async (body) => {
+        if (!arrives) return planOfWork(body as never);
+        await readAgain;
+        return refuse(409, { code: "cooking_plan_changed", version: 1 });
+      },
+    },
+  });
+  const first = await openSection();
+  await first.user.click(row(/^olive oil/));
+  await first.user.click(radio(/^butter/));
+  await first.user.click(save());
+  expect(await screen.findByText(/may not be saved/)).toBeVisible();
+  first.unmount();
+  arrives = true;
+  const { user } = await openSection();
+  await waitFor(() =>
+    expect(
+      server.calls.filter(({ path }) => path.endsWith("/preview")).length,
+    ).toBeGreaterThan(1),
+  );
+  await user.click(save());
+  expect(await screen.findByText(SAVED)).toBeVisible();
+  expect(saves(server.calls)).toHaveLength(2);
 });
 
 test("a save whose second answer is lost too is known by what is saved", async () => {

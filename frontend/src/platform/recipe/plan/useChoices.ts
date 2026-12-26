@@ -94,8 +94,24 @@ export function useChoices(recipe: Recipe, onReload: () => void) {
   const latestDraft = useRef(draft);
   latestDraft.current = draft;
 
-  /** Reads the saved plan. The changes in this tab stay, and move onto it. */
+  /** The save that is on its way. It never fails here. */
+  const saving = useRef<Promise<unknown> | null>(null);
+  const send = () => {
+    const sent = draft.save();
+    const over = sent.then(
+      () => undefined,
+      () => undefined,
+    );
+    saving.current = over.then(() => (saving.current = null));
+    return sent;
+  };
+
+  /**
+   * Reads the saved plan. The changes in this tab stay, and move onto it. A save comes first, because
+   * it can read the plan too, and only the last read counts.
+   */
   const load = useCallback(async (): Promise<Plan | null> => {
+    while (saving.current) await saving.current;
     const mine = ++turn.current;
     const of = onPage.current;
     const reply = await read<Reply<"CookingPlan">>(url).catch((e: unknown) => {
@@ -151,7 +167,7 @@ export function useChoices(recipe: Recipe, onReload: () => void) {
     const again = latestDraft.current.unconfirmed;
     if (!again) draft.change((now) => ({ ...now, scale }));
     try {
-      let outcome = await draft.save();
+      let outcome = await send();
       if (outcome?.edited) draft.keep();
       if (
         again &&
@@ -160,7 +176,7 @@ export function useChoices(recipe: Recipe, onReload: () => void) {
       ) {
         // A save without an answer came first. What was changed before this press goes on top.
         draft.change((now) => ({ ...now, scale }));
-        outcome = await draft.save();
+        outcome = await send();
         if (outcome?.edited) draft.keep();
       }
       if (!outcome) return false;
@@ -180,7 +196,7 @@ export function useChoices(recipe: Recipe, onReload: () => void) {
   async function toRemove(): Promise<Plan> {
     if (!latestDraft.current.unconfirmed || latest) return saved!;
     try {
-      const outcome = await draft.save();
+      const outcome = await send();
       if (outcome) return outcome.saved;
       // Choices of another device were never on this page, so nobody meant to remove them.
       const now = await load();

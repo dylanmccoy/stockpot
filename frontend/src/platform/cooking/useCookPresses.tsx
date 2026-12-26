@@ -19,6 +19,17 @@ import { NO_TIMER, NOW_SHOWN, useCooking } from "./useCooking";
 const PLAN_WAIT_MS = 5000;
 /** What was pressed while the cooking plan was on its way. One without a timer is Cook. */
 type Early = { of: string; presses: Array<NewTimer | undefined> };
+/** A cook that this page started while its cooking plan was not there, or had only just come. */
+type Begun = {
+  scale: string;
+  /** Why it is for these servings. Empty if somebody picked them. */
+  why: string;
+  noPlan: boolean;
+  /** Its ID, once the page has seen it. */
+  cook?: string;
+};
+const AS_PLANNED = "as in your cooking plan";
+const NOT_LOADED = "because your cooking plan did not load";
 
 /**
  * What can be pressed on the page of a recipe: Cook, a step and a time. A time starts the cook too
@@ -61,19 +72,13 @@ export function useCookPresses({
     else if (planned) startAt(planned);
   }, [lost, planned, change, startAt]);
 
-  /** `why` it is cooked for these servings, if nobody picked them on the page. */
-  async function begin(scale: string, timer?: NewTimer, why = "") {
+  /** `quiet` is for a press beside one that says it all. */
+  async function begin(scale: string, timer?: NewTimer, quiet = false) {
     const plan = planShown(recipe, saved);
     const made = await start(recipe.id, scale, { plan, onOld }, timer);
     const cooked = made && partOf(made.cook, recipe.id);
-    if (!cooked) return;
-    if (!made.reused)
-      return why
-        ? say(
-            recipe.id,
-            `Cooking for ${servingsText(scale, servings)}, ${why}.`,
-          )
-        : undefined;
+    if (!cooked || !made.reused || quiet) return;
+    setBegun(null);
     const theirs = cooked.scale;
     const by = `started by ${made.cook.started_by}`;
     // The servings of the page are not those of another revision.
@@ -87,18 +92,34 @@ export function useCookPresses({
     );
   }
 
+  const [begun, setBegun] = useState<Begun | null>(null);
+  // It is about that one cook, also when its answer was lost and a later read finds it.
+  if (begun && cook && begun.cook !== cook.id)
+    setBegun(begun.cook ? null : { ...begun, cook: cook.id });
+  else if (begun?.cook && !cook) setBegun(null);
+
   // The buttons are there before a slow plan is. A press then waits for it, and starts the cook by
   // itself: for the servings of the plan, if nobody picked others. A page that is left starts nothing.
   const [early, setEarly] = useState<Early | null>(null);
   const press = (timer?: NewTimer) => {
+    const noPlan = known.waiting || known.failed;
     // One without an answer goes out as it was, which no plan can change.
-    if (!known.waiting || presses.some(isStart))
+    const again = presses.some(isStart);
+    if (!known.waiting || again) {
+      setBegun((now) =>
+        again && now
+          ? now
+          : noPlan
+            ? { scale: asked, why: untouched ? NOT_LOADED : "", noPlan }
+            : null,
+      );
       return void begin(asked, timer);
-    const again = (one?: NewTimer) =>
+    }
+    const twice = (one?: NewTimer) =>
       one?.step_id === timer?.step_id &&
       one?.duration_seconds === timer?.duration_seconds;
     setEarly((now) =>
-      now?.presses.some(again)
+      now?.presses.some(twice)
         ? now
         : {
             of: now?.of ?? recipe.revision_id,
@@ -106,35 +127,30 @@ export function useCookPresses({
           },
     );
   };
-  /** A cook was started before the plan was there. */
-  const [without, setWithout] = useState(false);
   const release = useRef((_late: boolean) => {});
   release.current = (late) => {
     if (!early) return;
     setEarly(null);
     if (early.of !== recipe.revision_id)
       return say(recipe.id, "Nothing started. " + NOW_SHOWN.recipe);
-    const missing = late || known.failed;
-    setWithout(missing);
+    const noPlan = late || known.failed;
     const followed =
-      !missing &&
+      !noPlan &&
       untouched &&
       !known.cooking &&
       !!known.cook?.version &&
       !sameScale(known.scale, asked);
+    const scale = followed ? known.scale : asked;
     if (followed) followPlan();
     // A plan that comes now changes no servings, so a press after a lost answer asks for the same.
-    else if (missing) change(asked);
-    for (const timer of early.presses)
-      void begin(
-        followed ? known.scale : asked,
-        timer,
-        followed
-          ? "as in your cooking plan"
-          : missing && untouched
-            ? "because your cooking plan did not load"
-            : "",
-      );
+    else if (noPlan) change(asked);
+    const why = followed ? AS_PLANNED : noPlan && untouched ? NOT_LOADED : "";
+    setBegun({ scale, why, noPlan });
+    void (async () => {
+      const [first, ...rest] = early.presses;
+      await begin(scale, first);
+      for (const timer of rest) await begin(scale, timer, true);
+    })();
   };
   const pressed = !!early;
   useEffect(() => {
@@ -197,12 +213,16 @@ export function useCookPresses({
     cooking: !!cook,
     scale: cook && same ? (part?.scale ?? null) : null,
     planned:
-      without &&
+      begun?.noPlan &&
       saved?.version &&
       saved.revision_id === recipe.revision_id &&
       part?.scale &&
       !sameScale(saved.scale, part.scale)
         ? saved.scale
+        : null,
+    why:
+      begun?.why && part?.scale && sameScale(begun.scale, part.scale)
+        ? `Cooking for ${servingsText(begun.scale, servings)}, ${begun.why}.`
         : null,
     starting:
       pressed ||

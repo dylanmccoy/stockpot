@@ -345,6 +345,10 @@ const saved = (version: number) => ({
 const plans = (calls: Array<{ body: Record<string, unknown> }>) =>
   calls.map(({ body }) => body.plan);
 
+const FOLLOWED = "Cooking for 8 servings, as in your cooking plan.";
+const UNFOLLOWED =
+  "Cooking for 4 servings, because your cooking plan did not load.";
+
 test("choices not to be had", async () => {
   const { sent } = await kitchen({
     routes: { "GET /recipes/r1/cooking-plan": refuse(503, "Too busy.") },
@@ -354,6 +358,7 @@ test("choices not to be had", async () => {
   // The server takes what this cook has saved.
   expect(plans(sent())).toEqual([{ version: null }]);
   expect(panel()).toHaveTextContent("Step 1 of 8");
+  expect(page()).toHaveTextContent(UNFOLLOWED);
 });
 
 /** The page 3 seconds after it was opened, with a plan that is still on its way. */
@@ -365,10 +370,6 @@ async function slowPlan() {
   await pass(3);
   return { sent, slow };
 }
-
-const FOLLOWED = "Cooking for 8 servings, as in your cooking plan.";
-const UNFOLLOWED =
-  "Cooking for 4 servings, because your cooking plan did not load.";
 
 test.each([
   ["for other servings", { ...saved(1), scale: "2" }],
@@ -488,6 +489,64 @@ test.each([false, true])(
     expect(bodies).toHaveLength(2);
     expect(bodies[1]).toEqual(bodies[0]);
     expect(panel()).toHaveTextContent("Step 1 of 8");
+  },
+);
+
+test("a cook whose answer was lost says why it is for these servings", async () => {
+  const slow = held();
+  const { sent, world } = await kitchen({
+    routes: {
+      "GET /recipes/r1/cooking-plan": slow.route,
+      "POST /cook-sessions": () => {
+        world.cooks = [at(1)];
+        return lost();
+      },
+    },
+  });
+  await pass(3);
+  await press("Cook");
+  await pass(5.1);
+  expect(sent()).toHaveLength(1);
+  // The next read of the cooks finds it.
+  await pass(60);
+  expect(panel()).toHaveTextContent("Step 1 of 8");
+  expect(page()).toHaveTextContent(UNFOLLOWED);
+  // It goes with that cook.
+  world.cooks = [];
+  await pass(60);
+  world.cooks = [at(1, { id: "c2", started_by: "sam" })];
+  await pass(60);
+  expect(panel()).toHaveTextContent("Step 1 of 8");
+  expect(page()).not.toHaveTextContent(UNFOLLOWED);
+});
+
+test.each([
+  ["comes", savedPlan({ ...saved(1), scale: "2" }), "2", FOLLOWED],
+  ["fails", refuse(503, "Too busy."), "1", UNFOLLOWED],
+])(
+  "Cook and then a time are one cook when the plan %s",
+  async (_, reply, scale, words) => {
+    const slow = held();
+    const { sent, world } = await kitchen({
+      routes: {
+        "GET /recipes/r1/cooking-plan": slow.route,
+        "POST /cook-sessions": (body: { scale: string }) => {
+          const reused = world.cooks.length > 0;
+          return starts({ world }, at(1, {}, body.scale), { reused });
+        },
+      },
+    });
+    await pass(3);
+    await press("Cook");
+    fireEvent.click(time("8 minutes"));
+    await slow.answer(reply);
+    await pass(0.1);
+    expect(sent().map(({ body }) => [body.scale, !!body.timer])).toEqual([
+      [scale, false],
+      [scale, true],
+    ]);
+    expect(page()).toHaveTextContent(words);
+    expect(page()).not.toHaveTextContent("Already cooking");
   },
 );
 
