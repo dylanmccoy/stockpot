@@ -10,7 +10,7 @@ from fastapi import HTTPException
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
-from platform_app.ingredient_models import Interpretation, Requirement, identify_interpretation
+from platform_app.ingredient_models import Interpretation, Requirement, choices_in, identify_interpretation, needs_in
 from platform_app.recipes import canonical_document, is_temp_group_id
 from platform_app import components as component_links, recipe_facts
 from platform_app.engineering import Engineering, normalize_graph
@@ -688,7 +688,7 @@ def remap_for_import(doc: InterchangeDocument) -> tuple[dict[str, Any], dict[str
         if not item.interpretation:
             return {}
         mapped = identify_interpretation(item.interpretation, external=True, text=item.text)
-        for old, new in zip(item.interpretation.requirements, mapped["requirements"]):
+        for old, new in zip(item.interpretation.requirements, needs_in(mapped)):
             if old.id:
                 id_map[old.id] = new["id"]
             for old_choice, new_choice in zip(old.choices, new["choices"]):
@@ -838,22 +838,20 @@ def validate_for_edit(doc: InterchangeDocument, previous: dict[str, Any]) -> tup
                     interpretation = identify_interpretation(item.interpretation, old.get("interpretation"), text=item.text)
                     # Portable exports omit household IDs. Retain an existing local
                     # mapping only when the same choice and portable meaning survive.
-                    old_choices = {choice["id"]: choice for requirement in (old.get("interpretation") or {}).get("requirements", [])
-                                   for choice in requirement["choices"] if choice.get("id")}
-                    for requirement in interpretation["requirements"]:
-                        for choice in requirement["choices"]:
-                            prior = old_choices.get(choice.get("id"), {})
-                            if choice.get("food_id") or not prior.get("food_id") or choice["food"] != prior.get("food"):
-                                continue
-                            def portable_evidence(value):
-                                return {k: v for k, v in value.items() if k != "relation_id"} if value else None
-                            if any(portable_evidence(choice.get(field)) != portable_evidence(prior.get(field))
-                                   for field in ("substitution", "satisfaction")):
-                                continue
-                            choice["food_id"] = prior["food_id"]
-                            for attribute in ("substitution", "satisfaction", "selection_evidence"):
-                                if prior.get(attribute):
-                                    choice[attribute] = prior[attribute]
+                    old_choices = {choice["id"]: choice for choice in choices_in(old.get("interpretation")).values() if choice.get("id")}
+                    for choice in choices_in(interpretation).values():
+                        prior = old_choices.get(choice.get("id"), {})
+                        if choice.get("food_id") or not prior.get("food_id") or choice["food"] != prior.get("food"):
+                            continue
+                        def portable_evidence(value):
+                            return {k: v for k, v in value.items() if k != "relation_id"} if value else None
+                        if any(portable_evidence(choice.get(field)) != portable_evidence(prior.get(field))
+                               for field in ("substitution", "satisfaction")):
+                            continue
+                        choice["food_id"] = prior["food_id"]
+                        for attribute in ("substitution", "satisfaction", "selection_evidence"):
+                            if prior.get(attribute):
+                                choice[attribute] = prior[attribute]
                 except ValueError as exc:
                     errors.append(_error(f"{field}[{index}].requirements", str(exc), "Keep identities from this ingredient or omit IDs for new entries."))
             entry = {
@@ -1020,7 +1018,7 @@ def export_document(document: dict[str, Any], fmt: Literal["yaml", "json"]) -> s
             interpretation = item["interpretation"]
             # Catalog IDs and candidate evidence belong to this household.
             # Keep the portable relationship meaning without database identifiers.
-            requirements = deepcopy(interpretation.get("requirements", []))
+            requirements = deepcopy(needs_in(interpretation))
             for requirement in requirements:
                 for choice in requirement["choices"]:
                     choice.pop("food_id", None)
