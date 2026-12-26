@@ -204,7 +204,7 @@ class _Needed:
         Returns each step as it was worked out, and each portion with how it stands once the whole plan has taken its share.
         """
         given = [(portion, self._set_aside(plan, portion)) for portion in portions]
-        worked_out = [self._add(plan, step(self.household.with_stock(self.household.stocked.less(self.taken)))) for step in steps]
+        worked_out = [self._add(plan, step(self.household.without(self.taken))) for step in steps]
         return worked_out, [(portion, self._standing(plan, portion, amount)) for portion, amount in given]
 
     def _add(self, plan, worked_out):
@@ -226,7 +226,7 @@ class _Needed:
 
     def _take(self, plan, place, amount):
         """Take up to this much of a balance. Returns what it gave."""
-        held = next((F(row["value"]) for row in self.household.stocked.balances.get(place.food_id, ())
+        held = next((F(row["value"]) for row in self.household.stocked.balances_of(place.food_id)
                      if stock_check.balance_key(row) == place), F())
         amount = min(amount, held - self.taken.get(place, F()))
         if amount > 0:
@@ -246,7 +246,7 @@ class _Needed:
         if not portion.food_id:
             return UNSURE
         found = self._of(portion.food_id)
-        rows = {stock_check.balance_key(row): row for row in self.household.stocked.balances.get(portion.food_id, ()) if row["unit"] != "presence"}
+        rows = {stock_check.balance_key(row): row for row in self.household.stocked.balances_of(portion.food_id) if row["unit"] != "presence"}
         if not portion.place:
             found.ask(plan)
         elif given >= portion.amount:
@@ -324,7 +324,7 @@ class _Foods:
     def _counting(self, food_id):
         """The balances that count for how a food is tracked now."""
         mode = self.stocked.mode(food_id)
-        return [row for row in self.stocked.balances[food_id]
+        return [row for row in self.stocked.balances_of(food_id)
                 if mode in ("quantity", "presence") and (row["unit"] == "presence") == (mode == "presence")]
 
     def _nothing_since(self, changes):

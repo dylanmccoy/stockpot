@@ -171,7 +171,7 @@ def response_errors(source, document):
     if found:
         return found
     try:  # The same checks that opening runs, so a valid answer always opens.
-        _require_own_lines(source, _proposal(Document.model_validate(document), source), [])
+        _require_own_lines(source, canonical(Document.model_validate(document), source), [])
     except HTTPException as exc:
         detail = exc.detail["message"] if isinstance(exc.detail, dict) else exc.detail
         return [{"path": "$", "message": detail, "hint": "Repair the response."}]
@@ -355,7 +355,7 @@ def _require_own_lines(source, document, passages):
         raise HTTPException(422, "A marked passage must be copied from that source line")
 
 
-def _proposal(document, source):
+def canonical(document, source):
     """Canonical form of an edited draft. Incomplete work is kept, broken identity is not."""
     complete = bool(document.engineering and document.engineering.complete)
     if complete:
@@ -368,11 +368,11 @@ def _proposal(document, source):
     return result
 
 
-def _source(connection, revision_id):
+def source_of(connection, revision_id):
     return json.loads(one(connection, "SELECT document FROM revisions WHERE id = :id", id=revision_id)["document"])
 
 
-def _row(connection, actor, conversion_id):
+def find(connection, actor, conversion_id):
     row = one(connection, "SELECT * FROM conversions WHERE id = :id AND household_id = :household",
               id=conversion_id, household=actor["household_id"])
     if not row:
@@ -410,9 +410,9 @@ def _problems(row, source, document):
 
 
 def read(connection, actor, conversion_id):
-    row = _row(connection, actor, conversion_id)
+    row = find(connection, actor, conversion_id)
     current = read_recipe(connection, actor, row["recipe_id"])
-    source = _source(connection, row["base_revision"])
+    source = source_of(connection, row["base_revision"])
     document, passages = json.loads(row["document"]), json.loads(row["passages"])
     warnings = json.loads(row["warnings"])
     problems = _problems(row, source, document) if row["state"] == "review" else []
@@ -435,7 +435,7 @@ def listing(connection, actor, recipe_id):
         id=recipe_id, household=actor["household_id"]).mappings()
     found = []
     for row in rows:
-        problems = (_problems(row, _source(connection, row["base_revision"]), json.loads(row["document"]))
+        problems = (_problems(row, source_of(connection, row["base_revision"]), json.loads(row["document"]))
                     if row["state"] == "review" else [])
         found.append({**{name: row[name] for name in ("id", "recipe_id", "state", "version", "base_revision")},
                       "origin_engineering_conversion_id": row["origin_conversion_id"],
@@ -445,15 +445,15 @@ def listing(connection, actor, recipe_id):
     return found
 
 
-def _observe(connection, actor, operation_id, name, conversion_id, revision, context=None,
-             choice: Choice = "deliberate"):
+def observe(connection, actor, operation_id, name, conversion_id, revision, context=None,
+            choice: Choice = "deliberate"):
     record(connection, operation_id, "conversion." + name, Observation(
         actor_id=actor["id"], household_id=actor["household_id"], time=datetime.now(timezone.utc),
         action="conversion." + name, source=conversion_id, revision=revision, result=name,
         choice=choice, context=context))
 
 
-def _provenance(connection, actor, recipe):
+def provenance_of(connection, actor, recipe):
     provenance = {"method": "manual", "source_revision_id": recipe["revision_id"],
                   "revision_number": recipe["number"]}
     origin = one(connection, """SELECT i.id, s.method, s.origin, s.captured_at FROM imports i
@@ -493,8 +493,8 @@ def _linked(connection, actor, recipe, payload):
     return row
 
 
-def _insert(connection, *, household, recipe_id, base, actor_id, provenance, document, passages, source,
-            exchange_id=None, origin=None, conflicts=()):
+def insert(connection, *, household, recipe_id, base, actor_id, provenance, document, passages, source,
+           exchange_id=None, origin=None, conflicts=()):
     """The one place a review is written. It starts at version 1 and owns no revision.
 
     Without `source` its lines are not read for warnings, because nobody sees the review before it has an answer.
@@ -525,27 +525,27 @@ def create(engine, actor, recipe_id, payload):
         exchange = _linked(connection, actor, recipe, payload) if linked else None
         proposed = (Document.model_validate(json.loads(exchange["validated_document"])) if exchange
                     else payload.document)
-        document = _proposal(proposed, recipe["document"])
+        document = canonical(proposed, recipe["document"])
         passages = [passage.model_dump() for passage in payload.passages]
         _require_own_lines(recipe["document"], document, passages)
-        provenance = _provenance(connection, actor, recipe)
+        provenance = provenance_of(connection, actor, recipe)
         if exchange:
             provenance.update(method="manual_exchange", exchange_id=exchange["id"],
                               prompt_version=exchange["prompt_version"], prompt_sha256=exchange["prompt_sha256"],
                               response_digest=payload.response_digest)
         conversion_jobs.close_suggestion(connection, actor, payload.operation_id, recipe_id)
-        conversion_id = _insert(connection, household=actor["household_id"], recipe_id=recipe_id,
+        conversion_id = insert(connection, household=actor["household_id"], recipe_id=recipe_id,
             base=recipe["revision_id"], actor_id=actor["id"], provenance=provenance, document=document,
             passages=passages, source=recipe["document"], exchange_id=exchange["id"] if exchange else None)
-        _observe(connection, actor, payload.operation_id, "opened", conversion_id, recipe["revision_id"])
+        observe(connection, actor, payload.operation_id, "opened", conversion_id, recipe["revision_id"])
         return read(connection, actor, conversion_id)
     return operations.run(engine, actor, payload.operation_id, "conversion.create",
                           operations.sent(payload, recipe_id=recipe_id), action,
                           about=lambda reply: [reply["recipe_id"]])
 
 
-def _open_row(connection, actor, conversion_id, version):
-    row = _row(connection, actor, conversion_id)
+def find_at(connection, actor, conversion_id, version):
+    row = find(connection, actor, conversion_id)
     if row["version"] != version:
         raise stale_edit("engineering_conversion_changed", "This draft changed elsewhere.", version=row["version"])
     return row
@@ -557,8 +557,8 @@ def take_over(connection, row):
     if provenance.pop("automatic", None) is None:
         return
     warnings = row["warnings"]
-    if row["generated"] is None:  # See `_insert`.
-        warnings = encode(field_warnings(_source(connection, row["base_revision"]), json.loads(row["document"]),
+    if row["generated"] is None:  # See `insert`.
+        warnings = encode(field_warnings(source_of(connection, row["base_revision"]), json.loads(row["document"]),
                                          json.loads(row["passages"])))
     execute(connection, "UPDATE conversions SET provenance = :provenance, warnings = :warnings WHERE id = :id",
             provenance=encode(provenance), warnings=warnings, id=row["id"])
@@ -567,12 +567,12 @@ def take_over(connection, row):
 
 def change(engine, actor, conversion_id, payload):
     def action(connection):
-        row = _open_row(connection, actor, conversion_id, payload.version)
+        row = find_at(connection, actor, conversion_id, payload.version)
         if row["state"] != "review":
             raise refuse(409, "already_closed", f"This draft is already {row['state']}.")
-        source = _source(connection, row["base_revision"])
+        source = source_of(connection, row["base_revision"])
         held, marked = json.loads(row["document"]), json.loads(row["passages"])
-        document = _proposal(payload.document, source) if payload.document else held
+        document = canonical(payload.document, source) if payload.document else held
         passages = (marked if payload.passages is None
                     else [passage.model_dump() for passage in payload.passages])
         _require_own_lines(source, document, passages)
@@ -597,8 +597,8 @@ def change(engine, actor, conversion_id, payload):
                 document=encode(document), passages=encode(passages),
                 warnings=encode(field_warnings(source, document, passages)), conflicts=encode(conflicts),
                 now=datetime.now(timezone.utc).isoformat(), id=conversion_id)
-            _observe(connection, actor, payload.operation_id, "corrected", conversion_id, row["base_revision"],
-                     review_records.corrected_conversion(held, document, marked, passages))
+            observe(connection, actor, payload.operation_id, "corrected", conversion_id, row["base_revision"],
+                    review_records.corrected_conversion(held, document, marked, passages))
         return read(connection, actor, conversion_id)
     return operations.run(engine, actor, payload.operation_id, "conversion.change",
                           operations.sent(payload, conversion_id=conversion_id), action,
@@ -607,10 +607,10 @@ def change(engine, actor, conversion_id, payload):
 
 def _transfer(connection, actor, conversion_id, payload):
     """The draft a transfer would open, worked out again from what is saved now."""
-    row = _row(connection, actor, conversion_id)
+    row = find(connection, actor, conversion_id)
     if row["state"] != "review":
         raise refuse(409, "already_closed", f"This draft is already {row['state']}.")
-    row = _open_row(connection, actor, conversion_id, payload.version)
+    row = find_at(connection, actor, conversion_id, payload.version)
     recipe = read_recipe(connection, actor, row["recipe_id"])
     if not one(connection, "SELECT id FROM revisions WHERE id = :id AND recipe_id = :recipe",
                id=payload.target_revision, recipe=recipe["id"]):
@@ -621,12 +621,12 @@ def _transfer(connection, actor, conversion_id, payload):
         raise recipe_changed(recipe)
     if payload.target_revision == row["base_revision"]:
         raise HTTPException(409, "This draft already starts from that revision")
-    source, latest = _source(connection, row["base_revision"]), recipe["document"]
+    source, latest = source_of(connection, row["base_revision"]), recipe["document"]
     corrected = json.loads(row["document"])
     merged, passages, matches, conflicts = merge(source, corrected, json.loads(row["passages"]), latest,
         [item for item in json.loads(row["conflicts"])
          if not item["resolution"] and not item["id"].startswith("generated:")])
-    document = _proposal(Document.model_validate(merged), latest)
+    document = canonical(Document.model_validate(merged), latest)
     _require_own_lines(latest, document, passages)
     digest = hashlib.sha256(encode([conversion_id, row["version"], row["base_revision"], recipe["revision_id"],
                                     document, passages, conflicts]).encode()).hexdigest()
@@ -646,12 +646,12 @@ def transfer(engine, actor, conversion_id, payload):
         row, recipe, document, passages, conflicts, view = _transfer(connection, actor, conversion_id, payload)
         if view["preview_digest"] != payload.preview_digest:
             raise stale_edit("preview_changed", "The comparison changed. Compare the versions again.")
-        provenance = {**_provenance(connection, actor, recipe), "method": "transfer",
+        provenance = {**provenance_of(connection, actor, recipe), "method": "transfer",
                       "origin_engineering_conversion_id": row["id"]}
-        identity = _insert(connection, household=actor["household_id"], recipe_id=recipe["id"],
+        identity = insert(connection, household=actor["household_id"], recipe_id=recipe["id"],
             base=recipe["revision_id"], actor_id=actor["id"], provenance=provenance, document=document,
             passages=passages, source=recipe["document"], origin=row["id"], conflicts=conflicts)
-        _observe(connection, actor, payload.operation_id, "transferred", identity, recipe["revision_id"])
+        observe(connection, actor, payload.operation_id, "transferred", identity, recipe["revision_id"])
         return read(connection, actor, identity)
     return operations.run(engine, actor, payload.operation_id, "conversion.transfer",
                           operations.sent(payload, conversion_id=conversion_id), action,
@@ -670,7 +670,7 @@ def _close_exchange(connection, actor, operation_id, row, state, applied):
 
 def decide(engine, actor, conversion_id, payload, decision: Literal["approve", "reject", "cancel"]):
     def action(connection):
-        row = _open_row(connection, actor, conversion_id, payload.version)
+        row = find_at(connection, actor, conversion_id, payload.version)
         if row["state"] != "review":
             # A second approval finds the revision the first one appended.
             if row["state"] == "approved" and decision == "approve":
@@ -699,8 +699,8 @@ def decide(engine, actor, conversion_id, payload, decision: Literal["approve", "
             updated_at = :now WHERE id = :id""", state=state, applied=applied, document=encode(document),
             now=datetime.now(timezone.utc).isoformat(), id=conversion_id)
         conversion_jobs.stop(connection, actor["household_id"], conversion_id)
-        _observe(connection, actor, payload.operation_id, state, conversion_id, applied or row["base_revision"],
-                 review_records.rejected(payload))
+        observe(connection, actor, payload.operation_id, state, conversion_id, applied or row["base_revision"],
+                review_records.rejected(payload))
         if row["exchange_id"]:
             _close_exchange(connection, actor, payload.operation_id, row, state, applied)
         return read(connection, actor, conversion_id)
