@@ -720,6 +720,28 @@ def test_a_migrated_file_restarts_and_restores(command, full, archives, tmp_path
     database.open_database(restored).dispose()
 
 
+def test_a_migration_and_a_restore_leave_no_deleted_text(command, home, archives, tmp_path, later, monkeypatch):
+    """Not even in unused parts of the file, with a Python whose SQLite leaves it there."""
+    connect = sqlite3.connect
+
+    def leaves_it(*arguments, **options):
+        connection = connect(*arguments, **options)
+        connection.execute("PRAGMA secure_delete=OFF")
+        return connection
+    monkeypatch.setattr(sqlite3, "connect", leaves_it)
+    secret = b"only once" * 1000  # Longer than a page.
+    change(home, "INSERT INTO households VALUES (?)", secret.decode())
+    (session,), = query(home, "SELECT token_hash FROM sessions")
+    pages = home.read_bytes()
+    assert pages.count(secret[:900]) and session.encode() in pages
+    restored = tmp_path / "restored.sqlite"
+    assert command("restore", archive=saved(command, home, archives), to=restored) == 0
+    assert session.encode() not in restored.read_bytes()
+    later()
+    moved(command, home, archives)
+    assert home.read_bytes().count(secret[:900]) == pages.count(secret[:900])
+
+
 def test_fresh_and_migrated_files_are_equal(command, tmp_path, archives, later):
     old = make_old(tmp_path / "old.sqlite")
     later()
