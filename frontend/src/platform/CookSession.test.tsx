@@ -2729,8 +2729,12 @@ test("a save without an answer that a read finds is settled", async () => {
   await user.click(button("Save plan"));
   await planText("No answer came, so it may or may not have been done.");
   now = mine(2, "0");
+  const focus = vi.spyOn(HTMLElement.prototype, "focus");
   goesOn();
   await planText("The plan is saved.");
+  // The cook may read elsewhere by now, so the page does not scroll to it.
+  expect(focus.mock.calls).toEqual([[{ preventScroll: true }]]);
+  expect(screen.getByText("Change the plan").closest("summary")).toHaveFocus();
   expect(plan()).not.toHaveTextContent(/No answer came|Someone|not saved yet/);
   await user.click(screen.getByText("Change the plan"));
   await user.clear(plating());
@@ -2751,8 +2755,13 @@ test("what was said of a save goes when it is no longer so", async () => {
     [READ]: () => now,
     [SCHEDULE]: madeAt(2),
   });
-  await user.click(button("Save plan"));
+  const save = button("Save plan");
+  const focus = vi.spyOn(HTMLElement.prototype, "focus");
+  await user.click(save);
   await planText("The plan is saved.");
+  // The answer to a press shows its plan.
+  expect(focus).toHaveBeenLastCalledWith();
+  expect(screen.getByText("Change the plan").closest("summary")).toHaveFocus();
   now = session({
     version: 3,
     schedule: planned(3, { plating_minutes: "7" }),
