@@ -55,11 +55,11 @@ def _ask(connection, actor, key, recipe, provider, *, now=None):
     document, revision = recipe["document"], recipe["revision_id"]
     if not _suits(document):
         return
-    provenance = {**conversion._provenance(connection, actor, recipe), "method": METHOD, "automatic": True}
-    identity = conversion._insert(connection, household=actor["household_id"], recipe_id=recipe["id"], base=revision,
+    provenance = {**conversion.provenance_of(connection, actor, recipe), "method": METHOD, "automatic": True}
+    identity = conversion.insert(connection, household=actor["household_id"], recipe_id=recipe["id"], base=revision,
         actor_id=actor["id"], provenance=provenance, document=document, passages=[], source=None)
     row = one(connection, "SELECT * FROM conversions WHERE id = :id", id=identity)
     conversion_generate.enqueue(connection, actor, row, document, None, now=now, requested={
         "model_policy": provider.model_policy, "priority": provider.priority, "automatic": True})
     for name in ("opened", "generate_requested"):
-        conversion._observe(connection, actor, key, name, identity, revision, choice="automatic")
+        conversion.observe(connection, actor, key, name, identity, revision, choice="automatic")

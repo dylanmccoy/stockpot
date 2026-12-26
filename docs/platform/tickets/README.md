@@ -2,7 +2,7 @@
 
 [Planning index](../README.md) · [Dependency graph](dependency-graph.html) · [Parallel plan](parallel-plan.md) · [Implementation](../implementation.md) · [Testing](../testing.md) · [Acceptance criteria](../acceptance.md) · [Decisions and gaps](../followups.md)
 
-At `origin/main` `9db2a46`, **141 of 156 tickets merged**. None is in progress, seven tickets are planned and eight are deferred. **[U18](U18.md) and [T07](T07.md) are ready.**
+At `origin/main` `ec4c74f`, **142 of 157 tickets merged**. None is in progress, seven tickets are planned and eight are deferred. **[U18](U18.md) and [T07](T07.md) are ready.**
 
 Merged records a landed PR or merge commit. Check the linked handoffs for unfinished acceptance, including [P07 limitations](P07.md#limitations). `E02A` merge `056b8b7` added legacy/v1 coverage only (`frontend/src/pages/` and `frontend/e2e/`); platform slices [E02A1](E02A1.md) to [E02A4](E02A4.md) have since merged. Ready means all direct prerequisites merged. Deferred rows require their individual triggers. On merge the [ticket sync](../testing.md#after-a-merge) updates the ticket header, its row, the snapshot SHA, the counts, the ready list and the [graph data](dependency-graph.html).
 
@@ -241,7 +241,7 @@ Dylan approved these on 2026-12-23. They rebuild every screen, and add the work 
 
 ## Developer tools
 
-Dylan asked for these on 2026-12-23. They change how we build and test, not what the household sees. [T07](T07.md) and [T08](T08.md) followed on 2026-12-26 from a review of the structure of the code. T stands for tool. **None of them blocks another ticket**, [R01B1](R01B1.md) or the switch. A T ticket still changes the tree that R01B1 pins, so merge it before the pin or after [R01D](R01D.md). The ingredient parsing library has its own ticket, [B13](B13.md).
+Dylan asked for these on 2026-12-23. They change how we build and test, not what the household sees. [T07](T07.md) and [T08](T08.md) followed on 2026-12-26 from a review of the structure of the code, and [T09](T09.md) from an audit of the Law of Demeter. T stands for tool. **None of them blocks another ticket**, [R01B1](R01B1.md) or the switch. A T ticket still changes the tree that R01B1 pins, so merge it before the pin or after [R01D](R01D.md). The ingredient parsing library has its own ticket, [B13](B13.md).
 
 | Ticket | Direct prerequisites | Status |
 | --- | --- | --- |
@@ -253,6 +253,7 @@ Dylan asked for these on 2026-12-23. They change how we build and test, not what
 | [T03 — Try TanStack Query on the shopping list](T03.md) | U14 | Deferred |
 | [T07 — No import cycles in the server](T07.md) | U21 | Planned |
 | [T08 — Rules of a recipe apart from requests and drawings](T08.md) | None | Merged · #466 · `59a43a6` |
+| [T09 — Modules ask the owner](T09.md) | None | Merged · #470 · `ec4c74f` |
 
 ## Deferred within this backlog
 

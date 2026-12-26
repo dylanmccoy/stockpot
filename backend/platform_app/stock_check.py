@@ -163,12 +163,16 @@ class Stocked:
             self._modes[food_id] = self.tracking.choose(food_id)["value"]
         return self._modes[food_id]
 
+    def balances_of(self, food_id):
+        """What there is of one food. Nothing for a food that nobody ever had."""
+        return self.balances.get(food_id, [])
+
     def less(self, taken):
         """The same stock without these amounts, by balance. None may be more than there is."""
         balances = {**self.balances}
         for food_id in {place.food_id for place in taken}:
             balances[food_id] = [{**row, "value": str(F(row["value"]) - taken[balance_key(row)])}
-                                 if balance_key(row) in taken else row for row in balances.get(food_id, [])]
+                                 if balance_key(row) in taken else row for row in self.balances_of(food_id)]
         return replace(self, balances=balances)
 
 
@@ -235,7 +239,7 @@ def candidates(choice, food_id, stocked, convention, context=""):
     for actual in dict.fromkeys(ids):
         food = foods[actual]
         mode = stocked.mode(actual)
-        rows = [r for r in stocked.balances.get(actual, []) if (r["unit"] == "presence") == (mode == "presence")]
+        rows = [r for r in stocked.balances_of(actual) if (r["unit"] == "presence") == (mode == "presence")]
         base = {"food_id": actual, "food": food["name"], "mode": mode, "estimated": False}
         if mode in ("always", "untracked"):
             result.append({**base, "status": "always" if mode == "always" else "unknown"})

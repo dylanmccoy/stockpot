@@ -111,7 +111,7 @@ class Standing:
 # --- Decisions --------------------------------------------------------------------
 
 def _plain(value: str) -> str:
-    if evaluation_bundle._printable(value) != value:
+    if evaluation_bundle.printable(value) != value:
         raise ValueError("Use plain text.")
     return value
 
@@ -193,7 +193,7 @@ class CaseSelection(StrictModel):
     @field_validator("case_ids")
     @classmethod
     def different(cls, values):
-        return evaluation_bundle._different(values, evaluation_bundle.CASE_LIMIT, "cases")
+        return evaluation_bundle.all_different(values, evaluation_bundle.CASE_LIMIT, "cases")
 
 
 class DownloadRequest(CaseSelection):
@@ -206,7 +206,7 @@ class DownloadRequest(CaseSelection):
     def selected(cls, values, info: ValidationInfo):
         if not set(values) <= set(info.data.get("case_ids", values)):
             raise ValueError("Only something you selected can be marked as reviewed.")
-        return evaluation_bundle._different(values, evaluation_bundle.CASE_LIMIT, "reviewed cases")
+        return evaluation_bundle.all_different(values, evaluation_bundle.CASE_LIMIT, "reviewed cases")
 
 
 def _line(entry) -> dict[str, Any]:
@@ -257,7 +257,7 @@ def build(engine, actor, payload: CaseSelection, standing: Standing) -> Built:
     written = [evaluation_bundle.encode_bundle(line) + b"\n" for line in lines]
     size = sum(map(len, written))
     if size > evaluation_bundle.BYTE_LIMIT:
-        raise evaluation_bundle._too_large("The finished file is larger than 10 MiB. Choose fewer cases.", byte_size=size)
+        raise evaluation_bundle.too_large("The finished file is larger than 10 MiB. Choose fewer cases.", byte_size=size)
     return Built(lines, written, _removals(removals, {line["case_id"] for line in lines}),
                  [{"case_id": case_id, "reasons": reasons} for case_id, reasons in sorted(left_out.items()) if reasons])
 
@@ -345,7 +345,7 @@ def choices(engine, actor):
     """Every case with its decision and what keeps it out. A sealed case is only counted."""
     with read_transaction(engine) as connection:
         standing = Standing(connection, actor)
-    shown, printable = evaluation_bundle._shown, evaluation_bundle._printable
+    shown, printable = evaluation_bundle.shown_text, evaluation_bundle.printable
     manifests = []
     for manifest_id, dataset in standing.datasets.items():
         cases = [case for case in dataset.manifest["cases"] if (manifest_id, case["id"]) not in standing.sealed]

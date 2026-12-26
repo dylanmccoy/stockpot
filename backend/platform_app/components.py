@@ -244,7 +244,7 @@ def link_state(redirects, use, recipe_of, revision_of):
         ("archived", recipe["archived"]),
         ("missing_output", not output),
         ("unknown_yield", output and not measure),
-        ("incompatible", measure and use.unit.strip() and _kind(use.unit) != _kind(measure["unit"])),
+        ("incompatible", measure and use.unit.strip() and unit_kind(use.unit) != unit_kind(measure["unit"])),
     ) if raised]
     for side in (reviewed, current):
         side["output"] = side["output"] and food_redirects.live_choice(redirects, side["output"])
@@ -260,7 +260,7 @@ def _snapshot(row, output_id):
             "steps": [line["text"] for line in document.get("steps", [])]}
 
 
-def _kind(unit):
+def unit_kind(unit):
     """Units of one dimension convert. Any other token only matches itself."""
     for convention in ("us_customary", "metric", "uk"):
         known = unit_info(unit, convention)

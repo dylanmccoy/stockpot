@@ -48,6 +48,13 @@ def using(sources, table):
             {name for name, text in sources.items() if read.search(text)})
 
 
+def private_imports(source):
+    """Each private name that Python code imports from a module. Names such as `__version__` are public."""
+    return [f"{'.' * node.level}{node.module + '.' if node.module else ''}{each.name}" for node in ast.walk(ast.parse(source))
+            if isinstance(node, ast.ImportFrom) for each in node.names
+            if re.match(r"_(?!_.*__$)", each.name)]
+
+
 @pytest.mark.docs
 def test_every_platform_module_is_in_the_map_beside_it():
     assert unmapped(ROOT) == []
@@ -268,3 +275,28 @@ def test_an_import_that_cannot_be_followed_fails():
     assert lost == [
         "a:1 import platform_app.gone", "a:2 from platform_app import a, gone", "a:3 from platform_app.gone import x",
         "a:4 from .gone import x", "a:8 import_module", "a:9 importlib.import_module", "a:10 __import__"]
+
+
+def test_no_module_imports_a_private_name():
+    """Ruff refuses `module._name`, but not this form within one package."""
+    found = {str(path.relative_to(ROOT)): names for folder in ("platform_app", "platform_deploy", "scripts")
+             for path in (ROOT / "backend" / folder).rglob("*.py")
+             if (names := private_imports(path.read_text(encoding="utf-8")))}
+    assert found == {}, "Use what the other module offers, or let it offer this under a public name"
+
+
+@pytest.mark.parametrize("source, found", [
+    ("from platform_app.conversion import _secret", ["platform_app.conversion._secret"]),
+    ("from platform_app.conversion import (\n    read,\n    _secret,\n)", ["platform_app.conversion._secret"]),
+    ("def later():\n    from platform_app.conversion import _secret", ["platform_app.conversion._secret"]),
+    ("from platform_app.conversion import _secret as shown", ["platform_app.conversion._secret"]),
+    ("from .conversion import _secret", [".conversion._secret"]),
+    ("from . import _secret", ["._secret"]),
+    ("from platform_app.conversion import __hidden", ["platform_app.conversion.__hidden"]),
+    ("from platform_app.conversion import read as _read", []),
+    ("from platform_app import __version__", []),
+    ("from __future__ import annotations", []),
+    ("# from platform_app.conversion import _secret", []),
+])
+def test_the_import_check_reads_every_form(source, found):
+    assert private_imports(source) == found

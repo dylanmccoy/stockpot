@@ -1040,9 +1040,9 @@ def test_a_source_that_no_longer_matches_its_digest(bench):
     bench.ask(review)
     bench.submit()
     bench.queue.complete(graph(review))
-    original = conversion_generate.conversion._source
+    original = conversion_generate.conversion.source_of
     with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(conversion_generate.conversion, "_source",
+        patch.setattr(conversion_generate.conversion, "source_of",
                       lambda connection, revision: {**original(connection, revision), "title": "Other"})
         bench.tick()
     after = bench.view(review)

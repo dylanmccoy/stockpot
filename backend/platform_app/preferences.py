@@ -302,7 +302,7 @@ class Tracking(Preferences):
     def with_category(self, food, category):
         """These preferences as they would be with the food in another category."""
         changed = copy(self)
-        changed._categories = {**self._categories, food: category}
+        changed._categories = {**self._categories, food: category}  # noqa: SLF001 - a copy of this one
         return changed
 
     def _chain(self, subject):

@@ -130,11 +130,12 @@ def install(app, authenticate, engine, inference, clock, fetch):
 @asynccontextmanager
 async def running(app):
     """The app's lifespan. Neither its start nor its end waits for a page."""
-    app.state.import_links.threads.start()
+    links = app.state.import_links
+    links.start()
     try:
         yield
     finally:
-        app.state.import_links.threads.stop()
+        links.stop()
 
 
 class Counts:
@@ -189,6 +190,14 @@ class Links:
         self.engine, self.inference, self.clock, self.fetch = engine, inference, clock, fetch
         self.counts = Counts(engine)
         self.threads = Threads(self.run_one, self._next_at, clock, AT_ONCE)
+
+    def start(self):
+        """Read what an earlier process left, and whatever comes."""
+        self.threads.start()
+
+    def stop(self):
+        """Read nothing more. Waits for what is being saved, and for nothing else."""
+        self.threads.stop()
 
     # --- What a person asks for ---
 

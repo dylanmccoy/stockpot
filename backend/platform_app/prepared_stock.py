@@ -48,6 +48,15 @@ class Supply:
         """What neither stock nor a purchase supplies."""
         return self.needed - self.stored - self.bought
 
+    @property
+    def unresolved(self):
+        """What neither stock, a purchase nor its batch supplies."""
+        return self.fresh - self.made
+
+    def make(self):
+        """Its batch supplies all that is fresh."""
+        self.made = self.fresh
+
     def flag(self, reason):
         if reason not in self.review:
             self.review.append(reason)
@@ -66,7 +75,7 @@ class Supply:
 
     def view(self):
         return {"unit": self.unit, "needed": str(self.needed), "stored": str(self.stored),
-                "bought": str(self.bought), "made": str(self.made), "unresolved": str(self.fresh - self.made),
+                "bought": str(self.bought), "made": str(self.made), "unresolved": str(self.unresolved),
                 "held": str(sum((amount * covers for _, covers, amount in self.held), Fraction())),
                 "sourcing": self.sourcing,
                 "stock_amount": None if self.stock_amount is None else str(self.stock_amount),
@@ -142,7 +151,7 @@ class Shelf:
                 supply.flag("unmapped")
             return supply
         supply.food = {"id": food["id"], "name": food["name"]}
-        rows = self._stocked.balances.get(food["id"], [])
+        rows = self._stocked.balances_of(food["id"])
         supply.recorded = stock_check.stock_details(rows)
         if not supply.suppliable:
             return supply

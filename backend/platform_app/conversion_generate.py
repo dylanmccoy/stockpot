@@ -131,19 +131,19 @@ def _blocked(connection, row, job):
 
 def request(engine, actor, conversion_id, payload, provider):
     def action(connection):
-        row = conversion._row(connection, actor, conversion_id)
+        row = conversion.find(connection, actor, conversion_id)
         recipe = read_recipe(connection, actor, row["recipe_id"])
         if recipe.get("archived"):
             raise refuse(409, "recipe_archived", ARCHIVED)
         if row["state"] != "review":
             raise refuse(409, "already_closed", CLOSED.format(state=row["state"]))
-        conversion._open_row(connection, actor, conversion_id, payload.version)
+        conversion.find_at(connection, actor, conversion_id, payload.version)
         if recipe["revision_id"] != row["base_revision"]:
             raise recipe_changed(recipe)
         refusal = queue_client.turned_off(provider)
         if refusal:
             raise HTTPException(409, {"message": refusal})
-        source = conversion._source(connection, row["base_revision"])
+        source = conversion.source_of(connection, row["base_revision"])
         if too_long(source):
             raise HTTPException(422, TOO_LONG)
         job = conversion_jobs.latest(connection, row["household_id"], row["id"])
@@ -155,8 +155,8 @@ def request(engine, actor, conversion_id, payload, provider):
         conversion.take_over(connection, row)
         if not waiting:
             enqueue(connection, actor, row, source, job)
-        conversion._observe(connection, actor, payload.operation_id, "generate_requested", row["id"],
-                            row["base_revision"])
+        conversion.observe(connection, actor, payload.operation_id, "generate_requested", row["id"],
+                           row["base_revision"])
         return conversion.read(connection, actor, conversion_id)
 
     return operations.run(engine, actor, payload.operation_id, "conversion.generate",
@@ -189,7 +189,7 @@ def enqueue(connection, actor, row, source, job, *, requested=None, now=None):
 
 def cancel(engine, actor, conversion_id, payload):
     def action(connection):
-        row = conversion._row(connection, actor, conversion_id)
+        row = conversion.find(connection, actor, conversion_id)
         job = one(connection, """SELECT * FROM owned_jobs WHERE id = :job AND household_id = :h
             AND owner_kind = :kind AND owner_id = :id""", job=payload.job_id, h=row["household_id"], kind=OWNER,
             id=row["id"])
@@ -199,8 +199,8 @@ def cancel(engine, actor, conversion_id, payload):
             raise HTTPException(409, {"message": NOTHING})
         conversion.take_over(connection, row)
         owned_jobs.cancel(connection, household_id=row["household_id"], job_id=job["id"], now=time.time())
-        conversion._observe(connection, actor, payload.operation_id, "generate_cancelled", row["id"],
-                            row["base_revision"])
+        conversion.observe(connection, actor, payload.operation_id, "generate_cancelled", row["id"],
+                           row["base_revision"])
         return conversion.read(connection, actor, conversion_id)
 
     return operations.run(engine, actor, payload.operation_id, "conversion.generate.cancel",
@@ -211,7 +211,7 @@ def cancel(engine, actor, conversion_id, payload):
 def local(engine, actor, conversion_id, provider):
     """What the request button needs, from configuration and saved rows only. Nothing is contacted."""
     with read_transaction(engine) as connection:
-        row = conversion._row(connection, actor, conversion_id)
+        row = conversion.find(connection, actor, conversion_id)
         recipe = read_recipe(connection, actor, row["recipe_id"])
         if row["state"] != "review":
             reason = CLOSED.format(state=row["state"])
@@ -239,7 +239,7 @@ def for_recipe(connection, actor, recipe_id, provider):
 def availability(engine, actor, conversion_id, provider):
     """One deliberate question to the queue. No transaction is held while it waits."""
     with read_transaction(engine) as connection:
-        conversion._row(connection, actor, conversion_id)
+        conversion.find(connection, actor, conversion_id)
     refusal = queue_client.turned_off(provider)
     if refusal:
         return {"destination": provider.url if provider else None, "available": False, "message": refusal}
@@ -398,7 +398,7 @@ def check(source, review_id, answer):
     _clear_unstated_times(graph, steps)
     _rename_numbered(graph, steps)
     try:
-        document = conversion._proposal(Document.model_validate({**source, "engineering": graph}), source)
+        document = conversion.canonical(Document.model_validate({**source, "engineering": graph}), source)
     except HTTPException as error:
         raise owner_work.Invalid(str(error.detail)) from None
     except ValueError:
@@ -557,7 +557,7 @@ def _owned(connection, job):
     if not one(connection, "SELECT id FROM recipes WHERE id = :id AND head_id = :head",
                id=row["recipe_id"], head=row["base_revision"]):
         raise owner_work.Superseded("The recipe changed.")
-    if _digest(encode(conversion._source(connection, row["base_revision"]))) != frozen["source_digest"]:
+    if _digest(encode(conversion.source_of(connection, row["base_revision"]))) != frozen["source_digest"]:
         raise owner_work.Superseded("The source changed.")
     if row["version"] != job["input_version"]:
         raise owner_work.Superseded("The draft changed.")
@@ -586,7 +586,7 @@ def apply(connection, job, result):
     answer = result["engineering"]
     merged, offered, found = regenerate(source, draft, generated and generated["graph"], answer)
     try:
-        document = conversion._proposal(Document.model_validate(merged), source)
+        document = conversion.canonical(Document.model_validate(merged), source)
     except (HTTPException, ValueError):
         raise owner_work.Refused("The new answer could not be combined with your draft.") from None
     record = {"graph": offered, "job_id": job["id"], "attempt": job["attempt"],

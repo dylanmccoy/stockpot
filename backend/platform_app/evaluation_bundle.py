@@ -66,7 +66,7 @@ def encode_bundle(value) -> bytes:
                       allow_nan=False).encode("utf-8")
 
 
-def _sha256(data: bytes) -> str:
+def sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
@@ -86,12 +86,12 @@ def read_datasets() -> dict[str, Dataset]:
         raise HTTPException(503, "The registered manifest cannot be read") from exc
 
 
-def _case_page(dataset, case) -> bytes:
+def case_page(dataset, case) -> bytes:
     try:
         page = evaluation.case_input(dataset.path, case)
     except (OSError, ValueError) as exc:
         raise HTTPException(503, "The registered manifest cannot be read") from exc
-    if _sha256(page) != case["input_sha256"]:  # Changed since the manifest was read.
+    if sha256(page) != case["input_sha256"]:  # Changed since the manifest was read.
         raise HTTPException(503, "The registered manifest cannot be read")
     return page
 
@@ -188,11 +188,11 @@ def _cleaned(record, identifiers, kind, record_id, removals) -> dict[str, Any]:
 
 # --- One entry --------------------------------------------------------------------
 
-class _Unsupported(Exception):
+class Unsupported(Exception):
     """The case does not fit a v1 entry. The message names the field, never its content."""
 
 
-def _refuse_unwritable(case):
+def refuse_unwritable(case):
     """JSON has no form for these numbers and UTF-8 none for half a character, so nothing is built."""
     def visit(value, path):
         if isinstance(value, dict):
@@ -203,20 +203,20 @@ def _refuse_unwritable(case):
             for index, item in enumerate(value):
                 visit(item, f"{path}[{index}]")
         elif isinstance(value, float) and not math.isfinite(value):
-            raise HTTPException(422, _printable(f"{case['id']}: {path} is not a finite number."))
-        elif isinstance(value, str) and _printable(value) != value:
-            raise HTTPException(422, _printable(f"{case['id']}: {path} holds text that cannot be saved."))
+            raise HTTPException(422, printable(f"{case['id']}: {path} is not a finite number."))
+        elif isinstance(value, str) and printable(value) != value:
+            raise HTTPException(422, printable(f"{case['id']}: {path} holds text that cannot be saved."))
     for name in ("expected", "verification", "origin", "provenance", "license"):
         visit(case.get(name), name)
 
 
-def _printable(value: str) -> str:
+def printable(value: str) -> str:
     return value.encode("utf-8", "replace").decode("utf-8")
 
 
 def _code(field, value, allowed):
     if not isinstance(value, str) or not allowed(value):
-        raise _Unsupported(f"{field} has a form that an export cannot hold")
+        raise Unsupported(f"{field} has a form that an export cannot hold")
     return value
 
 
@@ -227,9 +227,9 @@ def _written_code(field, value, form, identifiers):
     # Numbers in a name can look like a phone number, so that finding says nothing here.
     _, long_token, replace = LONG_TOKEN
     if set(redact_text(value, SESSIONS, NESTED_SESSIONS)[2]) - {"phone"} or long_token.sub(replace, unnamed) != unnamed:
-        raise _Unsupported(f"{field} looks like it holds a secret or an address")
+        raise Unsupported(f"{field} looks like it holds a secret or an address")
     if identifiers.ids.search(value) or identifiers.names.search(value):
-        raise _Unsupported(f"{field} holds a name or an ID of this household")
+        raise Unsupported(f"{field} holds a name or an ID of this household")
     return value
 
 
@@ -237,19 +237,19 @@ def _text(field, value, *, optional=False):
     if optional and (value is None or isinstance(value, str) and not value.strip()):
         return None
     if not isinstance(value, str):
-        raise _Unsupported(f"{field} is not text")
+        raise Unsupported(f"{field} is not text")
     return value
 
 
 def _fields(field, value, names):
     if not isinstance(value, dict) or value.keys() != names:
-        raise _Unsupported(f"{field} has a missing or further field")
+        raise Unsupported(f"{field} has a missing or further field")
     return value
 
 
 def _lines(field, value):
     if not isinstance(value, list):
-        raise _Unsupported(f"{field} is not a list")
+        raise Unsupported(f"{field} is not a list")
     lines = []
     for index, line in enumerate(value):
         at = f"{field}[{index}]"
@@ -266,7 +266,7 @@ def is_moment(value):
         return False
 
 
-def _entry(case, page, dataset_version, identifiers):
+def entry_of(case, page, dataset_version, identifiers):
     """The v1 fields of a case, named one by one so that nothing else can leave. Not yet redacted."""
     verification = case["verification"]
     expected = _fields("expected", case.get("expected"), {"title", "ingredients", "steps"})
@@ -274,7 +274,7 @@ def _entry(case, page, dataset_version, identifiers):
     try:
         page = page.decode("utf-8-sig")
     except UnicodeDecodeError as exc:
-        raise _Unsupported("input is not UTF-8 text") from exc
+        raise Unsupported("input is not UTF-8 text") from exc
     return {
         "case_id": _written_code("case_id", case["id"], NAME, identifiers),
         "split": case["split"],
@@ -308,7 +308,7 @@ def _entry(case, page, dataset_version, identifiers):
     }
 
 
-def _names_a_member(entry, identifiers):
+def names_a_member(entry, identifiers):
     lines = entry["expected"]["ingredients"] + entry["expected"]["steps"]
     return any(identifiers.names.search(line["text"]) or identifiers.names.search(line["group"] or "")
                for line in lines)
@@ -316,7 +316,7 @@ def _names_a_member(entry, identifiers):
 
 # --- The bundle -------------------------------------------------------------------
 
-def _different(values, limit, what):
+def all_different(values, limit, what):
     if len(values) > limit:
         raise ValueError(f"Choose at most {limit} {what}.")
     if len(set(values)) != len(values):
@@ -338,9 +338,9 @@ class Selection(StrictModel):
         cases = info.field_name == "case_ids"
         if any(not 1 <= len(value) <= 128 for value in values):
             raise ValueError("An ID has 1 to 128 characters.")
-        if any(_printable(value) != value for value in values):
+        if any(printable(value) != value for value in values):
             raise ValueError("An ID is plain text.")
-        return _different(values, CASE_LIMIT if cases else IMPORT_LIMIT, "cases" if cases else "sources")
+        return all_different(values, CASE_LIMIT if cases else IMPORT_LIMIT, "cases" if cases else "sources")
 
 
 class ExportRequest(Selection):
@@ -354,10 +354,10 @@ class ExportRequest(Selection):
         field = str(info.field_name).removeprefix("reviewed_")
         if not set(values) <= set(info.data.get(field, values)):
             raise ValueError("Only something you selected can be marked as reviewed.")
-        return _different(values, CASE_LIMIT, "reviewed items")
+        return all_different(values, CASE_LIMIT, "reviewed items")
 
 
-def _too_large(message, **values):
+def too_large(message, **values):
     return HTTPException(413, {"message": message, "byte_limit": BYTE_LIMIT, **values})
 
 
@@ -392,14 +392,14 @@ def _fitting(cases, dataset, identifiers):
     """The v1 entries of the cases that fit one, not yet redacted, and the others with their reason."""
     entries, exclusions = {}, []
     for case, page in cases:
-        _refuse_unwritable(case)
+        refuse_unwritable(case)
         try:
-            entry = _entry(case, page, dataset.manifest["dataset_version"], identifiers)
-        except _Unsupported as exc:
+            entry = entry_of(case, page, dataset.manifest["dataset_version"], identifiers)
+        except Unsupported as exc:
             exclusions.append(_exclusion("case", case["id"], "unsupported_case",
-                                         f"An export cannot hold this case. {_printable(str(exc))}."))
+                                         f"An export cannot hold this case. {printable(str(exc))}."))
             continue
-        if _names_a_member(entry, identifiers):
+        if names_a_member(entry, identifiers):
             exclusions.append(_exclusion("case", case["id"], "username_in_recipe"))
         else:
             entries[case["id"]] = entry
@@ -413,8 +413,8 @@ def cleaned_entry(entry, identifiers, removals):
     refuse_split_keys({case_id: entry})
     entry = _cleaned(entry, identifiers, "case", case_id, removals)
     refuse_leaks({case_id: entry})
-    entry["input"]["sha256"] = _sha256(entry["input"]["text"].encode())
-    return {**entry, "digest": _sha256(encode_bundle(entry))}
+    entry["input"]["sha256"] = sha256(entry["input"]["text"].encode())
+    return {**entry, "digest": sha256(encode_bundle(entry))}
 
 
 def household_identifiers(connection, household):
@@ -449,14 +449,14 @@ def clean_entries(engine, actor, selection: Selection, datasets):
             if code:
                 exclusions.append(_exclusion("case", case_id, code))
             else:
-                chosen.append((case, _case_page(dataset, case)))
+                chosen.append((case, case_page(dataset, case)))
         identifiers = household_identifiers(connection, household)
         rows, left_out = _sources(connection, actor, sorted(selection.import_ids), sealed)
         fitting, unfit = _fitting(chosen, dataset, identifiers)
         # Checked before anything large is decompressed or redacted.
         if (sum(len(page) for case, page in chosen if case["id"] in fitting)
                 + sum(row["byte_size"] for row in rows.values())) > BYTE_LIMIT:
-            raise _too_large("This selection holds more than 10 MiB of text. Choose less.")
+            raise too_large("This selection holds more than 10 MiB of text. Choose less.")
         stored = {import_id: source_blobs.stored_bytes(connection, household, row["digest"])
                   for import_id, row in rows.items()}
 
@@ -472,7 +472,7 @@ def clean_entries(engine, actor, selection: Selection, datasets):
         refuse_split_keys({name: source})
         source = _cleaned(source, identifiers, "import", import_id, removals)
         refuse_leaks({name: source})
-        attachments.append((_sha256(source["text"].encode()), import_id, source))
+        attachments.append((sha256(source["text"].encode()), import_id, source))
     return entries, attachments, removals, sorted(exclusions + unfit, key=lambda item: item["id"]) + left_out
 
 
@@ -487,22 +487,22 @@ def build(engine, actor, selection: Selection):
               "attachments": [{**source, "sha256": digest} for digest, _, source in attachments]}
     data = encode_bundle(bundle)
     if len(data) > BYTE_LIMIT:
-        raise _too_large("The finished file is larger than 10 MiB. Choose fewer cases or sources.",
-                         byte_size=len(data))
+        raise too_large("The finished file is larger than 10 MiB. Choose fewer cases or sources.",
+                        byte_size=len(data))
     return Built(bundle, data, [import_id for _, import_id, _ in attachments], removals, exclusions)
 
 
 def preview(engine, actor, selection):
     built = build(engine, actor, selection)
     return {"bundle": built.bundle, "attachment_import_ids": built.import_ids,
-            "byte_size": len(built.data or b""), "preview_digest": built.data and _sha256(built.data),
+            "byte_size": len(built.data or b""), "preview_digest": built.data and sha256(built.data),
             "removals": built.removals, "exclusions": built.exclusions}
 
 
 def export(engine, actor, payload):
     """The previewed bytes, once each part of them was marked as reviewed."""
     built = build(engine, actor, payload)
-    if built.bundle is None or built.data is None or _sha256(built.data) != payload.preview_digest:
+    if built.bundle is None or built.data is None or sha256(built.data) != payload.preview_digest:
         raise stale_edit("preview_changed", "This bundle changed after the preview. Preview it again.")
     cases = [entry["case_id"] for entry in built.bundle["entries"] if entry["case_id"] not in payload.reviewed_case_ids]
     sources = [import_id for import_id in built.import_ids if import_id not in payload.reviewed_import_ids]
@@ -514,8 +514,8 @@ def export(engine, actor, payload):
 
 # --- Choices ----------------------------------------------------------------------
 
-def _shown(value):
-    return _printable(value) if isinstance(value, str) and value.strip() else None
+def shown_text(value):
+    return printable(value) if isinstance(value, str) and value.strip() else None
 
 
 def choices(engine, actor, chosen=()):
@@ -549,11 +549,11 @@ def choices(engine, actor, chosen=()):
                 continue
             expected = case.get("expected")
             cases.append({
-                "case_id": _printable(case["id"]), "split": case["split"],
-                "title": _shown(expected.get("title")) if isinstance(expected, dict) else None,
-                "source_family": _printable(case["source_family"]), "license": _shown(case.get("license")),
+                "case_id": printable(case["id"]), "split": case["split"],
+                "title": shown_text(expected.get("title")) if isinstance(expected, dict) else None,
+                "source_family": printable(case["source_family"]), "license": shown_text(case.get("license")),
                 "available": code is None, "code": code, "reason": code and REASONS[code]})
-        manifests.append({"manifest_id": manifest_id, "dataset_version": _printable(dataset.manifest["dataset_version"]),
+        manifests.append({"manifest_id": manifest_id, "dataset_version": printable(dataset.manifest["dataset_version"]),
                           "sealed_count": held_back, **capped("cases", cases, LISTED_CASES)})
     return {"manifests": manifests, **listed,
             "case_limit": CASE_LIMIT, "import_limit": IMPORT_LIMIT, "byte_limit": BYTE_LIMIT}
