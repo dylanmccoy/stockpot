@@ -970,6 +970,9 @@ test("large text does not scroll sideways", async ({ page }) => {
   await button(page, "Details of 1 cup milk or cream").click();
   await page.getByText("Choose from your foods").first().click();
   await fits(field(/^Search foods/).first());
+  // The longest words of a list are wider than its box.
+  await page.getByText("Packages and other measures").first().click();
+  await fits(page.getByLabel("Measured of").first());
 
   await page.goto("/foods");
   await page.locator("summary").filter({ hasText: "Categories" }).click();
