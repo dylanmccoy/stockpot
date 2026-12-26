@@ -1055,7 +1055,7 @@ test("the tools of dev mode stay", async ({ page }) => {
   await devMode(page);
   await open(page, made);
   await expect(panel(page)).toBeVisible();
-  // “Change what I use” opens from the menu, so another of those tools shows that they stay.
+  await fromMenu(page, "Print");
   await expect(
     page.getByRole("group", { name: "Print", exact: true }),
   ).toBeVisible();
