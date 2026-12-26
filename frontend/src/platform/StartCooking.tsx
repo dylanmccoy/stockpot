@@ -1,5 +1,7 @@
 import { useId, useState } from "react";
 import type { MealPreview, PreviewBody } from "./mealApi";
+import { Button } from "./parts/Button";
+import { Card } from "./parts/Card";
 import { pathNames } from "./PlanBatches";
 import {
   isFinal,
@@ -89,30 +91,38 @@ export function StartCooking({
       }
     });
   return (
-    <section aria-label="Start cooking">
+    <section
+      data-ui
+      aria-label="Start cooking"
+      className="grid justify-items-start gap-3 py-2"
+    >
       {!!unanswered.length && (
-        <p role="alert">
+        <Card tone="notice" role="alert" className="p-4">
           The server did not confirm the start, so cooking may have started.{" "}
           {unanswered.every((other) => other === sent)
             ? "Start again to find out. It will not start twice."
             : "The plan or its stock changed since, so starting now can start another. Look first at what is cooking, at the bottom of the page."}
-        </p>
+        </Card>
       )}
-      {error && <p role="alert">Cooking did not start. {error}</p>}
+      {error && (
+        <Card tone="bad" role="alert" className="p-4">
+          Cooking did not start. {error}
+        </Card>
+      )}
       {refused && (
-        <p role="alert">
+        <Card tone="bad" role="alert" className="p-4">
           Cooking did not start. {refused} Check the plan above, then start
           again.
-        </p>
+        </Card>
       )}
-      <button
-        type="button"
-        disabled={!!why || busy}
+      <Button
+        disabled={!!why}
+        busy={busy && "Starting…"}
         aria-describedby={why ? reason : undefined}
         onClick={() => void start()}
       >
         Start cooking
-      </button>
+      </Button>
       {why && <p id={reason}>{why}</p>}
     </section>
   );

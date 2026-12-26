@@ -13,7 +13,7 @@ const doesNotFit = (lost: string[]) =>
 
 /** Another device saved other choices first. Nothing can be saved until one of the two is taken. */
 export function OtherChoices({
-  choices: { work, base, latest, revision, keepMine, takeTheirs },
+  choices: { work, bases, latest, revision, keepMine, takeTheirs },
   busy,
   onSettled,
 }: {
@@ -22,26 +22,31 @@ export function OtherChoices({
   /** Neither is waiting any more. `save` says that mine still have to be saved. */
   onSettled: (save: boolean) => void;
 }) {
-  if (!latest || !work || !base) return null;
+  if (!latest || !work || !bases) return null;
   const {
     differs,
     lost,
     work: both,
-  } = rebase(work, chosen(latest), base, latest);
+  } = rebase(work, chosen(latest), bases, latest);
   const newer = revision?.split(":")[0] !== latest.revision_id;
+  /** Only the recipe is new. Nobody chose anything for it yet. */
+  const plain = newer && !latest.version;
+  const there = plain ? "in the recipe now" : "there";
   return (
     <Card tone="notice" role="alert" className="grid gap-3 p-4">
       <p className="font-bold">
-        {newer
+        {plain
           ? "The recipe changed since you chose these"
-          : "Your choices were changed on another device"}
+          : newer
+            ? "The recipe changed, and choices for it were saved on another device"
+            : "Your choices were changed on another device"}
       </p>
       {differs.length > 0 ? (
         <ul>
-          {differs.map(({ food, there, here }) => (
-            <li key={food}>
-              <b className="font-bold">{food}</b>: {there}{" "}
-              {newer ? "in the recipe now" : "there"}, {here} here
+          {differs.map((each) => (
+            <li key={each.food}>
+              <b className="font-bold">{each.food}</b>: {each.there} {there},{" "}
+              {each.here} here
             </li>
           ))}
         </ul>
@@ -50,9 +55,9 @@ export function OtherChoices({
           <p>
             {!sameFoods(both, chosen(latest))
               ? "What you changed here fits together with that."
-              : newer || sameFoods(work, both)
+              : sameFoods(work, both)
                 ? "Nothing that you chose here is different now."
-                : "You changed no food since your last save, so the foods chosen there stay."}
+                : `No food that you changed since your last save is different ${there}. Every other food is as it is ${there}.`}
           </p>
         )
       )}
@@ -74,7 +79,7 @@ export function OtherChoices({
             onSettled(false);
           }}
         >
-          {newer ? "Start from the recipe" : "Take the others"}
+          {plain ? "Start from the recipe" : "Take the others"}
         </Button>
       </div>
     </Card>

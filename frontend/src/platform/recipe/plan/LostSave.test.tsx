@@ -1,9 +1,9 @@
 import { act, screen, waitFor } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
 import type { ComponentChoice } from "../../PlanBatches";
-import { lost, renderPanel } from "../../fakeServer";
+import { lost, refuse, renderPanel } from "../../fakeServer";
 import { exact, written } from "../exact";
-import type { Work } from "./choices";
+import { chosen, rebase, type Work } from "./choices";
 import {
   openSection,
   pasta,
@@ -11,6 +11,7 @@ import {
   PLAN,
   planOfWork,
   planServer,
+  type FakePlan,
 } from "./plan.fixture";
 import { useChoices, type Choices } from "./useChoices";
 
@@ -24,26 +25,49 @@ function Host() {
 const settle = () =>
   act(() => new Promise<void>((done) => setTimeout(done, 20)));
 
-type Body = { operation_id: string; component_choices: ComponentChoice[] };
-/** Saves as the server does: linked recipes by path, amounts in one form, and a key only once. */
-function server(answersLost: number) {
+type Body = {
+  operation_id: string;
+  version: number;
+  component_choices: ComponentChoice[];
+};
+/** Linked recipes as the server saves them. */
+const stored = (choices: ComponentChoice[]) =>
+  choices
+    .map((each) => ({
+      ...each,
+      ...(each.extra_amount && {
+        extra_amount: written(exact(each.extra_amount)),
+      }),
+    }))
+    .sort((a, b) => (a.path[0] < b.path[0] ? -1 : 1));
+/**
+ * Saves as the server does: linked recipes by path, amounts in one form, and a key only once.
+ * Without `arrives` the first save gets lost on its way.
+ */
+function server(
+  answersLost: number,
+  over: Record<string, unknown> = {},
+  arrives = true,
+) {
   const done = new Map<string, unknown>();
   const kitchen = planServer({
+    over,
     routes: {
       ["PUT " + PLAN]: (sent) => {
         const body = sent as Body;
         if (!done.has(body.operation_id)) {
-          const component_choices = body.component_choices
-            .map((each) => ({
-              ...each,
-              ...(each.extra_amount && {
-                extra_amount: written(exact(each.extra_amount)),
-              }),
-            }))
-            .sort((a, b) => (a.path[0] < b.path[0] ? -1 : 1));
+          if (!arrives) {
+            arrives = true;
+            answersLost--;
+            return lost();
+          }
+          if (body.version !== kitchen.now.version)
+            return answersLost-- > 0
+              ? lost()
+              : refuse(409, { code: "cooking_plan_changed", message: "" });
           kitchen.now = planOfWork(
-            { ...body, component_choices },
-            { version: kitchen.now.version + 1 },
+            { ...body, component_choices: stored(body.component_choices) },
+            { ...over, version: kitchen.now.version + 1 },
           );
           done.set(body.operation_id, kitchen.now);
         }
@@ -119,51 +143,160 @@ test("the plan is read again in the same tab", async () => {
   expect(choices.work).toMatchObject(oil);
 });
 
-test.each([1, 2])(
-  "another device that saved after it is still named, after %i lost answers",
-  async (answers) => {
-    const kitchen = server(answers);
-    const { unmount } = renderPanel(<Host />, vi.fn());
-    await settle();
-    act(() => choices.change(butter));
-    await act(() => choices.save("1").catch(() => undefined));
-    act(() => choices.change(oil));
-    unmount();
-    kitchen.now = planOfWork(noParsley, { version: 2 });
-    renderPanel(<Host />, vi.fn());
-    await settle();
-    expect(screen.getByText("Another device")).toBeVisible();
+/** The sauce of Pasta, for a choice about a linked recipe. */
+const uses = [
+  {
+    ...{ path: ["a"], label: "Sauce", title: "Sauce", batch_id: null },
+    ...{ revision_id: "s1", output_id: "o1", flags: [], separate: false },
+    ...{ supply: null, amount: "1", unit: "unit" },
   },
-);
+];
+type Sides = Record<string, Partial<Work>>;
+const fats: Sides = {
+  "picked for you": { selections: planOfWork().selections },
+  butter,
+  "olive oil": oil,
+};
+const links: Sides = {
+  "nothing chosen": { choices: [] },
+  "make what is missing, 50 extra": {
+    choices: [link("a", { extra_amount: "50.0" })],
+  },
+  "make what is missing, a separate batch": {
+    choices: [link("a", { separate: true })],
+  },
+};
+const ticks: Sides = { none: { checked: [] }, one: { checked: ["step:fry"] } };
 
-test.each(
-  [1, 2].flatMap((answers) =>
-    [{}, { checked: ["step:fry"] }].flatMap((since) =>
-      (["Keep mine and save", "Take the others"] as const).map(
-        (press) => [answers, since, press] as const,
+/** Every way that before, sent, here and there can differ. What was saved before is the first one. */
+const combinations = [
+  { kind: "butter", sides: fats },
+  { kind: "Sauce", sides: links },
+  { kind: "a tick", sides: ticks },
+].flatMap(({ kind, sides }) => {
+  const [before, sent, ...more] = Object.keys(sides);
+  const all = [before, sent, ...more];
+  return [1, 2].flatMap((answers) =>
+    all.flatMap((here) =>
+      all.flatMap((there) =>
+        (["Keep mine and save", "Take the others"] as const).map(
+          (press) => [kind, answers, sent, here, there, press, sides] as const,
+        ),
       ),
     ),
+  );
+});
+const ghee = foods({ substitute: "ghee" });
+/** What a plan says about the fat, the sauce and the ticks, however the server writes it. */
+const said = (plan: FakePlan) => ({
+  fat: {
+    ...{ explicit: plan.selections.fat.explicit },
+    choice_id: plan.selections.fat.choice_id,
+  },
+  links: ((plan.component_choices ?? []) as ComponentChoice[]).map(
+    ({ separate, extra_amount }) => ({ separate, extra_amount }),
   ),
-)(
-  "%i lost answers, then %j here and olive oil on the phone: %s",
-  async (answers, since, press) => {
-    const kitchen = server(answers);
+  ticks: plan.checked,
+});
+/** Another device leaves the parsley out as well, so its plan always differs. */
+const phoneOf = (side: Partial<Work>, version = 2) => {
+  const { selections = planOfWork().selections, choices = [], ...rest } = side;
+  return planOfWork(
+    {
+      ...rest,
+      selections: { ...selections, parsley: noParsley.selections.parsley },
+      component_choices: stored(choices),
+    },
+    { version, uses },
+  );
+};
+
+test.each(combinations)(
+  "%s, %i lost answers: sent “%s”, here “%s”, there “%s”: %s",
+  async (kind, answers, sent, here, there, press, sides) => {
+    const kitchen = server(answers, { uses });
     const { unmount } = renderPanel(<Host />, vi.fn());
     await settle();
-    act(() => choices.change(butter));
+    act(() => choices.change(sides[sent]));
     await act(() => choices.save("1").catch(() => undefined));
-    act(() => choices.change(since));
+    act(() => choices.change(sides[here]));
     unmount();
-    kitchen.now = planOfWork(oil, { version: 2 });
+    kitchen.now = phoneOf(sides[there]);
+    // The question is there after another reload too.
+    (await openSection()).unmount();
     const { user } = await openSection();
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "butter: olive oil there, butter here",
-    );
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("changed on another device");
+    if (here === there || kind === "a tick")
+      expect(alert).not.toHaveTextContent(kind + ":");
+    else
+      expect(alert).toHaveTextContent(`${kind}: ${there} there, ${here} here`);
     await user.click(screen.getByRole("button", { name: press }));
     await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
     const mine = press === "Keep mine and save";
     await waitFor(() => expect(kitchen.now.version).toBe(mine ? 3 : 2));
-    expect(kitchen.now.selections.fat.choice_id).toBe(mine ? "butter" : "oil");
+    expect(said(kitchen.now)).toEqual(
+      said(phoneOf(sides[mine ? here : there])),
+    );
+    expect(kitchen.now.selections.parsley.included).toBe(false);
+  },
+);
+
+test.each(
+  Object.keys(fats).flatMap((here) =>
+    Object.keys(fats).map((there) => [here, there] as const),
+  ),
+)(
+  "a Save that never arrived and is refused now: here “%s”, there “%s”",
+  async (here, there) => {
+    const kitchen = server(1, { uses }, false);
+    const { unmount } = renderPanel(<Host />, vi.fn());
+    await settle();
+    act(() => choices.change(butter));
+    await act(() => choices.save("1").catch(() => undefined));
+    act(() => choices.change(fats[here]));
+    unmount();
+    kitchen.now = phoneOf(fats[there], 1);
+    const { user } = await openSection();
+    const [before] = Object.keys(fats);
+    // It was never saved, so only what differs from the plan before it is mine.
+    const both = here !== there && here !== before && there !== before;
+    const alert = await screen.findByRole("alert");
+    if (both)
+      expect(alert).toHaveTextContent(`butter: ${there} there, ${here} here`);
+    else expect(alert).not.toHaveTextContent("butter:");
+    await user.click(
+      screen.getByRole("button", { name: "Keep mine and save" }),
+    );
+    await waitFor(() => expect(kitchen.now.version).toBe(2));
+    expect(said(kitchen.now).fat).toEqual(
+      said(phoneOf(fats[here === before ? there : here])).fat,
+    );
+  },
+);
+
+test.each([1, 2])(
+  "a third device that saves while the question is open, after %i lost answers",
+  async (answers) => {
+    const kitchen = server(answers);
+    const { unmount } = renderPanel(<Host />, vi.fn());
+    await settle();
+    act(() => choices.change(oil));
+    await act(() => choices.save("1").catch(() => undefined));
+    act(() => choices.change(fats["picked for you"]));
+    unmount();
+    kitchen.now = phoneOf(oil);
+    (await openSection()).unmount();
+    kitchen.now = phoneOf(ghee, 3);
+    const { user } = await openSection();
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "butter: ghee there, picked for you here",
+    );
+    await user.click(
+      screen.getByRole("button", { name: "Keep mine and save" }),
+    );
+    await waitFor(() => expect(kitchen.now.version).toBe(4));
+    expect(said(kitchen.now).fat.explicit).toBe(false);
   },
 );
 
@@ -178,10 +311,67 @@ test("only a tick since the last save, and olive oil on the phone", async () => 
   kitchen.now = planOfWork(oil, { version: 2 });
   const { user } = await openSection();
   expect(await screen.findByRole("alert")).toHaveTextContent(
-    "You changed no food since your last save, so the foods chosen there stay.",
+    "No food that you changed since your last save is different there. Every other food is as it is there.",
   );
   await user.click(screen.getByRole("button", { name: "Keep mine and save" }));
   await waitFor(() => expect(kitchen.now.version).toBe(3));
   expect(kitchen.now.selections.fat.choice_id).toBe("oil");
   expect(kitchen.now.checked).toEqual(["step:fry"]);
+});
+
+test.each([
+  ["saved ghee", planOfWork(ghee, { version: 2 }), {}, "ghee"],
+  [
+    "saved ghee",
+    planOfWork(ghee, { version: 2 }),
+    {
+      selections: { ...oil.selections, parsley: noParsley.selections.parsley },
+    },
+    "ghee",
+  ],
+  ["went back to the recipe", planOfWork(), {}, "picked for you"],
+] as const)(
+  "Save again in the same tab, after the phone %s",
+  async (_, phone, since, there) => {
+    const kitchen = server(1);
+    renderPanel(<Host />, vi.fn());
+    await settle();
+    act(() => choices.change(oil));
+    await act(() => choices.save("1").catch(() => undefined));
+    act(() => choices.change(since));
+    kitchen.now = phone;
+    // The server repeats its first answer, which is not what is saved now.
+    let saved = true;
+    await act(async () => void (saved = await choices.save("1")));
+    expect(saved).toBe(false);
+    expect(choices.unanswered).toBe(false);
+    const { selections } = choices.work!;
+    expect(choices.saved!.version).toBe(phone.version);
+    const { differs } = rebase(
+      choices.work!,
+      chosen(choices.latest!),
+      choices.bases!,
+      choices.latest!,
+    );
+    expect(differs[0]).toEqual({ food: "butter", there, here: "olive oil" });
+    act(() => choices.keepMine());
+    await act(() => choices.save("1"));
+    expect(kitchen.now.version).toBe(phone.version + 1);
+    expect(kitchen.now.selections.fat.choice_id).toBe("oil");
+    expect(kitchen.now.selections.parsley).toEqual(selections.parsley);
+  },
+);
+
+test("Go back to the recipe after a lost Save, when the phone has saved since", async () => {
+  const kitchen = server(1);
+  renderPanel(<Host />, vi.fn());
+  await settle();
+  act(() => choices.change(oil));
+  await act(() => choices.save("1").catch(() => undefined));
+  kitchen.now = planOfWork(ghee, { version: 2 });
+  let why = "";
+  await act(() => choices.clear().catch((e: Error) => void (why = e.message)));
+  expect(why).toMatch(/nothing was removed/);
+  expect(kitchen.now.version).toBe(2);
+  expect(choices.latest!.version).toBe(2);
 });

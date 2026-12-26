@@ -43,17 +43,42 @@ export function useChoices(recipe: Recipe, onReload: () => void) {
   /** What no longer fitted the recipe as it is now. */
   const [lost, setLost] = useState<string[]>([]);
   const moving = useKept<Moving | null>("choices to move:" + recipe.id, null);
+  const latestReload = useRef(onReload);
+  latestReload.current = onReload;
+  const revision = recipe.id + ":" + recipe.revision_id;
+  /** The revision on the page, also for a load or save that began before it came. */
+  const onPage = useRef(revision);
+  onPage.current = revision;
+  const turn = useRef(0);
+  /** Shows a plan that was read while the page was `of`. */
+  const take = (plan: Plan, of: string) => {
+    setState({ of, plan });
+    // Choices for a newer recipe than this page shows would otherwise be on no page.
+    if (
+      plan.version &&
+      !isOld(plan) &&
+      recipe.id + ":" + plan.revision_id !== of
+    )
+      latestReload.current();
+    return plan;
+  };
   const draft = useRecoverableDraft<Plan, Work>({
     scope: () => "plan:" + recipe.id,
     revision: revisionOf,
     value: chosen,
     prepare: (work) => work,
-    ownSaveCounts: true,
+    reread: async () => {
+      const mine = ++turn.current;
+      const of = onPage.current;
+      const reply = await read<Reply<"CookingPlan">>(url);
+      if (!reply || mine !== turn.current) return null;
+      return take(readPlan(reply), of);
+    },
     shows: (saved, sent) => sameChoices(sent, chosen(saved)),
     // A save adds nothing to name. Choices left alone since take the server's form.
-    adopt: (work, sent, saved) => rebase(work, saved, sent).work,
-    merge: (work, latest, base) =>
-      rebase(work, chosen(latest), base, latest).work,
+    adopt: (work, sent, saved) => rebase(work, saved, [sent]).work,
+    merge: (work, latest, _, bases) =>
+      rebase(work, chosen(latest), bases, latest).work,
     kept: ({ selections, checked, choices }) => ({
       ...{ selections, checked, choices },
     }),
@@ -65,14 +90,7 @@ export function useChoices(recipe: Recipe, onReload: () => void) {
   });
   const latestDraft = useRef(draft);
   latestDraft.current = draft;
-  const latestReload = useRef(onReload);
-  latestReload.current = onReload;
 
-  const revision = recipe.id + ":" + recipe.revision_id;
-  /** The revision on the page, also for a load or save that began before it came. */
-  const onPage = useRef(revision);
-  onPage.current = revision;
-  const turn = useRef(0);
   /** Reads the saved plan. The changes in this tab stay, and move onto it. */
   const load = useCallback(async (): Promise<Plan | null> => {
     const mine = ++turn.current;
@@ -110,15 +128,7 @@ export function useChoices(recipe: Recipe, onReload: () => void) {
           ?.then((own) => own && latestDraft.current.keep())
           .catch(() => undefined);
     }
-    setState({ of, plan });
-    // Choices for a newer recipe than this page shows would otherwise be on no page.
-    if (
-      plan.version &&
-      !isOld(plan) &&
-      recipe.id + ":" + plan.revision_id !== of
-    )
-      latestReload.current();
-    return plan;
+    return take(plan, of);
   }, [read, url, revision]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     void load().catch(() => undefined);
@@ -167,7 +177,12 @@ export function useChoices(recipe: Recipe, onReload: () => void) {
   async function toRemove(): Promise<Plan> {
     if (!latestDraft.current.unconfirmed || latest) return saved!;
     try {
-      return (await draft.save())?.saved ?? saved!;
+      const outcome = await draft.save();
+      if (outcome) return outcome.saved;
+      // Choices of another device were never on this page, so nobody meant to remove them.
+      const now = await load();
+      if (now?.version) throw new Error(OTHERS);
+      return now ?? saved!;
     } catch (e) {
       if (!isFinal(e)) throw e;
       return saved!;
@@ -177,7 +192,7 @@ export function useChoices(recipe: Recipe, onReload: () => void) {
   async function remove(work: Work | null) {
     const from = work ? saved! : await toRemove();
     if (!from.version) {
-      // Choices of another device were never on this page, so nobody meant to remove them.
+      // The same goes for these.
       const now = await load();
       if (now?.version) throw new Error(OTHERS);
     }
@@ -214,7 +229,7 @@ export function useChoices(recipe: Recipe, onReload: () => void) {
     stored: draft.stored,
     /** What the changes were made on, for a request about them. */
     revision: draft.revision,
-    base: draft.base,
+    bases: draft.bases,
     settle,
     lost,
     change: (patch: Partial<Work>) =>

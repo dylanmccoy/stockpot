@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { mergeValue, mergeChecks, type DraftConflict } from "./draftMerge";
+import { mergeValue, mergeChecks } from "./draftMerge";
 import {
   adoptIdentities,
   prepareDraft,
@@ -8,12 +8,19 @@ import {
 } from "./api";
 
 test("three-way merge retains independent changes and reports competing edits", () => {
-  const conflicts: DraftConflict[] = [];
-  expect(mergeValue("1", "1", "2", "Scale", conflicts)).toBe("2");
-  expect(mergeValue("1", "3", "1", "Amount", conflicts)).toBe("3");
-  expect(mergeValue("1", "3", "2", "Choice", conflicts)).toBe("3");
-  expect(conflicts).toEqual([{ label: "Choice", local: "3", remote: "2" }]);
-  expect(mergeChecks(["a"], ["b"], ["a", "c"])).toEqual(["b", "c"]);
+  const alone = (value: string) => ({ value, both: false });
+  expect(mergeValue(["1"], "1", "2")).toEqual(alone("2"));
+  expect(mergeValue(["1"], "3", "1")).toEqual(alone("3"));
+  expect(mergeValue(["1"], "3", "3")).toEqual(alone("3"));
+  expect(mergeValue(["1"], "3", "2")).toEqual({ value: "3", both: true });
+  expect(mergeChecks([["a"]], ["b"], ["a", "c"])).toEqual(["b", "c"]);
+});
+
+test("a value that differs from one of two starting points is an edit", () => {
+  // Saved as 2 without an answer, and left alone or changed back since.
+  expect(mergeValue(["1", "2"], "2", "1")).toEqual({ value: "2", both: true });
+  expect(mergeValue(["1", "2"], "1", "2")).toEqual({ value: "1", both: true });
+  expect(mergeChecks([[], ["a"]], [], ["a", "b"])).toEqual(["b"]);
 });
 
 test("conflict recovery keeps draft outputs and links under identities the latest revision accepts", () => {
@@ -104,15 +111,14 @@ test("conflict recovery takes an output food the draft never changed from the la
 });
 
 test("the order of an object's keys is not an edit", () => {
-  const conflicts: DraftConflict[] = [];
   // A stored plan returns sorted keys and a preview returns the model's order.
   const base = { path: ["a"], output_id: "o", sourcing: "make" };
   const local = { sourcing: "make", output_id: "o", path: ["a"] };
   const remote = { output_id: "o", path: ["a"], sourcing: "buy" };
-  expect(mergeValue(base, local, remote, "Linked recipe", conflicts)).toBe(
-    remote,
-  );
-  expect(conflicts).toEqual([]);
+  expect(mergeValue([base], local, remote)).toEqual({
+    value: remote,
+    both: false,
+  });
 });
 
 const reading = (requirement?: string, choice?: string) =>

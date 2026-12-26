@@ -356,6 +356,38 @@ test("going back to the recipe asks once more", async () => {
 const newer = {
   ...{ version: 0, revision_id: "rev2", current_revision: "rev2" },
 };
+test.each([
+  {
+    now: chose(oil, newer),
+    title: "The recipe changed since you chose these",
+    says: "butter: olive oil in the recipe now, butter here",
+    other: "Start from the recipe",
+  },
+  {
+    now: chose(oil, { ...newer, version: 5 }),
+    title:
+      "The recipe changed, and choices for it were saved on another device",
+    says: "butter: olive oil there, butter here",
+    other: "Take the others",
+  },
+])("unsaved choices, then: $title", async ({ now, title, says, other }) => {
+  const server = planServer();
+  const { user, unmount } = await openSection();
+  await user.click(row(/^olive oil/));
+  await user.click(radio(/^butter/));
+  unmount();
+  server.now = now;
+  await openSection({ recipe: { ...pasta, revision_id: "rev2" } });
+  const alert = await screen.findByRole("alert");
+  expect(alert).toHaveTextContent(title);
+  expect(alert).toHaveTextContent(says);
+  expect(
+    within(alert)
+      .getAllByRole("button")
+      .map((button) => button.textContent),
+  ).toEqual(["Keep what still fits", other]);
+});
+
 test("choices for an earlier recipe move to the one of now, without those that no longer fit", async () => {
   const now = pasta.document;
   const server = planServer({

@@ -39,7 +39,7 @@ test("two devices that changed different things both count", () => {
   const { work, differs } = rebase(
     workOf({ fat: oil }),
     chosen(theirs),
-    workOf(),
+    [workOf()],
     theirs,
   );
   expect(differs).toEqual([]);
@@ -61,7 +61,7 @@ test.each([
   const { work, differs } = rebase(
     workOf({ fat: { ...picked("butter"), ...mine } }),
     chosen(theirs),
-    workOf(),
+    [workOf()],
     theirs,
   );
   expect(differs).toEqual([{ food: "butter", there: "olive oil", here }]);
@@ -82,7 +82,7 @@ test("linked recipes that two devices chose differently are named too", () => {
     },
   );
   const mine = { ...workOf(), choices: [{ ...choice, stock_amount: "80" }] };
-  expect(rebase(mine, chosen(theirs), workOf(), theirs).differs).toEqual([
+  expect(rebase(mine, chosen(theirs), [workOf()], theirs).differs).toEqual([
     {
       food: "Red sauce",
       there: "buy what is missing",

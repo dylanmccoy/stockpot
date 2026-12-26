@@ -1,10 +1,5 @@
 import type { Recipe, Reply } from "../../api";
-import {
-  mergeChecks,
-  mergeValue,
-  sameValue,
-  type DraftConflict,
-} from "../../draftMerge";
+import { mergeChecks, mergeValue, sameValue } from "../../draftMerge";
 import {
   pathNames,
   type ComponentChoice,
@@ -149,6 +144,13 @@ const plainLines = (selections: Work["selections"]) =>
       },
     ]),
   );
+const plainLink = (choice: ComponentChoice) => ({
+  ...choice,
+  selections: plainLines(choice.selections),
+  sourcing: choice.sourcing ?? "make",
+  stock_amount: amountOf(choice.stock_amount),
+  extra_amount: amountOf(choice.extra_amount),
+});
 /**
  * Whether two sets of choices use the same foods and amounts, however the server writes an amount
  * and in whatever order it lists linked recipes. Ticks and servings do not count.
@@ -157,16 +159,7 @@ export function sameFoods(a: Work, b: Work) {
   const plain = ({ selections, choices }: Work) => [
     plainLines(selections),
     Object.fromEntries(
-      choices.map((choice) => [
-        at(choice.path),
-        {
-          ...choice,
-          selections: plainLines(choice.selections),
-          sourcing: choice.sourcing ?? "make",
-          stock_amount: amountOf(choice.stock_amount),
-          extra_amount: amountOf(choice.extra_amount),
-        },
-      ]),
+      choices.map((choice) => [at(choice.path), plainLink(choice)]),
     ),
   ];
   return sameValue(plain(a), plain(b));
@@ -233,20 +226,22 @@ const byPath = (list: ComponentChoice[]) =>
 export type Difference = { food: string; there: string; here: string };
 
 function mergeLine(
-  base: PlanSelection,
+  bases: PlanSelection[],
   mine: PlanSelection,
   theirs: PlanSelection,
-  conflicts: DraftConflict[],
-): PlanSelection {
+): { line: PlanSelection; both: boolean } {
   const parts = [
-    foodOf,
+    (s: PlanSelection) => ({
+      ...foodOf(s),
+      substitution_factor: amountOf(s.substitution_factor),
+    }),
     (s: PlanSelection) => ({
       included: s.included,
       inclusion_explicit: s.inclusion_explicit,
     }),
     (s: PlanSelection) => ({
       scale_mode: s.scale_mode,
-      custom_factor: s.custom_factor,
+      custom_factor: amountOf(s.custom_factor),
     }),
     (s: PlanSelection) => ({
       measurement_context: s.measurement_context ?? "",
@@ -254,49 +249,47 @@ function mergeLine(
   ] as Array<
     (s: PlanSelection) => Partial<Record<keyof PlanSelection, unknown>>
   >;
-  const merged: PlanSelection = { ...theirs };
+  const line: PlanSelection = { ...theirs };
+  let named = false;
   for (const part of parts) {
-    const [was, here, there] = [base, mine, theirs].map(part);
-    const kept = mergeValue(was, here, there, "", conflicts);
+    const { value: from, both } = mergeValue(bases, mine, theirs, part);
+    named ||= both;
     // Every field of the side that counts, with the food that stock picked there.
-    const from = kept === there ? theirs : mine;
-    for (const name of Object.keys(kept) as Array<keyof PlanSelection>)
-      Object.assign(merged, { [name]: from[name] });
+    for (const name of Object.keys(part(from)) as Array<keyof PlanSelection>)
+      Object.assign(line, { [name]: from[name] });
   }
-  return merged;
+  return { line, both: named };
 }
 
 /**
- * The choices made since `base`, moved onto those of another device, `theirs`. What only one of the
+ * The choices made since `bases`, moved onto those of another device, `theirs`. What only one of the
  * two changed is kept. Where both did, mine counts, and `differs` names it. `lost` names what I
- * changed and the recipe no longer has.
+ * changed and the recipe no longer has. After a save without an answer there is more than one base:
+ * what was saved before it, and what it sent. A choice that differs from any of them is mine.
  */
 export function rebase(
   mine: Work,
   theirs: Work,
-  base: Work,
+  bases: Work[],
   latest?: Plan,
 ): { work: Work; differs: Difference[]; lost: string[] } {
   const differs: Difference[] = [];
   const lost: string[] = [];
+  const plain = ({ selections }: Work, id: string) =>
+    selections[id] && { ...selections[id], ...foodOf(selections[id]) };
   const edited = (id: string) =>
     !!mine.selections[id] &&
-    !sameValue(
-      ...([base, mine].map(({ selections: { [id]: s } }) => ({
-        ...s,
-        ...(s && foodOf(s)),
-      })) as [object, object]),
-    );
+    bases.some((base) => !sameValue(plain(base, id), plain(mine, id)));
   for (const id of Object.keys(mine.selections))
     if (!theirs.selections[id] && edited(id))
       lost.push("an ingredient that the recipe no longer has");
   const selections = { ...theirs.selections };
   for (const [id, there] of Object.entries(theirs.selections)) {
-    const [was, here] = [base.selections[id], mine.selections[id]];
-    if (!was || !here) continue;
-    const conflicts: DraftConflict[] = [];
+    const was = bases.flatMap(({ selections: { [id]: s } }) => s ?? []);
+    const here = mine.selections[id];
+    if (!was.length || !here) continue;
     const need = latest?.requirements.find((each) => each.id === id);
-    const merged = mergeLine(was, here, there, conflicts);
+    const { line: merged, both } = mergeLine(was, here, there);
     // The recipe itself can have changed meanwhile, and lost the food.
     const gone =
       merged.explicit &&
@@ -306,31 +299,32 @@ export function rebase(
       continue;
     }
     selections[id] = merged;
-    if (conflicts.length && latest && need)
+    if (both && latest && need)
       differs.push({
         food: need.choices[0]?.food ?? need.food,
         there: saysOf(there, need, latest),
         here: saysOf(selections[id], need, latest),
       });
   }
-  const [was, here, there] = [base, mine, theirs].map((w) => byPath(w.choices));
+  const [here, there, ...was] = [mine, theirs, ...bases].map((w) =>
+    byPath(w.choices),
+  );
   const names = pathNames(latest?.uses ?? []);
   const choices = [
-    ...new Set([...was.keys(), ...here.keys(), ...there.keys()]),
+    ...new Set([here, there, ...was].flatMap((each) => [...each.keys()])),
   ].flatMap((path) => {
     if (latest && !names.has(path)) {
-      if (!sameValue(was.get(path) ?? null, here.get(path) ?? null))
+      if (was.some((each) => !sameValue(each.get(path), here.get(path))))
         lost.push("a linked recipe");
       return [];
     }
-    const conflicts: DraftConflict[] = [];
-    const kept = mergeValue(
-      was.get(path) ?? null,
-      here.get(path) ?? null,
-      there.get(path) ?? null,
-      ...(["", conflicts] as const),
+    const { value: kept, both } = mergeValue(
+      was.map((each) => each.get(path)),
+      here.get(path),
+      there.get(path),
+      (choice) => choice && plainLink(choice),
     );
-    if (conflicts.length)
+    if (both)
       differs.push({
         food: names.get(path) ?? "A linked recipe",
         there: linkSays(there.get(path)),
@@ -341,7 +335,11 @@ export function rebase(
   return {
     work: {
       ...{ scale: mine.scale, selections, choices },
-      checked: mergeChecks(base.checked, mine.checked, theirs.checked),
+      checked: mergeChecks(
+        bases.map((base) => base.checked),
+        mine.checked,
+        theirs.checked,
+      ),
     },
     differs,
     lost: [...new Set(lost)],
