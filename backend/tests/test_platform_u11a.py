@@ -396,14 +396,15 @@ def test_every_plan_reply_answers_and_is_described(kitchen, alice):
 
 
 def test_a_lost_save_gets_its_first_reply(kitchen, alice):
-    """The choices are those of then. What they lack is always as stock is now."""
     made = pasta(alice, either("100"))
     sent = {"operation_id": "save", **body(ok(alice.get(url(made))), picked(made, 0, 1))}
     first = ok(alice.put(url(made), json=sent))
-    assert first["summary"]["status"] == "missing"
     count(alice, OIL, "500")
-    again = ok(alice.put(url(made), json=sent))
-    assert again == {**first, "summary": ok(alice.get(url(made)))["summary"]} and again["summary"]["status"] == "ready"
+    assert ok(alice.put(url(made), json=sent)) == first and first["summary"]["status"] == "missing"
+    # One from before plans had a summary gets it now.
+    with kitchen.app.state.engine.begin() as connection:
+        connection.exec_driver_sql("UPDATE operations SET response = json_remove(response, '$.summary') WHERE operation_id = 'save'")
+    assert ok(alice.put(url(made), json=sent)) == {**first, "summary": ok(alice.get(url(made)))["summary"]}
 
 
 @pytest.mark.parametrize("problem", [RuntimeError("No summary"), OperationalError("SELECT", {}, sqlite3.OperationalError("database is locked"))])
@@ -426,6 +427,9 @@ def test_a_plan_is_saved_whether_or_not_what_it_lacks_is_known(kitchen, alice, m
     TypeAdapter(plan_replies.SavedCookingPlan).validate_python(saved)
     again = ok(alice.put(url(made), json=sent))
     assert again == {**saved, "summary": ok(alice.get(url(made)))["summary"]} and again["summary"]["status"] == "missing"
+    # From then on it is the first reply.
+    count(alice, OIL, "500")
+    assert ok(alice.put(url(made), json=sent)) == again
     assert len(rows(kitchen, "SELECT * FROM cook_plans")) == 1
 
 

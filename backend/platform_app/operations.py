@@ -54,6 +54,20 @@ def _kept(saved):
     return response
 
 
+def complete(engine, actor, key, reply, field):
+    """Add `field`, which was worked out after the commit, to the saved reply. Returns the reply as it is stored.
+
+    The first one stays, so the same request sent again gets that one, whatever has changed by then.
+    """
+    with write_transaction(engine) as connection:
+        stored = replied(connection, actor, key)
+        if field in stored:
+            return stored
+        execute(connection, "UPDATE operations SET response = :response WHERE actor_id = :actor AND operation_id = :key",
+                actor=actor["id"], key=key, response=encode({**stored, field: reply[field]}))
+        return reply
+
+
 def used(connection, actor, key):
     return one(connection, "SELECT 1 FROM operations WHERE actor_id = :actor AND operation_id = :key",
                actor=actor["id"], key=key) is not None
