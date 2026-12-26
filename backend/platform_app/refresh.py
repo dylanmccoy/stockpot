@@ -26,7 +26,8 @@ from platform_app.refusals import refuse
 from platform_app.stages import stop_import
 from platform_app.stale import recipe_changed, stale_edit
 
-FIELDS = {
+ComparedName = Literal["title", "servings", "total_minutes", "convention", "ingredients", "steps", "engineering"]
+FIELDS: dict[ComparedName, tuple[str, ...]] = {
     "title": ("title",),
     "servings": ("servings",),
     "total_minutes": ("total_minutes",),
@@ -55,12 +56,12 @@ class Merge(StrictModel):
     operation_id: str = Field(min_length=1, max_length=128)
     draft_id: str = Field(min_length=1, max_length=128)
     base_revision: str = Field(min_length=1, max_length=128)
-    choices: dict[str, Literal["incoming", "household"]] = Field(default_factory=dict, max_length=len(FIELDS))
+    choices: dict[ComparedName, Literal["incoming", "household"]] = Field(default_factory=dict, max_length=len(FIELDS))
 
 
 # What the check of a web page replies. It only documents, as in measurement_evidence.py.
 class ComparedField(TypedDict):
-    field: Literal["title", "servings", "total_minutes", "convention", "ingredients", "steps", "engineering"]
+    field: ComparedName
     status: Literal["unchanged", "household", "same", "incoming", "conflict"]
     default: Literal["incoming", "household"] | None
     choices: list[Literal["incoming", "household"]]
@@ -389,10 +390,12 @@ def refresh(engine, actor, recipe_id, payload, *, fetch, inference=None):
     if baseline is None or baseline["source"]["method"] != "url":
         raise HTTPException(422, "This recipe did not come from a web page, so there is no page to check.")
     url = baseline["source"]["origin"]
-    identity = ["url", url, "recheck"]
+    identity = ["url", url, "recheck", recipe_id]
     with read_transaction(engine) as connection:
         # An unchanged source saves no reply, so refuse a key used elsewhere before the download.
         saved = operations.prior(connection, actor, payload.operation_id, "import.capture", identity)
+        if saved:
+            return {"outcome": "proposed", **_proposal_view(connection, actor, recipe_id, saved["id"])}
 
     def proposed(connection, _):
         _record_check(connection, actor, payload.operation_id, recipe_id, "proposed")
@@ -405,11 +408,9 @@ def refresh(engine, actor, recipe_id, payload, *, fetch, inference=None):
             _, evidence = extract_document(raw, media, origin_url(final_url), check=False)
             selected = _card(baseline, evidence)
             if selected is None:
-                if saved is None:
-                    raise HTTPException(409, UNSURE)
-                outcome = {"outcome": "proposed", "import_id": saved["id"]}
-            elif not upstream_changed(baseline["original_document"],
-                                      normalized_candidate(evidence["candidates"][selected])):
+                raise HTTPException(409, UNSURE)
+            if not upstream_changed(baseline["original_document"],
+                                    normalized_candidate(evidence["candidates"][selected])):
                 outcome = {"outcome": "no_source_change"}
             else:
                 imported = capture(engine, actor, payload.operation_id, raw, media, "url", final_url,

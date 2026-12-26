@@ -14,14 +14,14 @@ from platform_app.capture import MAX_BYTES, HoldsCredential
 from platform_app.cards import extract_cards
 from platform_app.database import one, read_transaction, write_transaction
 from platform_app.lists import capped
-from platform_app import (automatic_foods, challenge_decisions, components as component_links, conversion_suggestions,
+from platform_app import (automatic_foods, challenge_decisions, conversion_suggestions,
     import_decisions, import_doubts, operations, review_records)
 from platform_app.food_uses import EDITABLE, IMMUTABLE, Use, reading
 from platform_app.observations import Choice, Observation, record
 from platform_app.refusals import refuse
 from platform_app.stages import finished, queue_new_import, stop_import
 from platform_app.recipes import (Document, Save, StrictModel, WholeDocument, encode, with_empty_fields, execute, normalize,
-    promote_group_labels, uid, write_recipe)
+    promote_group_labels, reidentify, uid, write_recipe)
 from platform_app.stale import stale_edit
 
 MATCH_LIMIT = 20
@@ -252,26 +252,7 @@ def extract_document(raw, media_type, origin, selected=None, *, check=True):
 def fresh_copy(document):
     """Approved recipes own fresh line and group identities. The reviewed snapshot stays immutable."""
     copied = json.loads(encode(document))
-    for field, group_field in (
-        ("ingredients", "ingredient_groups"),
-        ("steps", "instruction_groups"),
-    ):
-        remap = {}
-        for group in copied.get(group_field, []):
-            old_id = group["id"]
-            temp_id = "temp:" + uid()
-            remap[old_id] = temp_id
-            group["id"] = temp_id
-        for line in copied[field]:
-            line["id"] = None
-            if line.get("interpretation"):
-                for requirement in line["interpretation"]["requirements"]:
-                    requirement["id"] = None
-                    for choice in requirement["choices"]:
-                        choice["id"] = None
-            if line.get("group") in remap:
-                line["group"] = remap[line["group"]]
-    component_links.reissue(copied)
+    reidentify(copied, temp_id=lambda: "temp:" + uid(), graph_id=uid)
     return copied
 
 

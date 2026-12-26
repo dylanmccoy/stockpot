@@ -42,8 +42,8 @@ def transport(monkeypatch, replies, dns=None):
         return [address(ip, port)]
 
     class Connection:
-        def __init__(self, host, port, addr, secure, timeout):
-            calls.append((host, addr[4][0], secure))
+        def __init__(self, host, port, addresses, secure, timeout):
+            calls.append((host, addresses[0][4][0], secure))
         def request(self, method, target, headers):
             assert method == "GET"
             assert "Authorization" not in headers and "Cookie" not in headers
@@ -126,6 +126,28 @@ def test_gzip_success_and_redirect_limit(monkeypatch):
         public_url.fetch_public("https://example.org", redirects=2)
 
 
+def test_a_gzip_page_may_have_several_members(monkeypatch):
+    split = PAGE[:20], PAGE[20:]
+    body = b"".join(map(gzip.compress, split))
+    transport(monkeypatch, [Response(200, body, **{"Content-Encoding": "gzip"})])
+    assert public_url.fetch_public("https://example.org")[0] == PAGE
+    # A member may also end where a read ends.
+    transport(monkeypatch, [Response(200, body, **{"Content-Encoding": "gzip"})])
+    monkeypatch.setattr(Response, "read1", lambda self, size: self.body.read(len(gzip.compress(split[0]))))
+    assert public_url.fetch_public("https://example.org")[0] == PAGE
+
+
+@pytest.mark.parametrize("last, reason", [
+    (gzip.compress(b"x" * 600), "size limit"), (gzip.compress(b"x" * 2_000_000), "size limit"),
+    (gzip.compress(b"x")[:-4], "incomplete"), (b"no gzip", "incomplete"), (bytes(512), "incomplete"),
+], ids=["together too long", "alone too long", "cut off", "not gzip", "padding"])
+def test_all_gzip_members_share_the_limits(monkeypatch, last, reason):
+    body = gzip.compress(b"x" * 600) + last
+    transport(monkeypatch, [Response(200, body, **{"Content-Encoding": "gzip"})])
+    with pytest.raises(public_url.FetchError, match=reason):
+        public_url.fetch_public("https://example.org", max_bytes=3000 if len(last) > 1000 else 1024)
+
+
 def test_pinned_socket_uses_validated_address_and_tls_hostname(monkeypatch):
     calls = []
     class Sock:
@@ -146,7 +168,7 @@ def test_pinned_socket_uses_validated_address_and_tls_hostname(monkeypatch):
             return s
     monkeypatch.setattr(socket, "socket", lambda *a: sock)
     monkeypatch.setattr(public_url.ssl, "create_default_context", Context)
-    conn = public_url.PinnedConnection("example.org", 443, address("93.184.216.34"), True, 2)
+    conn = public_url.PinnedConnection("example.org", 443, [address("93.184.216.34")], True, 2)
     conn.connect()
     assert calls == [("93.184.216.34", 443), "example.org", "handshake"]
 
@@ -305,7 +327,7 @@ def test_interrupt_targets_tls_during_handshake(monkeypatch):
 
     monkeypatch.setattr(socket, "socket", lambda *a: Raw())
     monkeypatch.setattr(public_url.ssl, "create_default_context", Context)
-    conn = public_url.PinnedConnection("example.org", 443, address("93.184.216.34"), True, 2)
+    conn = public_url.PinnedConnection("example.org", 443, [address("93.184.216.34")], True, 2)
     timer = threading.Timer(0.05, conn.interrupt)
     timer.start()
     try:
@@ -365,3 +387,87 @@ def test_timeout_eof_cannot_capture_partial_page(monkeypatch):
     monkeypatch.setattr(Response, "read1", interrupted)
     with pytest.raises(public_url.FetchError, match="timed out"):
         public_url.fetch_public("https://example.org")
+
+
+class Addresses:
+    """Sockets to test addresses. One in `dead` refuses, one in `silent` waits until its time is up and one in `slow`
+    needs that many seconds."""
+
+    def __init__(self, monkeypatch, *ips, dead=(), silent=(), slow={}):
+        self.tried, self.waits, self.closed = [], [], []
+        used = self
+
+        class Sock:
+            def settimeout(self, seconds):
+                self.seconds = seconds
+            def connect(self, where):
+                self.ip = where[0]
+                used.tried.append(self.ip)
+                if self.ip in dead:
+                    raise OSError("Network is unreachable")
+                if self.ip in silent or slow.get(self.ip, 0) > self.seconds:
+                    used.waits.append(self.seconds)
+                    public_url.time.sleep(self.seconds)
+                    raise TimeoutError("timed out")
+                public_url.time.sleep(slow.get(self.ip, 0))
+            def sendall(self, data):
+                pass
+            def makefile(self, mode):
+                return io.BytesIO(b"HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n" + PAGE)
+            def shutdown(self, how):
+                pass
+            def close(self):
+                used.closed.append(getattr(self, "ip", None))
+        monkeypatch.setattr(socket, "socket", lambda *a: Sock())
+        monkeypatch.setattr(socket, "getaddrinfo", lambda *a, **kw: [address(ip, 80) for ip in ips])
+
+
+V6, V4 = "2606:4700:4700::1111", "93.184.216.34"
+
+
+def test_the_next_checked_address_is_tried_when_one_does_not_connect(monkeypatch):
+    used = Addresses(monkeypatch, V6, V4, dead=[V6])
+    assert public_url.fetch_public("http://example.org")[0] == PAGE
+    assert used.tried == [V6, V4] and used.closed[0] == V6
+    used = Addresses(monkeypatch, V6, V4, silent=[V6])
+    assert public_url.fetch_public("http://example.org", timeout=0.4)[0] == PAGE
+    assert used.tried == [V6, V4]
+
+
+def test_no_address_is_tried_when_one_is_private_or_when_time_is_up(monkeypatch):
+    used = Addresses(monkeypatch, V4, "10.0.0.1", dead=[V4])
+    with pytest.raises(public_url.FetchError, match="public"):
+        public_url.fetch_public("http://example.org")
+    assert used.tried == []
+    used = Addresses(monkeypatch, V6, V4, "1.1.1.1", silent=[V6, V4, "1.1.1.1"])
+    started = public_url.time.monotonic()
+    with pytest.raises(public_url.FetchError):
+        public_url.fetch_public("http://example.org", timeout=0.3)
+    assert public_url.time.monotonic() - started < 1 and sum(used.waits) < 0.35
+
+
+@pytest.mark.parametrize("found, tried", [
+    ([f"2606:4700::{n}" for n in range(1, 9)] + [f"1.1.1.{n}" for n in range(1, 9)], ["2606:4700::1", "2606:4700::2", "1.1.1.1"]),
+    (["1.1.1.1", "1.1.1.2", "1.1.1.3", V6], ["1.1.1.1", "1.1.1.2", V6]),
+    ([V6, V4, "1.1.1.1", "1.1.1.2"], [V6, V4, "1.1.1.1"]),
+    ([f"1.1.1.{n}" for n in range(1, 17)], ["1.1.1.1", "1.1.1.2", "1.1.1.3"]),
+])
+def test_only_a_few_addresses_are_tried_with_both_families_among_them(monkeypatch, found, tried):
+    used = Addresses(monkeypatch, *found, dead=found)
+    with pytest.raises(public_url.FetchError):
+        public_url.fetch_public("http://example.org")
+    assert used.tried == tried
+
+
+def test_a_slow_host_with_many_addresses_still_connects(monkeypatch):
+    ips = [f"1.1.1.{n}" for n in range(1, 17)]
+    used = Addresses(monkeypatch, *ips, slow={ip: 0.2 for ip in ips})
+    assert public_url.fetch_public("http://example.org", timeout=1.5)[0] == PAGE
+    assert used.tried == ["1.1.1.1"]
+
+
+def test_an_address_that_is_not_tried_must_be_public_too(monkeypatch):
+    used = Addresses(monkeypatch, *(f"1.1.1.{n}" for n in range(1, 17)), "10.0.0.1")
+    with pytest.raises(public_url.FetchError, match="public"):
+        public_url.fetch_public("http://example.org")
+    assert used.tried == []

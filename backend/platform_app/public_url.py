@@ -55,6 +55,10 @@ def public_address(value):
     return True
 
 
+def _until(deadline):
+    return max(0.001, deadline - time.monotonic())
+
+
 def resolve(host, port, deadline):
     result = queue.Queue(maxsize=1)
 
@@ -66,7 +70,7 @@ def resolve(host, port, deadline):
 
     threading.Thread(target=lookup, daemon=True).start()
     try:
-        addresses = result.get(timeout=max(0.001, deadline - time.monotonic()))
+        addresses = result.get(timeout=_until(deadline))
     except queue.Empty as exc:
         raise FetchError("The address lookup timed out. Paste the page instead.") from exc
     if not addresses:
@@ -76,23 +80,52 @@ def resolve(host, port, deadline):
     return addresses
 
 
+def _few(addresses):
+    """The first two addresses and a third, of the other family if those two share one, as a network may lack IPv6."""
+    first, rest = addresses[:2], addresses[2:]
+    other = [each for each in rest if each[0] not in {family for family, *_ in first}]
+    return first + (other or rest)[:1]
+
+
 class PinnedConnection(http.client.HTTPConnection):
-    def __init__(self, host, port, address, secure, timeout):
+    """Tries a few of the checked `addresses` in order. Each gets an equal share of the time that is left to connect."""
+
+    def __init__(self, host, port, addresses, secure, timeout):
         super().__init__(host, port, timeout=timeout)
-        self.address = address
+        self.addresses = _few(addresses)
+        self.deadline = time.monotonic() + timeout
         self.secure = secure
         self.active_socket = None
         self.interrupted = False
 
-    def connect(self):
-        family, kind, proto, _, sockaddr = self.address
+    def _open(self, address, timeout):
+        family, kind, proto, _, sockaddr = address
         sock = socket.socket(family, kind, proto)
         self.active_socket = sock
         try:
             if self.interrupted:
                 raise TimeoutError()
-            sock.settimeout(self.timeout)
+            sock.settimeout(timeout)
             sock.connect(sockaddr)
+            return sock
+        except BaseException:
+            sock.close()
+            raise
+
+    def _reach(self):
+        *others, last = self.addresses
+        for number, address in enumerate(others):
+            try:
+                return self._open(address, _until(self.deadline) / (len(self.addresses) - number))
+            except OSError:
+                if self.interrupted:
+                    raise
+        return self._open(last, _until(self.deadline))
+
+    def connect(self):
+        sock = self._reach()
+        try:
+            sock.settimeout(_until(self.deadline))
             if self.secure:
                 sock = ssl.create_default_context().wrap_socket(sock, server_hostname=self.host, do_handshake_on_connect=False)
                 self.active_socket = sock
@@ -122,7 +155,7 @@ def fetch_public(url, *, timeout=15, max_bytes=MAX_BYTES, redirects=4):
         remaining = deadline - time.monotonic()
         if remaining <= 0:
             raise FetchError("The page timed out. Paste it instead.")
-        conn = PinnedConnection(host, port, addresses[0], url.startswith("https:"), remaining)
+        conn = PinnedConnection(host, port, addresses, url.startswith("https:"), remaining)
         timer = threading.Timer(remaining, conn.interrupt)
         timer.daemon = True
         timer.start()
@@ -174,11 +207,16 @@ def fetch_public(url, *, timeout=15, max_bytes=MAX_BYTES, redirects=4):
                 wire_size += len(chunk)
                 if wire_size > max_bytes:
                     raise FetchError("The page exceeds the import size limit.")
-                decoded = inflater.decompress(chunk, max_bytes + 1 - len(body)) if inflater else chunk
-                body.extend(decoded)
-                if len(body) > max_bytes or (inflater and inflater.unconsumed_tail):
-                    raise FetchError("The decompressed page exceeds the import size limit.")
-            if inflater and (not inflater.eof or inflater.unused_data):
+                if not inflater:
+                    body.extend(chunk)
+                while inflater and chunk:
+                    if inflater.eof:  # A gzip body may have several members, which count as one page.
+                        inflater = zlib.decompressobj(16 + zlib.MAX_WBITS)
+                    body.extend(inflater.decompress(chunk, max_bytes + 1 - len(body)))
+                    if len(body) > max_bytes or inflater.unconsumed_tail:
+                        raise FetchError("The decompressed page exceeds the import size limit.")
+                    chunk = inflater.unused_data
+            if inflater and not inflater.eof:
                 raise FetchError("The compressed page is incomplete or unsupported.")
             if not body:
                 raise FetchError("The page is empty. Paste the recipe instead.")
@@ -187,7 +225,9 @@ def fetch_public(url, *, timeout=15, max_bytes=MAX_BYTES, redirects=4):
             return bytes(body), media, url
         except FetchError:
             raise
-        except (OSError, http.client.HTTPException, zlib.error) as exc:
+        except zlib.error as exc:
+            raise FetchError("The compressed page is incomplete or unsupported.") from exc
+        except (OSError, http.client.HTTPException) as exc:
             raise FetchError("The page could not be fetched or timed out. Paste it instead.") from exc
         finally:
             timer.cancel()
