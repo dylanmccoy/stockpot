@@ -1,12 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import {
-  adoptIdentities,
-  prepareDraft,
-  withFacts,
-  type Document,
-  type Recipe,
-  type Reply,
-} from "../api";
+import type { Document, Recipe, Reply } from "../api";
+import { adoptIdentities, prepareDraft, withFacts } from "../recipeDocument";
 import {
   addTold,
   complete,

@@ -1,11 +1,9 @@
+import type { Document, Line, Reply } from "../api";
 import {
   canonicalizeDraftGroups,
   groupTitle,
   withFacts,
-  type Document,
-  type Line,
-  type Reply,
-} from "../api";
+} from "../recipeDocument";
 import { sameValue } from "../draftMerge";
 
 export type Field = "ingredients" | "steps";

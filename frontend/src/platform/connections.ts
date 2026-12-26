@@ -1,6 +1,6 @@
 /** One connection edit, shared by drag and by the keyboard selectors, and its checks. */
 import type { Document, EngineeringAction, EngineeringInput } from "./api";
-import { formatAmount } from "./EngineeringTable";
+import { formatAmount } from "./planAmounts";
 import { typedAmount } from "./readableAmount";
 
 export type ConnectionEdit = {

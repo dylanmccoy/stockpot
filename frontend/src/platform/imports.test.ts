@@ -153,7 +153,7 @@ it("no import cycle at run time", () => {
   const here = import.meta.dirname;
   const files = Object.fromEntries(
     readdirSync(here, { recursive: true, encoding: "utf8" })
-      .map((path) => path.replaceAll("\\", "/"))
+      .map((path) => path.replace(/\\/g, "/"))
       .filter((path) => /\.tsx?$/.test(path))
       .map((path) => [path, readFileSync(posix.join(here, path), "utf8")]),
   );

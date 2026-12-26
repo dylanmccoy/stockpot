@@ -1,12 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import {
-  RequestError,
-  withFacts,
-  type Body,
-  type Recipe,
-  type Reply,
-} from "../api";
+import { RequestError, type Body, type Recipe, type Reply } from "../api";
+import { withFacts } from "../recipeDocument";
 import { ChoicePicker } from "../ChoicePicker";
 import type { Interpretation } from "../IngredientReview";
 import { requestedOf, reviewed, withFood, type Picked } from "../lineFood";

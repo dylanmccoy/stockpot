@@ -1,5 +1,5 @@
 import type { Line, Recipe } from "../api";
-import { sumAmounts } from "../EngineeringTable";
+import { sumAmounts } from "../planAmounts";
 import { toNumber } from "../readableAmount";
 import type { LineTotal } from "./lineWords";
 import type { CookPlanView } from "./planView";

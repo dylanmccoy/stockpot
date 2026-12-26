@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
-import { groupTitle, type Document } from "./api";
+import type { Document } from "./api";
+import { groupTitle } from "./recipeDocument";
 import {
   addedFor,
   answered,
