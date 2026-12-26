@@ -19,6 +19,7 @@ import time
 import urllib.error
 import urllib.request
 
+from platform_deploy.installation import holder
 
 BACKEND = Path(__file__).resolve().parent.parent
 ROOT = BACKEND.parent
@@ -227,6 +228,13 @@ class Household:
             found = self.health()
             return found and (release is None or found["build"] == release)
         until(well, 90, f"the app to answer\n{self.logs()}")
+
+    def settled(self, seconds=60, message="the change to be settled"):
+        """The last change is confirmed or undone, and the keeper's command that did it has ended.
+
+        Until then another command stops with "another command is running".
+        """
+        until(lambda: "before" not in self.record() and holder(self.home / "run/command.lock") is None, seconds, message)
 
     def health(self):
         try:

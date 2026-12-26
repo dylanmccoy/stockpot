@@ -22,7 +22,7 @@ import zlib
 
 from platform_app import build
 from platform_app.capture import MAX_BYTES
-from platform_app.database import is_other_version, open_known
+from platform_app.database import is_other_version, open_known, overwrite_deleted
 from platform_app.schema import SchemaError, discard, side_files
 
 MANIFEST_SCHEMA_VERSION = 1
@@ -479,6 +479,7 @@ def _stage(snapshot_path: Path, target_path: Path) -> int:
         conn = sqlite3.connect(tmp_path, timeout=30)
         try:
             conn.execute("PRAGMA foreign_keys=ON")
+            overwrite_deleted(conn)
             conn.execute("BEGIN IMMEDIATE")
             cleared_sessions = conn.execute("DELETE FROM sessions").rowcount
             conn.execute("UPDATE join_codes SET state = 'cancelled' WHERE state = 'open'")

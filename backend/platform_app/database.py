@@ -42,6 +42,14 @@ class IncompatibleDatabase(RuntimeError):
     """The file does not have this build's schema. Waiting or retrying cannot help."""
 
 
+def overwrite_deleted(connection):
+    """Overwrite most deleted text in the file, which a backup would copy. It is no proof that all is gone.
+
+    For every connection that deletes from a household's file. Whether SQLite does it by itself depends on the Python.
+    """
+    connection.execute("PRAGMA secure_delete=ON")
+
+
 def current_version():
     """The version this build reads and writes."""
     return migrations.version_of(FEATURES)
@@ -137,8 +145,7 @@ def open_database(path: Path):
     @event.listens_for(engine, "connect")
     def configure(connection, _):
         connection.execute("PRAGMA foreign_keys=ON")
-        # Overwrites most deleted text in the file, which a backup would copy. It is no proof that all is gone.
-        connection.execute("PRAGMA secure_delete=ON")
+        overwrite_deleted(connection)
 
     engine.connect().close()  # The pool keeps this connection.
     if not os.path.samestat(checked, path.stat()):

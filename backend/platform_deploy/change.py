@@ -2,7 +2,7 @@
 
 Everything is prepared on a copy, while the pair in use stays as it is. One write of `current.json` then switches.
 """
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 import json
 import os
 from pathlib import Path
@@ -162,8 +162,21 @@ def _within(installation, path):
     return str(path.relative_to(installation.data))
 
 
+def _was_cut_off(database):
+    """Whether SQLite left something beside the file that it still has to apply. The file alone is then damaged."""
+    for suffix in ("-journal", "-wal"):
+        with suppress(FileNotFoundError), open(f"{database}{suffix}", "rb") as file:
+            # A journal that starts with a zero has nothing to undo: that write never reached the file.
+            if file.read(1) not in ((b"", b"\0") if suffix == "-journal" else (b"",)):
+                return True
+    return False
+
+
 def _place(source, target):
     """Move a finished database out of the workspace, on disk before the switch names it."""
+    if _was_cut_off(source):
+        raise Problem("a write to the new database was cut off, so it was not put in use. Nothing was changed, and an "
+                      "app that was stopped stays stopped. Run the same command again")
     with open(source, "rb") as file:
         os.fsync(file.fileno())
     os.rename(source, target)
