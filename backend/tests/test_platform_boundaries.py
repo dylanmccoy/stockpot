@@ -376,6 +376,7 @@ class Page:
     "def f(x):\n    return list(map(lambda a: a['choices'], x['requirements']))",
     "class C:\n    def f(self, a):\n        return [b for b in a['choices']]\n    def g(self, x):\n        return list(map(self.f, x['requirements']))",
     "NEEDS = 'requirements'\ndef f(x):\n    return [b for a in x[NEEDS] for b in a['choices']]",
+    "NEEDS: str = 'requirements'\ndef f(x):\n    return [b for a in x[NEEDS] for b in a['choices']]",
     "PART = 'choices'\ndef f(x):\n    return [b for a in x['requirements'] for b in a.get(PART)]",
     "def needs(x):\n    return x.get('requirements') or []\ndef f(x):\n    return [b for a in needs(x) for b in a['choices']]",
     "def each(x):\n    yield from x['requirements']\ndef f(x):\n    return [b for a in each(x) for b in a['choices']]",

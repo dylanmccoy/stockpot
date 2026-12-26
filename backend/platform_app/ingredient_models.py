@@ -283,8 +283,8 @@ def identify_interpretation(value, previous=None, *, external=False, text=None):
 
 # --- Reading a recipe's ingredients ------------------------------------------
 #
-# Nothing else goes from needs to choices itself, and `test_platform_boundaries` refuses it. These give the parts of the
-# document, not copies, so a caller can change them in place.
+# No other code loops from the needs in a document to their choices, and `test_platform_boundaries` refuses it. These give
+# the parts of the document, not copies, so a caller can change them in place.
 
 def needs_in(reading):
     """The needs of one reading, or none without a reading."""

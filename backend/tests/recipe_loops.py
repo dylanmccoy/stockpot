@@ -6,7 +6,9 @@ attribute, or a function of the same module.
 
 It does not see
 
-- a value on its way through another module, through an object that keeps it, or through a list filled with `append`
+- a value on its way through another module, through an object that keeps it, through a list filled with `append`, or
+  through `functools.partial`, a default argument or a `global` variable
+- how many choices a need has, or whether one is among them, unless a comprehension or `map` collects the numbers
 - a `while` with an index, `operator.itemgetter`, a `match` pattern, or a key that only the running program knows
 - a walk through every value of the JSON, whatever its key
 - a Pydantic `Interpretation`. That is no JSON: its types are checked and no part of it can be missing.
@@ -36,8 +38,9 @@ def loops_to_choices(source, home, readers, *, at_home=False):
                 place[child] = (f"{name}.{child.name}".strip("."), outer or (child if isinstance(child, FUNCTIONS) else None))
             if isinstance(child, FUNCTIONS):
                 functions.setdefault(child.name, []).append(child)
-    words = {target.id: node.value.value for node in place if isinstance(node, ast.Assign) and isinstance(node.value, ast.Constant)
-             for target in node.targets if isinstance(target, ast.Name)}
+    constants = {target.id: node.value.value for node in place
+                 if isinstance(node, (ast.Assign, ast.AnnAssign)) and isinstance(node.value, ast.Constant)
+                 for target in getattr(node, "targets", None) or [node.target] if isinstance(target, ast.Name)}
     shared = set(readers) if at_home else {
         each.asname or each.name for node in place if isinstance(node, ast.ImportFrom) and (node.module or "").endswith(home)
         for each in node.names if each.name in readers}
@@ -59,7 +62,7 @@ def loops_to_choices(source, home, readers, *, at_home=False):
             value, asked = node.func.value, node.args[0]
         else:
             return None
-        return value if key == (asked.value if isinstance(asked, ast.Constant) else words.get(getattr(asked, "id", None))) else None
+        return value if key == (asked.value if isinstance(asked, ast.Constant) else constants.get(getattr(asked, "id", None))) else None
 
     def gives(node, key):
         """Whether this expression may give the needs, or one of them, or with `choices` all choices of a need."""

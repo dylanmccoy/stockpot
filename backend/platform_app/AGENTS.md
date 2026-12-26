@@ -96,12 +96,12 @@ Start with one row. Test links open the matching HTTP or pure fixture suite in `
 
 ## Read the foods of a recipe
 
-A saved ingredient line has a reading, a reading has needs, and a need has the choices that meet it. Go from one to the next with [`ingredient_models`](ingredient_models.py) only. The [boundary test](../tests/test_platform_boundaries.py) refuses a loop of your own. For one of these, look here first:
+A saved ingredient line has a reading, a reading has needs, and a need has the choices that meet it. Do not loop from the needs in a document to their choices yourself. Get the needs or choices from [`ingredient_models`](ingredient_models.py), as the [boundary test](../tests/test_platform_boundaries.py) asks. [T10](../tests/test_platform_t10.py) shows what each reader gives.
 
 | You want | Use |
 | --- | --- |
 | Each line and need whose amounts and foods can be trusted, for amounts, stock, plans and cooking | `requirements(document)` |
-| Each line and need, also of a line that still needs review, to check, change or find every saved food or ID | `every_requirement(document)` |
+| Each line and need, also of a line that still needs review, to check, change or find every food or ID that the ingredients name. Outputs name foods too | `every_requirement(document)` |
 | Whether one line can be trusted | `needs_no_review(line)` |
 | The needs of one reading | `needs_in(reading)` |
 | The choices of one reading by place, `(need, choice)` | `choices_in(reading)` |
@@ -109,7 +109,7 @@ A saved ingredient line has a reading, a reading has needs, and a need has the c
 - `requirements` leaves a line out without a word. Where a cook must see that line, use `every_requirement` or go through the lines.
 - The first two skip a line without needs. To show or rebuild every line, go through `document["ingredients"]` and use `needs_in`.
 - They give the parts of the document, not copies. A change to one changes the document.
-- The first two can be read once. Make a list to read twice or to count.
+- You can go through the first two only once. Make a list to read twice or to count.
 
 ## Schema owners
 
