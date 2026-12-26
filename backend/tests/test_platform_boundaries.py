@@ -42,7 +42,6 @@ CYCLES_ALLOWED = {
 READERS = ("ingredient_models", {"requirements", "every_requirement", "needs_in", "choices_in"})
 # The functions that may still go from needs to choices themselves, with the reason. Never one that only reads.
 LOOPS_ALLOWED = {
-    "refresh._reading": "Not moved yet",
     "review_records._comparable": "Not moved yet",
     "review_records._reading_parts.said": "Not moved yet",
     "shopping._finder.find": "Not moved yet",
