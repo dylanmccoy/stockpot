@@ -840,6 +840,25 @@ test("lost imports are asked for again, although the recipes came", async () => 
   expect(calls.filter(({ path }) => path === "/imports")).toHaveLength(3);
 });
 
+test("lost imports are asked for again when the server hangs meanwhile", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const hanging = held();
+  visit({
+    "GET /imports": inTurn(lost, hanging.route, {
+      imports: [open("a", "Old soup")],
+    }),
+  });
+  await list();
+  await act(() => vi.advanceTimersByTimeAsync(3100 + 10_000));
+  expect(screen.getByText(/Connection interrupted/)).toBeVisible();
+  expect(screen.queryByText("The server gave no answer.")).toBeNull();
+  await act(() => vi.advanceTimersByTimeAsync(3100));
+  await card("Old soup");
+  // Its late reply comes to nothing.
+  await hanging.answer({ imports: [] });
+  await card("Old soup");
+});
+
 test("one card for each import", async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   const { calls } = visit({

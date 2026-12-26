@@ -189,13 +189,18 @@ export function ownWords(
   { name, added_from }: Pick<Item, "name" | "added_from">,
   amount: string,
 ) {
-  const words = wordsIn(name);
+  const words = wordsIn(inFigures(name));
   if (!amount || saysOnly(words, wordsIn(amount))) return name;
   if (!words.some(isNumber)) return `${name}, ${amount}`;
   return `${amount} for ${added_from === "recipe" ? "the recipe's " : ""}“${name}”`;
 }
 
-const isNumber = (word: string) => /^\d/.test(word);
+/** The server reads “half a celeriac” and “a dozen eggs” as amounts too. */
+const inFigures = (name: string) =>
+  name.replace(/^(half(?:\s+an?)?|an?)\s+/i, (word) =>
+    /^h/i.test(word) ? "1/2 " : "1 ",
+  );
+const isNumber = (word: string) => /^(?:\d|halves$|dozens?$)/.test(word);
 /** Whether the words begin with this amount and say no other. “2 cans of soup” does not say 2. */
 function saysOnly(words: string[], amount: string[]) {
   const rest = words.slice(amount.length);

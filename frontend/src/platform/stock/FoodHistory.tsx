@@ -7,7 +7,7 @@ import { stockAction } from "../stockLevels";
 import { isHeld, type Fix } from "./Fix";
 import { newChange } from "./useCorrections";
 import { balanceAt, levelBalance } from "./units";
-import { balanceWords, MODES } from "./words";
+import { balanceWords, MODES, NEEDS_COUNT } from "./words";
 
 type Entry = Reply<"StockEntry">;
 const CAN_UNDO = ["add", "remove", "recalibrate"];
@@ -40,7 +40,7 @@ function changeWords(entry: Entry) {
     before_said && valueWords(entry, before_value, before_estimated);
   const after = after_said
     ? valueWords(entry, entry.after_value, entry.estimated)
-    : "Needs a count";
+    : NEEDS_COUNT;
   return before ? `${before} → ${after}` : after;
 }
 

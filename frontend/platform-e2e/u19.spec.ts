@@ -276,6 +276,25 @@ for (const [device, viewport] of Object.entries(SCREENS))
     expect(await topOf(first)).toBe(top);
   });
 
+test("a message stands above a lost connection", async ({ context, page }) => {
+  await page.setViewportSize(SCREENS.phone);
+  await register(page, { chef: true });
+  await typed(page, "3 lemons");
+  await openShopping(page);
+  await tick(page, "3 lemons").click();
+  await inStock(page).click();
+  const message = said(page, "Bought 1 thing");
+  await expect(message).toBeVisible();
+  // It stays for as long as the pointer is on it.
+  await message.hover();
+  await context.setOffline(true);
+  await expect(cutOff(page)).toBeVisible();
+  await expect(async () => {
+    const { y, height } = await box(message);
+    expect(y + height).toBeLessThanOrEqual((await topOf(cutOff(page))) + 1);
+  }).toPass();
+});
+
 test("Retry connection by keyboard", async ({ context, page }) => {
   await register(page, { chef: true });
   await context.setOffline(true);
@@ -570,12 +589,13 @@ for (const [device, viewport] of Object.entries(SCREENS))
       await shot(page, `recipes-offline-${viewport.width}-${colorScheme}`);
       await place(page, "Shopping").click();
       await shot(page, `shopping-offline-${viewport.width}-${colorScheme}`);
-      if (colorScheme === "light") {
-        // At the end of the page they lie over nothing. Elsewhere axe cannot tell their color.
-        await page.evaluate(() => scrollTo(0, document.body.scrollHeight));
-        await expectReadable(page);
-        await expectTouchable(page);
-      }
+      // At the end of the page they lie over nothing. Elsewhere axe cannot tell their color.
+      await page.evaluate(() => scrollTo(0, document.body.scrollHeight));
+      await expectReadable(page);
+      await expectTouchable(page);
+      await expect
+        .poll(() => page.evaluate(() => document.getAnimations().length))
+        .toBe(0);
       await large(page);
       await expectNoSideways(page);
       await expect(menu(page)).toBeInViewport({ ratio: 1 });

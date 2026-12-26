@@ -100,6 +100,22 @@ describe("the title of a line", () => {
     expect(from("2 cans of soup", "2", "unit")).toBe(
       "2 for the recipe's “2 cans of soup”",
     );
+    // An amount in words is one too.
+    expect(from("half a celeriac", "3", "unit")).toBe(
+      "3 for the recipe's “half a celeriac”",
+    );
+    expect(from("half a celeriac", "1/2", "unit")).toBe("half a celeriac");
+    expect(from("a dozen quail eggs", "6", "dozen")).toBe(
+      "6 dozen for the recipe's “a dozen quail eggs”",
+    );
+    expect(from("a dozen quail eggs", "1", "dozen")).toBe("a dozen quail eggs");
+    expect(from("a celeriac", "6", "unit")).toBe(
+      "6 for the recipe's “a celeriac”",
+    );
+    expect(from("a celeriac", "1", "unit")).toBe("a celeriac");
+    expect(from("juice of half a pomelo", "3", "unit")).toBe(
+      "3 for the recipe's “juice of half a pomelo”",
+    );
     // Without a recipe the words are what somebody typed.
     expect(from("225 g potatoes", "500", "g", { added_from: "typed" })).toBe(
       "500 g for “225 g potatoes”",
