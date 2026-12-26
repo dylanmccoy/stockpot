@@ -6,7 +6,7 @@ attribute, or a function of the same module.
 
 It does not see
 
-- a value on its way through another module, or through a list that was filled with `append` and the like
+- a value on its way through another module, through an object that keeps it, or through a list filled with `append`
 - a `while` with an index, `operator.itemgetter`, a `match` pattern, or a key that only the running program knows
 - a walk through every value of the JSON, whatever its key
 - a Pydantic `Interpretation`. That is no JSON: its types are checked and no part of it can be missing.
@@ -118,7 +118,7 @@ def loops_to_choices(source, home, readers, *, at_home=False):
         values = [*call.args, *(each.value for each in call.keywords)]
         if any(gives(each, "requirements") for each in values):
             for each in values:
-                taking = [each] if isinstance(each, ast.Lambda) else functions.get(getattr(each, "id", None), ())
+                taking = [each] if isinstance(each, ast.Lambda) else functions.get(getattr(each, "id", None) or getattr(each, "attr", None), ())
                 marks["requirements"].update((place[one][1], arg.arg) for one in taking for arg in one.args.args)
 
     size = None
@@ -140,8 +140,12 @@ def loops_to_choices(source, home, readers, *, at_home=False):
         used = []
         if isinstance(node, LOOPS):
             used = [node.iter]
-        elif isinstance(node, ast.YieldFrom):
+        elif isinstance(node, (ast.YieldFrom, ast.AugAssign, ast.Starred)):  # `found += need["choices"]` takes them all too.
             used = [node.value]
+        elif isinstance(node, ast.BinOp):
+            used = [each for each in (node.left, node.right) if not isinstance(each, ast.Call)]  # Not `len(…) + 1`.
+        elif isinstance(node, ast.Lambda):
+            used = [node.body]
         elif type(node) in COLLECTED:
             used = [getattr(node, COLLECTED[type(node)])]
         elif isinstance(node, ast.Call) and getattr(node.func, "id", None) != "len":
