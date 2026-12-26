@@ -38,7 +38,7 @@ function pathsIn(file: string, text: string) {
 const textOf = (node?: ts.Expression) =>
   node && ts.isStringLiteralLike(node) ? node.text : undefined;
 
-/** What each file imports at run time, and the paths that lead to no file. */
+/** What each file imports at run time, and the paths that lead to no file. Names start at `frontend/`, as Vite's do. */
 function follow(
   files: Record<string, string>,
   isFile = (path: string) => path in files,
@@ -48,14 +48,17 @@ function follow(
   for (const [file, text] of Object.entries(files)) {
     const next: string[] = [];
     for (const { path, runs } of pathsIn(file, text)) {
-      if (path && !path.startsWith(".")) continue; // A package.
-      const target =
-        path && posix.join(posix.dirname(file), path.replace(/\?.*/, ""));
+      if (path && !/^[./]/.test(path)) continue; // A package.
+      const [name = "", query] = path?.split("?") ?? [];
+      const target = name.startsWith("/")
+        ? name.slice(1)
+        : posix.join(posix.dirname(file), name);
       const at = ["", ".ts", ".tsx", ".d.ts", "/index.ts", "/index.tsx"]
-        .map((end) => target + end)
-        .find((each) => target && isFile(each));
+        .map((end) => posix.normalize(target + end))
+        .find((each) => path && isFile(each));
       if (!at) lost.push(`${file} ${path ?? "import() without fixed text"}`);
-      else if (runs && at in files) next.push(at);
+      // With a query, such as `?raw`, it is only read.
+      else if (runs && query === undefined && at in files) next.push(at);
     }
     graph.set(file, next);
   }
@@ -119,6 +122,21 @@ it("counts only what is left at run time", () => {
     expect([left, back(left)]).toEqual([left, ["a.ts → b.ts → a.ts"]]);
 });
 
+it("follows every way to write the path of a file", () => {
+  const back = (path: string) =>
+    loopsIn({
+      "src/index.ts": 'import "./parts";',
+      "src/parts/index.ts": `import "${path}";`,
+    });
+  for (const path of ["..", "../", "../index", "../../src/index", "/src/index"])
+    expect([path, back(path)]).toEqual([
+      path,
+      ["src/index.ts → src/parts/index.ts → src/index.ts"],
+    ]);
+  // The text of a file runs nothing.
+  expect(back("../index.ts?raw")).toEqual([]);
+});
+
 it("names the files of each cycle", () => {
   expect(
     loopsIn({
@@ -150,18 +168,17 @@ it("fails on a path that leads nowhere", () => {
 });
 
 it("no import cycle at run time", () => {
-  const here = import.meta.dirname;
+  const folder = "src/platform";
+  const root = import.meta.dirname.slice(0, -folder.length);
   const files = Object.fromEntries(
-    readdirSync(here, { recursive: true, encoding: "utf8" })
-      .map((path) => path.replace(/\\/g, "/"))
+    readdirSync(root + folder, { recursive: true, encoding: "utf8" })
+      .map((path) => posix.join(folder, path))
       .filter((path) => /\.tsx?$/.test(path))
-      .map((path) => [path, readFileSync(posix.join(here, path), "utf8")]),
+      .map((path) => [path, readFileSync(root + path, "utf8")]),
   );
-  expect(files).toHaveProperty(["imports.test.ts"]);
+  expect(files).toHaveProperty(["src/platform/imports.test.ts"]);
   const { graph, lost } = follow(files, (path) =>
-    Boolean(
-      statSync(posix.join(here, path), { throwIfNoEntry: false })?.isFile(),
-    ),
+    Boolean(statSync(root + path, { throwIfNoEntry: false })?.isFile()),
   );
   expect(lost).toEqual([]);
   expect(cycles(graph)).toEqual([]);
