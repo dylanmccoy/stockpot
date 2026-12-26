@@ -10,6 +10,7 @@ from fastapi import HTTPException
 from platform_app import operations
 from platform_app.database import read_transaction
 from platform_app.engineering import check_total
+from platform_app.food_matching import Foods, leave_unread_amount, put_food
 from platform_app.ingredient_backup import read_line
 from platform_app.ingredient_models import identify_interpretation
 from platform_app.line_foods import asks_for
@@ -49,7 +50,6 @@ def settle(connection, household, document, previous, read):
         result = sent
         if read is not None and _open(line, before, decided):
             if foods is None:
-                from platform_app.food_resolution import Foods  # It imports `recipes`, which imports this module.
                 foods = Foods(connection, household, drafts=False)
             result, missing = _match(foods, line["text"], read.get(line["text"]) or {})
             if result and line["id"] in totals and not _fits(totals[line["id"]], line, result, document):
@@ -70,7 +70,6 @@ def settle(connection, household, document, previous, read):
 def read_new(engine, actor, text):
     """The reading that a save of this new line would store, foods and all, or what the reader makes of it without any."""
     reading = read_line(text).model_dump()
-    from platform_app.food_resolution import Foods  # It imports `recipes`, which imports this module.
     with read_transaction(engine) as connection:
         result, _ = _match(Foods(connection, actor["household_id"], drafts=False), text, reading)
     result = result or {**reading, "source_text": text}
@@ -86,7 +85,6 @@ def found_foods(connection, household, document, read):
              and line.get("interpretation") and not line["interpretation"].get("automatic")}
     if not words:
         return {}
-    from platform_app.food_resolution import Foods
     foods = Foods(connection, household, drafts=False)
     matches = {text: _match(foods, text, read[text])[0] or {"requirements": []} for text in words}
     return {text: {choice.get("food_id") for need in match["requirements"] for choice in need["choices"]}
@@ -159,7 +157,6 @@ def _choices(reading):
 
 def _match(foods, text, reading):
     """The reading with the one food that each choice proves, or None without any, and how many found none."""
-    from platform_app.food_resolution import leave_unread_amount, put_food
     places = [(r, c) for r, need in enumerate(reading.get("requirements", [])) for c in range(len(need["choices"]))]
     if not places:
         return None, 1

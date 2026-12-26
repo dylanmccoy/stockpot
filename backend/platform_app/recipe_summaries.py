@@ -13,7 +13,7 @@ from pydantic import Field
 
 from platform_app import (component_batches, cook_plan, food_redirects, line_remarks, meal_plan, meals, preferences,
                           recipe_drawings, recipe_facts, recipe_pictures, saved_choices)
-from platform_app.food_resolution import Foods
+from platform_app.food_matching import Foods
 from platform_app.persistence import execute
 from platform_app.plan_lines import factor
 from platform_app.shortages import HAD, LOW, MISSING, needs

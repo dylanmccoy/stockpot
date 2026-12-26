@@ -29,6 +29,7 @@ from platform_app import food_redirects, groceries, line_remarks, operations
 from platform_app.catalog import visible
 from platform_app.catalog_values import key, same_but_for_number
 from platform_app.database import one, read_transaction
+from platform_app.food_matching import Foods
 from platform_app.food_uses import EDITABLE, PINNED, Pick, Use
 from platform_app.ingredient_backup import read_line
 from platform_app.ingredient_parser import FURTHER
@@ -363,7 +364,6 @@ def add_sent(engine, actor, payload):
 
 def _finder(c, household):
     """A function that says what a typed name proves: one food in use, and how much of it unless the client said so."""
-    from platform_app.food_resolution import Foods  # It imports `recipes`, which imports this module.
     foods = Foods(c, household, drafts=False)
     remarks = line_remarks.Remarks(foods)
 
