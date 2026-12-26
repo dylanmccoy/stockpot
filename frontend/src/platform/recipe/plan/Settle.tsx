@@ -48,9 +48,11 @@ export function OtherChoices({
       ) : (
         !lost.length && (
           <p>
-            {sameFoods(both, chosen(latest))
-              ? "Nothing that you chose here is different now."
-              : "What you changed here fits together with that."}
+            {!sameFoods(both, chosen(latest))
+              ? "What you changed here fits together with that."
+              : newer || sameFoods(work, both)
+                ? "Nothing that you chose here is different now."
+                : "You changed no food since your last save, so the foods chosen there stay."}
           </p>
         )
       )}

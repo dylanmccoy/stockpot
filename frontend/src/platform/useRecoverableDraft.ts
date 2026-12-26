@@ -44,6 +44,12 @@ export type DraftKind<Saved, Value> = {
    * made, so nobody has to choose between it and the record.
    */
   shows?: (saved: Saved, sent: Value) => boolean;
+  /**
+   * A save that is confirmed only now stays an edit beside a newer record of another device. So the
+   * screen names what that device changed of it, and keeping mine keeps it. Without this it is the
+   * base of both, and the newer record counts.
+   */
+  ownSaveCounts?: boolean;
   /** What a save keeps of the value. The rest is about the screen. Without it all is kept. */
   kept?: (value: Value) => unknown;
   /**
@@ -246,6 +252,7 @@ export function useRecoverableDraft<Saved, Value>(
           start(draft.record);
         else {
           carryOn(reply.saved, pending.value, draft.record);
+          if (!same && of().ownSaveCounts) update({ base: draft.base });
           return same;
         }
       } catch (e) {

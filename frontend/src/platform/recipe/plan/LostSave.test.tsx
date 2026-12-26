@@ -1,10 +1,17 @@
-import { act, screen } from "@testing-library/react";
+import { act, screen, waitFor } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
 import type { ComponentChoice } from "../../PlanBatches";
 import { lost, renderPanel } from "../../fakeServer";
 import { exact, written } from "../exact";
 import type { Work } from "./choices";
-import { pasta, picked, PLAN, planOfWork, planServer } from "./plan.fixture";
+import {
+  openSection,
+  pasta,
+  picked,
+  PLAN,
+  planOfWork,
+  planServer,
+} from "./plan.fixture";
 import { useChoices, type Choices } from "./useChoices";
 
 // A Save arrives and its answer is lost. The next read of the plan must not blame another device.
@@ -128,3 +135,53 @@ test.each([1, 2])(
     expect(screen.getByText("Another device")).toBeVisible();
   },
 );
+
+test.each(
+  [1, 2].flatMap((answers) =>
+    [{}, { checked: ["step:fry"] }].flatMap((since) =>
+      (["Keep mine and save", "Take the others"] as const).map(
+        (press) => [answers, since, press] as const,
+      ),
+    ),
+  ),
+)(
+  "%i lost answers, then %j here and olive oil on the phone: %s",
+  async (answers, since, press) => {
+    const kitchen = server(answers);
+    const { unmount } = renderPanel(<Host />, vi.fn());
+    await settle();
+    act(() => choices.change(butter));
+    await act(() => choices.save("1").catch(() => undefined));
+    act(() => choices.change(since));
+    unmount();
+    kitchen.now = planOfWork(oil, { version: 2 });
+    const { user } = await openSection();
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "butter: olive oil there, butter here",
+    );
+    await user.click(screen.getByRole("button", { name: press }));
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+    const mine = press === "Keep mine and save";
+    await waitFor(() => expect(kitchen.now.version).toBe(mine ? 3 : 2));
+    expect(kitchen.now.selections.fat.choice_id).toBe(mine ? "butter" : "oil");
+  },
+);
+
+test("only a tick since the last save, and olive oil on the phone", async () => {
+  const kitchen = server(0);
+  const { unmount } = renderPanel(<Host />, vi.fn());
+  await settle();
+  act(() => choices.change(butter));
+  await act(() => choices.save("1"));
+  act(() => choices.change({ checked: ["step:fry"] }));
+  unmount();
+  kitchen.now = planOfWork(oil, { version: 2 });
+  const { user } = await openSection();
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "You changed no food since your last save, so the foods chosen there stay.",
+  );
+  await user.click(screen.getByRole("button", { name: "Keep mine and save" }));
+  await waitFor(() => expect(kitchen.now.version).toBe(3));
+  expect(kitchen.now.selections.fat.choice_id).toBe("oil");
+  expect(kitchen.now.checked).toEqual(["step:fry"]);
+});

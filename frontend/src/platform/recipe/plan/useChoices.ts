@@ -48,6 +48,7 @@ export function useChoices(recipe: Recipe, onReload: () => void) {
     revision: revisionOf,
     value: chosen,
     prepare: (work) => work,
+    ownSaveCounts: true,
     shows: (saved, sent) => sameChoices(sent, chosen(saved)),
     // A save adds nothing to name. Choices left alone since take the server's form.
     adopt: (work, sent, saved) => rebase(work, saved, sent).work,
