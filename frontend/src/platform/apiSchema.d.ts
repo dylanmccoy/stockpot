@@ -4540,6 +4540,11 @@ export interface components {
             evidence: components["schemas"]["ImportEvidence"];
             /** Id */
             id: string;
+            /**
+             * Left Out Lines
+             * @description The lines of the source behind `lines_left_out`. Empty when nobody knows which.
+             */
+            left_out_lines: string[];
             /** Original Document */
             original_document: {
                 [key: string]: unknown;
@@ -8337,6 +8342,11 @@ export interface components {
             evidence: components["schemas"]["ImportEvidence"];
             /** Id */
             id: string;
+            /**
+             * Left Out Lines
+             * @description The lines of the source behind `lines_left_out`. Empty when nobody knows which.
+             */
+            left_out_lines: string[];
             /** Original Document */
             original_document: {
                 [key: string]: unknown;

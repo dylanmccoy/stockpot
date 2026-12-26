@@ -95,6 +95,28 @@ export const takenFrom = (id: string) => {
   const [, locator] = /^temp:span:(\d+):/.exec(sourceOf(id)) ?? [];
   return locator ? Number(locator) : null;
 };
+/** The letters and digits alone, without the number of a step, as the server compares lines too. */
+const plainText = (text: string) =>
+  text
+    .toLowerCase()
+    .replace(/^\s*\d+[.)]\s+/, "")
+    .replace(/[^\p{L}\p{N}]+/gu, "");
+/** The lines of the original that an import left out and that the cook has not put in the recipe since. */
+export function stillLeftOut(
+  { left_out_lines, evidence }: Import,
+  { ingredients, steps }: Document,
+) {
+  const lines = [...ingredients, ...steps];
+  const taken = lines.map(({ id }) => takenFrom(id ?? ""));
+  const there = new Set(
+    [
+      ...lines,
+      // It can have been changed after it was taken.
+      ...evidence.spans.filter(({ locator }) => taken.includes(locator)),
+    ].map(({ text }) => plainText(text)),
+  );
+  return left_out_lines.filter((text) => !there.has(plainText(text)));
+}
 const madeFrom = (id: string) =>
   `temp:from:${sourceOf(id)}:${crypto.randomUUID()}`;
 export const addedFor = (doubt: Doubt) => "temp:" + doubt.id;

@@ -486,6 +486,60 @@ test("a reason goes with its cause", async () => {
   ]);
 });
 
+test("lines left out are named as text", async () => {
+  const COOL = "Cool on a rack, then brush with melted butter.";
+  const MARKUP = '<img src="https://evil.example/x.png" onerror="alert(1)">';
+  const LONG = "Whisk " + "and whisk ".repeat(20) + "until smooth.";
+  const lines = [COOL, "2 eggs", MARKUP, LONG, "Salt", "Rest it.", "Eat it."];
+  visit(
+    imported({ review_reasons: ["lines_left_out"], left_out_lines: lines }),
+    {
+      [REASONS]: {
+        review_reasons: ["lines_left_out"],
+        ...{ reason_lines: {}, doubt_ids: [], doubt_lines: {} },
+      },
+    },
+  );
+  await ready();
+  const check = within(
+    screen.getByRole("group", {
+      name: "Something on the page is not in this recipe, such as",
+    }),
+  );
+  const named = () =>
+    check.getAllByRole("listitem").map(({ textContent }) => textContent);
+  expect(named().slice(0, 3)).toEqual([COOL, "2 eggs", MARKUP]);
+  expect(named()[3]).toMatch(/^Whisk and whisk .{60,}…$/);
+  expect(named()[3].length).toBeLessThanOrEqual(80);
+  expect(check.queryByRole("img")).toBeNull();
+  expect(check.queryByRole("link")).toBeNull();
+  // Five at once, and the rest behind one press.
+  const rest = check.getByText("And 2 more lines").closest("details")!;
+  expect(rest.open).toBe(false);
+  expect(rest).toHaveTextContent("Rest it.Eat it.");
+  expect(rest).not.toHaveTextContent("Salt");
+  fireEvent.click(check.getByText("And 2 more lines"));
+  expect(rest.open).toBe(true);
+  expect(count("1 thing")).toBeVisible();
+
+  // What the cook typed in since is no longer named.
+  await edit(
+    /^Edit step 1/,
+    "1. cool on a rack, then brush with melted butter",
+  );
+  await waitFor(() => expect(named()).not.toContain(COOL));
+  expect(named()).toHaveLength(6);
+});
+
+test("a reason that names no line says what it said", async () => {
+  visit(imported({ review_reasons: ["lines_left_out"] }));
+  await ready();
+  const check = screen.getByRole("group", {
+    name: "Something on the page is not in this recipe.",
+  });
+  expect(within(check).queryByRole("listitem")).toBeNull();
+});
+
 test("a late answer, or none, changes nothing", async () => {
   const item = imported({ review_reasons: ["no_amounts"] });
   const asked = held();
