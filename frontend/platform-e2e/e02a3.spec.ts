@@ -709,9 +709,15 @@ test("an expired session leaves kitchen view and releases the lock", async ({
   await page.getByText("Kitchen settings").click();
   // Settings still loading would meet the expired session first, and Dark would never enable.
   await expect(button(page, "Dark")).toBeEnabled();
-  expect((await request.post("/api/logout", { headers })).ok()).toBeTruthy();
+  // The session ends as the press is sent. Before it, a poll could bring the sign-in page first.
+  let expired = false;
+  await page.route("**/api/preferences/kitchen-view", async (route) => {
+    expired = (await request.post("/api/logout", { headers })).ok();
+    await route.continue();
+  });
   await button(page, "Dark").click();
   await expect(page.getByLabel("Username")).toBeVisible();
+  expect(expired).toBe(true);
   expect((await wake(page)).held).toBe(0);
   expect(
     await page.evaluate(() => ({ ...document.documentElement.dataset })),
