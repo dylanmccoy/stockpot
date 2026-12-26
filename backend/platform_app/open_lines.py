@@ -2,6 +2,7 @@
 from functools import lru_cache
 
 from platform_app.ingredient_backup import read_line
+from platform_app.ingredient_models import choices_in
 
 
 def of_recipes(documents):
@@ -20,8 +21,8 @@ def _open(line):
         return []
     if not reading:
         return [_named(*each) for each in _read(line["text"])]
-    choices = [(choice, *at) for at, choice in _choices(reading["requirements"])]
-    foods = [_named(choice["food"], *at) for choice, *at in choices if not choice.get("food_id")]
+    choices = choices_in(reading)
+    foods = [_named(choice["food"], *at) for at, choice in choices.items() if not choice.get("food_id")]
     return foods if foods or not choices or reading.get("unresolved") else None
 
 
@@ -29,11 +30,7 @@ def _named(food, r, c):
     return {"food": food, "requirement": r, "choice": c}
 
 
-def _choices(requirements):
-    return [((r, c), choice) for r, requirement in enumerate(requirements) for c, choice in enumerate(requirement["choices"])]
-
-
 @lru_cache(maxsize=10_000)
 def _read(text):
     """What the line names, as `/ingredients/interpret` reads it. Kept, because the list is read on every visit."""
-    return tuple((choice["food"], *at) for at, choice in _choices(read_line(text).model_dump()["requirements"]))
+    return tuple((choice["food"], *at) for at, choice in choices_in(read_line(text).model_dump()).items())
