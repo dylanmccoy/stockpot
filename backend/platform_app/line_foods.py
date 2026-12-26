@@ -8,6 +8,7 @@ import re
 from typing import NamedTuple
 
 from platform_app.catalog_values import key
+from platform_app.ingredient_models import needs_in
 from platform_app.ingredient_parser import A_LENGTH, HOW, INFORMAL, NUMBER, PREPS, SO_MUCH
 from platform_app.units import unit_info
 
@@ -116,7 +117,7 @@ def _related(reading, requirement, position):
 
     They are the ones beside it at "or", and every food of a line like "1 tsp each dried oregano and basil".
     """
-    requirements = reading["requirements"]
+    requirements = needs_in(reading)
     text = reading.get("source_text")
     if len(requirements) > 1 and (text is None or re.search(r"\beach\b", text, re.I)):
         return ([choice for need in requirements for choice in need["choices"]],
