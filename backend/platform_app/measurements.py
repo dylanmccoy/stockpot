@@ -9,7 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from platform_app import operations, stock
 from platform_app.database import one
-from platform_app.ingredient_models import Amount
+from platform_app.ingredient_models import Amount, needs_in, needs_no_review
 from platform_app.measurement_evidence import available_units, choice_conversion, food_scope
 from platform_app.observations import Observation, record
 from platform_app.persistence import execute
@@ -206,12 +206,10 @@ def present(document, options, records=(), accounting=(), display=None):
     mode = "original" if options.mode == "personal" else options.mode
     lines = {}
     for line in document.get("ingredients", []):
-        results = []
-        interpretation = line.get("interpretation") or {}
-        if (interpretation.get("needs_review") or line.get("unresolved")
-                or (interpretation.get("source_text") and interpretation["source_text"] != line.get("text"))):
+        if not needs_no_review(line):
             continue
-        for req in interpretation.get("requirements", []):
+        results = []
+        for req in needs_in(line.get("interpretation")):
             for choice in req["choices"]:
                 identity = choice.get("id")
                 if not identity:
