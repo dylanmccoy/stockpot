@@ -91,6 +91,8 @@ export function useImports({
   });
   /** What happened to a link, for a screen reader. */
   const [said, setSaid] = useState("");
+  /** The last read got no answer. */
+  const [lost, setLost] = useState(false);
   const shown = useRef(found);
   const changes = useRef(0);
   const turn = useRef(0);
@@ -140,15 +142,18 @@ export function useImports({
 
   const look = useCallback(async () => {
     const mine = ++turn.current;
+    let unheard = false;
     async function ask<T>(path: string) {
       try {
         const reply = await read<T>(path);
         return reply && { reply, problem: "" };
       } catch (e) {
         // “Connection interrupted” says so and asks again. A box above the cards would push them down.
-        const lost = e instanceof TypeError;
-        if (lost) updateVisit({ cutOff: true });
-        return { reply: null, problem: lost ? "" : errorText(e) };
+        if (!(e instanceof TypeError))
+          return { reply: null, problem: errorText(e) };
+        unheard = true;
+        updateVisit({ cutOff: true });
+        return { reply: null, problem: "" };
       }
     }
     for (;;) {
@@ -158,6 +163,7 @@ export function useImports({
       const links = open && (await ask<Reply<"LinkList">>("/imports/links"));
       if (!links || mine !== turn.current) return;
       if (since !== changes.current) continue;
+      setLost(unheard);
       show({
         ...(links.reply && { links: links.reply.links }),
         linksProblem: links.problem,
@@ -300,6 +306,12 @@ export function useImports({
     void look();
   }, [at, looks, online, visible, look, resend]);
 
+  // Another read of the page takes the notice away again, and nothing else asks for these.
+  usePoll({
+    watch: online && visible && lost ? "lost" : null,
+    ask: look,
+    show: () => undefined,
+  });
   const { links } = found;
   usePoll({
     watch: online && visible && links?.some(unfinished) ? "links" : null,

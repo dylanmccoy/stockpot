@@ -247,6 +247,25 @@ def test_history_after_a_count_of_nothing(alice):
     assert told(alice) == [("recalibrate", None, "0"), ("add", "0", "3"), ("reverse", "3", "0")]
 
 
+def test_history_after_a_merge_that_moved_nothing(kitchen):
+    garden, market = kitchen.named("Garden scallions", "Market scallions")
+    count_and_undo(kitchen.client, garden)
+    kitchen.merge(garden, market)
+    assert told(kitchen.client, market)[-2:] == [("transfer", None, None), ("transfer", None, None)]
+    made = adjust(kitchen.client, market, "add", "250", key="bought")
+    adjust(kitchen.client, market, "reverse", key="returned", reverse_id=made["id"])
+    assert told(kitchen.client, market)[-2:] == [("add", None, "250"), ("reverse", "250", None)]
+
+
+def test_history_after_a_merge_with_a_counted_zero(kitchen):
+    garden, market = kitchen.named("Garden scallions", "Market scallions")
+    kitchen.count(garden, "0")
+    kitchen.merge(garden, market)
+    made = adjust(kitchen.client, market, "add", "250", key="bought")
+    adjust(kitchen.client, market, "reverse", key="returned", reverse_id=made["id"])
+    assert told(kitchen.client, market)[-2:] == [("add", "0", "250"), ("reverse", "250", "0")]
+
+
 def test_history_of_foods_that_were_merged_and_parted(kitchen):
     garden, market = kitchen.named("Garden scallions", "Market scallions")
     kitchen.count(garden, "500")

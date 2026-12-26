@@ -369,12 +369,66 @@ it("a reload that cannot settle the save tries again on the next one", async () 
   await act(() =>
     expect(offline.now.open(next)).rejects.toThrow("Failed to fetch"),
   );
-  expect(offline.now).toMatchObject({ latest: next, unconfirmed: true });
+  // Nobody knows yet whose the newer one is, so it is not shown as someone else's.
+  expect(offline.now).toMatchObject({ latest: null, unconfirmed: true });
   offline.unmount();
   const online = screen();
   await act(async () => online.now.open(next));
   expect(online.now).toMatchObject({ latest: null, changed: false });
   expect(new Set(send.mock.calls.map(([save]) => save.id)).size).toBe(1);
+});
+
+/** A reload finds a newer record, and the repeat of the unconfirmed save is lost too. */
+async function loseItAgain(newest: Note) {
+  await loseReply();
+  send.mockImplementationOnce(lost);
+  const draft = screen();
+  await act(() => expect(draft.now.open(newest)).rejects.toThrow());
+  expect(draft.now).toMatchObject({ latest: null, unconfirmed: true });
+  return draft;
+}
+const own = note("2", line("a", "Pepper"));
+
+it("a second lost answer makes no conflict of the cook's own save", async () => {
+  const draft = await loseItAgain(own);
+  send.mockResolvedValueOnce(own);
+  expect(await draft.save()).toEqual({ saved: own, edited: false });
+  expect(draft.now).toMatchObject({ latest: null, unconfirmed: false });
+  expect(new Set(send.mock.calls.map(([save]) => save.id)).size).toBe(1);
+});
+
+it("what was typed since a second lost answer follows the cook's own save", async () => {
+  const draft = await loseItAgain(own);
+  draft.change(line("a", "Peppers"));
+  send.mockResolvedValueOnce(own);
+  expect(await draft.save()).toEqual({ saved: own, edited: true });
+  act(() => void draft.now.keep());
+  expect(texts(draft.now.value)).toBe("Peppers | Pepper | Pepper");
+});
+
+it.each([
+  ["the save arrived first", () => Promise.resolve(own)],
+  ["the save never arrived", refused(409)],
+])("someone else's newer version is still a choice · %s", async (_, reply) => {
+  const theirs = note("3", line("a", "Paprika"));
+  const draft = await loseItAgain(theirs);
+  send.mockImplementationOnce(reply);
+  expect(await draft.save()).toBeNull();
+  expect(draft.now).toMatchObject({ latest: theirs, unconfirmed: false });
+  expect(texts(draft.now.value)).toBe("Pepper");
+  await draft.failedSave();
+  expect(send).toHaveBeenCalledTimes(3);
+});
+
+it("a newer record found while a save is unconfirmed is no conflict yet", async () => {
+  const draft = screen(saved);
+  draft.change(line("a", "Pepper"));
+  send.mockImplementationOnce(lost);
+  await draft.failedSave();
+  act(() => draft.now.review(own));
+  expect(draft.now).toMatchObject({ latest: null, unconfirmed: true });
+  send.mockResolvedValueOnce(own);
+  expect(await draft.save()).toEqual({ saved: own, edited: false });
 });
 
 it("a save the record never received waits for the cook", async () => {

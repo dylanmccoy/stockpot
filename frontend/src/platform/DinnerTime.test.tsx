@@ -196,8 +196,8 @@ test.each([false, true])(
     await field();
     await waitFor(() => expect(says()).toMatch(UNKNOWN));
     await save();
-    // The form gives way while the last change is checked.
-    await screen.findByText("Checking your last change…");
+    // What was typed stays on screen while the last change is checked.
+    expect(await field()).toHaveValue("19:15");
     const other = document.body.appendChild(document.createElement("input"));
     if (elsewhere) other.focus();
     await slow.answer(at(4, "19:15"));

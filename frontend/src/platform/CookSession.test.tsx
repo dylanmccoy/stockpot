@@ -705,9 +705,7 @@ test("an empty or failed list says so", async () => {
   renderPanel(<CookSessionList onOpen={vi.fn()} onClose={vi.fn()} />);
   expect(await screen.findByRole("alert")).toHaveTextContent("Busy");
   expect(screen.queryByText(/Nothing is being cooked/)).toBeNull();
-  await userEvent.click(
-    screen.getByRole("button", { name: "Load cook sessions again" }),
-  );
+  await userEvent.click(screen.getByRole("button", { name: "Try again" }));
   expect(await screen.findByText(/Nothing is being cooked/)).toBeVisible();
 });
 

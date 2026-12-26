@@ -823,6 +823,23 @@ test("older open imports", async () => {
   );
 });
 
+test("lost imports are asked for again, although the recipes came", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const { calls } = visit({
+    "GET /imports": inTurn(lost, lost, { imports: [open("a", "Old soup")] }),
+  });
+  await list();
+  expect(screen.queryByRole("alert")).toBeNull();
+  await act(() => vi.advanceTimersByTimeAsync(3100));
+  // Now nothing else hides it.
+  expect(screen.getByText(/Connection interrupted/)).toBeVisible();
+  await act(() => vi.advanceTimersByTimeAsync(3100));
+  await card("Old soup");
+  expect(screen.queryByText(/Connection interrupted/)).toBeNull();
+  await act(() => vi.advanceTimersByTimeAsync(10_000));
+  expect(calls.filter(({ path }) => path === "/imports")).toHaveLength(3);
+});
+
 test("one card for each import", async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   const { calls } = visit({

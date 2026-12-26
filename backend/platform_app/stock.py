@@ -816,6 +816,8 @@ def said(entries):
                     each.discard(undone)
                 continue
             change_of[entry["id"]], why = change, entry["merge_id"] or change
+            if entry["merge_id"] and entry["before_value"] == entry["after_value"] and not any(before.values()):
+                continue  # A merge brought a 0 that nobody said.
             standing[place].add(why)
             if entry["merge_id"] and entry["unit"] not in ("mode", "presence"):
                 moved[why, place] += _difference(entry)

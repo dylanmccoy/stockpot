@@ -106,7 +106,8 @@ export function dropConfirmed(scope: string, revision: string, id: string) {
  *   that is refused it was never made, so any later edits are sent instead, unless the
  *   screen `completes` them.
  *   `edited` means the draft holds changes made after the confirmed save was sent. They
- *   need a review before they can be saved. Null means there is nothing to report.
+ *   need a review before they can be saved. Null means there is nothing to report, or that
+ *   someone else's version turned up and is now in `latest`.
  * - `unsent` says that the record shows no trace of the unconfirmed save, so the next one sends
  *   the draft as it reads now.
  * - `review` offers a newer record. Nothing can be saved until `keep` moves the draft
@@ -217,31 +218,35 @@ export function useRecoverableDraft<Saved, Value>(
     const says = (record: Saved) =>
       !!now.current && keepsSame(now.current, of().value(record));
 
-    /** Settles a save whose reply was lost, when the record has moved since. */
+    /**
+     * Settles a save whose reply was lost, when the record has moved since. Null when a newer
+     * version is left to choose, or when the reply came too late.
+     */
     async function confirm(draft: Open, pending: PendingSave<Value>) {
+      const current = () => now.current?.opened === draft.opened;
+      const newest = () => now.current!.latest?.record ?? draft.record;
+      const settled = () => {
+        const saved = newest();
+        start(saved);
+        return { saved, edited: false };
+      };
       try {
         const reply = await deliver(draft, pending);
-        if (!reply) return false;
-        const same = of().revision(reply.saved) === of().revision(draft.record);
-        if (
-          (same && !editedSince(reply.saved, pending.value)) ||
-          says(draft.record)
-        )
-          start(draft.record);
-        else {
-          carryOn(reply.saved, pending.value, draft.record);
-          return same;
-        }
+        if (!reply) return null;
+        const latest = newest();
+        const same = of().revision(reply.saved) === of().revision(latest);
+        if ((same && !editedSince(reply.saved, pending.value)) || says(latest))
+          return settled();
+        carryOn(reply.saved, pending.value, latest);
+        return same ? { saved: reply.saved, edited: true } : null;
       } catch (e) {
         // The latest record is on screen to compare, so a refusal needs no report.
         if (!isFinal(e)) throw e;
-        if (now.current?.opened === draft.opened && says(draft.record))
-          start(draft.record);
+        return current() && says(newest()) ? settled() : null;
       } finally {
-        if (now.current?.opened === draft.opened && now.current.confirming)
-          set({ ...now.current, confirming: false });
+        if (current() && now.current!.confirming)
+          set({ ...now.current!, confirming: false });
       }
-      return false;
     }
 
     function open(saved: Saved, proposed?: Value): Promise<boolean> | null {
@@ -276,7 +281,9 @@ export function useRecoverableDraft<Saved, Value>(
         confirming: moved && !!pending,
       };
       set(restored);
-      return moved && pending ? confirm(restored, pending) : null;
+      return moved && pending
+        ? confirm(restored, pending).then((done) => !!done?.edited)
+        : null;
     }
     function start(saved: Saved) {
       if (now.current) drop(now.current);
@@ -285,6 +292,8 @@ export function useRecoverableDraft<Saved, Value>(
     async function save(): Promise<{ saved: Saved; edited: boolean } | null> {
       const draft = now.current;
       if (!draft || draft.confirming) throw new Error("No draft");
+      // Whose the newer version is shows once the server says how that save went.
+      if (draft.latest && draft.pending) return confirm(draft, draft.pending);
       if (draft.latest)
         throw new Error(
           "Compare the latest saved version before saving your edits.",
@@ -370,7 +379,11 @@ export function useRecoverableDraft<Saved, Value>(
     /** What the edits were made against. */
     revision: shown?.revision ?? null,
     value: shown?.value ?? null,
-    latest: shown?.latest?.record ?? null,
+    /**
+     * A newer version beside the edits, to choose from. Null while a save is unconfirmed, which may
+     * itself have made that version.
+     */
+    latest: (!shown?.pending && shown?.latest?.record) || null,
     changed: !!shown && !sameValue(shown.value, shown.base),
     /** A save was sent and its outcome is not known yet. */
     unconfirmed: !!shown?.pending,
