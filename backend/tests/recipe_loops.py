@@ -21,8 +21,11 @@ LOOPS = (ast.For, ast.AsyncFor, ast.comprehension)
 COLLECTED = {ast.ListComp: "elt", ast.SetComp: "elt", ast.GeneratorExp: "elt", ast.DictComp: "value"}
 
 
-def loops_to_choices(source, readers=()):
-    """Each function of a module that loops from needs to choices, with the lines where. `readers` are its own shared ones."""
+def loops_to_choices(source, home, readers, *, at_home=False):
+    """Each function of a module that loops from needs to choices, with the lines where.
+
+    What the shared `readers` give is fine, if the module imports them from `home` or is that module itself.
+    """
     tree = ast.parse(source)
     place, functions = {tree: ("", None)}, {}  # The full name of the function around each node, and the outermost one.
     for node in ast.walk(tree):
@@ -35,6 +38,9 @@ def loops_to_choices(source, readers=()):
                 functions.setdefault(child.name, []).append(child)
     words = {target.id: node.value.value for node in place if isinstance(node, ast.Assign) and isinstance(node.value, ast.Constant)
              for target in node.targets if isinstance(target, ast.Name)}
+    shared = set(readers) if at_home else {
+        each.asname or each.name for node in place if isinstance(node, ast.ImportFrom) and (node.module or "").endswith(home)
+        for each in node.names if each.name in readers}
     marks = {"requirements": set(), "choices": set()}
 
     def named(node):
@@ -43,7 +49,7 @@ def loops_to_choices(source, readers=()):
 
     def called(node):
         name = node.func.id if isinstance(node.func, ast.Name) else getattr(node.func, "attr", None)
-        return name if name in functions and name not in readers else None
+        return name if name in functions and name not in shared else None
 
     def read(node, key):
         """What this node reads `key` from, or None."""
@@ -68,6 +74,8 @@ def loops_to_choices(source, readers=()):
                 return named(node) in known or isinstance(node, ast.Name) and (None, node.id) in known
             case ast.Subscript():
                 return (key == "requirements" or isinstance(node.slice, ast.Slice)) and gives(node.value, key)
+            case ast.Call(func=ast.Name(id=name)) if name in shared:
+                return False
             case ast.Call():
                 parts = [*node.args, *(each.value for each in node.keywords)]
                 if isinstance(node.func, ast.Attribute):

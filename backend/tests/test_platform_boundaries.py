@@ -353,7 +353,7 @@ def loops_of(sources):
     """Each function that goes from the needs of a recipe to their choices itself, with the lines where."""
     home, readers = READERS
     return {f"{module}.{name}": lines for module, text in sources.items()
-            for name, lines in loops_to_choices(text, readers if module == home else ()).items()}
+            for name, lines in loops_to_choices(text, home, readers, at_home=module == home).items()}
 
 
 def refused_loops(found, allowed):
@@ -412,7 +412,8 @@ class Page:
     "def f(a):\n    return [b for b in a['choices']]\ndef g(x):\n    return [f(a) for a in x['requirements']]",
     "def f(a):\n    return [b for b in a['choices']]\ndef g(x):\n    return list(map(f, x['requirements']))",
     "class C:\n    def __init__(self, x):\n        self.needs = x['requirements']\n    def f(self):\n        return [b for a in self.needs for b in a['choices']]",
-    # A function that has the name of a shared reader and is none.
+    # Functions that have the name of a shared reader and are none.
+    "from platform_app.other import needs_in\ndef f(x):\n    return [b for a in needs_in(x['requirements']) for b in a['choices']]",
     "def needs_in(x):\n    return x['requirements']\ndef f(x):\n    return [b for a in needs_in(x) for b in a['choices']]",
 ])
 def test_the_loop_check_reads_every_form(text):
@@ -427,6 +428,7 @@ def test_the_loop_check_reads_every_form(text):
     "return [b for _, a in requirements(x) for b in a['choices']]",
     "return [b for _, a in every_requirement(x) for b in a['choices']]",
     "return [b for a in needs_in(x['interpretation']) for b in a['choices']]",
+    "return [b for line in x['requirements'] for a in needs_in(line) for b in a['choices']]",
     "return [b['id'] for b in choices_in(x['interpretation']).values()]",
     "return [b for a in interpret(x).requirements for b in a.choices]",
 ])
