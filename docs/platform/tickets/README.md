@@ -2,7 +2,7 @@
 
 [Planning index](../README.md) · [Dependency graph](dependency-graph.html) · [Parallel plan](parallel-plan.md) · [Implementation](../implementation.md) · [Testing](../testing.md) · [Acceptance criteria](../acceptance.md) · [Decisions and gaps](../followups.md)
 
-At `origin/main` `a9f8d00`, **139 of 156 tickets merged**. None is in progress, nine tickets are planned and eight are deferred. **[U21](U21.md) and [T08](T08.md) are ready.**
+At `origin/main` `59a43a6`, **140 of 156 tickets merged**. None is in progress, eight tickets are planned and eight are deferred. **[U21](U21.md) is ready.**
 
 Merged records a landed PR or merge commit. Check the linked handoffs for unfinished acceptance, including [P07 limitations](P07.md#limitations). `E02A` merge `056b8b7` added legacy/v1 coverage only (`frontend/src/pages/` and `frontend/e2e/`); platform slices [E02A1](E02A1.md) to [E02A4](E02A4.md) have since merged. Ready means all direct prerequisites merged. Deferred rows require their individual triggers. On merge the [ticket sync](../testing.md#after-a-merge) updates the ticket header, its row, the snapshot SHA, the counts, the ready list and the [graph data](dependency-graph.html).
 
@@ -252,7 +252,7 @@ Dylan asked for these on 2026-12-23. They change how we build and test, not what
 | [T02 — Let a tool search for wrong amounts](T02.md) | None | Merged · #400 · `f8d4c63` |
 | [T03 — Try TanStack Query on the shopping list](T03.md) | U14 | Deferred |
 | [T07 — No import cycles in the server](T07.md) | U21 | Planned |
-| [T08 — Rules of a recipe apart from requests and drawings](T08.md) | None | Planned |
+| [T08 — Rules of a recipe apart from requests and drawings](T08.md) | None | Merged · #466 · `59a43a6` |
 
 ## Deferred within this backlog
 
