@@ -6,9 +6,9 @@ import {
   type Page,
 } from "@playwright/test";
 import { apiUrl } from "./api-url";
-import { test, openLibrary, devMode } from "./fixtures";
+import { test, openLibrary, devMode, tap } from "./fixtures";
 import { pressEnter } from "./keyboard";
-import { recipeLoaded, settingsLoaded } from "./loaded";
+import { expectCanEdit, fromMenu, settingsLoaded } from "./loaded";
 
 const LINES = {
   egg: "1 egg",
@@ -132,8 +132,7 @@ async function open(page: Page) {
   await page.reload();
   await openLibrary(page, pressEnter);
   await pressEnter(page.getByRole("button", { name: "Pancakes" }));
-  await expect(page.getByRole("button", { name: "Edit recipe" })).toBeEnabled();
-  await recipeLoaded(page);
+  await expectCanEdit(page);
 }
 
 async function secondDevice(browser: Browser, username: string) {
@@ -323,7 +322,7 @@ test("surviving placements stay when an action is removed or a revision restored
     ...SWAPPED.slice(0, 5),
   ]);
 
-  await press(page, "Edit recipe");
+  await fromMenu(page, "Edit recipe", pressEnter);
   await pressEnter(
     page
       .locator("fieldset:has(> legend:text-is('Heat pan'))")
@@ -341,7 +340,7 @@ test("surviving placements stay when an action is removed or a revision restored
   await page.screenshot({ path: "shots/e02b2-editor-discards.png" });
   await pressEnter(page.getByRole("button", { name: "Cancel", exact: true }));
 
-  await press(page, "History and lifecycle");
+  await fromMenu(page, "History", pressEnter);
   await press(page, "Bring back version 1");
   await pressEnter(
     page.getByRole("button", { name: "Bring back", exact: true }),
@@ -507,7 +506,7 @@ test.describe("phone", () => {
     await table(page).screenshot({ path: "shots/e02b2-phone-table.png" });
 
     // Kitchen view keeps the order without controls. Large text ignores the saved widths.
-    await page.getByRole("button", { name: "Kitchen view" }).tap();
+    await fromMenu(page, "Kitchen view", tap);
     await expect(
       page.getByRole("button", { name: "Adjust layout" }),
     ).toHaveCount(0);

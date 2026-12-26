@@ -1,4 +1,5 @@
 import { expect, type Locator, type Page } from "@playwright/test";
+import { tabToken } from "./fixtures";
 
 /**
  * Wait until a recipe page that was just opened stops moving.
@@ -70,4 +71,31 @@ export async function settingsLoaded(page: Page) {
     page.getByRole("button", { name: "Exit kitchen view" }),
   ).toBeVisible();
   await expect(page.getByText("Loading your settings…")).toHaveCount(0);
+}
+
+/** A recipe page is open, not its editor, and the server has this number of its last revision. */
+export async function expectRevision(page: Page, number: number) {
+  await expect(page).toHaveURL(/\/recipes\/[0-9a-f-]{36}$/);
+  // A sheet over the page hides its roles.
+  await expect(page.getByLabel("More actions", { exact: true })).toBeVisible();
+  const headers = { Authorization: "Bearer " + (await tabToken(page)) };
+  const address = "/api" + new URL(page.url()).pathname;
+  await expect
+    .poll(async () => {
+      const reply = await page.request.get(address, { headers });
+      return ((await reply.json()) as { number: number }).number;
+    })
+    .toBe(number);
+}
+
+/** The page of a recipe is open, and its menu lets the cook edit it. */
+export async function expectCanEdit(page: Page) {
+  await recipeLoaded(page);
+  const menu = page.getByRole("button", { name: "More actions" });
+  await menu.click();
+  await expect(
+    page.getByRole("menuitem", { name: "Edit recipe" }),
+  ).toBeEnabled();
+  await page.keyboard.press("Escape");
+  await expect(menu).toBeFocused();
 }

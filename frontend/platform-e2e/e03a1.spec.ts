@@ -1,7 +1,7 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { pressEnter } from "./keyboard";
 import { openLibrary, devMode, signOut } from "./fixtures";
-import { fromMenu } from "./loaded";
+import { expectRevision, fromMenu } from "./loaded";
 
 async function register(page: Page) {
   await page.goto("/platform.html");
@@ -44,7 +44,7 @@ test("a cook reviews, resumes and approves a conversion on a phone by keyboard",
     await page.getByLabel("Step " + (n + 1), { exact: true }).fill(text);
   }
   await pressEnter(page.getByRole("button", { name: "Save recipe" }));
-  await expect(page.getByText("Revision 1")).toBeVisible();
+  await expectRevision(page, 1);
 
   await fromMenu(page, "Convert to engineering", pressEnter);
   await pressEnter(
@@ -100,7 +100,7 @@ test("a cook reviews, resumes and approves a conversion on a phone by keyboard",
   await pressEnter(
     page.getByRole("button", { name: "Approve and save recipe" }),
   );
-  await expect(page.getByText("Revision 2")).toBeVisible();
+  await expectRevision(page, 2);
   await page.reload();
   await openLibrary(page, pressEnter);
   await pressEnter(page.getByRole("button", { name: "Butter sauce" }));
@@ -111,7 +111,7 @@ test("a cook reviews, resumes and approves a conversion on a phone by keyboard",
   );
 
   // Removing a line in the recipe editor says that the diagram used it, and can be taken back.
-  await pressEnter(page.getByRole("button", { name: "Edit recipe" }));
+  await fromMenu(page, "Edit recipe", pressEnter);
   await pressEnter(page.getByRole("button", { name: /^Details of / }).first());
   await pressEnter(page.getByRole("button", { name: /^Remove: / }));
   await expect(
@@ -239,7 +239,7 @@ for (const input of ["keyboard", "touch"] as const) {
       await press(
         page.getByRole("button", { name: "Approve and save recipe" }),
       );
-      await expect(page.getByText("Revision 2")).toBeVisible();
+      await expectRevision(page, 2);
     });
   });
 }

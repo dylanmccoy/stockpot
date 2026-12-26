@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import { pressEnter } from "./keyboard";
 import { openRarer, devMode, openLibrary } from "./fixtures";
 import { saveImport } from "./imports";
+import { fromMenu } from "./loaded";
 
 test("refresh proposal keeps a household edit and applies only the source step change", async ({
   page,
@@ -24,7 +25,7 @@ test("refresh proposal keeps a household edit and applies only the source step c
   await openLibrary(page, pressEnter);
   await pressEnter(page.getByRole("button", { name: "Cake", exact: true }));
 
-  await page.getByRole("button", { name: "Edit recipe" }).click();
+  await fromMenu(page, "Edit recipe");
   await page.getByLabel("Ingredient 1").fill("Sea salt");
   await openRarer(page);
   await page.getByLabel("Revision reason").fill("Household salt");
@@ -82,7 +83,7 @@ test("competing ingredient edit is resolved by keyboard on a phone", async ({
   await openLibrary(page, pressEnter);
   await pressEnter(page.getByRole("button", { name: "Cake", exact: true }));
 
-  await page.getByRole("button", { name: "Edit recipe" }).click();
+  await fromMenu(page, "Edit recipe");
   await page.getByLabel("Ingredient 1").fill("Sea salt");
   await openRarer(page);
   await page.getByLabel("Revision reason").fill("Household salt");

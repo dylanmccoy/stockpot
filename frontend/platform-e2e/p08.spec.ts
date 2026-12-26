@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { pressEnter } from "./keyboard";
 import { openLibrary, devMode } from "./fixtures";
 import { saveImport } from "./imports";
-import { fromMenu } from "./loaded";
+import { expectRevision, fromMenu } from "./loaded";
 
 const CORE_YAML = `version: 1
 title: Herb omelet fixture
@@ -75,7 +75,7 @@ test("import, validate, persist across reload, export, no-op save, cancel, and m
   await expect(
     page.getByRole("heading", { name: "Herb omelet fixture" }),
   ).toBeVisible();
-  await expect(page.getByText("Revision 1")).toBeVisible();
+  await expectRevision(page, 1);
   await expect(page.getByRole("heading", { name: "Base" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Finish" })).toBeVisible();
   await expect(
@@ -87,7 +87,7 @@ test("import, validate, persist across reload, export, no-op save, cancel, and m
   await page.reload();
   await openLibrary(page);
   await page.getByRole("button", { name: "Herb omelet fixture" }).click();
-  await expect(page.getByText("Revision 1")).toBeVisible();
+  await expectRevision(page, 1);
   await expect(page.getByRole("heading", { name: "Base" })).toBeVisible();
   await expect(
     page.getByRole("button", { name: "1 pinch flaky salt" }),
@@ -111,7 +111,7 @@ test("import, validate, persist across reload, export, no-op save, cancel, and m
     "will not create a new revision",
   );
   await page.getByRole("button", { name: "Approve save" }).click();
-  await expect(page.getByText("Revision 1")).toBeVisible();
+  await expectRevision(page, 1);
 
   // Cancel editor creates NO revision
   await fromMenu(page, "Edit YAML / JSON");
@@ -122,7 +122,7 @@ test("import, validate, persist across reload, export, no-op save, cancel, and m
   await expect(
     page.getByRole("heading", { name: "Herb omelet fixture" }),
   ).toBeVisible();
-  await expect(page.getByText("Revision 1")).toBeVisible();
+  await expectRevision(page, 1);
 
   // Keyboard & mobile viewport check
   await page.setViewportSize({ width: 390, height: 844 });
@@ -218,7 +218,7 @@ test("add Sauce group in one edit, keep P02 import evidence, and round-trip ordi
   await expect(page.getByRole("heading", { name: "Sauce" })).toBeVisible();
 
   // Ordinary editor round-trip preserves headings, duplicates, unresolved, optional, and source evidence
-  await page.getByRole("button", { name: "Edit recipe" }).click();
+  await fromMenu(page, "Edit recipe");
   await page.getByLabel("Title").fill("Simple Soup Updated");
   await page.getByRole("button", { name: "Save recipe" }).click();
   await expect(

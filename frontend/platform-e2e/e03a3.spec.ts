@@ -6,7 +6,7 @@ import {
 } from "@playwright/test";
 import { test, openLibrary } from "./fixtures";
 import { pressEnter } from "./keyboard";
-import { fromMenu } from "./loaded";
+import { expectRevision, fromMenu } from "./loaded";
 
 const STEPS = [
   "Melt 60 g butter.",
@@ -26,7 +26,7 @@ async function saveRecipe(page: Page, title: string, steps: string[]) {
     await page.getByLabel("Step " + (n + 1), { exact: true }).fill(text);
   }
   await pressEnter(page.getByRole("button", { name: "Save recipe" }));
-  await expect(page.getByText("Revision 1")).toBeVisible();
+  await expectRevision(page, 1);
 }
 
 async function reopen(page: Page, title: string) {
@@ -116,7 +116,7 @@ test("a cook requests a local conversion, keeps a correction and approves", asyn
   await pressEnter(
     page.getByRole("button", { name: "Approve and save recipe" }),
   );
-  await expect(page.getByText("Revision 2")).toBeVisible();
+  await expectRevision(page, 2);
 });
 
 /** Reach a control with Tab alone and confirm the focus ring can be seen. */

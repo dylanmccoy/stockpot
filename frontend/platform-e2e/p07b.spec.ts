@@ -15,7 +15,7 @@ import {
 } from "./fixtures";
 import { openNewest, openTools, saveImport } from "./imports";
 import { pressEnter } from "./keyboard";
-import { recipeLoaded } from "./loaded";
+import { fromMenu, recipeLoaded } from "./loaded";
 
 const POLICY = process.env.PLATFORM_TEST_VERIFICATION || "always";
 
@@ -56,7 +56,7 @@ async function openRecipe(page: Page, title: string) {
 async function saveAndCorrect(page: Page, title: string) {
   await saveImport(page);
   await openRecipe(page, title);
-  await page.getByRole("button", { name: "Edit recipe" }).click();
+  await fromMenu(page, "Edit recipe");
   await page.getByLabel("Ingredient 1").fill("25 g sugar");
   await openRarer(page);
   await page.getByLabel("Revision reason").fill("Household sugar");

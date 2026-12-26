@@ -5,7 +5,7 @@ import { apiUrl } from "./api-url";
 import { pressEnter } from "./keyboard";
 import { onEachDevice, openLibrary, devMode, signOut, tap } from "./fixtures";
 import { saveImport } from "./imports";
-import { fromMenu, recipeLoaded } from "./loaded";
+import { expectRevision, fromMenu, recipeLoaded } from "./loaded";
 
 // Run with PLATFORM_TEST_PROVIDER=off to prove these journeys need no provider or worker.
 
@@ -275,7 +275,7 @@ test("prompt to recipe: paste, review, export, answer and approve", async ({
     "engineering-exchange/1",
   );
   await page.getByRole("button", { name: "Approve and save recipe" }).click();
-  await expect(page.getByText("Revision 2")).toBeVisible();
+  await expectRevision(page, 2);
 
   await openRecipe(page, "Pasted butter");
   await fromMenu(page, "Convert to engineering");
@@ -327,7 +327,7 @@ test("an exported prompt is discarded, then its recipe is removed", async ({
   // Removal is refused while the first one is unfinished, and says what to do.
   await openRecipe(page, "Unanswered butter");
   const archive = async () => {
-    await page.getByRole("button", { name: "History and lifecycle" }).click();
+    await fromMenu(page, "History");
     await page.getByRole("button", { name: "Archive" }).click();
     await page
       .getByRole("dialog")
@@ -667,7 +667,7 @@ for (const input of ["keyboard", "touch"] as const) {
       await press(
         page.getByRole("button", { name: "Approve and save recipe" }),
       );
-      await expect(page.getByText("Revision 3")).toBeVisible();
+      await expectRevision(page, 3);
     });
   }, input === "touch");
 }

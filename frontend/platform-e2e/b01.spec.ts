@@ -3,7 +3,7 @@ import type { Page } from "@playwright/test";
 import { expect, type Locator } from "@playwright/test";
 import { apiUrl } from "./api-url";
 import { SCREENS, tabToken, test, openLibrary } from "./fixtures";
-import { recipeLoaded, settingsLoaded } from "./loaded";
+import { fromMenu, recipeLoaded, settingsLoaded } from "./loaded";
 
 const shots = "shots/b01";
 const DARK = "rgb(27, 18, 12)";
@@ -23,7 +23,7 @@ async function openKitchen(
   await openLibrary(page);
   await page.getByRole("button", { name: "Lentil soup" }).click();
   await recipeLoaded(page);
-  await press(page.getByRole("button", { name: "Kitchen view" }));
+  await fromMenu(page, "Kitchen view", press);
   await settingsLoaded(page);
   await press(page.getByText("Kitchen settings"));
 }
@@ -104,16 +104,17 @@ test.describe("on a phone", () => {
 test("the kitchen theme follows the device, by keyboard", async ({
   signedInPage: page,
 }) => {
-  /** Tab from the start of the page to a control, and press it only if its focus shows. */
+  /** Tab from the start of the page to a control, and press it only if its focus shows. Arrows go through a menu. */
   const press = async (target: Locator) => {
     await target.waitFor();
+    const item = (await target.getAttribute("role")) === "menuitem";
     const reached = () =>
       target.evaluate((control) =>
         (control.closest("summary") ?? control).matches(":focus-visible"),
       );
     for (let tabs = 0; !(await reached()); tabs++) {
-      expect(tabs, "The control can be reached by Tab").toBeLessThan(80);
-      await page.keyboard.press("Tab");
+      expect(tabs, "The control can be reached by keyboard").toBeLessThan(80);
+      await page.keyboard.press(item ? "ArrowDown" : "Tab");
     }
     const outline = await target.evaluate(
       (control) =>

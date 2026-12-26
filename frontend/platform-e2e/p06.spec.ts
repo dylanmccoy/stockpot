@@ -8,6 +8,7 @@ import {
   openMore,
 } from "./fixtures";
 import { pressEnter } from "./keyboard";
+import { expectRevision, fromMenu } from "./loaded";
 
 /** Archives the recipe on its history page, which stays open. */
 async function archive(
@@ -28,13 +29,13 @@ const keepHistory = async ({ signedInPage: page }: { signedInPage: Page }) => {
   await page.getByRole("button", { name: "Add ingredient" }).click();
   await page.getByLabel("Ingredient 1").fill("1 cup salt");
   await page.getByRole("button", { name: "Save recipe" }).click();
-  await expect(page.getByText("Revision 1")).toBeVisible();
-  await page.getByRole("button", { name: "Edit recipe" }).click();
+  await expectRevision(page, 1);
+  await fromMenu(page, "Edit recipe");
   await page.getByLabel("Ingredient 1").fill("2 cup salt");
   await openRarer(page);
   await page.getByLabel("Revision reason").fill("More servings");
   await page.getByRole("button", { name: "Save recipe" }).click();
-  await page.getByRole("button", { name: "History and lifecycle" }).click();
+  await fromMenu(page, "History");
   // It starts with the version before the newest one.
   await page.getByRole("button", { name: "Compare" }).click();
   await expect(
@@ -44,8 +45,8 @@ const keepHistory = async ({ signedInPage: page }: { signedInPage: Page }) => {
   await page.getByLabel("Why (optional)").fill("Less salt");
   await page.getByRole("button", { name: "Bring back", exact: true }).click();
   await expect(page.getByText("Version 1 is back")).toBeVisible();
-  await expect(page.getByText("Revision 3")).toBeVisible();
-  await page.getByRole("button", { name: "History and lifecycle" }).click();
+  await expectRevision(page, 3);
+  await fromMenu(page, "History");
   await page
     .getByRole("button", { name: "Make a variant from version 1" })
     .click();
@@ -56,7 +57,7 @@ const keepHistory = async ({ signedInPage: page }: { signedInPage: Page }) => {
   await expect(
     page.getByRole("heading", { name: "Soup variant" }),
   ).toBeVisible();
-  await page.getByRole("button", { name: "History and lifecycle" }).click();
+  await fromMenu(page, "History");
   await archive(page);
   await openLibrary(page);
   await expect(page.getByRole("button", { name: "Soup variant" })).toHaveCount(
@@ -68,7 +69,7 @@ const keepHistory = async ({ signedInPage: page }: { signedInPage: Page }) => {
     .getByRole("region", { name: "Archived recipes" })
     .getByRole("link", { name: "Soup variant (archived)" })
     .click();
-  await page.getByRole("button", { name: "History and lifecycle" }).click();
+  await fromMenu(page, "History");
   const restored = page.waitForResponse(
     (r) => r.request().method() === "POST" && r.url().endsWith("/unarchive"),
   );
@@ -95,7 +96,7 @@ test("phone keyboard archive preview and confirmed removal", async ({
   await page.getByRole("button", { name: "New recipe" }).click();
   await page.getByLabel("Title").fill("Temporary soup");
   await page.getByRole("button", { name: "Save recipe" }).click();
-  await page.getByRole("button", { name: "History and lifecycle" }).click();
+  await fromMenu(page, "History");
   await archive(page, pressEnter);
   const remove = page.getByRole("button", { name: "Remove for good" });
   await expect(remove).toBeDisabled();

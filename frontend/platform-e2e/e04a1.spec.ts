@@ -8,7 +8,7 @@ import {
   signOut,
 } from "./fixtures";
 import { expectFocusShown } from "./keyboard";
-import { recipeLoaded } from "./loaded";
+import { fromMenu, recipeLoaded } from "./loaded";
 
 /** Saves a recipe as the signed-in user, for the parts of a journey that are not under test. */
 async function seed(
@@ -111,11 +111,12 @@ test("a cook names an output and links it into another recipe, by keyboard", asy
     steps: [{ text: "Simmer briefly." }],
   });
   const save = page.getByRole("button", { name: "Save recipe" });
-  const edit = page.getByRole("button", { name: "Edit recipe" });
+  const edit = () =>
+    fromMenu(page, "Edit recipe", (control) => enter(page, control));
   const links = linksOf(page);
 
   await open(page, "Tomato sauce");
-  await enter(page, edit);
+  await edit();
   await enter(page, linksInEditor(page));
   await enter(page, page.getByRole("button", { name: "Add output" }));
   await type(page, page.getByLabel("Output label"), "Red sauce");
@@ -125,7 +126,7 @@ test("a cook names an output and links it into another recipe, by keyboard", asy
   await expect(links).toContainText("Red sauce — 400 g");
 
   await open(page, "Lasagna");
-  await enter(page, edit);
+  await edit();
   await enter(page, linksInEditor(page));
   await enter(page, page.getByRole("button", { name: "Link a saved recipe" }));
   await choose(page, page.getByLabel("Recipe to link"), "Tomato sauce");
@@ -166,7 +167,8 @@ test("a linked child output is reviewed again after the child changes, by keyboa
     ],
   });
   const save = page.getByRole("button", { name: "Save recipe" });
-  const edit = page.getByRole("button", { name: "Edit recipe" });
+  const edit = () =>
+    fromMenu(page, "Edit recipe", (control) => enter(page, control));
   const links = linksOf(page);
 
   await open(page, "Lasagna");
@@ -175,7 +177,7 @@ test("a linked child output is reviewed again after the child changes, by keyboa
   await expect(
     page.getByRole("heading", { name: "Tomato sauce", level: 1 }),
   ).toBeVisible();
-  await enter(page, edit);
+  await edit();
   await expect(page.getByText("Linked by Lasagna.")).toBeVisible();
   await type(
     page,
@@ -201,7 +203,7 @@ test("a linked child output is reviewed again after the child changes, by keyboa
     await page.evaluate(() => document.documentElement.scrollWidth),
   ).toBeLessThanOrEqual(390);
 
-  await enter(page, edit);
+  await edit();
   await enter(page, page.getByRole("button", { name: "Use current revision" }));
   await enter(page, save);
   await expect(links).not.toContainText("Changed since last review");
@@ -235,7 +237,7 @@ test.describe("on a touch phone", () => {
     };
 
     await reopen();
-    await page.getByRole("button", { name: "Edit recipe" }).tap();
+    await fromMenu(page, "Edit recipe", tap);
     await linksInEditor(page).tap();
     await page.getByRole("button", { name: "Link a saved recipe" }).tap();
     await page.getByLabel("Recipe to link").tap();
@@ -266,7 +268,7 @@ test.describe("on a touch phone", () => {
     await expect(
       page.getByRole("region", { name: "Current revision" }),
     ).toContainText("Simmer for an hour.");
-    await page.getByRole("button", { name: "Edit recipe" }).tap();
+    await fromMenu(page, "Edit recipe", tap);
     await page.getByRole("button", { name: "Use current revision" }).tap();
     await expect(page.getByText("Linked method")).toBeVisible();
     await page.getByRole("button", { name: "Save recipe" }).tap();
@@ -287,7 +289,7 @@ test.describe("on a touch phone", () => {
           .map(([, value]) => value)
           .join(),
       );
-    await page.getByRole("button", { name: "Edit recipe" }).tap();
+    await fromMenu(page, "Edit recipe", tap);
     await page.getByRole("button", { name: "Add output" }).tap();
     await page.getByLabel("Output label").fill("Unsaved tray");
     await expect.poll(drafts).toContain("Unsaved tray");
