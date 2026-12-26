@@ -30,6 +30,7 @@ export function useQueried<T>(
   latest.current = { settled, signOut };
   const [queried] = useState(() => {
     const queryKey = [path];
+    let readAt = 0;
     const value = () => client.getQueryData<T>(queryKey);
     const client = new QueryClient({
       queryCache: new QueryCache({
@@ -49,6 +50,7 @@ export function useQueried<T>(
           );
         } finally {
           await pressOver();
+          readAt = Date.now();
         }
       },
       retry: false,
@@ -57,8 +59,12 @@ export function useQueried<T>(
       gcTime: Infinity,
       // `on` knows whether the page is seen.
       refetchIntervalInBackground: true,
+      // The library starts each wait again when `patch` changes the reply, so say what is left.
       refetchInterval: ({ state }) =>
-        !failedWith(state.error, 401, 404) && POLL_MS,
+        !failedWith(state.error, 401, 404) &&
+        (state.fetchStatus === "fetching"
+          ? POLL_MS
+          : Math.max(1, readAt + POLL_MS - Date.now())),
       enabled: false,
     });
     const look = async () => {
