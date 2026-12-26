@@ -2,7 +2,7 @@
 
 [Planning index](../README.md) · [Dependency graph](dependency-graph.html) · [Parallel plan](parallel-plan.md) · [Implementation](../implementation.md) · [Testing](../testing.md) · [Acceptance criteria](../acceptance.md) · [Decisions and gaps](../followups.md)
 
-At `origin/main` `a0ba004`, **143 of 163 tickets merged**. None is in progress, 12 tickets are planned and eight are deferred. **[U22](U22.md) and [T10](T10.md) are ready.**
+At `origin/main` `ed98b01`, **144 of 163 tickets merged**. None is in progress, 11 tickets are planned and eight are deferred. **[U22](U22.md) is ready.**
 
 Merged records a landed PR or merge commit. Check the linked handoffs for unfinished acceptance, including [P07 limitations](P07.md#limitations). `E02A` merge `056b8b7` added legacy/v1 coverage only (`frontend/src/pages/` and `frontend/e2e/`); platform slices [E02A1](E02A1.md) to [E02A4](E02A4.md) have since merged. Ready means all direct prerequisites merged. Deferred rows require their individual triggers. On merge the [ticket sync](../testing.md#after-a-merge) updates the ticket header, its row, the snapshot SHA, the counts, the ready list and the [graph data](dependency-graph.html).
 
@@ -255,7 +255,7 @@ Dylan asked for these on 2026-12-23. They change how we build and test, not what
 | [T07 — No import cycles in the server](T07.md) | U21 | Merged · #469 · `a0ba004` |
 | [T08 — Rules of a recipe apart from requests and drawings](T08.md) | None | Merged · #466 · `59a43a6` |
 | [T09 — Modules ask the owner](T09.md) | None | Merged · #470 · `ec4c74f` |
-| [T10 — One way to read the foods of a recipe](T10.md) | None | Planned |
+| [T10 — One way to read the foods of a recipe](T10.md) | None | Merged · #472 · `ed98b01` |
 
 ## After the release checks
 
