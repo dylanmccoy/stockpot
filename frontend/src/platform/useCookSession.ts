@@ -574,8 +574,9 @@ export function useCookSession(id: string, onMissing: () => void) {
           keep({ operation_id, version, seen, busy });
           throw new NoAnswer(e, busy);
         }
-        settle(false);
         const why = whyRefused(e);
+        // One that goes out once more stays kept, because that request can be lost too.
+        if (why?.code !== "cook_session_changed") settle(false);
         if (why?.code === "already_closed") {
           setMessage(notSaved(why.state));
           await closed(why.state);
@@ -592,11 +593,14 @@ export function useCookSession(id: string, onMissing: () => void) {
         }
         learnRefusal(why);
         if (!sameValue(about(known.current!), seen)) {
+          settle(false);
           tell(at, moved);
           return null;
         }
-        if (why.version! <= version)
+        if (why.version! <= version) {
+          settle(false);
           throw new Error("It was not done. " + because(e));
+        }
         version = known.current!.version;
       }
     }
