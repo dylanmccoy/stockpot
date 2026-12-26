@@ -1,9 +1,10 @@
-import type { ReactNode } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import type { Contribution, MealPreview, Need, Totals } from "./mealApi";
 import { pathNames } from "./PlanBatches";
 import { PreparedBalances } from "./PreparedStock";
 import { readable, readableAdjustment } from "./readableAmount";
-import "./MealTotals.css";
+import { Card } from "./parts/Card";
+import { More } from "./parts/More";
 
 const REQUIRED = {
   ready: "Everything the dinner needs is on hand.",
@@ -90,13 +91,17 @@ export function MealTotals({
   current: boolean;
 }) {
   return (
-    <section aria-label="Meal totals" className="meal-totals">
-      <h3>Meal totals</h3>
+    <section
+      data-ui
+      aria-label="Meal totals"
+      className="grid gap-3 wrap-anywhere"
+    >
+      <h3 className="text-xl font-bold">Meal totals</h3>
       {!current && (
-        <p className="meal-flag" role="status">
+        <Notice role="status">
           Out of date: the plan was changed or saved after these totals were
           worked out.
-        </p>
+        </Notice>
       )}
       {result.plan ? (
         <Worked plan={result.plan} names={names} />
@@ -109,6 +114,11 @@ export function MealTotals({
     </section>
   );
 }
+
+const Notice = (props: ComponentProps<typeof Card>) => (
+  <Card tone="notice" {...props} className="p-3" />
+);
+const SUB = "pt-2 text-lg font-bold";
 
 function Worked({
   plan,
@@ -146,25 +156,29 @@ function Worked({
   const adjusted = plan.dishes.filter((dish) => dish.adjustments.length);
   return (
     <>
-      <p role="status">{REQUIRED[plan.required]}</p>
+      <p role="status" className="font-semibold">
+        {REQUIRED[plan.required]}
+      </p>
       {plan.optional !== "ready" && <p>{OPTIONAL[plan.optional]}</p>}
-      <p>Planned only. Nothing is reserved or taken from stock.</p>
+      <p className="text-quiet">
+        Planned only. Nothing is reserved or taken from stock.
+      </p>
       {plan.expansion.problem && (
-        <p className="meal-flag">
+        <Notice>
           This meal links too many recipes, or links them too deeply, so no
           linked recipe is counted. The totals are incomplete.
-        </p>
+        </Notice>
       )}
       {plan.search_limited && (
-        <p className="meal-flag">
+        <Notice>
           Some lines compete for the same stock in more ways than were compared.
           Those not covered read as uncertain.
-        </p>
+        </Notice>
       )}
       {!!plan.warnings.length && (
         <>
-          <h4>Needs your review</h4>
-          <ul>
+          <h4 className={SUB}>Needs your review</h4>
+          <ul className="grid gap-1">
             {plan.warnings.map((found, i) => (
               <li key={i}>
                 {warning(found)} ({from(found)})
@@ -173,9 +187,9 @@ function Worked({
           </ul>
         </>
       )}
-      <h4>Combined needs</h4>
+      <h4 className={SUB}>Combined needs</h4>
       {plan.needs.length ? (
-        <ul className="meal-needs">
+        <ul aria-label="Combined needs">
           {plan.needs.map((need, i) => (
             <NeedRow key={i} need={need} from={from} />
           ))}
@@ -185,8 +199,8 @@ function Worked({
       )}
       {!!unmeasured.length && (
         <>
-          <h4>No amount to add up</h4>
-          <ul>
+          <h4 className={SUB}>No amount to add up</h4>
+          <ul className="grid gap-1">
             {unmeasured.map((entry, i) => (
               <li key={i}>
                 {entry.original} ({from(entry.contributions[0])}) ·{" "}
@@ -197,17 +211,21 @@ function Worked({
         </>
       )}
       {!!plan.prepared_stock.length && (
-        <PreparedBalances balances={plan.prepared_stock} />
+        <div data-old>
+          <PreparedBalances balances={plan.prepared_stock} />
+        </div>
       )}
       {adjusted.map((dish) => (
-        <details key={dish.dish_id}>
-          <summary>Amounts to use for {names[dish.dish_id]}</summary>
-          <ul>
+        <More
+          key={dish.dish_id}
+          title={"Amounts to use for " + names[dish.dish_id]}
+        >
+          <ul className="grid gap-1">
             {dish.adjustments.map((text, i) => (
               <li key={i}>{readableAdjustment(text)}</li>
             ))}
           </ul>
-        </details>
+        </More>
       ))}
     </>
   );
@@ -223,9 +241,9 @@ function NeedRow({
   const told = need.accounting ?? need;
   const detail = [need.state, need.basis].filter(Boolean).join(", ");
   return (
-    <li>
+    <li className="border-t border-line py-3">
       <p>
-        <strong>
+        <strong className="font-bold">
           {need.food}
           {detail && ` (${detail})`}
         </strong>{" "}
@@ -239,11 +257,11 @@ function NeedRow({
           <> · {amount(told.allocated, told.unit)} from stock</>
         )}
       </p>
-      <p className={need.status === "sufficient" ? undefined : "meal-flag"}>
+      <p className={need.status === "sufficient" ? undefined : "font-semibold"}>
         {missing(need)}
         {!need.food_id && " · No food is linked"}
       </p>
-      <ul>
+      <ul className="text-sm text-quiet">
         {need.contributions.map((share, i) => (
           <li key={i}>
             {from(share)} · {shareText(share)}

@@ -1,6 +1,6 @@
 import { expect } from "@playwright/test";
 import { button, call, press, steakDinner } from "./dinners";
-import { test, place } from "./fixtures";
+import { test, openMeals } from "./fixtures";
 import { inStock, openShopping, said, tick } from "./shopping";
 
 type Saved = {
@@ -36,7 +36,7 @@ test("a saved meal is deleted by keyboard once cooking ends, and what it put on 
   );
 
   await page.reload();
-  await press(page, place(page, "Meals"));
+  await openMeals(page, (control) => press(page, control));
   await press(page, button(page, "Steak dinner (3 dishes)"));
   await press(page, button(page, "Add to shopping list"));
   await expect(
@@ -49,7 +49,7 @@ test("a saved meal is deleted by keyboard once cooking ends, and what it put on 
   await press(page, ask);
   await expect(group).toBeFocused();
   await expect(group).toContainText(
-    "Its recipes, its cook records and what it put on the shopping list stay.",
+    "Its planned meals go too. Its recipes, its cook records and what it put on the shopping list stay.",
   );
   await press(page, button(page, "Keep meal"));
   await expect(ask).toBeFocused();
@@ -73,13 +73,13 @@ test("a saved meal is deleted by keyboard once cooking ends, and what it put on 
   await press(page, button(page, "Confirm delete meal"));
   await expect(page.getByText("“Steak dinner” was deleted.")).toBeVisible();
   await expect(
-    page.getByRole("heading", { name: "Meals", exact: true }),
+    page.getByRole("heading", { name: "Saved meals", exact: true }),
   ).toBeFocused();
   await expect(page.getByText("No saved meals.")).toBeVisible();
 
   // The list opens after a reload and can still be shopped.
   await page.reload();
-  await press(page, place(page, "Meals"));
+  await openMeals(page, (control) => press(page, control));
   await expect(page.getByText("No saved meals.")).toBeVisible();
   await openShopping(page, (link) => press(page, link));
   await tick(page, "30 g butter").check();

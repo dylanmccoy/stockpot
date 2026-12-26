@@ -21,6 +21,7 @@ import {
   signOut,
   storedText,
   test,
+  openMeals,
 } from "./fixtures";
 import { fromMenu } from "./loaded";
 import { expectNoSideways, expectReadable, expectTouchable } from "./looks";
@@ -333,7 +334,7 @@ test("a meal is added at its amounts", async ({ page }) => {
     multiplier: "2",
     dishes: [dish(pie, "3/2"), dish(mash, "1/2")],
   });
-  await place(page, "Meals").click();
+  await openMeals(page);
   await button(page, /^Sunday/).click();
   await page
     .getByLabel(/^Choice for 100 g butter or olive oil/)

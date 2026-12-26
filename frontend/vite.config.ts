@@ -1,4 +1,5 @@
 import { availableParallelism } from "node:os";
+import { fileURLToPath } from "node:url";
 import { defineConfig } from "vite";
 import { configDefaults } from "vitest/config";
 import react from "@vitejs/plugin-react";
@@ -6,6 +7,8 @@ import react from "@vitejs/plugin-react";
 // Each test file still gets its own modules and window, but a worker loads jsdom only once.
 // Node 20 crashes in this pool, so it keeps the default one.
 const fastPool = Number(process.versions.node.split(".")[0]) >= 24;
+
+const here = fileURLToPath(new URL(".", import.meta.url));
 
 // Dev server proxies /api to the FastAPI backend so the frontend can use
 // same-origin fetches. `VITE_API_PROXY_TARGET` overrides the target so the
@@ -24,6 +27,10 @@ export default defineConfig({
     ...(fastPool
       ? { pool: "vmThreads", environment: "./src/test/vmEnvironment.ts" }
       : { environment: "jsdom" }),
+    // Only a process of its own can have another time zone than the machine.
+    poolMatchGlobs: [
+      [here + "src/platform/meals/{days,startBy}.test.ts", "forks"],
+    ],
     // More than 8 only wait for the longest file, and more than the CPUs time tests out.
     maxWorkers: Math.min(8, Math.max(1, availableParallelism() - 1)),
     minWorkers: 1,

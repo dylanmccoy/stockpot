@@ -473,6 +473,48 @@ test("a late reply after signing out", async () => {
   expect(audio.tones()).toBe(0);
 });
 
+test.each([
+  ["gone", 404, "not_found"],
+  ["cooked", 409, "wrong_state"],
+])("a plan that is %s meanwhile", async (_, status, code) => {
+  const { world, sent } = household({
+    routes: {
+      [START]: (body: { planned_meal_id?: string }) => {
+        if (body.planned_meal_id)
+          return refuse(status, { code, message: "Not to cook" });
+        world.cooks = [listedCook()];
+        return { id: "c1", version: 1, reused: false };
+      },
+    },
+  });
+  await openPage(undefined, {}, { id: "p1", scale: "2" });
+  expect(page()).toHaveTextContent("8 servings");
+  await press("Cook");
+  const [first, second] = sent().map(({ body }) => body);
+  expect(first).toMatchObject({ planned_meal_id: "p1", scale: "2" });
+  expect(second).toMatchObject({ recipe_id: "r1", scale: "2" });
+  expect(second).not.toHaveProperty("planned_meal_id");
+  expect(second.operation_id).not.toBe(first.operation_id);
+  expect(panel()).toBeVisible();
+});
+
+test("a cook that is known after the page follows its own servings", async () => {
+  const { route, answer } = held();
+  const { world } = household({ routes: { "GET /cook-sessions": route } });
+  world.cooks = [
+    at(1, { parts: [{ ...partAt(curryDocument(), 1), scale: "3/2" }] }),
+  ];
+  await openPage(undefined, {}, { id: "p1", scale: "2" });
+  expect(page()).toHaveTextContent("8 servings");
+  await answer({
+    ...{ cook_sessions: world.cooks },
+    read_at: new Date().toISOString(),
+  });
+  await pass(0.1);
+  expect(page()).toHaveTextContent("6 servings");
+  expect(page()).not.toHaveTextContent("8 servings");
+});
+
 // “Finish together” on a saved meal
 
 const MEAL = { meal_name: "Dinner", dish_titles: ["Rice", "Salad"] };

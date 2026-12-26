@@ -1,4 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
+import { Button } from "../parts/Button";
+import { Problem } from "../parts/Section";
 import { exact, times, written } from "../recipe/exact";
 import { AMOUNT } from "./lines";
 import { useShoppingList } from "./ShoppingList";
@@ -52,10 +54,9 @@ export function AddToList({
         ? "Adding to the shopping list…"
         : blocked;
   return (
-    <div>
-      {refused && <p role="alert">{refused}</p>}
-      <button
-        type="button"
+    <div data-ui className="grid justify-items-start gap-2">
+      {refused && <Problem>{refused}</Problem>}
+      <Button
         disabled={!!asked || !!blocked}
         aria-describedby={text ? why : undefined}
         onClick={() => {
@@ -67,8 +68,12 @@ export function AddToList({
         }}
       >
         Add to shopping list
-      </button>
-      {text && <p id={why}>{text}</p>}
+      </Button>
+      {text && (
+        <p id={why} className="text-quiet">
+          {text}
+        </p>
+      )}
     </div>
   );
 }

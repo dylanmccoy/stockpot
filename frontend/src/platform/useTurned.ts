@@ -17,9 +17,12 @@ export function useTurned(
   const own = useRef<Turned>(undefined);
   const last = typeof kept === "boolean" ? own : kept;
   const held = kept === true;
+  /** Nobody could press what it meant until now. */
+  const wasHeld = useRef(held);
   useLayoutEffect(() => {
+    const first = held || wasHeld.current || !last.current;
+    wasHeld.current = held;
     if (last.current?.meaning === meaning) return;
-    const first = held || !last.current;
     last.current = { meaning, at: first ? -Infinity : Date.now() };
   }, [meaning, last, held]);
   return () => {

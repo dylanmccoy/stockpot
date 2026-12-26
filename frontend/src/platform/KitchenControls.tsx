@@ -59,11 +59,14 @@ export function KitchenControls({
   open,
   offer = true,
   onOpenChange,
+  onOffered,
 }: {
   open: boolean;
   /** Whether it shows its own button to open. Leave it out where a menu does that. */
   offer?: boolean;
   onOpenChange: (open: boolean) => void;
+  /** The settings are in, or too late, so whatever opens it can show. */
+  onOffered?: () => void;
 }) {
   const display = useKitchenSettings();
   const wake = useWakeLock();
@@ -84,6 +87,9 @@ export function KitchenControls({
   // Once it has been offered it stays, also while the settings load again.
   const [offered, setOffered] = useState(false);
   if (!offered && (!loading || late)) setOffered(true);
+  useEffect(() => {
+    if (offered) onOffered?.();
+  }, [offered]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useLayoutEffect(() => {
     if (!open) return;

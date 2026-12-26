@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { expect, type Browser, type Page } from "@playwright/test";
-import { test, place, openLibrary, signOut } from "./fixtures";
+import { test, openLibrary, signOut, openMeals, place } from "./fixtures";
 import { pressEnter } from "./keyboard";
 
 const phone = { viewport: { width: 390, height: 844 }, hasTouch: true };
@@ -73,11 +73,8 @@ async function household(browser: Browser, page: Page) {
   return { recipes, other, context };
 }
 
-const openMeals = async (page: Page) => place(page, "Meals").click();
 const headings = (page: Page) =>
-  page
-    .getByRole("region", { name: "Meals" })
-    .getByRole("heading", { level: 4 });
+  page.getByRole("list", { name: "Dishes" }).getByRole("heading", { level: 2 });
 const shot = async (page: Page, name: string) => {
   mkdirSync("shots/e05a", { recursive: true });
   await page.screenshot({ path: `shots/e05a/${name}.png`, fullPage: true });
@@ -283,7 +280,8 @@ test("a one-off survives reload and leaves with sign-out", async ({
   await page.reload();
   await expect(headings(page)).toHaveText(["Steak"]);
   await openLibrary(page);
-  await openMeals(page);
+  await place(page, "Meals").click();
+  await page.getByRole("link", { name: "Go on with the meal" }).click();
   await expect(headings(page)).toHaveText(["Steak"]);
   await page.getByRole("button", { name: "All meals" }).click();
   await expect(page.getByText("No saved meals.")).toBeVisible();

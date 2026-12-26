@@ -14,7 +14,11 @@ import {
   type CombinedMeal,
   type Part,
 } from "./mealGraph";
-import { Chip } from "./parts/Chip";
+import { useMode } from "./mode";
+import { Button } from "./parts/Button";
+import { Card } from "./parts/Card";
+import { Chip, Chips } from "./parts/Chip";
+import { Problem } from "./parts/Section";
 import { MealPrint } from "./MealPrintSheet";
 import { Amounts, PartProse, remarksOf } from "./MealProse";
 import { shareText } from "./MealTotals";
@@ -22,7 +26,6 @@ import { FORMAT_LABEL, type RecipeFormatName } from "./RecipeProse";
 import { stockWords, type StockWords } from "./stockWords";
 import { usePanelRequest } from "./usePanelRequest";
 import { VerticalStages } from "./VerticalStages";
-import "./MealReference.css";
 
 /** How a reader looks at a combined diagram. Pass whether it is on screen. */
 export function useMealReading(active: boolean) {
@@ -90,24 +93,23 @@ export function MealReference({
   // Escape clears a trace only where the reader can see it.
   const reading = useMealReading(format === "engineering");
   const plan = (!error && result?.plan) || null;
+  const { dev } = useMode();
+  /** Whether “…” of the diagram is open. Until someone presses it, it is only in dev mode. */
+  const [options, setOptions] = useState<boolean | null>(null);
+  const open = options ?? dev;
   return (
-    <section aria-label="Meal to read" className="meal-reference">
-      <h3>Meal to read</h3>
-      <div role="group" aria-label="Meal format" className="layout-switch">
+    <section data-ui aria-label="Meal to read" className="grid gap-4">
+      <h2 className="text-xl font-bold">Meal to read</h2>
+      <Chips label="Meal format">
         {(["traditional", "engineering"] as const).map((name) => (
-          <button
-            key={name}
-            type="button"
-            aria-pressed={format === name}
-            onClick={() => pick(name)}
-          >
+          <Chip key={name} chosen={format === name} onClick={() => pick(name)}>
             {FORMAT_LABEL[name]}
-          </button>
+          </Chip>
         ))}
-      </div>
+      </Chips>
       {failed && (
         <p role="status">
-          Your default format could not load, so this opens in Traditional.
+          Your default could not load, so this opens as the recipe.
         </p>
       )}
       <MealPrint
@@ -126,10 +128,10 @@ export function MealReference({
       />
       {error ? (
         <>
-          <p role="alert">The meal could not be worked out. {error}</p>
-          <button type="button" onClick={onRetry}>
-            Try again
-          </button>
+          <Problem>The meal could not be worked out. {error}</Problem>
+          <div>
+            <Button onClick={onRetry}>Try again</Button>
+          </div>
         </>
       ) : !result ? (
         <p role="status">Working out the meal…</p>
@@ -138,13 +140,28 @@ export function MealReference({
           Nothing is shown until the meal is ready: {problems.join("; ")}.
         </p>
       ) : (
-        <MealView
-          plan={plan}
-          names={names}
-          reading={reading}
-          serve
-          format={format}
-        />
+        <>
+          {format === "engineering" && (
+            <Button
+              icon
+              look="bare"
+              aria-label="Diagram options"
+              aria-expanded={open}
+              onClick={() => setOptions(!open)}
+              className="justify-self-end"
+            >
+              …
+            </Button>
+          )}
+          <MealView
+            plan={plan}
+            names={names}
+            reading={reading}
+            serve
+            format={format}
+            tools={open || format === "traditional"}
+          />
+        </>
       )}
     </section>
   );
@@ -209,14 +226,12 @@ export function MealView({
   return (
     <>
       {plan.expansion.problem && (
-        <p className="meal-flag">
+        <Card tone="notice" className="p-3">
           Too many recipes are linked here, or linked too deeply, so no linked
           recipe is {traditional ? "shown" : "drawn"}.
-        </p>
+        </Card>
       )}
-      <div data-old>
-        <Amounts parts={meal.parts} />
-      </div>
+      <Amounts parts={meal.parts} />
       {drawn && tools && <LayoutSwitch reading={reading} />}
       {tools && (
         <div
@@ -283,17 +298,17 @@ function Availability({
         dish.dish_id === dish_id && (batch?.batch_id ?? null) === batch_id,
     )?.owner;
   return (
-    <section data-old aria-label="Availability" className="meal-availability">
-      <h4>Availability</h4>
+    <Card role="region" aria-label="Availability" className="grid gap-2 p-4">
+      <h3 className="text-lg font-bold">Availability</h3>
       {stock.overall.map((text) => (
         <p key={text}>{text}</p>
       ))}
       <p>Planned only. Nothing is reserved or taken from stock.</p>
-      <ul>
+      <ul className="grid gap-2">
         {stock.shortfalls.map(({ need, text }, i) => (
           <li key={i}>
-            <strong>{need.food}</strong> · {text}
-            <ul>
+            <strong className="font-bold">{need.food}</strong> · {text}
+            <ul className="text-sm text-quiet">
               {need.contributions.map((share, n) => (
                 <li key={n}>
                   {ownerOf(share.dish_id, share.batch_id)} · {shareText(share)}
@@ -303,9 +318,12 @@ function Availability({
           </li>
         ))}
       </ul>
-    </section>
+    </Card>
   );
 }
+
+const PROSE =
+  "[&_:is(h4,h5)]:pt-2 [&_:is(h4,h5)]:font-bold [&_ol]:list-decimal [&_ul]:list-disc [&_:is(ol,ul)]:pl-6 [&_li]:py-0.5 [&_.optional-tag]:text-quiet";
 
 /** One dish or batch that is not in the diagram. */
 function WrittenRecipe({
@@ -319,19 +337,19 @@ function WrittenRecipe({
   traditional: boolean;
 }) {
   return (
-    <article
-      data-old
-      className="written-recipe"
+    <Card
+      role="article"
       aria-label={"Written recipe: " + part.owner}
+      className={"grid gap-1 p-4 " + PROSE}
     >
-      <h4>{part.owner}</h4>
+      <h3 className="text-lg font-bold">{part.owner}</h3>
       {!traditional && !part.problem && (
         <p>
           This recipe has no complete diagram, so its instructions are shown in
           full.
         </p>
       )}
-      <PartProse part={part} stock={stock} level={5} />
-    </article>
+      <PartProse part={part} stock={stock} level={4} />
+    </Card>
   );
 }

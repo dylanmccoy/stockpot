@@ -5775,6 +5775,15 @@ export interface components {
             /** Version */
             version: number;
         };
+        /** DeletedMeal */
+        DeletedMeal: {
+            /** Deleted */
+            deleted: boolean;
+            /** Id */
+            id: string;
+            /** Planned Meal Count */
+            planned_meal_count: number;
+        };
         /** Deletion */
         Deletion: {
             /** Operation Id */
@@ -6763,6 +6772,16 @@ export interface components {
             dish_titles: string[];
             /** Name */
             name: string | null;
+        };
+        /** HouseholdSettings */
+        HouseholdSettings: {
+            /**
+             * Dinner At
+             * @description Hours and minutes, such as 18:30.
+             */
+            dinner_at: string;
+            /** Version */
+            version: number;
         };
         /** HouseholdWrite */
         HouseholdWrite: {
@@ -7867,6 +7886,17 @@ export interface components {
             /** Items */
             items: components["schemas"]["ListedItem"][];
         };
+        /** ListedMeal */
+        ListedMeal: {
+            /** Dish Count */
+            dish_count: number;
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Version */
+            version: number;
+        };
         /** ListedProposal */
         ListedProposal: {
             choice: components["schemas"]["FoodPlace"] | null;
@@ -8129,19 +8159,53 @@ export interface components {
             }[];
         };
         /**
+         * MealDish
+         * @description A dish as the meal keeps it.
+         */
+        MealDish: {
+            /** Component Choices */
+            component_choices: components["schemas"]["PlannedComponent"][];
+            /** Factor */
+            factor: string;
+            /** Id */
+            id: string;
+            /** Included */
+            included: boolean;
+            /** Recipe Id */
+            recipe_id: string;
+            /** Revision Id */
+            revision_id: string;
+            /** Selections */
+            selections: {
+                [key: string]: components["schemas"]["PlannedSelection"];
+            };
+        };
+        /** MealList */
+        MealList: {
+            /** Meals */
+            meals: components["schemas"]["ListedMeal"][];
+        };
+        /**
          * MealPreview
          * @description `plan` is None while a dish needs an answer, such as one of an archived recipe.
          */
         MealPreview: {
             /** Dishes */
-            dishes: {
-                [key: string]: unknown;
-            }[];
+            dishes: components["schemas"]["ReviewedDish"][];
             /** Multiplier */
             multiplier: string;
             plan: components["schemas"]["PreviewedPlan"] | null;
             /** Preview Digest */
             preview_digest: string | null;
+            /** Ready */
+            ready: boolean;
+        };
+        /** MealReview */
+        MealReview: {
+            /** Dishes */
+            dishes: components["schemas"]["ReviewedDish"][];
+            /** Multiplier */
+            multiplier: string;
             /** Ready */
             ready: boolean;
         };
@@ -8341,6 +8405,15 @@ export interface components {
             /** Title */
             title: string;
         };
+        /** NamedRevision */
+        NamedRevision: {
+            /** Number */
+            number: number;
+            /** Revision Id */
+            revision_id: string;
+            /** Title */
+            title: string;
+        };
         /** Needed */
         Needed: {
             /** Amount */
@@ -8513,6 +8586,21 @@ export interface components {
             entries: components["schemas"]["BundleEntry"][];
             /** Namespace Id */
             namespace_id: string;
+        };
+        /** OpenedMeal */
+        OpenedMeal: {
+            /** Dishes */
+            dishes: components["schemas"]["ReviewedDish"][];
+            /** Id */
+            id: string;
+            /** Multiplier */
+            multiplier: string;
+            /** Name */
+            name: string;
+            /** Ready */
+            ready: boolean;
+            /** Version */
+            version: number;
         };
         /** OpenedQualification */
         OpenedQualification: {
@@ -8903,7 +8991,7 @@ export interface components {
              * Sourcing
              * @enum {string}
              */
-            sourcing?: "make" | "stock" | "buy";
+            sourcing?: "buy" | "make_all";
             /** Stock Amount */
             stock_amount?: string;
         };
@@ -9010,6 +9098,59 @@ export interface components {
             };
             /** Stock */
             stock: string;
+        };
+        /** PlannedMeal */
+        PlannedMeal: {
+            /** Archived */
+            archived: boolean;
+            /** Cook Record Id */
+            cook_record_id: string | null;
+            /** Cook Session Id */
+            cook_session_id: string | null;
+            /** Id */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "cook" | "leftovers";
+            /** Leftover Of Id */
+            leftover_of_id: string | null;
+            /** Meal Id */
+            meal_id: string | null;
+            /** Planned On */
+            planned_on: string;
+            /**
+             * Portions
+             * @description Only of leftovers.
+             */
+            portions: number | null;
+            /** Recipe Id */
+            recipe_id: string | null;
+            /**
+             * Scale
+             * @description Only of a plan to cook. It multiplies the multiplier of a saved meal.
+             */
+            scale: string | null;
+            /**
+             * Slot
+             * @enum {string}
+             */
+            slot: "breakfast" | "lunch" | "dinner" | "snack";
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "planned" | "cooking" | "cooked";
+            /** Title */
+            title: string;
+            /** Version */
+            version: number;
+        };
+        /** PlannedMeals */
+        PlannedMeals: {
+            /** Planned Meals */
+            planned_meals: components["schemas"]["PlannedMeal"][];
         };
         /**
          * PlannedOutput
@@ -10256,6 +10397,13 @@ export interface components {
             /** Removed Link Id */
             removed_link_id: string;
         };
+        /** RemovedPlan */
+        RemovedPlan: {
+            /** Deleted */
+            deleted: boolean;
+            /** Id */
+            id: string;
+        };
         /** Replay */
         Replay: {
             /** Capability */
@@ -10620,6 +10768,40 @@ export interface components {
             /** Problem */
             problem: string | null;
         };
+        /**
+         * ReviewedDish
+         * @description A dish beside the recipe as it is now.
+         */
+        ReviewedDish: {
+            /** Component Choices */
+            component_choices: components["schemas"]["PlannedComponent"][];
+            current: components["schemas"]["NamedRevision"] | null;
+            /** Effective Factor */
+            effective_factor: string;
+            /** Factor */
+            factor: string;
+            /** Flags */
+            flags: ("missing" | "changed" | "archived")[];
+            /** Id */
+            id: string | null;
+            /** Included */
+            included: boolean;
+            /** Incompatible */
+            incompatible: string[];
+            /** Incompatible Components */
+            incompatible_components: string[][];
+            /** Recipe Id */
+            recipe_id: string;
+            /** Requirements */
+            requirements: components["schemas"]["ReviewedRequirement"][];
+            reviewed: components["schemas"]["NamedRevision"] | null;
+            /** Revision Id */
+            revision_id: string;
+            /** Selections */
+            selections: {
+                [key: string]: components["schemas"]["PlannedSelection"];
+            };
+        };
         /** ReviewedLine */
         ReviewedLine: {
             /** Group */
@@ -10662,6 +10844,19 @@ export interface components {
             steps: components["schemas"]["ReviewedLine"][];
             /** Title */
             title: string;
+        };
+        /** ReviewedRequirement */
+        ReviewedRequirement: {
+            /** Choices */
+            choices: components["schemas"]["PlannedChoice"][];
+            /** Id */
+            id: string;
+            /** Included */
+            included: boolean;
+            /** Optional */
+            optional: boolean;
+            /** Original */
+            original: string;
         };
         /** ReviewedWording */
         ReviewedWording: {
@@ -11137,6 +11332,19 @@ export interface components {
             scope_id: string;
             /** Skip */
             skip?: boolean;
+        };
+        /** SavedMeal */
+        SavedMeal: {
+            /** Dishes */
+            dishes: components["schemas"]["MealDish"][];
+            /** Id */
+            id: string;
+            /** Multiplier */
+            multiplier: string;
+            /** Name */
+            name: string;
+            /** Version */
+            version: number;
         };
         /** SavedOutputAnswer */
         SavedOutputAnswer: {
@@ -19505,7 +19713,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["MealList"];
                 };
             };
             /** @description Validation Error */
@@ -19540,7 +19748,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["SavedMeal"];
                 };
             };
             /** @description Validation Error */
@@ -19645,7 +19853,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["MealReview"];
                 };
             };
             /** @description Validation Error */
@@ -19678,7 +19886,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["OpenedMeal"];
                 };
             };
             /** @description Validation Error */
@@ -19715,7 +19923,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["SavedMeal"];
                 };
             };
             /** @description Validation Error */
@@ -19752,7 +19960,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["DeletedMeal"];
                 };
             };
             /** @description Validation Error */
@@ -20021,7 +20229,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["PlannedMeals"];
                 };
             };
             /** @description Validation Error */
@@ -20056,7 +20264,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["PlannedMeal"];
                 };
             };
             /** @description Validation Error */
@@ -20089,7 +20297,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["PlannedMeal"];
                 };
             };
             /** @description Validation Error */
@@ -20126,7 +20334,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["RemovedPlan"];
                 };
             };
             /** @description Validation Error */
@@ -20163,7 +20371,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["PlannedMeal"];
                 };
             };
             /** @description Validation Error */
@@ -20200,7 +20408,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["PlannedMeal"];
                 };
             };
             /** @description Validation Error */
@@ -20365,7 +20573,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["HouseholdSettings"];
                 };
             };
             /** @description Validation Error */
@@ -20400,7 +20608,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["HouseholdSettings"];
                 };
             };
             /** @description Validation Error */

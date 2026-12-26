@@ -317,6 +317,11 @@ class HouseholdWrite(BaseModel):
     dinner_at: Annotated[str, StringConstraints(pattern=r"^([01][0-9]|2[0-3]):[0-5][0-9]$")]
 
 
+class HouseholdSettings(TypedDict):
+    version: int
+    dinner_at: Annotated[str, Field(description="Hours and minutes, such as 18:30.")]
+
+
 def read_household(connection, actor):
     row = one(connection, "SELECT version, dinner_at FROM household_settings WHERE household_id = :household",
               household=actor["household_id"])

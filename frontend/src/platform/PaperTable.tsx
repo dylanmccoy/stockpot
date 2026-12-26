@@ -256,11 +256,9 @@ export function PaperTable({
     return <td key={column} />;
   };
 
-  // The sheet of a meal gets the new words with its page.
-  const name = scope ? "Engineering table" : "Diagram";
   return (
-    <section aria-label={name} className="engineering-table-section">
-      <h3>{name}</h3>
+    <section aria-label="Diagram" className="engineering-table-section">
+      <h3>Diagram</h3>
       {scaled && !scope && <p>Amounts for scale {scale ?? "1"}.</p>}
       <div className="engineering-table-scroll">
         <table className="engineering-table">

@@ -6,7 +6,7 @@ import {
   type Locator,
   type Page,
 } from "@playwright/test";
-import { pressEnter } from "./keyboard";
+import { expectFocusShown, pressEnter } from "./keyboard";
 import { devMode, tabToken, openCooks } from "./fixtures";
 
 // What the cook session journeys share.
@@ -158,7 +158,7 @@ export async function press(page: Page, control: Locator) {
   const item = (await control.getAttribute("role")) === "menuitem";
   for (let i = 0; i < 300; i++) {
     if (await control.evaluate((node) => node === document.activeElement)) {
-      expect(await focusShows(page)).toBe(true);
+      await expectFocusShown(control);
       await page.keyboard.press("Enter");
       return;
     }

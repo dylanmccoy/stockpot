@@ -71,6 +71,15 @@ export const place = (
 
 export const tap = (control: Locator) => control.tap();
 
+/** Opens the saved meals, which Meals has a link to. */
+export async function openMeals(
+  page: Page,
+  press = (control: Locator) => control.click(),
+) {
+  await press(place(page, "Meals"));
+  await press(page.getByRole("link", { name: "Saved meals" }));
+}
+
 /** Opens Recipes from the menu and waits for the list. A reload stays on the page it was on. */
 export async function openLibrary(
   page: Page,
@@ -139,7 +148,7 @@ export const SCREENS = {
   desktop: { width: 1280, height: 720 },
 };
 /** The cooking checks need a tablet too. */
-const DEVICES = { ...SCREENS, tablet: { width: 768, height: 1024 } };
+export const DEVICES = { ...SCREENS, tablet: { width: 768, height: 1024 } };
 
 /** Runs the tests inside on a phone, a tablet and a desktop, all with touch unless told otherwise. */
 export function onEachDevice(define: () => void, hasTouch = true) {

@@ -12,6 +12,7 @@ import { CookingProvider } from "./cooking/useCooking";
 import { clearPrivateDrafts } from "./draftStorage";
 import { UndoCooks } from "./finish/UndoCooks";
 import { forgetMealDrafts } from "./mealDrafts";
+import { PlansProvider } from "./meals/Plans";
 import { Frame } from "./pages/Frame";
 import { ModeProvider } from "./pages/mode";
 import { Pages } from "./pages/Pages";
@@ -91,9 +92,11 @@ export function App() {
                 <ShoppingListProvider>
                   <EditsProvider>
                     <UndoCooks>
-                      <Frame>
-                        <Pages />
-                      </Frame>
+                      <PlansProvider>
+                        <Frame>
+                          <Pages />
+                        </Frame>
+                      </PlansProvider>
                     </UndoCooks>
                   </EditsProvider>
                 </ShoppingListProvider>
