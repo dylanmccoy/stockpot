@@ -41,7 +41,8 @@ def around(module, name):
 
 def saying(text, original=releases.say):
     original(text)
-    step(text.split(" ")[0])
+    if text != "letting a running backup finish":  # Only now and then, so it has no number.
+        step(text.split(" ")[0])
 
 
 CUT_OFF = """if True:

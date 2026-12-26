@@ -76,7 +76,7 @@ def _backup(options):
     installation = options.installation
     pair = installation.pair()
     code, lines = admin(installation, pair["release"], "backup", "--database", installation.database(pair),
-                        "--archives", installation.archives)
+                        "--archives", installation.archives, role="backup-by-hand")
     keeper.note_backup(installation, pair["database"], code, None if code == DONE else f"backup ended with {code}")
     return list(lines.items()), code
 

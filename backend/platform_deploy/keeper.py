@@ -14,7 +14,7 @@ import time
 
 from platform_deploy import app, processes, settings as operator
 from platform_deploy.guard import tie_to_parent
-from platform_deploy.installation import holder, now, read_json, write
+from platform_deploy.installation import UNKNOWN, holder, now, read_json, write
 from platform_deploy.problems import DONE, FAILED, IN_USE, Problem
 from platform_deploy.releases import RELEASE, python
 
@@ -71,8 +71,10 @@ def run(installation):
 
 def end(installation):
     """End `run` and all that it started."""
-    if not (pid := holder(installation.run / "keeper.lock")):
+    if (pid := holder(installation.run / "keeper.lock")) is None:
         return
+    if pid == UNKNOWN:
+        raise Problem("cannot tell which process keeps this installation running, so nothing was ended")
     handle = os.pidfd_open(pid)
     try:
         if holder(installation.run / "keeper.lock") == pid:
@@ -128,7 +130,9 @@ class Keeper:
         """Finish the change of a command that was cut off after the switch, or of one made while all was stopped."""
         if self.settling and (code := self.settling.poll()) is not None:
             self.settling, self.next_settling = None, time.monotonic() + (LONGEST_DELAY if code else 0)
-        if self.settling or time.monotonic() < self.next_settling or self.installation.stopped() or self.installation.busy():
+        if self.settling or time.monotonic() < self.next_settling or self.installation.stopped():
+            return
+        if "before" not in self.installation.record() or self.installation.busy():  # The second one takes longer.
             return
         if "before" in self.installation.record():  # Read now, because a command may just have confirmed its own.
             say("the last change is unconfirmed")

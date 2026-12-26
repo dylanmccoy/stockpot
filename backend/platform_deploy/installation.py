@@ -48,16 +48,45 @@ def read_json(path):
         return None
 
 
+def _takers(inode):
+    """Who took a lock on a file with this number, which one on another file system can share."""
+    locks = map(str.split, Path("/proc/locks").read_text(encoding="utf-8").splitlines())
+    return [int(lock[4]) for lock in locks if lock[1] == "FLOCK" and lock[5].endswith(f":{inode}")]
+
+
+def _has_lock(pid, file):
+    """Whether this process has the lock on this file, itself or from the one that started it."""
+    for handle in os.listdir(f"/proc/{pid}/fdinfo"):
+        try:
+            if ("FLOCK" in Path(f"/proc/{pid}/fdinfo/{handle}").read_text(encoding="utf-8")
+                    and os.path.samestat(os.stat(f"/proc/{pid}/fd/{handle}"), file)):
+                return True
+        except FileNotFoundError:  # It was closed meanwhile.
+            continue
+    return False
+
+
+UNKNOWN = 0
+
+
 def holder(path):
-    """The process that took this lock, or None. It only looks, because trying the lock could make another fail."""
+    """The process that has this lock, UNKNOWN if one may that cannot be told, or None.
+
+    It only looks, because trying the lock could make another fail. `/proc/locks` does not list a lock whose taker has
+    ended, although a process that it started can still have it. So every process is asked, the likely ones first.
+    """
     try:
-        inode = path.stat().st_ino
+        file = path.stat()
     except FileNotFoundError:
         return None
-    for lock in map(str.split, Path("/proc/locks").read_text(encoding="utf-8").splitlines()):
-        if lock[1] == "FLOCK" and lock[5].endswith(f":{inode}"):
-            return int(lock[4])
-    return None
+    unclear = []
+    for pid in dict.fromkeys([*_takers(file.st_ino), *(int(entry) for entry in os.listdir("/proc") if entry.isdigit())]):
+        try:
+            if _has_lock(pid, file):
+                return pid
+        except (FileNotFoundError, ProcessLookupError, PermissionError):  # It ended, or is not ours to read.
+            unclear.append(pid)
+    return UNKNOWN if set(unclear) & set(_takers(file.st_ino)) else None
 
 
 class Installation:

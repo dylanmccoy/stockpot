@@ -13,10 +13,11 @@ import tempfile
 import time
 
 from platform_deploy import app, processes
-from platform_deploy.installation import Installation, new_name, now, prepare, read_json, sync_folder
+from platform_deploy.installation import Installation, holder, new_name, now, prepare, read_json, sync_folder
+from platform_deploy.keeper import BACKUP_SECONDS
 from platform_deploy.leftover import describe, recorded_since
 from platform_deploy.problems import DONE, FAILED, IN_USE, NO_WAY_BACK, OTHER_VERSION, UNUSABLE, Problem
-from platform_deploy.releases import admin, build, commit_of, python, say, task
+from platform_deploy.releases import BACKUPS, admin, build, commit_of, python, say, task
 
 ANSWER_SECONDS = 120
 HOPELESS = 4  # Starts that failed in a row.
@@ -55,6 +56,7 @@ def update(installation, checkout, commit):
         record = installation.record()  # Read again, now that nobody else changes it.
         current = record["pairs"][-1]
         build(installation, hold, checkout, commit)
+        _let_backup_finish(installation)
         stop_programs(installation)
         say("backing up")
         archive = _back_up(installation, hold, current["release"], installation.database(current))["archive"]
@@ -76,6 +78,8 @@ def rollback(installation, leave_records, ask):
         if loses:
             counted = _agree(installation, current, target, None, leave_records, ask)
         with _way_back(installation, hold):
+            if not loses:  # Otherwise it can go back without a backup.
+                _let_backup_finish(installation)
             stop_programs(installation)
             if loses:  # Someone can have saved something while the question stood there.
                 _agree(installation, current, target, counted, leave_records, ask)
@@ -235,6 +239,23 @@ def _prepare_pair(installation, hold, release, current, archive, folder):
         pair["baseline"] = _back_up(installation, hold, release, copy)["archive"]
         _place(copy, installation.database(pair))
     return pair
+
+
+def _backs_up(installation):
+    """Whether a backup runs. It takes the folder only once it has started, and one without `platform.sh` has no role."""
+    return bool(processes.running(installation.home, *BACKUPS)) or holder(installation.archives) is not None
+
+
+def _let_backup_finish(installation):
+    """Wait before the app stops, because the backup of a change needs the folder. No daily one starts meanwhile."""
+    if not _backs_up(installation):
+        return
+    say("letting a running backup finish")
+    deadline = time.monotonic() + BACKUP_SECONDS
+    while _backs_up(installation):
+        if time.monotonic() > deadline:
+            raise Problem("a backup is still running", IN_USE)
+        time.sleep(0.2)
 
 
 def stop_programs(installation):

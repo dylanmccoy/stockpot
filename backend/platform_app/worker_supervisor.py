@@ -235,17 +235,18 @@ def _database_free(database):
     return True
 
 
-def _consumer(database):
-    """The process holding the database's worker lock, or None."""
+def _consumers(database):
+    """The processes that may hold the database's worker lock.
+
+    /proc/locks names a file by its inode, which a file on another file system can share. The device beside it
+    settles nothing, because some file systems report another one to `stat`.
+    """
     try:
         inode = database.with_name(database.name + ".worker.lock").stat().st_ino
     except FileNotFoundError:
-        return None
-    for line in Path("/proc/locks").read_text().splitlines():
-        fields = line.split()
-        if fields[1] == "FLOCK" and fields[5].endswith(f":{inode}"):
-            return int(fields[4])
-    return None
+        return []
+    locks = map(str.split, Path("/proc/locks").read_text().splitlines())
+    return [int(lock[4]) for lock in locks if lock[1] == "FLOCK" and lock[5].endswith(f":{inode}")]
 
 
 # Commands
@@ -339,9 +340,8 @@ def start(target):
 
     def ours():
         """Another supervisor's worker, or a hand-run one, is not the answer to this start."""
-        consumer = _process(_consumer(target.database) or 0)
-        parent = consumer and _process(consumer[0])
-        return bool(parent) and parent[0] == process.pid and beat() != before
+        parents = [_process(consumer[0]) for consumer in map(_process, _consumers(target.database)) if consumer]
+        return any(parent and parent[0] == process.pid for parent in parents) and beat() != before
 
     up = _wait(lambda: ours() or process.poll() is not None, START_SECONDS)
     if up and process.poll() is None:
