@@ -41,18 +41,23 @@ function keepScroll() {
 export function backEntry(newest: () => { close: () => void } | undefined) {
   let tell: ((event: PopStateEvent) => void) | null = null;
   let last = here();
-  /** Set while a step of our own is on its way. */
+  /** Set while a step of our own is on its way, and until the task after it. */
   let stepping: number | undefined;
+  /** Whether that step goes to the entry, or anywhere, until it arrives. */
+  let aim: boolean | "anywhere" | null = null;
   const waiting: Array<() => void> = [];
   /** Where the router is by now, while what it did waits. */
   let ahead: { state: State; location: URL } | null = null;
 
-  function step(by: number) {
+  function step(by: number, to: typeof aim) {
+    window.clearTimeout(stepping);
     stepping = window.setTimeout(go, LOST_MS);
+    aim = to;
     window.history.go(by);
   }
   function go() {
     stepping = undefined;
+    aim = null;
     while (waiting.length && stepping === undefined) waiting.shift()!();
   }
   /** After the event of a step, because Safari then scrolls to where the newest entry says. */
@@ -72,28 +77,34 @@ export function backEntry(newest: () => { close: () => void } | undefined) {
   /** Adds the entry, or takes it away, as what is open wants it. */
   function settle() {
     if (!tell || stepping !== undefined || !!newest() === marked()) return;
-    if (marked()) return step(-1);
+    if (marked()) return step(-1, false);
     window.history.pushState({ ...state(), [MARK]: true }, "");
     last = here();
   }
 
   function onPop(event: PopStateEvent) {
-    const own = stepping !== undefined;
     const { page, over } = last;
     last = here();
-    if (last.page === page) keepScroll();
-    if (own) land();
-    if (last.page !== page) return ahead ? undefined : tell?.(event);
-    if (own) return;
+    const same = last.page === page;
+    if (same) keepScroll();
+    // One that arrives elsewhere was overtaken by a step of the cook, who may press Back any time.
+    const own = aim === "anywhere" || aim === last.over;
+    const above = over || aim === true;
+    if (aim !== null) {
+      aim = null;
+      land();
+      if (own && same) return;
+    }
+    if (!same) return ahead ? undefined : tell?.(event);
     // Forward, to the entry of something that has closed.
     if (last.over) return settle();
-    if (!over) return tell?.(event);
+    if (!above) return tell?.(event);
     // Back from an entry that a reload left. Nobody meant this page.
     if (!newest()) return window.history.back();
     flushSync(() => newest()?.close());
     // It may stay, for a question, or have lain over something else. The entry is still there, one
     // forward. A new one would come from no press, and an iPhone skips such a one on the next swipe.
-    if (newest() && stepping === undefined) step(1);
+    if (newest() && aim === null) step(1, true);
   }
 
   /** The router moves at once, and the history as soon as it can. */
@@ -125,10 +136,11 @@ export function backEntry(newest: () => { close: () => void } | undefined) {
           else window.history.pushState(next, "", url);
         }),
       replaceState(next: State, _: string, url?: string) {
-        if (tell && marked() && stepping === undefined) step(-1);
+        if (tell && marked() && stepping === undefined) step(-1, false);
         move(next, url, () => window.history.replaceState(next, "", url));
       },
-      go: (by: number) => still(() => step(by < 0 && marked() ? by - 1 : by)),
+      go: (by: number) =>
+        still(() => step(by < 0 && marked() ? by - 1 : by, "anywhere")),
     },
     addEventListener(_: "popstate", listener: typeof tell) {
       tell = listener;

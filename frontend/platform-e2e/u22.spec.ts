@@ -399,16 +399,22 @@ test.describe("Back", () => {
     await page.goBack();
     await expect(asks).toHaveCount(0);
     await settled(page, 1);
-    // As fast as two swipes can be. The first opens the question, and the second takes it away.
-    await page.evaluate(async () => {
-      window.history.back();
-      await new Promise((over) => setTimeout(over, 50));
-      window.history.back();
-    });
-    await expect(asks).toHaveCount(0);
-    await settled(page, 1);
-    await expect(sheet.getByRole("application")).toBeVisible();
-    expect(await standing(page)).toMatchObject({ address, scroll });
+    // As fast as it can be heard. The first Back opens the question, and the app goes forward again.
+    // The second one comes at the moment that this arrives, and takes the question away.
+    for (let i = 0; i < 3; i++) {
+      await page.evaluate(() => {
+        window.addEventListener("popstate", function landed() {
+          if (!(window.history.state as { over?: boolean }).over) return;
+          window.removeEventListener("popstate", landed);
+          window.history.back();
+        });
+        window.history.back();
+      });
+      await expect(asks).toHaveCount(0);
+      await settled(page, 1);
+      await expect(sheet.getByRole("application")).toBeVisible();
+      expect(await standing(page)).toMatchObject({ address, scroll });
+    }
     await page.goBack();
     await button(asks, "Close without saving").click();
     await settled(page, 0);
