@@ -7,19 +7,22 @@ import {
   within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import { Button } from "./Button";
 import { Card } from "./Card";
 import { Checkbox } from "./Checkbox";
 import { Chip } from "./Chip";
-import { Close, Dialog } from "./Dialog";
+import { Close, Dialog, Sheet } from "./Dialog";
 import { AmountInput, Input, Select } from "./Field";
 import { Failed, Loading } from "./States";
 import { say, Toaster } from "./Toast";
 import { useDeviceTheme } from "./useDeviceTheme";
 
-afterEach(() => vi.useRealTimers());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
 
 const later = (ms: number) =>
   act(() => vi.advanceTimersByTimeAsync(ms).then(() => {}));
@@ -230,4 +233,102 @@ it.each([
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   await act(async () => {});
   expect(screen.getByText(focused)).toHaveFocus();
+});
+
+/** Closes every watcher that is there with one request, as a browser may. */
+function closeWatchers() {
+  const live = new Set<Fake>();
+  class Fake {
+    onclose: (() => void) | null = null;
+    constructor() {
+      live.add(this);
+    }
+    destroy() {
+      live.delete(this);
+    }
+  }
+  vi.stubGlobal("CloseWatcher", Fake);
+  const request = () =>
+    act(() => {
+      const all = [...live];
+      live.clear();
+      all.forEach((each) => each.onclose?.());
+    });
+  return { live, request };
+}
+const sheets = () =>
+  screen.queryAllByRole("dialog").map((each) => each.textContent);
+
+it("a close request closes the topmost sheet only", async () => {
+  const { live, request } = closeWatchers();
+  const user = userEvent.setup();
+  render(
+    <Sheet title="First" trigger={<Button>Open first</Button>}>
+      <Dialog title="Second" trigger={<Button>Open second</Button>}>
+        Sure?
+      </Dialog>
+    </Sheet>,
+  );
+  expect(live.size).toBe(0);
+  await user.click(screen.getByRole("button", { name: "Open first" }));
+  await user.click(screen.getByRole("button", { name: "Open second" }));
+  expect(live.size).toBe(1);
+  const before = window.history.length;
+  request();
+  await waitFor(() =>
+    expect(sheets()).toEqual([expect.stringMatching(/^First/)]),
+  );
+  expect(live.size).toBe(1);
+  request();
+  await waitFor(() => expect(sheets()).toEqual([]));
+  expect(screen.getByRole("button", { name: "Open first" })).toHaveFocus();
+  // Back leaves the page again, also after a sheet that was closed in another way.
+  expect(live.size).toBe(0);
+  await user.click(screen.getByRole("button", { name: "Open first" }));
+  expect(live.size).toBe(1);
+  await user.click(screen.getByRole("button", { name: "Close" }));
+  expect(live.size).toBe(0);
+  expect(window.history.length).toBe(before);
+});
+
+it("a sheet that stays open takes the next one too", () => {
+  const { live, request } = closeWatchers();
+  const asked = vi.fn();
+  function Saving() {
+    const [busy, setBusy] = useState(true);
+    const [open, setOpen] = useState(true);
+    return (
+      <Sheet
+        title="Saving"
+        open={open}
+        onOpenChange={(next) => {
+          asked(next);
+          if (busy) setBusy(false);
+          else setOpen(next);
+        }}
+      />
+    );
+  }
+  const { unmount } = render(<Saving />);
+  request();
+  expect(asked.mock.calls).toEqual([[false]]);
+  expect(live.size).toBe(1);
+  request();
+  expect(asked).toHaveBeenCalledTimes(2);
+  expect(live.size).toBe(0);
+  unmount();
+  // A page that is left with a sheet open leaves nothing behind.
+  const { unmount: leave } = render(<Saving />);
+  expect(live.size).toBe(1);
+  leave();
+  expect(live.size).toBe(0);
+});
+
+it("without close requests of the browser a sheet works as before", async () => {
+  const user = userEvent.setup();
+  render(<Sheet title="First" trigger={<Button>Open</Button>} />);
+  await user.click(screen.getByRole("button", { name: "Open" }));
+  expect(sheets()).toHaveLength(1);
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(sheets()).toEqual([]));
 });

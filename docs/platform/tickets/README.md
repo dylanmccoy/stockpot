@@ -2,7 +2,7 @@
 
 [Planning index](../README.md) · [Dependency graph](dependency-graph.html) · [Parallel plan](parallel-plan.md) · [Implementation](../implementation.md) · [Testing](../testing.md) · [Acceptance criteria](../acceptance.md) · [Decisions and gaps](../followups.md)
 
-At `origin/main` `59a43a6`, **140 of 157 tickets merged**. None is in progress, nine tickets are planned and eight are deferred. **[U21](U21.md) and [T09](T09.md) are ready.**
+At `origin/main` `9db2a46`, **141 of 157 tickets merged**. None is in progress, eight tickets are planned and eight are deferred. **[U18](U18.md), [T07](T07.md) and [T09](T09.md) are ready.**
 
 Merged records a landed PR or merge commit. Check the linked handoffs for unfinished acceptance, including [P07 limitations](P07.md#limitations). `E02A` merge `056b8b7` added legacy/v1 coverage only (`frontend/src/pages/` and `frontend/e2e/`); platform slices [E02A1](E02A1.md) to [E02A4](E02A4.md) have since merged. Ready means all direct prerequisites merged. Deferred rows require their individual triggers. On merge the [ticket sync](../testing.md#after-a-merge) updates the ticket header, its row, the snapshot SHA, the counts, the ready list and the [graph data](dependency-graph.html).
 
@@ -237,7 +237,7 @@ Dylan approved these on 2026-12-23. They rebuild every screen, and add the work 
 | [U18 — Motion and the final check](U18.md) | U05B, U06A, U06B, U08B, U11A, U11B, U12, U13, U15, U16, U17B, U17C, B15, U19, U20, U21 | Planned |
 | [U19 — Small faults before the final check](U19.md) | U06A, U08B, U10, U12, U14, U15 | Merged · #456 · `a9f8d00` |
 | [U20 — The cook's own page](U20.md) | U06B, U11B | Merged · #455 · `763c251` |
-| [U21 — What could mislead a cook](U21.md) | U08A, U11A, U12, U19 | Planned |
+| [U21 — What could mislead a cook](U21.md) | U08A, U11A, U12, U19 | Merged · #463 · `9db2a46` |
 
 ## Developer tools
 

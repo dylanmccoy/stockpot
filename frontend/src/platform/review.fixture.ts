@@ -73,6 +73,7 @@ export const imported = (changes: Partial<Import> = {}): Import => {
     doubts: [],
     review_reasons: [],
     reason_lines: {},
+    left_out_lines: [],
     split_lines: {},
     drawing: null,
     source: {

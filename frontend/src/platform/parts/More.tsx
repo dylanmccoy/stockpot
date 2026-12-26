@@ -4,15 +4,25 @@ import type { ComponentProps, ReactNode } from "react";
 export function More({
   title,
   className = "",
+  off,
   children,
   ...props
 }: Omit<ComponentProps<"details">, "title"> & {
   /** What it holds. It stays when that is open. */
   title: ReactNode;
+  /** There is nothing to show yet, or at all. The title says why, and keeps the focus. */
+  off?: boolean;
 }) {
   return (
     <details data-ui {...props} className={"grid " + className}>
-      <summary className="flex min-h-11 items-center gap-2 font-semibold">
+      <summary
+        aria-disabled={off || undefined}
+        onClick={off ? (event) => event.preventDefault() : undefined}
+        className={
+          "flex min-h-11 items-center gap-2 font-semibold " +
+          (off ? "cursor-not-allowed text-quiet" : "")
+        }
+      >
         <Sign>
           <span className="[[open]>summary>*>&]:hidden">+</span>
           <span className="hidden [[open]>summary>*>&]:inline">−</span>

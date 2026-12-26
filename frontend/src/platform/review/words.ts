@@ -209,6 +209,10 @@ const REASONS: Record<string, Reason> = {
   },
 };
 
+/** The words of `lines_left_out` before the lines, where somebody knows which. */
+export const NAMES_LINES =
+  "Something on the page is not in this recipe, such as";
+
 export function reasonOf(code: string, item: Import): Reason {
   const recipes = item.evidence.candidates?.length ?? 0;
   if (code === "several_recipes")
