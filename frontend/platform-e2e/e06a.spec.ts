@@ -18,7 +18,13 @@ import {
   type Seeded,
 } from "./dinners";
 import { onEachDevice, test, openLibrary } from "./fixtures";
-import { deeper, openChoices, recipeLoaded, saveChoices } from "./loaded";
+import {
+  deeper,
+  fromMenu,
+  openChoices,
+  recipeLoaded,
+  saveChoices,
+} from "./loaded";
 
 const width = (page: Page) =>
   page.evaluate(() => document.documentElement.scrollWidth);
@@ -113,6 +119,8 @@ test("linked lasagna", async ({ signedInPage: page }) => {
   await openRecipe(page, "Lasagna");
   await expect(row(page, "300 g beef mince", RAGU)).toContainText("600 g");
   await readLasagna(page, (target) => target.click());
+  // The linked recipes bring no second one.
+  await fromMenu(page, "Print");
   await expect(button(page, "Print")).toHaveCount(1);
   await page.screenshot({
     path: "shots/e06a-lasagna-desktop.png",

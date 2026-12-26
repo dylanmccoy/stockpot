@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { expect, type Browser, type Page } from "@playwright/test";
 import { button, call, fits, focusShows, make, mash, press } from "./cooking";
-import { fromMenu, recipeLoaded } from "./loaded";
+import { expectRevision, fromMenu, recipeLoaded } from "./loaded";
 import {
   register,
   storedText,
@@ -358,7 +358,7 @@ test("a busy save keeps the edits and is sent again", async ({ page }) => {
   await expect(page.getByRole("alert")).toHaveText(message);
   await expect(page.getByLabel("Title")).toHaveValue("Private soup");
   await button(page, "Save recipe").click();
-  await expect(page.getByText("Revision 1")).toBeVisible();
+  await expectRevision(page, 1);
   expect(new Set(keys).size).toBe(1);
 
   // A stock change that was refused never shows as done.
