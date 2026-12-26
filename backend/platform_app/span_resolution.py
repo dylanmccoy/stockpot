@@ -16,7 +16,7 @@ from fastapi import HTTPException
 from platform_app import owner_work
 from platform_app.catalog_values import key
 from platform_app.database import one
-from platform_app.ingredient_models import Choice, Requirement
+from platform_app.ingredient_models import Choice, Requirement, needs_in
 from platform_app.ingredient_parser import VERSION as PARSER_VERSION, interpret
 from platform_app.measurements import unit_info
 from platform_app.persistence import encode, execute, uid
@@ -79,7 +79,7 @@ def blocker(line):
         return None
     if reading.get("needs_review") or reading.get("source_text") not in (None, line["text"]):
         return UNREADABLE
-    requirements = reading.get("requirements") or []
+    requirements = needs_in(reading)
     if len(requirements) > 1 or any(len(requirement["choices"]) > 1 for requirement in requirements):
         return DETAILED
     for choice in (choice for requirement in requirements for choice in requirement["choices"]):

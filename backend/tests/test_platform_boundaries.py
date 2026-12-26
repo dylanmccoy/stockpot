@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 
 from scripts.ticket_workflow import unmapped
+from tests.recipe_loops import loops_to_choices
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -37,6 +38,10 @@ CYCLES_ALLOWED = {
     ("evaluation_bundle", "evaluation_import"):
         "The documented command `evaluation_bundle unpack` calls the import, which reads bundles with `evaluation_bundle`.",
 }
+# The one place that goes through the ingredients, needs and choices of a recipe. Everyone else asks it.
+READERS = ("ingredient_models", {"requirements", "every_requirement", "needs_in", "choices_in"})
+# The functions that may still go from needs to choices themselves, with the reason. Never one that only reads.
+LOOPS_ALLOWED: dict[str, str] = {}
 BY_NAME = {"import_module", "__import__"}  # They import what only the running program knows.
 
 
@@ -300,3 +305,106 @@ def test_no_module_imports_a_private_name():
 ])
 def test_the_import_check_reads_every_form(source, found):
     assert private_imports(source) == found
+
+
+def loops_of(sources):
+    """Each function that goes from the needs of a recipe to their choices itself, with the lines where."""
+    home, readers = READERS
+    return {f"{module}.{name}": lines for module, text in sources.items()
+            for name, lines in loops_to_choices(text, home, readers, at_home=module == home).items()}
+
+
+def refused_loops(found, allowed):
+    return [f"{name}, line {', '.join(map(str, lines))}" for name, lines in sorted(found.items()) if name not in allowed]
+
+
+@pytest.fixture(scope="module")
+def recipe_loops():
+    folder = ROOT / "backend/platform_app"
+    return loops_of({".".join(path.relative_to(folder).with_suffix("").parts): path.read_text(encoding="utf-8")
+                     for path in folder.rglob("*.py")})
+
+
+def test_only_the_shared_readers_go_from_needs_to_choices(recipe_loops):
+    found = refused_loops(recipe_loops, LOOPS_ALLOWED)
+    assert not found, "\n".join([f"Ask {READERS[0]} instead: {', '.join(sorted(READERS[1]))}", *found])
+
+
+def no_longer_loops(found, allowed):
+    """The allowed functions that ask the shared readers by now, or are gone."""
+    return [name for name in allowed if name not in found]
+
+
+def test_an_exception_must_still_loop(recipe_loops):
+    assert no_longer_loops(recipe_loops, LOOPS_ALLOWED) == [], "Remove the exception"
+    assert all(LOOPS_ALLOWED.values()), "Give the reason"
+    found = loops_of({"a": "def f(x):\n    return [c for n in x['requirements'] for c in n['choices']]\ndef g(x):\n    return needs_in(x)"})
+    assert no_longer_loops(found, {"a.f": "A reason", "a.g": "It asks by now", "b.f": "It is gone"}) == ["a.g", "b.f"]
+
+
+def test_a_loop_to_the_choices_is_named():
+    text = """
+class Page:
+    def show(self, line):
+        for need in line["interpretation"]["requirements"]:
+            for choice in need["choices"]:
+                print(choice)
+"""
+    found = loops_of({"new": text, "ingredient_models": "def other(x):\n    return [c for n in x['requirements'] for c in n['choices']]"})
+    assert found == {"new.Page.show": [5], "ingredient_models.other": [2]}
+    assert refused_loops(found, {"ingredient_models.other": "A reason"}) == ["new.Page.show, line 5"]
+
+
+@pytest.mark.parametrize("text", [
+    "def f(x):\n    for a in x['requirements']:\n        for b in a['choices']:\n            print(b)",
+    "def f(x):\n    return [b for a in x.get('requirements') or [] for b in a.get('choices', [])]",
+    "def f(x):\n    first = x['requirements']\n    second = first\n    for a in second:\n        third = a['choices']\n        for b in third:\n            print(b)",
+    "def f(x):\n    if many := x.get('requirements'):\n        return {b['id']: b for a in many for b in a['choices']}",
+    "def f(x):\n    for i, a in enumerate(list(x['requirements'])):\n        for j, b in enumerate(a['choices']):\n            print(i, j, b)",
+    "def f(x):\n    return any(b for b in x['requirements'][0]['choices'])",
+    "def f(x):\n    by_id = {a['id']: a for a in x['requirements']}\n    return [b for b in by_id['one']['choices']]",
+    "def f(x):\n    return [list(map(str, a['choices'])) for a in x['requirements']]",
+    "def f(x):\n    return [b for a in x['requirements'] for b in a['choices'][1:]]",
+    "def f(x):\n    return [len(a['choices']) for a in x['requirements']]",
+    "def f(x):\n    return [a['choices'] for a in x['requirements']]",
+    "def f(x):\n    return sorted(x['requirements'], key=lambda a: sum(b['size'] for b in a['choices']))",
+    "def f(x):\n    for a in x['requirements']:\n        for i in range(len(a['choices'])):\n            print(a['choices'][i])",
+    "def f(x):\n    for a in x['requirements']:\n        yield from a['choices']",
+    "def f(x):\n    found = []\n    for a in x['requirements']:\n        found += a['choices']\n    return found",
+    "def f(x):\n    found = []\n    for a in x['requirements']:\n        found = found + a['choices']\n    return found",
+    "def f(x):\n    found = []\n    for a in x['requirements']:\n        found = [*found, *a['choices']]\n    return found",
+    "def f(x):\n    return list(map(lambda a: a['choices'], x['requirements']))",
+    "class C:\n    def f(self, a):\n        return [b for b in a['choices']]\n    def g(self, x):\n        return list(map(self.f, x['requirements']))",
+    "NEEDS = 'requirements'\ndef f(x):\n    return [b for a in x[NEEDS] for b in a['choices']]",
+    "NEEDS: str = 'requirements'\ndef f(x):\n    return [b for a in x[NEEDS] for b in a['choices']]",
+    "PART = 'choices'\ndef f(x):\n    return [b for a in x['requirements'] for b in a.get(PART)]",
+    "def needs(x):\n    return x.get('requirements') or []\ndef f(x):\n    return [b for a in needs(x) for b in a['choices']]",
+    "def each(x):\n    yield from x['requirements']\ndef f(x):\n    return [b for a in each(x) for b in a['choices']]",
+    "def f(many):\n    return [b for a in many for b in a['choices']]\ndef g(x):\n    return f(x['requirements'])",
+    "def f(a):\n    return [b for b in a['choices']]\ndef g(x):\n    return [f(a) for a in x['requirements']]",
+    "def f(a):\n    return [b for b in a['choices']]\ndef g(x):\n    return list(map(f, x['requirements']))",
+    "class C:\n    def __init__(self, x):\n        self.needs = x['requirements']\n    def f(self):\n        return [b for a in self.needs for b in a['choices']]",
+    # Functions that have the name of a shared reader and are none.
+    "from platform_app.other import needs_in\ndef f(x):\n    return [b for a in needs_in(x['requirements']) for b in a['choices']]",
+    "def needs_in(x):\n    return x['requirements']\ndef f(x):\n    return [b for a in needs_in(x) for b in a['choices']]",
+])
+def test_the_loop_check_reads_every_form(text):
+    assert [name.removeprefix("new.C.").removeprefix("new.") for name in loops_of({"new": text})] == ["f"]
+
+
+@pytest.mark.parametrize("text", [
+    "return [a['choices'][0]['food'] for a in x['requirements']]",
+    "return x['requirements'][r]['choices'][c]",
+    "return len(x['requirements'][r]['choices']) + 1",
+    "[only] = x['requirements'][0]['choices']\n    return [each for each in only['preparation']]",
+    "return [a['id'] for a in x['requirements']], [each for each in x['choices']]",
+    "return [b for _, a in requirements(x) for b in a['choices']]",
+    "return [b for _, a in every_requirement(x) for b in a['choices']]",
+    "return [b for a in needs_in(x['interpretation']) for b in a['choices']]",
+    "return [b for line in x['requirements'] for a in needs_in(line) for b in a['choices']]",
+    "return [b['id'] for b in choices_in(x['interpretation']).values()]",
+    "return [b for a in interpret(x).requirements for b in a.choices]",
+])
+def test_the_loop_check_allows_the_rest(text):
+    start = "from platform_app.ingredient_models import choices_in, every_requirement, needs_in, requirements\n"
+    assert loops_of({"new": f"{start}def f(x, r, c):\n    {text}"}) == {}

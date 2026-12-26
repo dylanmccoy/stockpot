@@ -20,6 +20,7 @@ from platform_app.contracts import StrictModel
 from platform_app.database import one, read_transaction, write_transaction
 from platform_app.imports import (CapturedImport, capture, extract_document, fresh_copy, normalized_candidate, now, operation,
                                   origin_url, read_import, record_url_failure)
+from platform_app.ingredient_models import needs_in
 from platform_app.observations import Observation, record
 from platform_app.persistence import encode, execute
 from platform_app.recipes import Document, Save, latest_source, read_recipe, write_recipe
@@ -183,7 +184,7 @@ def _amount(amount) -> str:
 
 def _reading(line):
     """The foods and amounts that a person settled for a line, in words."""
-    needs = (line.get("interpretation") or {}).get("requirements") or []
+    needs = needs_in(line.get("interpretation"))
 
     def taken(choice):
         amount = choice.get("amount") or {}

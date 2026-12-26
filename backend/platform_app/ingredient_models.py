@@ -253,7 +253,7 @@ def identify_interpretation(value, previous=None, *, external=False, text=None):
     """Assign identities within one occurrence and reject foreign or duplicate links."""
     result = Interpretation.model_validate(value).model_dump()
     old = previous or {}
-    old_requirements = {r["id"]: r for r in old.get("requirements", []) if r.get("id")}
+    old_requirements = {r["id"]: r for r in needs_in(old) if r.get("id")}
     seen = set()
 
     def identity(item, allowed):
@@ -264,7 +264,7 @@ def identify_interpretation(value, previous=None, *, external=False, text=None):
             seen.add(supplied)
         return str(uuid4()) if external or supplied is None else supplied
 
-    for requirement in result["requirements"]:
+    for requirement in needs_in(result):
         old_requirement = old_requirements.get(requirement.get("id"), {})
         requirement["id"] = identity(requirement, old_requirements)
         old_choices = {c["id"] for c in old_requirement.get("choices", []) if c.get("id")}
@@ -281,13 +281,38 @@ def identify_interpretation(value, previous=None, *, external=False, text=None):
     return result
 
 
+# --- Reading a recipe's ingredients ------------------------------------------
+#
+# No other code loops from the needs in a document to their choices, and `test_platform_boundaries` refuses it. These give
+# the parts of the document, not copies, so a caller can change them in place.
+
+def needs_in(reading):
+    """The needs of one reading, or none without a reading."""
+    return (reading or {}).get("requirements") or []
+
+
+def choices_in(reading):
+    """Each choice of one reading by its place, as `(need, choice)` numbers, in the order of the line."""
+    return {(r, c): choice for r, need in enumerate(needs_in(reading)) for c, choice in enumerate(need["choices"])}
+
+
+def needs_no_review(line):
+    """Whether the reading of an ingredient counts: nobody marked it as open, and its words have not changed since."""
+    reading = line.get("interpretation") or {}
+    return not (line.get("unresolved") or reading.get("needs_review")
+                or reading.get("source_text") and reading["source_text"] != line.get("text"))
+
+
 def requirements(document):
-    """Each ingredient with one of its needs, leaving out readings that still need review."""
-    for line in document.get("ingredients", []):
-        interpretation = line.get("interpretation") or {}
-        if line.get("unresolved") or interpretation.get("needs_review") or (
-            interpretation.get("source_text") and interpretation["source_text"] != line["text"]
-        ):
-            continue
-        for requirement in interpretation.get("requirements", []):
-            yield line, requirement
+    """Each ingredient with one of its needs, leaving out readings that still need review. For amounts, stock and cooking."""
+    for line in document.get("ingredients") or []:
+        if needs_no_review(line):
+            for need in needs_in(line.get("interpretation")):
+                yield line, need
+
+
+def every_requirement(document):
+    """Each ingredient with one of its needs, also of a reading that still needs review, whose foods are saved all the same."""
+    for line in document.get("ingredients") or []:
+        for need in needs_in(line.get("interpretation")):
+            yield line, need

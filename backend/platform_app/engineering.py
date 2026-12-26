@@ -8,6 +8,7 @@ from unicodedata import category
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from platform_app.amount_evidence import has_number
+from platform_app.ingredient_models import every_requirement, needs_in
 from platform_app.ingredient_parser import INFORMAL, LINE_COUNTED, LINE_UNITS, SAYS_AMOUNT, SHORT_COUNTED, interpret, unreadable
 from platform_app.units import unit_info
 
@@ -117,11 +118,11 @@ def check_total(total, line, convention):
         interpretation.get("source_text") and interpretation["source_text"] != line.get("text")
     ):
         raise ValueError("Review the changed ingredient before completing its allocation")
-    requirements = interpretation.get("requirements") or []
+    requirements = needs_in(interpretation)
     if not requirements and line.get("text"):
         parsed = interpret(line["text"]).model_dump()
         if not parsed.get("needs_review") and not parsed.get("unresolved"):
-            requirements = parsed.get("requirements") or []
+            requirements = needs_in(parsed)
     if len(requirements) > 1:
         raise ValueError("A total cannot represent multiple ingredient requirements")
     if not requirements:
@@ -152,9 +153,9 @@ def states_no_amount(line):
         return False
     if unreadable(text) or has_number(text) or SAYS_AMOUNT.search(text.casefold()) or _measures().search(text):
         return False
-    if not reading.get("requirements"):
+    if not needs_in(reading):
         reading = interpret(text).model_dump()
-    needs = reading.get("requirements") or []
+    needs = needs_in(reading)
     return bool(needs) and not reading.get("needs_review") and not any(
         choice["amount"].get("kind", "measured") == "measured" or choice.get("package") or choice.get("additional")
         or choice.get("equivalents") for need in needs for choice in need["choices"])
@@ -194,11 +195,10 @@ def validate_graph(graph, ingredients, steps, document=None):
     if document:
         for field in ("ingredient_groups", "instruction_groups"):
             other_ids.update(g["id"] for g in document.get(field, []))
-        for line in document.get("ingredients", []):
-            for req in (line.get("interpretation") or {}).get("requirements", []):
-                if req.get("id"):
-                    other_ids.add(req["id"])
-                other_ids.update(c["id"] for c in req["choices"] if c.get("id"))
+        for _, req in every_requirement(document):
+            if req.get("id"):
+                other_ids.add(req["id"])
+            other_ids.update(c["id"] for c in req["choices"] if c.get("id"))
     if len(set(graph_ids)) != len(graph_ids) or set(graph_ids) & other_ids:
         raise ValueError("Duplicate document identity")
     references = [o["reference"] for _, _, o in outputs if o.get("reference")]

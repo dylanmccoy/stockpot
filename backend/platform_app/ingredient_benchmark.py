@@ -7,7 +7,7 @@ import re
 
 from app.services.ingredient_parse import parse_ingredient
 from platform_app.ingredient_backup import left_unread, read_line
-from platform_app.ingredient_models import Amount, Choice, Interpretation, Requirement
+from platform_app.ingredient_models import Amount, Choice, Interpretation, Requirement, needs_in
 from platform_app.ingredient_parser import interpret, names_food, SAYS_AMOUNT, VERSION
 from platform_app.units import unit_info
 
@@ -17,7 +17,7 @@ def projection(value):
     data = value.model_dump()
     for key in ("source_text", "parser_version", "needs_review"):
         data.pop(key, None)
-    for requirement in data["requirements"]:
+    for requirement in needs_in(data):
         requirement.pop("id", None)
         for choice in requirement["choices"]:
             choice.pop("id", None)

@@ -10,7 +10,7 @@ from pydantic import BaseModel, model_validator
 
 from platform_app import recipe_facts
 from platform_app.conversion_transfer import placed
-from platform_app.ingredient_models import Interpretation
+from platform_app.ingredient_models import Interpretation, needs_in
 from platform_app.ingredient_backup import read_line
 from platform_app.persistence import encode
 
@@ -106,12 +106,12 @@ def _reading(line):
 def _reading_parts(old, new):
     """Compares two readings of the same words. IDs and what the parser says about itself do not count."""
     def said(reading):
-        choices = [_comparable(requirement["choices"]) for requirement in reading["requirements"]]
+        choices = [_comparable(need["choices"]) for need in needs_in(reading)]
         amounts, foods = ([[{name: choice.get(name) for name in names} for choice in found] for found in choices]
                           for names in (_AMOUNTS, _FOODS))
         rest = [[{name: value for name, value in choice.items() if name not in (*_AMOUNTS, *_FOODS)}
                  for choice in found] for found in choices]
-        flags = [(requirement["optional"], requirement["divided"]) for requirement in reading["requirements"]]
+        flags = [(need["optional"], need["divided"]) for need in needs_in(reading)]
         return {"amount": amounts, "link": foods, "ingredient": (rest, flags, reading["unresolved"], reading["needs_review"])}
 
     before, after = said(old), said(new)

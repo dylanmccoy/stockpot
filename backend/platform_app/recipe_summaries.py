@@ -14,6 +14,7 @@ from pydantic import Field
 from platform_app import (component_batches, cook_plan, food_redirects, line_remarks, meal_plan, meals, preferences,
                           recipe_drawings, recipe_facts, recipe_pictures, saved_choices)
 from platform_app.food_matching import Foods
+from platform_app.ingredient_models import needs_in
 from platform_app.persistence import execute
 from platform_app.plan_lines import factor
 from platform_app.shortages import HAD, LOW, MISSING, needs
@@ -398,7 +399,7 @@ def judge(plan, remarks, relied=None):
 
 def _amount(line, own):
     """The one number and unit that a line asks of the food on hand, or None."""
-    needs = line["interpretation"]["requirements"]
+    needs = needs_in(line["interpretation"])
     choices = [choice for need in needs for choice in need["choices"]]
     if len(choices) > 1:
         choices = [choice for choice in choices if choice.get("food_id") in own]

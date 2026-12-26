@@ -12,7 +12,7 @@ from platform_app.database import read_transaction
 from platform_app.engineering import check_total
 from platform_app.food_matching import Foods, leave_unread_amount, put_food
 from platform_app.ingredient_backup import read_line
-from platform_app.ingredient_models import identify_interpretation
+from platform_app.ingredient_models import choices_in, identify_interpretation, needs_in
 from platform_app.line_foods import asks_for
 
 
@@ -53,7 +53,7 @@ def settle(connection, household, document, previous, read):
                 foods = Foods(connection, household, drafts=False)
             result, missing = _match(foods, line["text"], read.get(line["text"]) or {})
             if result and line["id"] in totals and not _fits(totals[line["id"]], line, result, document):
-                result, missing = None, _choices(result)
+                result, missing = None, len(choices_in(result))
             if sent and not ours and not (result and _same(sent, result)):
                 result, missing = _unmarked(sent), 0
             unmatched += missing
@@ -73,9 +73,10 @@ def read_new(engine, actor, text):
     with read_transaction(engine) as connection:
         result, _ = _match(Foods(connection, actor["household_id"], drafts=False), text, reading)
     result = result or {**reading, "source_text": text}
-    # These IDs would name nothing that was saved.
-    return {**result, "requirements": [{**need, "id": None, "choices": [{**choice, "id": None} for choice in need["choices"]]}
-                                       for need in result["requirements"]]}
+    for need in needs_in(result):
+        for part in (need, *need["choices"]):
+            part["id"] = None  # It would name nothing that was saved.
+    return result
 
 
 def found_foods(connection, household, document, read):
@@ -86,9 +87,8 @@ def found_foods(connection, household, document, read):
     if not words:
         return {}
     foods = Foods(connection, household, drafts=False)
-    matches = {text: _match(foods, text, read[text])[0] or {"requirements": []} for text in words}
-    return {text: {choice.get("food_id") for need in match["requirements"] for choice in need["choices"]}
-            for text, match in matches.items()}
+    matches = {text: _match(foods, text, read[text])[0] for text in words}
+    return {text: {choice.get("food_id") for choice in choices_in(match).values()} for text, match in matches.items()}
 
 
 def as_unread(line):
@@ -112,10 +112,10 @@ def _unproven(line, before):
     reading = line.get("interpretation") or {}
     if reading.get("automatic"):
         return False
-    old = {choice["id"]: choice.get("food_id") for need in ((before or {}).get("interpretation") or {}).get("requirements", [])
-           for choice in need["choices"] if choice.get("id")}
+    old = {choice["id"]: choice.get("food_id") for choice in choices_in((before or {}).get("interpretation")).values()
+           if choice.get("id")}
     return any(choice.get("food_id") and not choice.get("selection_evidence") and old.get(choice.get("id")) != choice["food_id"]
-               for need in reading.get("requirements", []) for choice in need["choices"])
+               for choice in choices_in(reading).values())
 
 
 def _open(line, before, decided):
@@ -151,13 +151,9 @@ def _unmarked(reading):
     return {field: value for field, value in reading.items() if field != "automatic"}
 
 
-def _choices(reading):
-    return sum(len(need["choices"]) for need in reading["requirements"])
-
-
 def _match(foods, text, reading):
     """The reading with the one food that each choice proves, or None without any, and how many found none."""
-    places = [(r, c) for r, need in enumerate(reading.get("requirements", [])) for c in range(len(need["choices"]))]
+    places = choices_in(reading)
     if not places:
         return None, 1
     result, matched = deepcopy(reading), []
@@ -170,10 +166,10 @@ def _match(foods, text, reading):
     if not matched:
         return None, missing
     # Last, because the words it moves would change what the other choices ask for.
-    for r, c in places:
+    for place, choice in places.items():
         # Without a match, only two foods in one name, as in "carrots and celery", put the amount in doubt.
-        if (r, c) in matched or foods.joined(reading["requirements"][r]["choices"][c]["food"]):
-            leave_unread_amount(foods, reading, (r, c), result)
+        if place in matched or foods.joined(choice["food"]):
+            leave_unread_amount(foods, reading, place, result)
     return identify_interpretation({**result, "automatic": True, "source_text": text}, text=text), missing
 
 

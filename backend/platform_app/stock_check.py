@@ -11,6 +11,7 @@ from fastapi import HTTPException
 
 from platform_app.catalog_values import key
 from platform_app.catalog import live_relations
+from platform_app.ingredient_models import every_requirement
 from platform_app.measurement_evidence import choice_conversion, usable_evidence
 from platform_app.measurements import unit_info
 from platform_app.persistence import execute
@@ -621,8 +622,7 @@ def _part_items(stocked, part, reserved):
     redirects = stocked.tracking.redirects
     convention = part.document.get("convention") or "us_customary"
     document = food_redirects.live_document(redirects, part.document)
-    requirements = {r["id"]: r for line in document.get("ingredients", [])
-                    for r in (line.get("interpretation") or {}).get("requirements", [])}
+    requirements = {need["id"]: need for _, need in every_requirement(document)}
     for req in part.plan["requirements"]:
         selected = req["selection"]
         choices = requirements[req["id"]]["choices"]

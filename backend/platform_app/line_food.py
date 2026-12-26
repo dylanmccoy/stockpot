@@ -15,6 +15,7 @@ from platform_app.food_matching import ELIGIBLE, Foods, shortlist
 from platform_app.food_replies import AiWorker, OfferedFood, SourceConflict, SubstituteFood, UnsuitableFood
 from platform_app.food_resolution import Write, choices_of
 from platform_app.ingredient_backup import read_line
+from platform_app.ingredient_models import needs_in
 from platform_app.line_foods import asks_for
 from platform_app.recipe_routes import RevisedRecipe
 from platform_app.recipes import Document, normalize, persist_document, promote_group_labels, read_recipe
@@ -111,7 +112,7 @@ def _asked(line, reading, place, read):
 
 
 def _shape(reading):
-    return [len(need["choices"]) for need in reading["requirements"]]
+    return [len(need["choices"]) for need in needs_in(reading)]
 
 
 def _questions(connection, household, recipe_id, line):
