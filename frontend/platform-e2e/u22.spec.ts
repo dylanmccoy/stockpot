@@ -986,3 +986,30 @@ test("large text does not scroll sideways", async ({ page }) => {
     ),
   );
 });
+
+test("the head for the Home Screen", async ({ page, request }) => {
+  const server = await (
+    await request.get("/", { headers: { accept: "text/html" } })
+  ).text();
+  expect(server).toContain("<title>Stockpot</title>");
+  await page.goto("/");
+  const head = (selector: string, attribute: string) =>
+    page.locator("head " + selector).getAttribute(attribute);
+  // Safari names the app after this, and not after the page that was open.
+  expect(await head("meta[name=apple-mobile-web-app-title]", "content")).toBe(
+    "Stockpot",
+  );
+  const address = (await head("link[rel=apple-touch-icon]", "href"))!;
+  expect(address).toMatch(/^\/assets\/[^/]+\.png$/);
+  // Nobody is signed in here.
+  const icon = await request.get(address);
+  expect(icon.headers()["content-type"]).toBe("image/png");
+  const bytes = await icon.body();
+  // The size, 8 bits a color, and colors without transparency.
+  expect(bytes.subarray(1, 4).toString()).toBe("PNG");
+  expect([bytes.readUInt32BE(16), bytes.readUInt32BE(20)]).toEqual([180, 180]);
+  expect([bytes[24], bytes[25]]).toEqual([8, 2]);
+  await register(page);
+  await openLibrary(page);
+  await expect(page).toHaveTitle("Recipes · Stockpot");
+});
