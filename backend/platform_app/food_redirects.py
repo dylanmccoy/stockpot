@@ -9,6 +9,7 @@ from typing import Any, TypeVar
 
 from fastapi import HTTPException
 
+from platform_app.ingredient_models import needs_in
 from platform_app.persistence import execute
 
 K = TypeVar("K")
@@ -126,10 +127,10 @@ def live_document(redirects: Mapping[str, str], document: dict) -> dict:
     ingredients = []
     for line in document.get("ingredients") or []:
         read = line.get("interpretation")
-        if read and read.get("requirements"):
+        if needs_in(read):
             read = {**read, "requirements": [
                 {**requirement, "choices": [live_choice(redirects, choice) for choice in requirement["choices"]]}
-                for requirement in read["requirements"]]}
+                for requirement in needs_in(read)]}
         ingredients.append({**line, "interpretation": read} if "interpretation" in line else line)
     return {**document, "ingredients": ingredients,
             **({"outputs": [live_choice(redirects, output) for output in document["outputs"]]}
