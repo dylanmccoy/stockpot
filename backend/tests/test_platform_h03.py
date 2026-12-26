@@ -14,6 +14,7 @@ import subprocess
 import sys
 from threading import Thread
 import time
+from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
@@ -1345,6 +1346,30 @@ def test_the_address_command_touches_one_port(household):
     assert json.loads(state.read_text()) == {
         "TCP": {"8443": {"HTTPS": True}}, "Web": {"pc.example.ts.net:8443": others["Web"]["pc.example.ts.net:8443"]}}
     assert "reset" not in (household.base / "bin/calls").read_text()
+
+
+def test_stopping_asks_every_program_to_end_before_it_waits_for_one(tmp_path):
+    """T09-A17. One after the other could outlast the time that a stopped supervisor gets."""
+    told = []
+
+    class Program:
+        def __init__(self, name):
+            self.name = name
+
+        def terminate(self):
+            told.append(("end", self.name))
+
+        def wait(self):
+            told.append(("wait", self.name))
+
+    supervisor = keeper.Supervisor(SimpleNamespace(run=tmp_path), SimpleNamespace(requested=True))
+    parts = {"worker": supervisor.worker, "app": supervisor.app, "backup": supervisor.backup}
+    for name, part in parts.items():
+        part.process = Program(name)
+    supervisor.loop()
+    assert set(told[:3]) == {("end", name) for name in parts}
+    assert {name for what, name in told if what == "wait"} == set(parts)
+    assert all(part.process is None for part in parts.values())
 
 
 @pytest.mark.docs

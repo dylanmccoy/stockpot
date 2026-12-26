@@ -47,7 +47,7 @@ filterwarnings = [
 [tool.ruff.lint]
 # Only mistakes a reviewer would block on: broken syntax, undefined or unused names,
 # repeated keys. Style stays with the reviewers. RUF100 finds a `noqa` that hides nothing.
-# SLF001 refuses `module._name`. `test_platform_boundaries.py` refuses importing one.
+# SLF001 refuses `other._name`, of a module or an object. `test_platform_boundaries.py` refuses importing one.
 select = ["E9", "F", "RUF100", "SLF001"]
 ignore = ["F402"] # A loop variable may reuse an imported name.
 

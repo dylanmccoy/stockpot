@@ -50,7 +50,7 @@ class Supply:
 
     @property
     def unresolved(self):
-        """What nothing supplies yet."""
+        """What neither stock, a purchase nor its batch supplies."""
         return self.fresh - self.made
 
     def make(self):

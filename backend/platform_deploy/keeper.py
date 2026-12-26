@@ -230,13 +230,13 @@ class Service:
         say(f"started the {self.name}")
 
     def ask_to_end(self):
-        """Without waiting for it, as `end` does."""
+        """Tell its program to end. Only `end` waits for that."""
         if self.process:
             self.process.terminate()
 
     def end(self):
+        self.ask_to_end()
         if self.process:
-            self.process.terminate()
             self.process.wait()
             say(f"stopped the {self.name}")
         self.process = self.since = None
@@ -349,13 +349,13 @@ class Backup:
         self.started, self.database = time.monotonic(), pair["database"]
 
     def ask_to_end(self):
-        """Without waiting for it, as `end` does."""
+        """Tell its program to end. Only `end` waits for that."""
         if self.process:
             self.process.terminate()
 
     def end(self):
+        self.ask_to_end()
         if self.process:
-            self.process.terminate()
             self.process.wait()
         self.process = None
 

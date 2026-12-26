@@ -373,6 +373,7 @@ def source_of(connection, revision_id):
 
 
 def find(connection, actor, conversion_id):
+    """A draft of this household. Refuses with 404 when it has none by this ID."""
     row = one(connection, "SELECT * FROM conversions WHERE id = :id AND household_id = :household",
               id=conversion_id, household=actor["household_id"])
     if not row:
@@ -545,6 +546,7 @@ def create(engine, actor, recipe_id, payload):
 
 
 def find_at(connection, actor, conversion_id, version):
+    """The same, refused as well when it is no longer at this version."""
     row = find(connection, actor, conversion_id)
     if row["version"] != version:
         raise stale_edit("engineering_conversion_changed", "This draft changed elsewhere.", version=row["version"])
