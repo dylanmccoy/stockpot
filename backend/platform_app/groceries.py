@@ -10,6 +10,7 @@ from fractions import Fraction as F
 from functools import partial
 import json
 import math
+import re
 from typing import Annotated, Literal, TypedDict
 
 from fastapi import Depends, HTTPException
@@ -94,7 +95,6 @@ class Default(Operation):
 
 def positive(value, *shown, factor=F(1)):
     """An amount above zero that someone typed, times `factor`, or one of the exact amounts `shown`, sent back."""
-    import re
     if not value or not re.fullmatch(r"\d+(?:\.\d+|/\d+)?", value):
         raise HTTPException(422, "Enter a positive bounded quantity")
     try:

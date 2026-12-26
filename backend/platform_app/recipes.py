@@ -7,6 +7,8 @@ from typing import Any
 from fastapi import HTTPException
 from pydantic import Field
 
+from platform_app.catalog import validate_choices
+from platform_app.catalog_values import key
 from platform_app.contracts import StrictModel, Whole
 from platform_app.database import one
 from platform_app.persistence import encode, execute, uid
@@ -326,7 +328,6 @@ def read_recipe(connection, actor, recipe_id):
 
 def check_foods(connection, actor, document):
     """Refuse a food choice this household cannot use."""
-    from platform_app.catalog import validate_choices
     validate_choices(connection, document, actor["household_id"])
 
 
@@ -400,7 +401,6 @@ def persist_document(connection, actor, recipe_id, current, document, operation_
                             if action_name == "food.selected":
                                 if not evidence and choice["food_id"] in found.get(line["text"], ()):
                                     continue  # The app found it, and the cook changed something else in the reading.
-                                from platform_app.catalog_values import key
                                 # A name of a food merged into the chosen one is as good as its own.
                                 foods = food_redirects.alike(redirects, choice["food_id"])
                                 alias = one(connection, """SELECT a.normalized,f.form FROM food_aliases a

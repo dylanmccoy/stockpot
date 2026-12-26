@@ -105,6 +105,7 @@ def main(argv=None):
     signal.signal(signal.SIGTERM, stop.set)
     signal.signal(signal.SIGINT, stop.set)
     if "--child" in argv:
+        # Only the child needs these. The process that watches it stays small.
         from platform_app import queue_client
         from platform_app.database import IncompatibleDatabase, open_database
         from platform_app.worker_ticks import Worker

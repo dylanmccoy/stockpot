@@ -4,7 +4,8 @@ The library never decides alone, because it also gets lines wrong with full conf
 a second measure, a preparation or part of the name. The rules must then read the rest in full, and both must have
 found the same food, amount and unit. Otherwise the line stays as the rules left it.
 
-Only this module imports the library.
+Only this module imports the library, and only inside functions: the import takes almost a second, and the rules read
+alone when it fails.
 """
 import csv
 from fractions import Fraction

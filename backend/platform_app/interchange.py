@@ -1,5 +1,6 @@
 """Isolated Interchange v1 contract, safe bounded YAML/JSON parsing, and export."""
 
+from copy import deepcopy
 import json
 import math
 from typing import Any, Literal
@@ -1019,7 +1020,6 @@ def export_document(document: dict[str, Any], fmt: Literal["yaml", "json"]) -> s
             interpretation = item["interpretation"]
             # Catalog IDs and candidate evidence belong to this household.
             # Keep the portable relationship meaning without database identifiers.
-            from copy import deepcopy
             requirements = deepcopy(interpretation.get("requirements", []))
             for requirement in requirements:
                 for choice in requirement["choices"]:

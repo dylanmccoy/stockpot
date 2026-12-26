@@ -713,7 +713,7 @@ def main(argv=None):
     unpack.add_argument("bundle", type=Path)
     unpack.add_argument("folder", type=Path)
     args = parser.parse_args(argv)
-    from platform_app import evaluation_import  # It reads this module.
+    from platform_app import evaluation_import  # It imports this module, so not at the top.
 
     try:
         manifest = evaluation_import.unpack(args.bundle, args.folder)
