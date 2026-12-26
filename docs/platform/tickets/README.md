@@ -2,7 +2,7 @@
 
 [Planning index](../README.md) · [Dependency graph](dependency-graph.html) · [Parallel plan](parallel-plan.md) · [Implementation](../implementation.md) · [Testing](../testing.md) · [Acceptance criteria](../acceptance.md) · [Decisions and gaps](../followups.md)
 
-At `origin/main` `c587994`, **136 of 153 tickets merged**. None is in progress, 10 tickets are planned and seven are deferred. **[U11A](U11A.md), [U19](U19.md), [U20](U20.md) and [T03](T03.md) are ready.**
+At `origin/main` `2370e00`, **137 of 153 tickets merged**. None is in progress, nine tickets are planned and seven are deferred. **[U19](U19.md), [U20](U20.md) and [T03](T03.md) are ready.**
 
 Merged records a landed PR or merge commit. Check the linked handoffs for unfinished acceptance, including [P07 limitations](P07.md#limitations). `E02A` merge `056b8b7` added legacy/v1 coverage only (`frontend/src/pages/` and `frontend/e2e/`); platform slices [E02A1](E02A1.md) to [E02A4](E02A4.md) have since merged. Ready means all direct prerequisites merged. Deferred rows require their individual triggers. On merge the [ticket sync](../testing.md#after-a-merge) updates the ticket header, its row, the snapshot SHA, the counts, the ready list and the [graph data](dependency-graph.html).
 
@@ -232,7 +232,7 @@ Dylan approved these on 2026-12-23. They rebuild every screen, and add the work 
 | [U11B — Finish together](U11B.md) | U10 | Merged · #449 · `60cb537` |
 | [U12 — After dinner](U12.md) | U10, B10B | Merged · #440 · `de76412` |
 | [U13 — Meals](U13.md) | U04B, U10, U14, B11A, B11B, H06 | Merged · #446 · `c587994` |
-| [U11A — Change what is used](U11A.md) | U10, U12, U14 | Planned |
+| [U11A — Change what is used](U11A.md) | U10, U12, U14 | Merged · #450 · `2370e00` |
 | [U17C — Dev mode: the recipe tools](U17C.md) | U07, U08A, U09B | Merged · #451 · `a08d7fe` |
 | [U18 — Motion and the final check](U18.md) | U05B, U06A, U06B, U08B, U11A, U11B, U12, U13, U15, U16, U17B, U17C, B15, U19, U20 | Planned |
 | [U19 — Small faults before the final check](U19.md) | U06A, U08B, U10, U12, U14, U15 | Planned |
