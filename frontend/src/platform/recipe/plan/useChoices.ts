@@ -110,23 +110,8 @@ export function useChoices(recipe: Recipe, onReload: () => void) {
     return sent;
   };
 
-  /**
-   * Reads the saved plan. The changes in this tab stay, and move onto it. A save comes first, because
-   * it can read the plan too, and only the last read counts.
-   */
-  const load = useCallback(async (): Promise<Plan | null> => {
-    while (saving.current) await saving.current;
-    const mine = ++turn.current;
-    const of = onPage.current;
-    const reply = await read<Reply<"CookingPlan">>(url).catch((e: unknown) => {
-      if (mine === turn.current)
-        setState((now) =>
-          now?.of === of && now.plan ? now : { of, plan: null },
-        );
-      throw e;
-    });
-    if (!reply || mine !== turn.current) return null;
-    const plan = readPlan(reply);
+  /** Shows what a read found. The changes in this tab stay, and move onto it. */
+  const arrived = (plan: Plan, of: string) => {
     const now = latestDraft.current;
     const move = moving.latest();
     if (move && revisionOf(move.from) !== revisionOf(plan)) {
@@ -152,6 +137,30 @@ export function useChoices(recipe: Recipe, onReload: () => void) {
           .catch(() => undefined);
     }
     return take(plan, of);
+  };
+
+  /**
+   * Reads the saved plan. A save comes first, also one that goes out during the read. It can read the
+   * plan too, only the last read counts, and its result would look like one of another device.
+   */
+  const load = useCallback(async (): Promise<Plan | null> => {
+    for (;;) {
+      while (saving.current) await saving.current;
+      const mine = ++turn.current;
+      const of = onPage.current;
+      const reply = await read<Reply<"CookingPlan">>(url).catch(
+        (e: unknown) => {
+          if (mine === turn.current)
+            setState((now) =>
+              now?.of === of && now.plan ? now : { of, plan: null },
+            );
+          throw e;
+        },
+      );
+      if (reply && saving.current) continue;
+      if (!reply || mine !== turn.current) return null;
+      return arrived(readPlan(reply), of);
+    }
   }, [read, url, revision]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     void load().catch(() => undefined);

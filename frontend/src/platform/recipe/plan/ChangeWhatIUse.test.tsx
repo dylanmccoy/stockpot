@@ -325,6 +325,64 @@ test.each([
   expect(saves(server.calls)).toHaveLength(2);
 });
 
+test.each(["Save", "Remove my choices"])(
+  "a save that arrived, and that a read finds while “%s” sends it again",
+  async (name) => {
+    let arrived: unknown = null;
+    let reading = false;
+    let answerRead = () => {};
+    const sentAgain = new Promise<void>((resolve) => (answerRead = resolve));
+    const server = planServer({
+      routes: {
+        ["PUT " + PLAN]: async (body) => {
+          const before = arrived;
+          if (body.operation_id !== before) {
+            const version = server.now.version + 1;
+            server.now = planOfWork(body as never, { version }) as never;
+          }
+          if (!before) {
+            arrived = body.operation_id;
+            return lost();
+          }
+          // The read that the preview began is answered before this is.
+          const reply = server.now;
+          answerRead();
+          await new Promise((resolve) => setTimeout(resolve, 50));
+          return reply;
+        },
+        ["GET " + PLAN]: async () => {
+          const found = server.now;
+          if (arrived && !reading) {
+            reading = true;
+            await sentAgain;
+          }
+          return found;
+        },
+      },
+    });
+    const { user } = await openSection();
+    await user.click(row(/^olive oil/));
+    await user.click(radio(/^butter/));
+    await user.click(save());
+    expect(await screen.findByText(/may not be saved/)).toBeVisible();
+    if (name === "Save") await user.click(radio(/^margarine/));
+    else {
+      await user.click(screen.getByText("More"));
+      await user.click(
+        screen.getByRole("button", { name: "Go back to the recipe" }),
+      );
+    }
+    await waitFor(() => expect(reading).toBe(true));
+    await user.click(screen.getByRole("button", { name }));
+    expect(
+      await screen.findByText(
+        name === "Save" ? SAVED : "Cook follows the recipe as it is written.",
+      ),
+    ).toBeVisible();
+    expect(server.now.version).toBe(name === "Save" ? 2 : 0);
+  },
+);
+
 test("the same goes for what was changed before the second press", async () => {
   let arrives = false;
   let version = 0;
