@@ -13,7 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from platform_app import food_redirects, operations, split_answers
 from platform_app.catalog import names_for, visible
 from platform_app.catalog_values import key
-from platform_app.ingredient_models import Amount
+from platform_app.ingredient_models import Amount, requirements
 from platform_app.persistence import encode, execute, uid
 from platform_app.observations import Observation, record
 from platform_app.stale import stale_edit
@@ -265,18 +265,12 @@ def recipe_candidates(connection, actor):
     pending = []
     for row in rows:
         doc = json.loads(row["document"])
-        for line in doc.get("ingredients", []):
-            interpretation = line.get("interpretation") or {}
-            if line.get("unresolved") or interpretation.get("needs_review"):
-                continue
-            if interpretation.get("source_text") and interpretation["source_text"] != line["text"]:
-                continue
-            for requirement in interpretation.get("requirements", []):
-                for choice in requirement["choices"]:
-                    for eq in choice.get("equivalents") or []:
-                        if eq.get("source_family"):
-                            join("recipe:" + row["id"], "family:" + key(eq["source_family"]))
-                        pending.append((row, doc, choice, eq))
+        for _, requirement in requirements(doc):
+            for choice in requirement["choices"]:
+                for eq in choice.get("equivalents") or []:
+                    if eq.get("source_family"):
+                        join("recipe:" + row["id"], "family:" + key(eq["source_family"]))
+                    pending.append((row, doc, choice, eq))
     candidates = {}
     for row, doc, choice, eq in pending:
         family = root("recipe:" + row["id"])
