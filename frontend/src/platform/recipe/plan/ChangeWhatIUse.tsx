@@ -16,7 +16,7 @@ import { isFinal, usePanelRequest } from "../../usePanelRequest";
 import { COOK_KEEPS } from "../PageBand";
 import { choicesOf } from "../planView";
 import { sameScale, servingsText } from "../servings";
-import { answerWords, mayHave, uncounted } from "../shoppingWords";
+import { answerWords, leftOut, mayHave, uncounted } from "../shoppingWords";
 import type { AmountsOnPage } from "../useAmounts";
 import type { Plan, Work } from "./choices";
 import { badFactor, halfTyped } from "./factors";
@@ -417,7 +417,6 @@ export function ChangeWhatIUse({
             <>
               <Multiplier recipe={recipe} amounts={amounts} />
               <AddToList
-                fresh
                 about={"plan:" + recipe.id}
                 blocked={
                   held
@@ -431,6 +430,7 @@ export function ChangeWhatIUse({
                 dishes={() => [
                   {
                     title: recipe.document.title,
+                    left: leftOut(plan.summary),
                     sent: {
                       ...{ recipe_id: recipe.id, scale: scaleOf(scale) },
                       ...choicesOf(plan),

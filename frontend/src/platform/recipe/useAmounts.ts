@@ -65,7 +65,8 @@ const NOT_DRAWN =
  * Cook does not use one.
  *
  * While the household cooks the recipe, `cooking` is what was pinned for that and takes the place of
- * the plan. The page follows its servings unless the cook has picked others.
+ * the plan. The page follows its servings unless the cook has picked others. The servings of the
+ * planned meal that the page was opened from (`startAt`) are no such pick.
  */
 export function useAmounts({
   recipe,
@@ -88,7 +89,7 @@ export function useAmounts({
   const { read } = usePanelRequest();
   const [asked, ask] = useState<{
     scale: string;
-    by: "recipe" | "plan" | "cooking" | "cook";
+    by: "recipe" | "plan" | "planned" | "cooking" | "cook";
   }>({ scale: "1", by: "recipe" });
   const [state, setShown] = useState<Shown>(() => asWritten(recipe, null));
   const [problem, setFailed] = useState<{
@@ -110,7 +111,10 @@ export function useAmounts({
   const [followed, setFollowed] = useState<CookPlanView | null>(null);
   if (followed !== cook) {
     setFollowed(cook);
-    const follows = (cook === cooking || opening) && asked.by !== "cook";
+    const follows =
+      cook === cooking
+        ? asked.by !== "cook"
+        : opening && !["cook", "planned"].includes(asked.by);
     if (cook && follows) {
       if (!sameScale(asked.scale, planScale))
         ask({ scale: planScale, by: cook === cooking ? "cooking" : "plan" });
@@ -251,6 +255,9 @@ export function useAmounts({
     setFailed(null);
     ask({ scale: next, by: "cook" });
   }, []);
+  const startAt = useCallback((scale: string) => {
+    ask({ scale, by: "planned" });
+  }, []);
   return {
     /** What is on the page now. */
     shown: shown as Omit<Shown, "recipe" | "cook" | "attempt">,
@@ -262,6 +269,7 @@ export function useAmounts({
     loading: shown.recipe !== recipe || shown.cook !== cook,
     failed,
     change,
+    startAt,
     /** Asks once more for what failed. */
     retry: () => {
       if (failed?.stale) reload.current();

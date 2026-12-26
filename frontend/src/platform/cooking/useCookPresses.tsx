@@ -9,6 +9,7 @@ import type { AmountsOnPage } from "../recipe/useAmounts";
 import { useTurned } from "../useTurned";
 import type { StartTimer } from "./CookPanel";
 import { partName, partOf, timerName } from "./cooks";
+import { planFrom } from "./planned";
 import type { NewTimer } from "./presses";
 import { TimeButton } from "./TimeButton";
 import type { CookHere } from "./useCookHere";
@@ -22,19 +23,20 @@ import { NO_TIMER, useCooking } from "./useCooking";
 export function useCookPresses({
   recipe,
   here: { cook, part, document, same },
-  amounts: { asked, change },
+  amounts: { asked, change, startAt },
   plan,
   onOld,
 }: {
   recipe: Recipe;
   here: CookHere;
-  amounts: Pick<AmountsOnPage, "asked" | "change">;
+  amounts: Pick<AmountsOnPage, "asked" | "change" | "startAt">;
   /** The cooking plan that the page shows, which a cook uses. */
   plan: PlanShown;
   /** Reads the plan or the recipe again, because it was changed since. */
   onOld: (changed: "plan" | "recipe") => void;
 }) {
-  const { start, startTimer, move, say, sending, presses } = useCooking();
+  const { start, startTimer, move, say, sending, presses, opened } =
+    useCooking();
   const servings = recipe.document.servings ?? null;
 
   // After a reload the page has the servings of a Cook without an answer, so that the same press
@@ -43,12 +45,16 @@ export function useCookPresses({
     ({ kind, recipe: of }) => kind === "start" && of === recipe.id,
   );
   const [lost] = useState(open?.body.scale as string | undefined);
+  // One that was opened from its plan has the servings of that plan, unless it cooks already. After
+  // a reload the answer to that can come later, and the page then follows the cook.
+  const [planned] = useState(cook ? null : planFrom(opened, recipe.id)?.scale);
   useEffect(() => {
     if (lost) change(lost);
-  }, [lost, change]);
+    else if (planned) startAt(planned);
+  }, [lost, planned, change, startAt]);
 
   async function begin(timer?: NewTimer) {
-    const made = await start(recipe.id, asked, plan, onOld, timer);
+    const made = await start(recipe.id, asked, { plan, onOld }, timer);
     const cooked = made && partOf(made.cook, recipe.id);
     if (!cooked) return;
     if (!made.reused) return;

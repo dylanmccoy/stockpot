@@ -13,9 +13,9 @@ import {
   register,
   test,
   openLibrary,
-  place,
   tap,
   openCooks,
+  openMeals,
 } from "./fixtures";
 import { deeper, openChoices, recipeLoaded, saveChoices } from "./loaded";
 
@@ -49,7 +49,7 @@ test("two devices cook one dinner by keyboard, and the losing check is applied a
           new URL(request.url()).pathname.replace(/[0-9a-f-]{36}/, ":id"),
         );
     });
-  await press(page, place(page, "Meals"));
+  await openMeals(page, (control) => press(page, control));
   await press(page, button(page, "Dinner (3 dishes)"));
   await expect(button(page, "Start cooking")).toBeDisabled();
   await expect(

@@ -607,7 +607,7 @@ test("the shown choices go on the shopping list without a save", async () => {
     "plan:pasta",
     [
       {
-        title: "Pasta",
+        ...{ title: "Pasta", left: [] },
         sent: expect.objectContaining({
           ...{ recipe_id: "pasta", scale: "3/2" },
           selections: expect.objectContaining({
@@ -624,6 +624,19 @@ test("the shown choices go on the shopping list without a save", async () => {
   const [, , refused] = vi.mocked(shopping.addRecipes).mock.calls[0];
   act(() => void refused!("Pasta: Unarchive the recipe."));
   expect(screen.getByRole("alert")).toHaveTextContent("Unarchive the recipe.");
+});
+
+test("words that nobody could read are named when the choices go on the list", async () => {
+  const { summary } = planOfWork();
+  const unsure = [{ name: "", text: "stock", remarks: ["with broth"] }];
+  planServer({ over: { summary: { ...summary, unsure, unsure_count: 1 } } });
+  const { user, shopping } = await openSection();
+  await user.click(screen.getByText("More"));
+  await user.click(
+    screen.getByRole("button", { name: "Add to shopping list" }),
+  );
+  const [, dishes] = vi.mocked(shopping.addRecipes).mock.calls[0];
+  expect(dishes[0].left).toEqual(["with broth"]);
 });
 
 test("a choice that cannot be worked out keeps the rows of before, and can be tried again", async () => {

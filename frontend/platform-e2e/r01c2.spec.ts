@@ -18,9 +18,9 @@ import {
   register,
   test,
   openLibrary,
-  place,
   tap,
   openCooks,
+  openMeals,
 } from "./fixtures";
 import { saveImport } from "./imports";
 import { fromMenu, openChoices, recipeLoaded } from "./loaded";
@@ -111,7 +111,7 @@ const nestedMeal = async (page: Page, other: Page) => {
   await sunday(page);
   const open = async (device: Page) => {
     await device.reload();
-    await place(device, "Meals").tap();
+    await openMeals(device, tap);
     await button(device, "Sunday (3 dishes)").tap();
     await expect(device.getByText("Ready to use.")).toBeVisible();
     await button(device, "Show totals").tap();
@@ -182,7 +182,7 @@ const nestedMeal = async (page: Page, other: Page) => {
   await expect(salt(other)).toContainText("50 g salt");
   await expect(linked(other, "dish 2: Pizza")).toContainText("Make 150 g");
   await page.reload();
-  await place(page, "Meals").tap();
+  await openMeals(page, tap);
   await button(page, "Sunday (3 dishes)").tap();
   await button(page, "Discard changes").tap();
   await expect(page.getByLabel("Include dish 3: Greens")).toBeChecked();
@@ -503,7 +503,7 @@ const relabelledFile = async (page: Page) => {
   await expect(links(page)).toContainText("400 g of Filling");
   await expect(links(page)).not.toContainText("Needs relinking");
   await page.reload();
-  await place(page, "Meals").tap();
+  await openMeals(page, tap);
   await button(page, "Lasagna night (1 dish)").tap();
   await button(page, "Review changes to dish 1: Lasagna").tap();
   await button(page, "Use current revision for dish 1: Lasagna").tap();

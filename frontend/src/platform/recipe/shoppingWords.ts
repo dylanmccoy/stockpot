@@ -59,7 +59,7 @@ export function answerWords(summary: Judged): [string, ...string[]] {
 }
 
 /** The words of lines that nobody could read. Adding leaves them off the list. */
-export const leftOut = (summary: Summary) => [
+export const leftOut = (summary: Pick<Summary, "unsure">) => [
   ...new Set(summary.unsure.flatMap((each) => each.remarks)),
 ];
 export const notOnList = (words: string[]) =>

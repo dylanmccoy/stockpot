@@ -46,7 +46,7 @@ export function PartProse({
 }: {
   part: Part;
   stock?: StockWords | null;
-  level: 3 | 5;
+  level: 3 | 4;
 }) {
   const { problem, uses, gives } = part;
   return (

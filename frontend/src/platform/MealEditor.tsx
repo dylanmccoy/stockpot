@@ -1,11 +1,13 @@
 import {
+  type ComponentProps,
+  type ReactNode,
   useContext,
   useEffect,
   useRef,
   useState,
   useSyncExternalStore,
 } from "react";
-import { RequestError, type Body, type RecipeSummary } from "./api";
+import { RequestError, type Body, type RecipeSummary, type Reply } from "./api";
 import {
   dinnerName,
   newDishId,
@@ -26,7 +28,16 @@ import { DeleteMeal } from "./DeleteMeal";
 import { MealReference } from "./MealReference";
 import { MealTotals } from "./MealTotals";
 import { PlanBatches, type ComponentChoice } from "./PlanBatches";
-import { Loading } from "./parts/States";
+import { count } from "./meals/planWords";
+import { Band } from "./parts/Band";
+import { Button } from "./parts/Button";
+import { Card, CardButton } from "./parts/Card";
+import { Checkbox } from "./parts/Checkbox";
+import { Input, Select } from "./parts/Field";
+import { Problem } from "./parts/Section";
+import { useLoad } from "./pages/useLoad";
+import { Empty, Loading } from "./parts/States";
+import { leftOut } from "./recipe/shoppingWords";
 import { AddToList, badScale, scaleOf } from "./shopping/AddToList";
 import { tabToken } from "./signIn";
 import { StartCooking, type ReviewedPlan } from "./StartCooking";
@@ -36,7 +47,8 @@ import {
   usePanelRequest,
   whyRefused,
 } from "./usePanelRequest";
-import "./MealEditor.css";
+
+const COLUMN = "mx-auto grid w-full max-w-list gap-4 px-4 ";
 
 type Change = {
   kind: string;
@@ -71,16 +83,20 @@ const wording = (value: unknown) => {
   return item.text ?? item.title ?? item.label ?? "";
 };
 
+const CANNOT_NAME =
+  "The recipes could not load, so nobody can say what would not be on the list.";
+
 export function MealEditor({
   id,
   onOpen,
   onMissing,
-  onClose,
   onOpenRecipe,
   onCook,
   onPastCooks,
   kitchen = false,
   onReading,
+  onKitchen,
+  kitchenLater = false,
 }: {
   /** The meal in the address, "new" for one that has no record yet, or null for the list. */
   id: string | null;
@@ -88,7 +104,6 @@ export function MealEditor({
   onOpen: (id: string | null, replace?: boolean) => void;
   /** There is no such meal, and no unsaved work on it here. */
   onMissing: () => void;
-  onClose: () => void;
   onOpenRecipe: (id: string) => void;
   /** Opens the cook session that was just started. */
   onCook: (id: string) => void;
@@ -98,6 +113,10 @@ export function MealEditor({
   kitchen?: boolean;
   /** Names the meal that is open to read, or null once none is. */
   onReading?: (key: string | null) => void;
+  /** Opens kitchen view on the meal that is open to read. */
+  onKitchen?: () => void;
+  /** Its settings are still on their way. */
+  kitchenLater?: boolean;
 }) {
   const [meals, setMeals] = useState<MealSummary[]>([]);
   const [listed, setListed] = useState(false);
@@ -123,6 +142,10 @@ export function MealEditor({
   const [replacing, setReplacing] = useState<string | null>(null);
   const [reviewRound, setReviewRound] = useState(0);
   const { read, write, run, busy, error, setError } = usePanelRequest();
+  /** The lines of each recipe that nobody can read whole, for what the shopping list lacks. */
+  const unread = useLoad((read) =>
+    read<Reply<"SummaryList">>("/recipe-summaries"),
+  );
   const signOut = useContext(SignOutContext);
   // Kept apart from a refused save, which a later review must not erase.
   const [reviewError, setReviewError] = useState("");
@@ -245,6 +268,18 @@ export function MealEditor({
     onReading?.(openToRead);
     return () => onReading?.(null);
   }, [openToRead]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const kitchenButton = useRef<HTMLButtonElement>(null);
+  const wasKitchen = useRef(kitchen);
+  useEffect(() => {
+    // The control that opened or closed kitchen view is gone, so the focus goes to the other.
+    if (wasKitchen.current !== kitchen)
+      (kitchen
+        ? document.querySelector<HTMLElement>("[data-kitchen-bar] button")
+        : kitchenButton.current
+      )?.focus();
+    wasKitchen.current = kitchen;
+  }, [kitchen]);
 
   const drawn =
     totals?.plan === plan && totals !== unrefreshed ? totals.result : null;
@@ -572,6 +607,31 @@ export function MealEditor({
   if (fresh && !fresh.ready && !fresh.dishes.some((d) => d.included))
     problems.push("include at least one dish");
 
+  const summaryOf = (recipeId: string) =>
+    unread.data?.recipes.find(({ id }) => id === recipeId);
+  // A recipe that was unarchived, added or changed since that read. What nobody can read of it is
+  // not known, so it is read once more.
+  const unnamed =
+    fresh?.ready && draft && unread.data
+      ? draft.dishes
+          .filter(
+            (d) =>
+              d.included &&
+              summaryOf(d.recipe_id)?.revision_id !== d.revision_id,
+          )
+          .map((d) => d.recipe_id + "@" + d.revision_id)
+          .join(" ")
+      : "";
+  const [stillUnnamed, setStillUnnamed] = useState("");
+  const nameAgain = unread.again;
+  useEffect(() => {
+    if (!unnamed) return;
+    let active = true;
+    void nameAgain().then(() => active && setStillUnnamed(unnamed));
+    return () => {
+      active = false;
+    };
+  }, [unnamed, nameAgain]);
   /** Why this meal cannot go on the shopping list, or nothing. */
   const notForList = !draft
     ? ""
@@ -580,13 +640,17 @@ export function MealEditor({
       : badScale(draft.multiplier, "the meal multiplier") ||
         (draft.dishes.some((d) => d.included && badScale(d.factor, "it"))
           ? "Type a number for the factor of each dish, such as 2 or 1/2."
-          : !fresh
+          : !fresh || unread.state === "loading"
             ? reviewError
               ? "This meal could not be checked."
               : "This meal is being checked."
-            : fresh.ready
-              ? ""
-              : "This meal is not ready yet. The reasons are listed above.");
+            : !fresh.ready
+              ? "This meal is not ready yet. The reasons are listed above."
+              : unnamed && unnamed !== stillUnnamed
+                ? "This meal is being checked."
+                : unnamed || !unread.data
+                  ? CANNOT_NAME
+                  : "");
 
   // Someone else can delete a meal that has unsaved work here. Its draft must stay in reach.
   const unlisted = works.filter(
@@ -606,166 +670,182 @@ export function MealEditor({
     dinnerName(
       draft?.name.trim() ?? "",
       (draft?.dishes ?? []).filter((d) => d.included).map(title),
-    ) || "One-off meal";
+    ) || "New meal";
 
   const picker = (label: string, onPick: (id: string) => void) => (
-    <label>
-      {label}
-      <select value="" onChange={(e) => onPick(e.target.value)}>
-        <option value="">Choose a recipe</option>
-        {recipes.map((r) => (
-          <option key={r.id} value={r.id}>
-            {r.title}
-          </option>
-        ))}
-      </select>
-    </label>
+    <Select label={label} value="" onChange={(e) => onPick(e.target.value)}>
+      <option value="">Choose a recipe</option>
+      {recipes.map((r) => (
+        <option key={r.id} value={r.id}>
+          {r.title}
+        </option>
+      ))}
+    </Select>
   );
 
   return (
-    <section aria-label="Meals" className="meal-editor">
-      <h2 ref={heading} tabIndex={-1}>
-        {kitchen ? mealName : "Meals"}
-      </h2>
-      <button type="button" hidden={kitchen} onClick={onClose}>
-        Back to library
-      </button>
-      {(error || work?.problem) && <p role="alert">{error || work?.problem}</p>}
-      {reviewError && <p role="alert">{reviewError}</p>}
-      {message && <p role="status">{message}</p>}
-      {draft && (
-        <button
-          type="button"
-          hidden={kitchen}
-          disabled={busy}
-          onClick={() => onOpen(null)}
-        >
-          All meals
-        </button>
-      )}
-      <fieldset disabled={busy || !!work?.saving} className="session">
-        {!draft && id !== null ? (
-          opening ? (
-            <Loading words="Opening the meal…" />
-          ) : (
-            <button
-              type="button"
-              onClick={() => {
-                setError("");
-                if (id !== "new") void open(id);
-              }}
-            >
-              Try again
-            </button>
-          )
-        ) : !draft ? (
-          <>
-            <button type="button" onClick={() => onOpen("new")}>
+    <section aria-label="Meals">
+      <Band
+        title={draft ? mealName : id === null ? "Saved meals" : "Meal"}
+        titleRef={heading}
+      >
+        {!draft && id === null && (
+          <div className="md:justify-self-end">
+            <Button look="main" onClick={() => onOpen("new")}>
               New meal
-            </button>
-            <h3>Saved meals</h3>
-            {meals.length ? (
-              <ul>
+            </Button>
+          </div>
+        )}
+        {(draft || id !== null) && (
+          <div hidden={kitchen} className="md:justify-self-end">
+            <Button disabled={busy} onClick={() => onOpen(null)}>
+              All meals
+            </Button>
+          </div>
+        )}
+      </Band>
+      <div className={COLUMN + "pt-4 empty:hidden"}>
+        {(error || work?.problem) && (
+          <Problem>{error || work?.problem}</Problem>
+        )}
+        {reviewError && <Problem>{reviewError}</Problem>}
+        {message && <p role="status">{message}</p>}
+      </div>
+      <fieldset disabled={busy || !!work?.saving} className="min-w-0">
+        {!draft && id !== null ? (
+          <div className={COLUMN + "py-5"}>
+            {opening ? (
+              <Loading words="Opening the meal…" />
+            ) : (
+              <Button
+                className="justify-self-start"
+                onClick={() => {
+                  setError("");
+                  if (id !== "new") void open(id);
+                }}
+              >
+                Try again
+              </Button>
+            )}
+          </div>
+        ) : !draft ? (
+          <div className={COLUMN + "py-5"}>
+            {!listed ? (
+              !error && <Loading words="Loading your saved meals…" />
+            ) : meals.length ? (
+              <ul aria-label="Saved meals" className="grid gap-3">
                 {meals.map((m) => (
                   <li key={m.id}>
-                    <button type="button" onClick={() => onOpen(m.id)}>
-                      {m.name} ({m.dish_count}{" "}
-                      {m.dish_count === 1 ? "dish" : "dishes"})
-                    </button>
+                    <Card opens className="flex min-h-16 items-center p-4">
+                      <CardButton onClick={() => onOpen(m.id)}>
+                        {m.name}{" "}
+                        <span className="font-normal text-quiet">
+                          ({count(m.dish_count, "dish", "dishes")})
+                        </span>
+                      </CardButton>
+                    </Card>
                   </li>
                 ))}
               </ul>
             ) : (
-              <p>No saved meals.</p>
+              <Empty title="No saved meals.">
+                <p>A meal is several dishes that you cook together.</p>
+              </Empty>
+            )}
+            {!listed && error && (
+              <Button
+                className="justify-self-start"
+                onClick={() => {
+                  setError("");
+                  void load().catch((e) => setError(errorText(e)));
+                }}
+              >
+                Try again
+              </Button>
             )}
             {unlisted.map((w) => (
-              <p key={w.key}>
-                “{w.base!.name}” is not in this list, but this tab has unsaved
-                changes to it.{" "}
-                <button type="button" onClick={() => onOpen(w.base!.id)}>
-                  Open draft of {w.base!.name}
-                </button>
-              </p>
-            ))}
-          </>
-        ) : (
-          <>
-            <h3 hidden={kitchen}>
-              {work?.base ? "Saved meal" : "One-off meal"}
-            </h3>
-            {work?.base && onPastCooks && (
-              <button
-                type="button"
-                hidden={kitchen}
-                onClick={() => onPastCooks(work.base!.id)}
-              >
-                Past cooks
-              </button>
-            )}
-            {unsaved && <p>{unsavedText}</p>}
-            {!stored && work && drafts.isUnsaved(work) && (
-              <p role="alert">
-                This tab cannot keep a copy. The plan is unsaved and will be
-                lost if you leave.
-              </p>
-            )}
-            {conflict && kitchen && (
-              <p role="status" className="meal-flag">
-                This meal was saved elsewhere. Your draft is unchanged. Exit
-                kitchen view to choose a version.
-              </p>
-            )}
-            {conflict && (
-              <section
-                aria-label="Saved version"
-                className="meal-conflict"
-                hidden={kitchen}
-              >
+              <Card key={w.key} tone="notice" className="grid gap-2 p-4">
                 <p>
-                  This meal was saved elsewhere. Your draft is unchanged. The
-                  saved version is:
+                  “{w.base!.name}” is not in this list, but this tab has unsaved
+                  changes to it.
                 </p>
-                <p>
-                  {conflict.name} · meal × {conflict.multiplier}
-                </p>
-                <ol>
-                  {conflict.dishes.map((d) => (
-                    <li key={d.id}>
-                      {(d.current ?? d.reviewed)?.title ?? "Missing recipe"} ×{" "}
-                      {d.factor}
-                      {d.included ? "" : " (omitted)"}
-                    </li>
-                  ))}
-                </ol>
-                <button
-                  type="button"
-                  onClick={() => drafts.keepDraft(openKey!)}
+                <Button
+                  className="justify-self-start"
+                  onClick={() => onOpen(w.base!.id)}
                 >
-                  Keep my draft
-                </button>
-                <button type="button" onClick={discard}>
-                  Use the saved meal
-                </button>
-              </section>
-            )}
-            <div hidden={kitchen}>
-              <label>
-                Meal name
-                <input
+                  Open draft of {w.base!.name}
+                </Button>
+              </Card>
+            ))}
+          </div>
+        ) : (
+          <div className="py-5">
+            <div className={COLUMN}>
+              <p hidden={kitchen} className="text-quiet">
+                {work?.base ? "Saved meal" : "One-off meal"}
+              </p>
+              {unsaved && <p>{unsavedText}</p>}
+              {!stored && work && drafts.isUnsaved(work) && (
+                <Problem>
+                  This tab cannot keep a copy. The plan is unsaved and will be
+                  lost if you leave.
+                </Problem>
+              )}
+              {conflict && kitchen && (
+                <Card role="status" tone="notice" className="p-3">
+                  This meal was saved elsewhere. Your draft is unchanged. Exit
+                  kitchen view to choose a version.
+                </Card>
+              )}
+              {conflict && (
+                <Card
+                  role="region"
+                  aria-label="Saved version"
+                  tone="notice"
+                  className="grid gap-2 p-4"
+                  hidden={kitchen}
+                >
+                  <p>
+                    This meal was saved elsewhere. Your draft is unchanged. The
+                    saved version is:
+                  </p>
+                  <p className="font-bold">
+                    {conflict.name} · meal × {conflict.multiplier}
+                  </p>
+                  <ol className="list-decimal pl-6">
+                    {conflict.dishes.map((d) => (
+                      <li key={d.id}>
+                        {(d.current ?? d.reviewed)?.title ?? "Missing recipe"} ×{" "}
+                        {d.factor}
+                        {d.included ? "" : " (omitted)"}
+                      </li>
+                    ))}
+                  </ol>
+                  <div className="flex flex-wrap gap-2">
+                    <Button onClick={() => drafts.keepDraft(openKey!)}>
+                      Keep my draft
+                    </Button>
+                    <Button onClick={discard}>Use the saved meal</Button>
+                  </div>
+                </Card>
+              )}
+            </div>
+            <div hidden={kitchen} className={COLUMN + "pt-4"}>
+              <div className="grid items-start gap-4 md:grid-cols-[2fr_1fr]">
+                <Input
+                  label="Meal name"
                   value={draft.name}
                   maxLength={300}
                   onChange={(e) => update({ name: e.target.value })}
                 />
-              </label>
-              <label>
-                Meal multiplier
-                <input
+                <Input
+                  label="Meal multiplier"
                   value={draft.multiplier}
                   maxLength={20}
                   onChange={(e) => update({ multiplier: e.target.value })}
                 />
-              </label>
-              <ol className="meal-dishes">
+              </div>
+              <ol aria-label="Dishes" className="grid gap-3">
                 {draft.dishes.map((dish, index) => {
                   const name = dishName(dish, index);
                   const planned = worked(dish);
@@ -778,95 +858,99 @@ export function MealEditor({
                   const counted = fresh?.dishes[index];
                   return (
                     <li key={dish.id}>
-                      <h4>{title(dish)}</h4>
-                      {!dish.included && <p>Omitted from this meal.</p>}
-                      {state?.flags.includes("missing") && (
-                        <p className="meal-flag">
-                          Missing recipe. Replace or omit it.
-                        </p>
-                      )}
-                      {state?.flags.includes("changed") && (
-                        <p className="meal-flag">
-                          Changed: revision {state.current?.number} is newer
-                          than the reviewed revision {state.reviewed?.number}.
-                          <button
-                            type="button"
-                            onClick={() => void perform(() => compare(state))}
+                      <Card className="grid gap-3 p-4">
+                        <h2 className="text-lg leading-snug font-bold">
+                          {title(dish)}
+                        </h2>
+                        {!dish.included && <p>Omitted from this meal.</p>}
+                        {state?.flags.includes("missing") && (
+                          <Flag>Missing recipe. Replace or omit it.</Flag>
+                        )}
+                        {state?.flags.includes("changed") && (
+                          <Flag>
+                            <p>
+                              Changed: revision {state.current?.number} is newer
+                              than the reviewed revision{" "}
+                              {state.reviewed?.number}.
+                            </p>
+                            <Button
+                              onClick={() => void perform(() => compare(state))}
+                            >
+                              Review changes to {name}
+                            </Button>
+                          </Flag>
+                        )}
+                        {changes?.dish === dish.id && state?.current && (
+                          <section
+                            aria-label={"Changes to " + name}
+                            className="grid justify-items-start gap-2"
                           >
-                            Review changes to {name}
-                          </button>
-                        </p>
-                      )}
-                      {changes?.dish === dish.id && state?.current && (
-                        <section aria-label={"Changes to " + name}>
-                          <ul>
-                            {changes.items.map((change, i) => (
-                              <li key={i}>
-                                {change.kind} {change.field}{" "}
-                                {wording(change.before)}
-                                {change.after !== undefined &&
-                                  " → " + wording(change.after)}
-                              </li>
-                            ))}
-                          </ul>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              void perform(() => accept(dish, state))
-                            }
-                          >
-                            Use current revision for {name}
-                          </button>
-                        </section>
-                      )}
-                      {state?.flags.includes("archived") && (
-                        <p className="meal-flag">
-                          Archived recipe.
-                          <button
-                            type="button"
-                            onClick={() => void perform(() => restore(state))}
-                          >
-                            Unarchive recipe for {name}
-                          </button>
-                        </p>
-                      )}
-                      <label>
-                        <input
-                          type="checkbox"
+                            <ul className="list-disc pl-6">
+                              {changes.items.map((change, i) => (
+                                <li key={i}>
+                                  {change.kind} {change.field}{" "}
+                                  {wording(change.before)}
+                                  {change.after !== undefined &&
+                                    " → " + wording(change.after)}
+                                </li>
+                              ))}
+                            </ul>
+                            <Button
+                              onClick={() =>
+                                void perform(() => accept(dish, state))
+                              }
+                            >
+                              Use current revision for {name}
+                            </Button>
+                          </section>
+                        )}
+                        {state?.flags.includes("archived") && (
+                          <Flag>
+                            <p>Archived recipe.</p>
+                            <Button
+                              onClick={() => void perform(() => restore(state))}
+                            >
+                              Unarchive recipe for {name}
+                            </Button>
+                          </Flag>
+                        )}
+                        <Checkbox
                           checked={dish.included}
                           onChange={(e) =>
                             updateDish(dish.id, { included: e.target.checked })
                           }
-                        />{" "}
-                        Include {name}
-                      </label>
-                      <label>
-                        Factor for {name}
-                        <input
+                        >
+                          Include {name}
+                        </Checkbox>
+                        <Input
+                          label={"Factor for " + name}
                           value={dish.factor}
                           maxLength={20}
                           onChange={(e) =>
                             updateDish(dish.id, { factor: e.target.value })
                           }
                         />
-                      </label>
-                      {counted && (
-                        <p>Effective factor {counted.effective_factor}×</p>
-                      )}
-                      {state?.requirements.map((requirement) => {
-                        const selection = dish.selections[requirement.id];
-                        return (
-                          <div key={requirement.id}>
-                            {state.incompatible.includes(requirement.id) && (
-                              <p className="meal-flag">
-                                The choice for {requirement.original} no longer
-                                fits. Choose again.
-                              </p>
-                            )}
-                            {requirement.choices.length > 1 && (
-                              <label>
-                                Choice for {requirement.original} in {name}
-                                <select
+                        {counted && (
+                          <p className="text-sm text-quiet">
+                            Effective factor {counted.effective_factor}×
+                          </p>
+                        )}
+                        {state?.requirements.map((requirement) => {
+                          const selection = dish.selections[requirement.id];
+                          return (
+                            <div
+                              key={requirement.id}
+                              className="grid gap-1 empty:hidden"
+                            >
+                              {state.incompatible.includes(requirement.id) && (
+                                <Flag>
+                                  The choice for {requirement.original} no
+                                  longer fits. Choose again.
+                                </Flag>
+                              )}
+                              {requirement.choices.length > 1 && (
+                                <Select
+                                  label={`Choice for ${requirement.original} in ${name}`}
                                   value={
                                     selection?.explicit
                                       ? selection.choice_id
@@ -887,22 +971,19 @@ export function MealEditor({
                                       {c.food}
                                     </option>
                                   ))}
-                                </select>
-                              </label>
-                            )}
-                            {requirement.choices.length > 1 &&
-                              !selection?.explicit && (
-                                <p>
-                                  {automatic(
-                                    outdated ? undefined : planned,
-                                    requirement,
-                                  )}
-                                </p>
+                                </Select>
                               )}
-                            {requirement.optional && (
-                              <label>
-                                <input
-                                  type="checkbox"
+                              {requirement.choices.length > 1 &&
+                                !selection?.explicit && (
+                                  <p className="text-sm text-quiet">
+                                    {automatic(
+                                      outdated ? undefined : planned,
+                                      requirement,
+                                    )}
+                                  </p>
+                                )}
+                              {requirement.optional && (
+                                <Checkbox
                                   checked={
                                     selection?.inclusion_explicit
                                       ? (selection.included ?? true)
@@ -914,114 +995,115 @@ export function MealEditor({
                                       inclusion_explicit: true,
                                     })
                                   }
-                                />{" "}
-                                Include optional {requirement.original} in{" "}
-                                {name}
-                              </label>
-                            )}
+                                >
+                                  Include optional {requirement.original} in{" "}
+                                  {name}
+                                </Checkbox>
+                              )}
+                            </div>
+                          );
+                        })}
+                        {!!state?.incompatible_components.length && (
+                          <Flag>
+                            <p>Choices for its linked recipes no longer fit.</p>
+                            <Button
+                              onClick={() =>
+                                updateDish(dish.id, {
+                                  component_choices: without(
+                                    dish.component_choices,
+                                    state.incompatible_components,
+                                  ),
+                                })
+                              }
+                            >
+                              Clear the choices that do not fit in {name}
+                            </Button>
+                          </Flag>
+                        )}
+                        {dish.included && !!planned?.uses?.length && (
+                          <div data-old>
+                            <PlanBatches
+                              dish={name}
+                              outdated={outdated}
+                              plan={{
+                                ...planned,
+                                prepared_stock:
+                                  totals?.result.plan?.prepared_stock,
+                              }}
+                              choices={dish.component_choices}
+                              onChange={(component_choices) =>
+                                updateDish(dish.id, { component_choices })
+                              }
+                              onPreview={(component_choices) => {
+                                updateDish(dish.id, { component_choices });
+                                void showTotals();
+                              }}
+                              onMessage={setMessage}
+                            />
                           </div>
-                        );
-                      })}
-                      {!!state?.incompatible_components.length && (
-                        <p className="meal-flag">
-                          Choices for its linked recipes no longer fit.
-                          <button
-                            type="button"
+                        )}
+                        <div className="flex flex-wrap gap-x-1">
+                          <Act
+                            words="Move up"
+                            name={name}
+                            disabled={index === 0}
+                            onClick={() => move(index, -1)}
+                          />
+                          <Act
+                            words="Move down"
+                            name={name}
+                            disabled={index === draft.dishes.length - 1}
+                            onClick={() => move(index, 1)}
+                          />
+                          <Act
+                            words="Replace"
+                            name={name}
+                            aria-expanded={replacing === dish.id}
                             onClick={() =>
-                              updateDish(dish.id, {
-                                component_choices: without(
-                                  dish.component_choices,
-                                  state.incompatible_components,
+                              setReplacing(
+                                replacing === dish.id ? null : dish.id,
+                              )
+                            }
+                          />
+                          <Act
+                            words="Remove"
+                            name={name}
+                            onClick={() =>
+                              update({
+                                dishes: draft.dishes.filter(
+                                  (d) => d.id !== dish.id,
                                 ),
                               })
                             }
-                          >
-                            Clear the choices that do not fit in {name}
-                          </button>
-                        </p>
-                      )}
-                      {dish.included && !!planned?.uses?.length && (
-                        <PlanBatches
-                          dish={name}
-                          outdated={outdated}
-                          plan={{
-                            ...planned,
-                            prepared_stock: totals?.result.plan?.prepared_stock,
-                          }}
-                          choices={dish.component_choices}
-                          onChange={(component_choices) =>
-                            updateDish(dish.id, { component_choices })
-                          }
-                          onPreview={(component_choices) => {
-                            updateDish(dish.id, { component_choices });
-                            void showTotals();
-                          }}
-                          onMessage={setMessage}
-                        />
-                      )}
-                      <button
-                        type="button"
-                        disabled={index === 0}
-                        onClick={() => move(index, -1)}
-                      >
-                        Move up {name}
-                      </button>
-                      <button
-                        type="button"
-                        disabled={index === draft.dishes.length - 1}
-                        onClick={() => move(index, 1)}
-                      >
-                        Move down {name}
-                      </button>
-                      <button
-                        type="button"
-                        aria-expanded={replacing === dish.id}
-                        onClick={() =>
-                          setReplacing(replacing === dish.id ? null : dish.id)
-                        }
-                      >
-                        Replace {name}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          update({
-                            dishes: draft.dishes.filter(
-                              (d) => d.id !== dish.id,
-                            ),
-                          })
-                        }
-                      >
-                        Remove {name}
-                      </button>
-                      {!state?.flags.includes("missing") && (
-                        <button
-                          type="button"
-                          onClick={() => onOpenRecipe(dish.recipe_id)}
-                        >
-                          Open recipe for {name}
-                        </button>
-                      )}
-                      {replacing === dish.id &&
-                        picker("Replacement for " + name, (id) =>
-                          replace(dish.id, id),
-                        )}
+                          />
+                          {!state?.flags.includes("missing") && (
+                            <Act
+                              words="Open recipe"
+                              name={"for " + name}
+                              onClick={() => onOpenRecipe(dish.recipe_id)}
+                            />
+                          )}
+                        </div>
+                        {replacing === dish.id &&
+                          picker("Replacement for " + name, (id) =>
+                            replace(dish.id, id),
+                          )}
+                      </Card>
                     </li>
                   );
                 })}
               </ol>
               {picker("Add a dish", add)}
               {fresh && (
-                <p role="status">
+                <p role="status" className="font-semibold">
                   {fresh.ready
                     ? "Ready to use."
                     : "Not ready: " + problems.join("; ") + "."}
                 </p>
               )}
               {!!draft.dishes.length && (
-                <>
-                  <button
-                    type="button"
+                <div className="flex flex-wrap gap-2">
+                  <Button
                     onClick={() => {
                       setTotalled(true);
                       void showTotals();
@@ -1030,21 +1112,31 @@ export function MealEditor({
                     {shownTotals && shownTotals.plan !== plan
                       ? "Update totals"
                       : "Show totals"}
-                  </button>
-                  <button
-                    type="button"
+                  </Button>
+                  <Button
                     aria-expanded={reading}
                     onClick={() => setReading(!reading)}
                   >
                     Read the meal
-                  </button>
-                </>
+                  </Button>
+                  {openToRead &&
+                    onKitchen &&
+                    (kitchenLater ? (
+                      <p role="status" className="self-center text-quiet">
+                        Loading kitchen view…
+                      </p>
+                    ) : (
+                      <Button ref={kitchenButton} onClick={onKitchen}>
+                        Kitchen view
+                      </Button>
+                    ))}
+                </div>
               )}
               {totalled && working && (
                 <p role="status">Working out the totals…</p>
               )}
               {totalled && totalsError && (
-                <p role="alert">Totals not worked out. {totalsError}</p>
+                <Problem>Totals not worked out. {totalsError}</Problem>
               )}
               {shownTotals && (
                 <MealTotals
@@ -1055,18 +1147,20 @@ export function MealEditor({
               )}
             </div>
             {openToRead && (
-              <MealReference
-                key={"read:" + openKey}
-                title={mealName}
-                unsaved={unsavedText}
-                result={drawn}
-                names={workedNames}
-                problems={problems}
-                error={totalsError}
-                onRetry={() => void showTotals()}
-              />
+              <div className="mx-auto max-w-page px-4 py-5 md:px-6">
+                <MealReference
+                  key={"read:" + openKey}
+                  title={mealName}
+                  unsaved={unsavedText}
+                  result={drawn}
+                  names={workedNames}
+                  problems={problems}
+                  error={totalsError}
+                  onRetry={() => void showTotals()}
+                />
+              </div>
             )}
-            <div hidden={kitchen}>
+            <div hidden={kitchen} className={COLUMN + "pt-4"}>
               <AddToList
                 key={openKey}
                 about={"meal:" + (work.base?.id ?? openKey)}
@@ -1076,6 +1170,7 @@ export function MealEditor({
                     .filter((dish) => dish.included)
                     .map((dish) => ({
                       title: title(dish),
+                      left: leftOut(summaryOf(dish.recipe_id)!),
                       sent: {
                         recipe_id: dish.recipe_id,
                         scale: scaleOf(draft.multiplier, dish.factor),
@@ -1085,22 +1180,43 @@ export function MealEditor({
                     }))
                 }
               />
+              {notForList === CANNOT_NAME && (
+                <Button
+                  look="link"
+                  onClick={() => {
+                    void unread.again();
+                    // Or the recipe is newer than what was checked.
+                    setReviewRound((n) => n + 1);
+                  }}
+                >
+                  Try again
+                </Button>
+              )}
+              {!!draft.dishes.length && work.base && (
+                <p>
+                  “Finish together” goes on with a cook of this meal that was
+                  used in the last 12 hours, if there is one. “Start cooking” is
+                  for a cook of its own, with the totals above.
+                </p>
+              )}
               {!!draft.dishes.length && (
-                <StartCooking
-                  reviewed={startFrom}
-                  blocked={
-                    shownTotals?.plan === plan
-                      ? null
-                      : shownTotals
-                        ? "The plan changed. Update the totals before you start."
-                        : "Show the totals before you start."
-                  }
-                  names={Object.fromEntries(
-                    draft.dishes.map((d, i) => [d.id, dishName(d, i)]),
-                  )}
-                  onStale={() => void showTotals()}
-                  onStarted={onCook}
-                />
+                <div data-old>
+                  <StartCooking
+                    reviewed={startFrom}
+                    blocked={
+                      shownTotals?.plan === plan
+                        ? null
+                        : shownTotals
+                          ? "The plan changed. Update the totals before you start."
+                          : "Show the totals before you start."
+                    }
+                    names={Object.fromEntries(
+                      draft.dishes.map((d, i) => [d.id, dishName(d, i)]),
+                    )}
+                    onStale={() => void showTotals()}
+                    onStarted={onCook}
+                  />
+                </div>
               )}
               {!!draft.dishes.length && (
                 <FinishTogether
@@ -1121,19 +1237,26 @@ export function MealEditor({
                   }}
                 />
               )}
-              <button type="button" onClick={() => void save(false)}>
-                Save meal
-              </button>
-              {work?.base && (
-                <button type="button" onClick={() => void save(true)}>
-                  Save as new meal
-                </button>
-              )}
-              {dirty && (
-                <button type="button" onClick={discard}>
-                  Discard changes
-                </button>
-              )}
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  look="main"
+                  busy={work?.saving && "Saving…"}
+                  onClick={() => void save(false)}
+                >
+                  Save meal
+                </Button>
+                {work?.base && (
+                  <Button onClick={() => void save(true)}>
+                    Save as new meal
+                  </Button>
+                )}
+                {work?.base && onPastCooks && (
+                  <Button onClick={() => onPastCooks(work.base!.id)}>
+                    Past cooks
+                  </Button>
+                )}
+                {dirty && <Button onClick={discard}>Discard changes</Button>}
+              </div>
               {work?.base && (
                 <DeleteMeal
                   key={`${openKey} ${work.base.version}`}
@@ -1144,9 +1267,30 @@ export function MealEditor({
                 />
               )}
             </div>
-          </>
+          </div>
         )}
       </fieldset>
     </section>
   );
 }
+
+/** Something to look at in a dish before the meal can be used. */
+const Flag = ({ children }: { children: ReactNode }) => (
+  <Card tone="notice" className="grid justify-items-start gap-2 p-3">
+    {children}
+  </Card>
+);
+
+/** One of the rarer things to do with a dish. A screen reader is told with which. */
+const Act = ({
+  words,
+  name,
+  ...props
+}: Omit<ComponentProps<typeof Button>, "look" | "children"> & {
+  words: string;
+  name: string;
+}) => (
+  <Button look="link" aria-label={words + " " + name} {...props}>
+    {words}
+  </Button>
+);

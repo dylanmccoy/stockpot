@@ -1,6 +1,6 @@
 /** The app around the page of a curry, with a household that cooks and a clock that tests move. */
 import { act, render, screen } from "@testing-library/react";
-import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { MemoryRouter, Route, Routes, type Location } from "react-router-dom";
 import { vi } from "vitest";
 import type { Recipe } from "../api";
 import { serve } from "../fakeServer";
@@ -21,6 +21,7 @@ import {
   readCook,
 } from "./cooking.fixture";
 import type { Cook, ReadCook } from "./cooks";
+import type { OpenedFrom } from "./planned";
 import { CookingProvider } from "./useCooking";
 
 export const NOON = Date.parse("2026-12-25T12:00:00Z");
@@ -115,7 +116,10 @@ export function household({
   };
 }
 
-export function around(page: React.ReactElement, address = "/recipes/r1") {
+export function around(
+  page: React.ReactElement,
+  address: string | Partial<Location> = "/recipes/r1",
+) {
   return (
     <MemoryRouter
       initialEntries={[address]}
@@ -143,8 +147,15 @@ type Props = Partial<Parameters<typeof recipePage>[0]>;
 export async function openPage(
   recipe: Recipe = curryRecipe(),
   props: Props = {},
+  /** The planned meal that it is opened from. */
+  plan?: Omit<OpenedFrom, "recipe_id">,
 ) {
-  const view = render(around(recipePage({ recipe, ...props })));
+  const view = render(
+    around(recipePage({ recipe, ...props }), {
+      pathname: "/recipes/r1",
+      state: plan && { plan: { ...plan, recipe_id: "r1" } },
+    }),
+  );
   if (vi.isFakeTimers()) await pass(0.1);
   else await pageOpened();
   return view;

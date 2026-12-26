@@ -99,6 +99,17 @@ def test_without_a_plan_it_is_cooked_as_written(kitchen, alice):
     assert foods(alice, started)[0] == ("butter", "100 g")
 
 
+def test_a_planned_dinner_opened_on_its_page(kitchen, alice):
+    """Cook on the recipe page, opened from the week before its choices could be read. The servings are those of the week."""
+    made = pasta(alice)
+    count(alice, BUTTER, "1000")
+    save(alice, made, picked(made, 0, 1))
+    planned = ok(alice.post("/api/planned-meals", json={"operation_id": "week", "planned_on": "2026-12-25", "slot": "dinner", "kind": "cook",
+                                                        "recipe_id": made["id"], "scale": "2"}))
+    started = pressed(alice, recipe_id=made["id"], planned_meal_id=planned["id"], plan={"version": None})
+    assert foods(alice, started) == [("olive oil", "200 g"), ("egg", "4 unit")]
+
+
 @pytest.mark.parametrize("known", [True, False])
 def test_a_food_that_stock_picked_can_be_cooked(kitchen, alice, known):
     """U14-G3: no butter, 80 g oil, and nobody chose."""

@@ -359,6 +359,18 @@ test.each([
   expect(panel()).toHaveTextContent("Step 1 of 8");
 });
 
+test("the choices saved for 16 servings, opened from a dinner planned for 8", async () => {
+  const { sent } = household({ plan: { ...saved(1), scale: "4" } });
+  await openPage(undefined, {}, { id: "p1", scale: "2" });
+  await pass(0.1);
+  expect(page()).toHaveTextContent("8 servings");
+  await press("Cook");
+  expect(sent()[0].body).toMatchObject({
+    ...{ planned_meal_id: "p1", scale: "2" },
+    plan: { version: 1, base_revision: "rev1" },
+  });
+});
+
 test("choices that another device changed", async () => {
   const { sent, world } = await kitchen({
     plan: saved(1),

@@ -1462,6 +1462,7 @@ async function openDinner(routes: Record<string, unknown> = {}) {
   const click = (name: string | RegExp) =>
     user.click(screen.getByRole("button", { name }));
   await user.click(await screen.findByRole("link", { name: "Meals" }));
+  await user.click(await screen.findByRole("link", { name: "Saved meals" }));
   await user.click(
     await screen.findByRole("button", { name: /^Steak dinner/ }),
   );
@@ -1525,6 +1526,7 @@ test("kitchen view for a meal needs it open to read, names it and hides its cont
     "Monochrome",
     "Recipe",
     "Diagram",
+    "…",
     "Auto",
     "Table",
     "Vertical",

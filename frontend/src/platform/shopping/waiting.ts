@@ -1,6 +1,6 @@
 import type { Body, Reply } from "../api";
 import { exact, mixed, same } from "../recipe/exact";
-import { changed, type Added } from "../recipe/shoppingWords";
+import { changed, notOnList, type Added } from "../recipe/shoppingWords";
 import {
   capital,
   linesOf,
@@ -17,6 +17,8 @@ export type Dish = {
   title: string;
   /** What the server takes: the recipe, its scale and the choices for it. */
   sent: Body<"AddRecipes">["recipes"][number];
+  /** The words of its lines that nobody could read, so that they are not on the list. */
+  left?: string[];
 };
 export type Bought = { amount: string; unit: string };
 type Named = Pick<Item, "id" | "version"> & { title: string };
@@ -242,6 +244,7 @@ export function addedText(dishes: Dish[], items: Added[]) {
   const of = listed(
     dishes.map(({ title, sent }) => title + timesText(sent.scale)),
   );
+  const left = [...new Set(dishes.flatMap((dish) => dish.left ?? []))];
   return [
     fresh.length
       ? `Added ${things(linesOf(fresh.map((item) => ({ ...item, ticked: false }))).length)} for ${of}`
@@ -251,6 +254,7 @@ export function addedText(dishes: Dish[], items: Added[]) {
     optional && "Optional: " + optional,
     ...items.filter(({ result }) => result === "changed").map(changed),
     kept && "Already on the list: " + kept,
+    left.length > 0 && notOnList(left),
   ]
     .filter(Boolean)
     .join(". ");
