@@ -764,7 +764,7 @@ def test_extractor_version_tells_old_and_new_imports_apart(platform, remote, mon
             "draft_id": draft["draft_id"], "task": "extraction"}))
         return view["previous_version"]["extractor"]
 
-    assert (version(old), version(new)) == ("recipe-cards/2", "recipe-cards/5")
+    assert (version(old), version(new)) == ("recipe-cards/2", "recipe-cards/6")
 
 
 def test_both_values_survive_restart_and_restore(tmp_path, remote):

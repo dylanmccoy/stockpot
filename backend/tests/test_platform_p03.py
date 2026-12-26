@@ -5,6 +5,7 @@ import json
 from fastapi.testclient import TestClient
 import pytest
 
+from platform_app.capture import extract
 from platform_app.cards import extract_cards
 from platform_app.ingredient_parser import interpret
 from platform_app.main import create_app
@@ -248,6 +249,75 @@ def test_every_reader_agrees_on_a_raised_fraction(markup):
         [line] = doc["ingredients"]
         assert line["text"] == "1 1/2 cups flour"
         assert interpret(line["text"]).requirements[0].choices[0].amount.value == "3/2"
+
+
+@pytest.mark.parametrize("heading", ["h2", "p"])
+def test_a_list_item_may_leave_out_its_end(heading):
+    def read(end):
+        page = (
+            f"<h1>Pie</h1><{heading}>Ingredients</{heading}><ul><li>Flour{end}<li>Salt{end}</ul>"
+            f"<{heading}>Directions</{heading}><p>Mix.</p><p>Bake.</p>").encode()
+        return words(page), words(page, "steps"), extract_cards(page, "text/html")[1]["spans"]
+
+    assert read("")[:2] == (["Flour", "Salt"], ["Mix.", "Bake."])
+    assert read("") == read("</li>")
+
+
+@pytest.mark.parametrize("end", ["", "</li>"])
+def test_a_list_of_buttons_is_not_the_list_of_the_recipe(end):
+    share = f"<ul><li><button>Share</button>{end}</ul>"
+    assert words(visible(f"{share}<p>1 cup flour</p><p>2 eggs</p>")) == ["Share", "1 cup flour", "2 eggs"]
+    page = visible("<ul><li>Flour</li></ul>", f"{share}<p>Mix it all.</p><p>Bake it.</p>")
+    assert words(page, "steps") == ["Share", "Mix it all.", "Bake it."]
+
+
+@pytest.mark.parametrize("menu", ["", "<ul><li><a>Home</a></ul>"])
+def test_ingredients_can_follow_a_list_of_choices(menu):
+    """The menu's open item once made every paragraph a list item, which hid that these were dropped."""
+    def read(listed, *paragraphs):
+        lines = "".join(f"<li><a>{line}</a></li>" for line in listed) + "</ul>" + "".join(f"<p>{line}</p>" for line in paragraphs)
+        return words(menu.encode() + visible(f"<ul>{lines}"))
+
+    foods = ["200 g flour", "½ tsp salt", "Syrup, to serve"]
+    for choices in (["US", "Metric"], ["US Customary", "Metric"], ["Imperial", "metric"], ["1x", "2x", "3x"], ["1x 2x 3x"]):
+        assert read(choices, *foods) == [*choices, *foods]
+    # What follows a list of ingredients is none, with or without amounts in it.
+    for after in ("4 servings", "30 minutes", "4.5 stars", "$3.99 per serving", "250 kcal", "2 comments", "Share this"):
+        assert read(["Salt", "Pepper", "Olive oil"], after, "Share this") == ["Salt", "Pepper", "Olive oil"]
+        assert read(foods, after) == foods
+    assert read(["US", "Salt"], "4 servings") == ["US", "Salt"]
+
+
+@pytest.mark.parametrize("item, line", [
+    ("<div>1</div></div><div>Mix the flour.</div>", ["1", "Mix the flour."]),
+    ("<p>Mix the flour.</p></div><p>Rest for 1 hour.</p>", ["Mix the flour.", "Rest for 1 hour."]),
+    ("<b>Step 1</b></div><p>Rest for 1 hour.</p>", ["Step 1", "Rest for 1 hour."]),
+])
+def test_a_step_goes_on_behind_a_stray_end_of_a_block(item, line):
+    page = f"<div><div>{visible('<ul><li>Flour</li></ul>', f'<ol><li>{item}</li><li>Bake it.</li></ol>').decode()}</div></div>"
+    assert words(page.encode(), "steps") == [*line, "Bake it."]
+
+
+@pytest.mark.parametrize("item, line", [
+    ("<div>1 cup</div></div><div>flour</div>", ["1 cup flour"]),
+    ("<p>1 cup flour</p></div><p>Milk</p>", ["1 cup flour Milk"]),
+    # The end of the button comes later, so the block that ended was none of its own.
+    ("<button>Save</div>All</button><p>1 cup flour</p>", ["1 cup flour"]),
+])
+def test_an_ingredient_goes_on_behind_a_stray_end_of_a_block(item, line):
+    page = f"<div><div>{visible(f'<ul><li>{item}</li><li>Salt</li></ul>').decode()}</div></div>"
+    assert words(page.encode()) == [*line, "Salt"]
+
+
+def test_an_unclosed_button_ends_with_its_block():
+    row = "<li><div><button>Save</div><span>{}</span></li>"
+    assert words(visible(f"<ul>{row.format('1 cup flour')}{row.format('Salt')}</ul>")) == ["1 cup flour", "Salt"]
+    # Its item can end in the wrong order too.
+    raw = b"<h2>Ingredients</h2><div><ul><li><button>Save</div></ul></li><ul><li>1 cup flour</li><li>Salt</li></ul>"
+    assert [line["text"] for line in extract(raw, "text/html")[0]["ingredients"]] == ["1 cup flour", "Salt"]
+    # A block or the end of a paragraph inside a button does not end it.
+    for button in ("<p><button><div>Save</div><div>Share</div></button></p>", "<p><button>Save</p>Share</button>"):
+        assert words(visible(f"<ul><li>{button}1 cup flour</li><li>Salt</li></ul>")) == ["1 cup flour", "Salt"]
 
 
 def test_table_cells_stay_apart_on_one_line():
