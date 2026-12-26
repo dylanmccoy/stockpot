@@ -331,12 +331,15 @@ test("a removal without an answer", async ({ page }) => {
   await amount(page).fill("4");
   const keys: string[] = [];
   let lose = true;
+  const arrived: Array<Promise<unknown>> = [];
   await page.route("**/api/shopping-list/items/*", async (route) => {
     const request = route.request();
     if (request.method() !== "DELETE") return route.fallback();
     keys.push(JSON.stringify(request.postDataJSON()));
     if (!lose) return route.fallback();
-    await route.fetch();
+    const made = route.fetch();
+    arrived.push(made);
+    await made;
     await route.abort().catch(() => undefined);
   });
   await pressEnter(button(page, "Remove 3 lemons"));
@@ -354,6 +357,8 @@ test("a removal without an answer", async ({ page }) => {
   expect(new Set(keys).size).toBe(1);
   await expect(page.getByText(/^Your change of/)).toHaveCount(0);
   expect((await listed(page)).items).toHaveLength(1);
+  // The browser stays until each one that was lost has arrived.
+  await Promise.all(arrived);
 });
 
 test("a removal belongs to the list", async ({ page }) => {
@@ -636,6 +641,7 @@ test("each page without a connection", async ({ page }) => {
     ["/recipes/" + id + "/history", /history/i],
     ["/recipes/" + id + "/cooks", /cook/i],
     ["/cooking/" + cook, "Cooking Curry"],
+    ["/cooking", "Cooking now"],
     ["/meals", "Dinner"],
     ["/shopping", "Shopping"],
     ["/stock", "Stock"],
