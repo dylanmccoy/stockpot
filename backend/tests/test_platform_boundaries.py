@@ -42,7 +42,6 @@ CYCLES_ALLOWED = {
 READERS = ("ingredient_models", {"requirements", "every_requirement", "needs_in", "choices_in"})
 # The functions that may still go from needs to choices themselves, with the reason. Never one that only reads.
 LOOPS_ALLOWED = {
-    "promotion.preview": "Not moved yet",
     "recipe_summaries._amount": "Not moved yet",
     "recipes.reidentify": "Not moved yet",
     "recipes.persist_document": "Not moved yet",

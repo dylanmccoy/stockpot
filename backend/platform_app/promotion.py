@@ -16,6 +16,7 @@ from platform_app import components, operations
 from platform_app.contracts import StrictModel
 from platform_app.database import read_transaction
 from platform_app.engineering import resolved_inputs
+from platform_app.ingredient_models import every_requirement
 from platform_app.recipes import (Document, encode, normalize, persist_document, read_recipe,
                                   reidentify, uid)
 from platform_app.refusals import refuse
@@ -258,11 +259,10 @@ def preview(connection, actor, recipe_id, selection):
         components.reject_cycle(connection, actor["household_id"], recipe_id, parent["title"],
                                 [use["recipe_id"] for use in parent["components"] if use.get("recipe_id")],
                                 unsaved={"temp:child": child})
-    for line in child["ingredients"]:
-        for requirement in (line.get("interpretation") or {}).get("requirements", []):
-            requirement["id"] = temp()
-            for choice in requirement["choices"]:
-                choice["id"] = temp()
+    for _, requirement in every_requirement(child):
+        requirement["id"] = temp()
+        for choice in requirement["choices"]:
+            choice["id"] = temp()
     for document in (child, parent):
         for field in components.FIELDS:
             if not document.get(field):
