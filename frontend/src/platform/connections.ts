@@ -316,20 +316,13 @@ function allocationProblems(doc: Document, edit: ConnectionEdit): string[] {
     found.push(`Declare a total for ${name} before giving a share of it.`);
   if (input.remainder && others.some((u) => u.input.remainder))
     found.push(`${name} already has a remainder.`);
-  if (input.remainder && total && !over) {
-    const probe = applyConnection(doc, {
-      ...edit,
-      replace: undefined,
-      allocation: { quantity: "0" },
-    });
-    let sum: Exact = [0n, 1n];
-    for (const { input: use } of uses(probe, input)) {
-      const amount = read(use.quantity);
-      if (amount) sum = add(sum, amount);
-    }
-    if (total.amount[0] * sum[1] === sum[0] * total.amount[1])
-      found.push(`Nothing is left of ${name} for a remainder.`);
-  }
+  if (
+    input.remainder &&
+    total &&
+    !over &&
+    !more(total.amount, assigned(after, input, total.amount))
+  )
+    found.push(`Nothing is left of ${name} for a remainder.`);
   return found;
 }
 

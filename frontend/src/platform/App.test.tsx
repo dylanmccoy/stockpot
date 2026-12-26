@@ -1835,6 +1835,64 @@ async function typeSoup(user: ReturnType<typeof userEvent.setup>) {
   expect(JSON.stringify(inTab())).toContain("Private soup");
 }
 
+test("a browser that keeps nothing for this site signs in until a reload", async () => {
+  // As with all site data blocked. Even naming the storage throws.
+  const names = ["localStorage", "sessionStorage"] as const;
+  const before = names.map((name) =>
+    Object.getOwnPropertyDescriptor(globalThis, name)!,
+  );
+  for (const name of names)
+    Object.defineProperty(globalThis, name, {
+      configurable: true,
+      get: () => {
+        throw new DOMException("Access is denied", "SecurityError");
+      },
+    });
+  try {
+    serve({
+      "POST /login": { token: "alice" },
+      "POST /logout": {},
+      "GET /recipe-summaries": { recipes: [] },
+    });
+    const user = userEvent.setup();
+    render(<App />);
+    expect(
+      screen.getByText(/sign in again each time this page loads/),
+    ).toBeVisible();
+    await user.type(screen.getByLabelText("Username"), "alice");
+    await user.type(screen.getByLabelText("Password"), "password123");
+    await user.click(screen.getByRole("button", { name: "Sign in" }));
+    await screen.findByRole("button", { name: "New recipe" });
+    expect(tabToken()).toBe("alice");
+    await signOut(user);
+    await screen.findByLabelText("Username");
+    expect(tabToken()).toBeNull();
+  } finally {
+    names.forEach((name, i) =>
+      Object.defineProperty(globalThis, name, before[i]),
+    );
+  }
+});
+
+test.each([
+  ["everywhere", () => true, true],
+  // The sign-in that the tabs share outlives the reload.
+  ["for one tab", (to: Storage) => to === sessionStorage, false],
+])("a browser that refuses every write %s", (_, refuses, says) => {
+  const write = Storage.prototype.setItem;
+  const full = vi.spyOn(Storage.prototype, "setItem");
+  full.mockImplementation(function (this: Storage, name, value) {
+    if (refuses(this)) throw new DOMException("full", "QuotaExceededError");
+    write.call(this, name, value);
+  });
+  render(<App />);
+  full.mockRestore();
+  expect(
+    screen.queryAllByText(/sign in again each time this page loads/),
+  ).toHaveLength(says ? 1 : 0);
+  expect([sessionStorage.length, localStorage.length]).toEqual([0, 0]);
+});
+
 test("a tab that missed a change of person starts clean", async () => {
   startSignIn("alice");
   const calls = serve({ "GET /recipe-summaries": { recipes: [] } });

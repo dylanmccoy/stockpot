@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import type { Document } from "./api";
+import type { Document, EngineeringInput } from "./api";
 import { carbonara } from "./connections.fixture";
 import {
   applyConnection,
@@ -236,6 +236,46 @@ test("a remainder fills what is left", () => {
   expect(inputs(done, "knead")).toEqual([
     { source: "ingredient", source_id: "flour", remainder: true },
   ]);
+});
+
+test("a remainder needs something left, however the other shares are stated", () => {
+  const check = (
+    complete: boolean,
+    ...taken: Array<Partial<EngineeringInput>>
+  ) => {
+    const doc = flour(complete);
+    const [mix, last] = doc.engineering!.actions;
+    doc.engineering!.actions = [
+      ...taken.map((share, n) => ({
+        ...mix,
+        id: "mix" + n,
+        inputs: [
+          { source: "ingredient" as const, source_id: "flour", ...share },
+        ],
+      })),
+      last,
+    ];
+    return checkConnection(doc, knead({ remainder: true }));
+  };
+  const nothing = "Nothing is left of 100 g flour for a remainder.";
+  for (const taken of [
+    [{ quantity: "100" }],
+    [{ fraction: "1" }],
+    [{ fraction: "1/3" }, { fraction: "2/3" }],
+    [{ fraction: "1/4" }, { quantity: "75" }],
+  ]) {
+    expect(check(true, ...taken).refusal).toBe(nothing);
+    expect(check(false, ...taken)).toEqual({
+      refusal: null,
+      warnings: [nothing],
+    });
+  }
+  for (const taken of [
+    [{ fraction: "0.99" }],
+    [{ fraction: "1/3" }, { fraction: "1/3" }],
+    [{ fraction: "1/4" }, { quantity: "74.9" }],
+  ])
+    expect(check(true, ...taken)).toEqual({ refusal: null, warnings: [] });
 });
 
 test("a missing result can be replaced in place, whatever else is wrong", () => {

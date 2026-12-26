@@ -27,6 +27,7 @@ import {
   endSignIn,
   followSignIn,
   followSoon,
+  keepsNothing,
   outOfDate,
   startSignIn,
   tabToken,
@@ -124,6 +125,7 @@ function SignedOut({
 }) {
   const [error, setError] = useState(opening.error);
   const [busy, setBusy] = useState(false);
+  const [untilReload] = useState(keepsNothing);
   useDeviceTheme();
   const running = useRef(false);
   useEffect(() => {
@@ -169,6 +171,12 @@ function SignedOut({
       <Band title="Stockpot" />
       <div className="mx-auto grid max-w-text gap-4 px-4 py-5">
         {error && <Problem>{error}</Problem>}
+        {untilReload && (
+          <p>
+            This browser keeps nothing for this site, so you have to sign in
+            again each time this page loads.
+          </p>
+        )}
         <SignIn busy={busy} onSignIn={(input) => void signIn(input)} />
       </div>
     </main>

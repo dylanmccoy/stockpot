@@ -284,3 +284,20 @@ test("the rest of a line is connected as the rest, not as an amount", async () =
     remainder: true,
   });
 });
+
+test("the rest cannot be connected once a fraction takes all of a line", async () => {
+  const start = carbonara();
+  inputs(start, "loosen")[0] = {
+    source: "ingredient",
+    source_id: "yolks",
+    fraction: "1",
+  };
+  const { user } = setup(start);
+  await user.selectOptions(source(), "80 g egg yolks");
+  await user.selectOptions(target(), "Finish pasta");
+  await user.click(screen.getByLabelText("Connect the rest"));
+  expect(screen.getByRole("alert")).toHaveTextContent(
+    "Nothing is left of 80 g egg yolks for a remainder.",
+  );
+  expect(screen.queryByRole("button", { name: "Apply connection" })).toBeNull();
+});
