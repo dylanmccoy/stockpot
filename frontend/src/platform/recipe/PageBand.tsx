@@ -122,8 +122,14 @@ function About({
         </>
       ) : (
         !!plan.cook?.version &&
-        !sameScale(plan.scale, asked) &&
-        `Your cooking plan is for ${say(plan.scale)}`
+        !sameScale(plan.scale, asked) && (
+          <>
+            Your cooking plan is for {say(plan.scale)}.{" "}
+            <Button look="inline" onClick={() => change(plan.scale)}>
+              Show {say(plan.scale)}
+            </Button>
+          </>
+        )
       )}
       {used}
       {!waiting && limit && (

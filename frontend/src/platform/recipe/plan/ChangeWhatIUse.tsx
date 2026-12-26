@@ -34,9 +34,20 @@ const OFFLINE =
 const NO_ANSWER =
   "No answer came, so your choices may not be saved. Press Save again to make sure. It saves them only once.";
 
+const NOT_CHECKED =
+  "Your choices are saved. What you have for them could not be checked.";
+
 /** The answer first: whether everything is there with these choices. */
-function Answer({ plan, waiting }: { plan: Plan; waiting: boolean }) {
-  const [first, ...more] = answerWords(plan.summary);
+function Answer({
+  plan,
+  summary,
+  waiting,
+}: {
+  plan: Plan;
+  summary: NonNullable<Plan["summary"]>;
+  waiting: boolean;
+}) {
+  const [first, ...more] = answerWords(summary);
   const maybe = [
     ...new Set(
       (plan.uses ?? []).flatMap((use) => uncounted(use as never) ?? []),
@@ -44,7 +55,7 @@ function Answer({ plan, waiting }: { plan: Plan; waiting: boolean }) {
   ];
   return (
     <Card
-      tone={plan.summary.status === "ready" ? "good" : "notice"}
+      tone={summary.status === "ready" ? "good" : "notice"}
       role="status"
       aria-label="With these choices"
       aria-busy={waiting}
@@ -237,7 +248,7 @@ export function ChangeWhatIUse({
     run: (action: () => Promise<void>) => act(action),
   };
   const lineOf = (id: string) =>
-    plan.summary.lines.find(
+    plan.summary?.lines.find(
       (line) => !line.batch_id && line.requirement_id === id,
     );
   /** Lines that nobody could read. They have nothing to choose. */
@@ -282,7 +293,19 @@ export function ChangeWhatIUse({
       <Lost lost={choices.lost} />
       {!old && !latest && (
         <>
-          <Answer plan={plan} waiting={out.waiting} />
+          {plan.summary ? (
+            <Answer plan={plan} summary={plan.summary} waiting={out.waiting} />
+          ) : (
+            <div className="grid justify-items-start gap-2">
+              <Problem>{NOT_CHECKED}</Problem>
+              <Button
+                disabled={busy}
+                onClick={() => act(async () => void (await choices.load()))}
+              >
+                Try again
+              </Button>
+            </div>
+          )}
           {out.error && (
             <div className="grid justify-items-start gap-2">
               <Problem>
@@ -425,12 +448,14 @@ export function ChangeWhatIUse({
                       ? "Working out what you need…"
                       : out.error
                         ? "Your last change is not worked out yet. Press Try again above."
-                        : ""
+                        : plan.summary
+                          ? ""
+                          : "What you have is not checked yet. Press Try again above."
                 }
                 dishes={() => [
                   {
                     title: recipe.document.title,
-                    left: leftOut(plan.summary),
+                    left: plan.summary ? leftOut(plan.summary) : [],
                     sent: {
                       ...{ recipe_id: recipe.id, scale: scaleOf(scale) },
                       ...choicesOf(plan),

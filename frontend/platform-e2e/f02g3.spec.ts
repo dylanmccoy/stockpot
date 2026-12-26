@@ -479,6 +479,8 @@ for (const width of WIDTHS)
       await page.mouse.up();
       await clicked(page).toEqual(["Library"]);
       await expect(panel).toHaveCount(1);
+      // The bar of the cook makes the page longer, and its amounts, which come after it, shorter.
+      await settled(page);
       await frames(page);
       expect(Math.abs((await place()) - before)).toBeLessThanOrEqual(1);
     });

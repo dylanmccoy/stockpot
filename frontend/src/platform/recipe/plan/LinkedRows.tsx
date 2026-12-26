@@ -319,7 +319,7 @@ export function LinkedRows({
           key={batch.batch_id}
           batch={batch}
           of={batch.paths.map(name).join(", ")}
-          lines={plan.summary.lines}
+          lines={plan.summary?.lines ?? []}
           choices={choices}
           open={open}
           onOpen={onOpen}
@@ -343,7 +343,7 @@ function Batch({
   batch: PlanBatch;
   /** The uses that share it. */
   of: string;
-  lines: Plan["summary"]["lines"];
+  lines: NonNullable<Plan["summary"]>["lines"];
   choices: ComponentChoice[];
   open: string | null;
   onOpen?: (row: string) => void;

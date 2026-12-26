@@ -461,7 +461,9 @@ test("opens at the plan, and one press goes back", async () => {
   await user.click(button("Back to 4 servings"));
   await waitFor(() => expect(words("Ingredients")[0]).toBe("100 g butter"));
   expect(screen.queryByText(/^From your cooking plan/)).toBeNull();
-  expect(screen.getByText("Your cooking plan is for 8 servings")).toBeVisible();
+  expect(
+    screen.getByText("Your cooking plan is for 8 servings."),
+  ).toBeVisible();
   expect(calls.filter(({ method }) => method !== "GET")).toEqual([
     expect.objectContaining({ path: "/meals/preview" }),
   ]);
@@ -516,8 +518,11 @@ test("a late plan", async () => {
     await late.send(0);
     expect(words("Ingredients")[0]).toBe("100 g butter");
     expect(
-      await screen.findByText("Your cooking plan is for 8 servings"),
+      await screen.findByText("Your cooking plan is for 8 servings."),
     ).toBeVisible();
+    fireEvent.click(button("Show 8 servings"));
+    await waitFor(() => expect(words("Ingredients")[0]).toBe("200 g butter"));
+    expect(screen.queryByText(/^Your cooking plan is for/)).toBeNull();
   } finally {
     vi.useRealTimers();
   }

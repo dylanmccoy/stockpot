@@ -156,8 +156,15 @@ export function useSteadyPage(reading: string | null) {
       scroll = window.scrollY;
     };
     const steady = () => {
-      // A page that was scrolled meanwhile is where the reader or a panel wants it.
-      if (kept?.node.getClientRects().length && window.scrollY === scroll) {
+      // A page that got too short for where it was is scrolled by the browser, as far as it still goes.
+      const cut =
+        window.scrollY < scroll &&
+        window.scrollY >= root.scrollHeight - root.clientHeight - 1;
+      // One that was scrolled otherwise is where the reader or a panel wants it.
+      if (
+        kept?.node.getClientRects().length &&
+        (window.scrollY === scroll || cut)
+      ) {
         let moved = place(kept.node) - kept.place;
         if (moved > 0 && room) {
           const back = Math.min(moved, room);
@@ -168,8 +175,9 @@ export function useSteadyPage(reading: string | null) {
         const height = scroll + moved + root.clientHeight;
         if (moved >= 1 && height > root.scrollHeight)
           root.style.minHeight = height + "px";
-        if (Math.abs(moved) >= 1)
-          window.scrollBy({ top: moved, behavior: "instant" });
+        const away = scroll + moved - window.scrollY;
+        if (Math.abs(away) >= 1)
+          window.scrollBy({ top: away, behavior: "instant" });
         // At the top there is nothing to scroll back, so a late reply leaves the room it took.
         const lost = scroll - window.scrollY + moved;
         if (lost <= -1 && !acting) leave(room - lost);

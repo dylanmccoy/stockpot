@@ -94,7 +94,7 @@ export function NeedSettings({
   selection: PlanSelection;
   stock?: StockRow;
   /** What it comes to now. */
-  line?: Plan["summary"]["lines"][number];
+  line?: NonNullable<Plan["summary"]>["lines"][number];
   onChange: Set;
   askPicked: () => Promise<string | undefined>;
 }) {

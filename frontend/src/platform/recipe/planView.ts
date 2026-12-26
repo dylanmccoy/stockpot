@@ -57,7 +57,7 @@ export const planOf = ({
   uses,
   component_choices,
   ...plan
-}: Reply<"CookingPlan">): CookPlanView => ({
+}: Reply<"SavedCookingPlan">): CookPlanView => ({
   ...plan,
   batches: batches as unknown as PlanBatch[],
   uses: uses as unknown as PlanUse[],

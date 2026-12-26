@@ -15,6 +15,9 @@ import { TimeButton } from "./TimeButton";
 import type { CookHere } from "./useCookHere";
 import { NO_TIMER, useCooking } from "./useCooking";
 
+/** How long Cook waits for the cooking plan before it asks. */
+const PLAN_WAIT_MS = 5000;
+
 /**
  * What can be pressed on the page of a recipe: Cook, a step and a time. A time starts the cook too
  * while none runs. Once one runs it only ever goes to that one, or a cook that just ended elsewhere
@@ -23,13 +26,16 @@ import { NO_TIMER, useCooking } from "./useCooking";
 export function useCookPresses({
   recipe,
   here: { cook, part, document, same },
-  amounts: { asked, change, startAt },
+  amounts: { asked, untouched, change, startAt, plan: known },
   plan,
   onOld,
 }: {
   recipe: Recipe;
   here: CookHere;
-  amounts: Pick<AmountsOnPage, "asked" | "change" | "startAt">;
+  amounts: Pick<
+    AmountsOnPage,
+    "asked" | "untouched" | "change" | "startAt" | "plan"
+  >;
   /** The cooking plan that the page shows, which a cook uses. */
   plan: PlanShown;
   /** Reads the plan or the recipe again, because it was changed since. */
@@ -71,6 +77,35 @@ export function useCookPresses({
     );
   }
 
+  // The buttons are there before a slow plan is. A press then waits for it, because it can be for
+  // other servings than the page shows. One that does not come is no reason never to cook.
+  const [early, setEarly] = useState<{ timer?: NewTimer } | null>(null);
+  const [warned, setWarned] = useState(false);
+  const press = (timer?: NewTimer) =>
+    known.waiting && !warned ? setEarly({ timer }) : void begin(timer);
+  useEffect(() => {
+    if (!early) return;
+    const ask = (why: string) => {
+      setEarly(null);
+      say(recipe.id, "Nothing started. " + why);
+    };
+    if (known.waiting) {
+      const wait = setTimeout(() => {
+        setWarned(true);
+        ask(
+          `Your cooking plan has not loaded yet. Press Cook again to start for ${servingsText(asked, servings)} anyway.`,
+        );
+      }, PLAN_WAIT_MS);
+      return () => clearTimeout(wait);
+    }
+    if (untouched && known.cook?.version && !sameScale(known.scale, asked))
+      return ask(
+        `Your cooking plan is for ${servingsText(known.scale, servings)}. Choose the servings, and press Cook again.`,
+      );
+    setEarly(null);
+    void begin(early.timer);
+  }, [early, known.waiting]); // eslint-disable-line react-hooks/exhaustive-deps
+
   // Linked recipes become parts of the cook that a time starts.
   const links = recipe.document.components?.some((use) => use.recipe_id);
   const name =
@@ -111,7 +146,7 @@ export function useCookPresses({
           onStart={(duration_seconds) => {
             if (!cook && justEnded()) return say(recipe.id, NO_TIMER);
             const timer = { label, duration_seconds, step_id: step.id! };
-            if (!cook || !part) return void begin(timer);
+            if (!cook || !part) return press(timer);
             toTimer(
               timer,
               has(step) ? { scope_id: part.scope_id, step_id: step.id! } : null,
@@ -123,12 +158,14 @@ export function useCookPresses({
   const state: CookState = {
     cooking: !!cook,
     scale: cook && same ? (part?.scale ?? null) : null,
-    starting: presses.some(
-      (press) =>
-        press.kind === "start" &&
-        press.recipe === recipe.id &&
-        sending.includes(press.name),
-    ),
+    starting:
+      !!early ||
+      presses.some(
+        (sent) =>
+          sent.kind === "start" &&
+          sent.recipe === recipe.id &&
+          sending.includes(sent.name),
+      ),
   };
   const place: Place | undefined =
     cook && part
@@ -143,7 +180,7 @@ export function useCookPresses({
       : undefined;
   return {
     state,
-    start: () => void begin(),
+    start: () => press(),
     startTimer: toTimer,
     time: recipe.archived && !cook ? undefined : time,
     place,

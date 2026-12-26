@@ -263,6 +263,8 @@ export function useAmounts({
     shown: shown as Omit<Shown, "recipe" | "cook" | "attempt">,
     /** The scale the cook asked for last. */
     asked: scale,
+    /** The page still has the recipe's own servings, because nothing and nobody asked for others. */
+    untouched: asked.by === "recipe",
     /** The amounts on the page are still for other servings. */
     waiting: !sameScale(shown.scale, scale),
     /** What is missing and the linked recipes are still being worked out. */

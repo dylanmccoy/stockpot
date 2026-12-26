@@ -56,8 +56,11 @@ type Loose =
 export type PlannedNeed = Reply<"CookingPlan">["requirements"][number] & {
   optional_preference?: { origin: string; reason: string };
 };
-/** The cooking plan of one person for one recipe, as the server returned it. */
-export type Plan = Omit<Reply<"CookingPlan">, Loose> &
+/**
+ * The cooking plan of one person for one recipe, as the server returned it. Only the reply to a save
+ * can lack its `summary`, when the plan was saved and the rest could not be worked out.
+ */
+export type Plan = Omit<Reply<"SavedCookingPlan">, Loose> &
   PlanExpansion & {
     requirements: PlannedNeed[];
     stock_check?: { rows: StockRow[]; search_limited: boolean };
@@ -73,7 +76,7 @@ export type Plan = Omit<Reply<"CookingPlan">, Loose> &
     }>;
     unresolved: Array<{ text: string; fragments?: string[] }>;
   };
-export const readPlan = (reply: Reply<"CookingPlan">) =>
+export const readPlan = (reply: Reply<"SavedCookingPlan">) =>
   planOf(reply) as unknown as Plan;
 
 /** What a cook chose for a recipe. The servings are those of the last save. */

@@ -39,7 +39,7 @@ export function plannedAmount(
   const words = readableText(newer ?? display ?? "").replace(/ units?$/, "");
   return estimated && /^\d/.test(words) ? "about " + words : words;
 }
-export type Status = Plan["summary"]["lines"][number]["status"];
+export type Status = NonNullable<Plan["summary"]>["lines"][number]["status"];
 
 export const StatusWord = ({ status }: { status: Status }) => (
   <span

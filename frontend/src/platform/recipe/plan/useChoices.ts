@@ -84,8 +84,11 @@ export function useChoices(recipe: Recipe, onReload: () => void) {
     }),
     send: async ({ id, revision, value }) => {
       const body = { operation_id: id, ...requestOf(value, revision) };
-      const reply = await write<Reply<"CookingPlan">>(url, "PUT", body);
-      return reply && readPlan(reply);
+      const reply = await write<Reply<"SavedCookingPlan">>(url, "PUT", body);
+      if (!reply || reply.summary) return reply && readPlan(reply);
+      // It is saved, and only what it lacks is not known. If that fails again, the section says so.
+      const again = await read<Reply<"CookingPlan">>(url).catch(() => null);
+      return readPlan(again?.version === reply.version ? again : reply);
     },
   });
   const latestDraft = useRef(draft);

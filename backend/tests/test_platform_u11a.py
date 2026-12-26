@@ -1,6 +1,10 @@
 """U11A: a cook, the strip and Shopping use the choices that somebody saved for a recipe."""
+import sqlite3
+from contextlib import closing
+
 import pytest
 from pydantic import TypeAdapter
+from sqlalchemy.exc import OperationalError
 
 from platform_app import plan_replies, recipe_summaries
 from tests.platform_fixtures import dish_of, fail_after_write, race_writes, recipe
@@ -392,15 +396,37 @@ def test_every_plan_reply_answers_and_is_described(kitchen, alice):
 
 
 def test_a_lost_save_gets_its_first_reply(kitchen, alice):
+    """The choices are those of then. What they lack is always as stock is now."""
     made = pasta(alice, either("100"))
     sent = {"operation_id": "save", **body(ok(alice.get(url(made))), picked(made, 0, 1))}
     first = ok(alice.put(url(made), json=sent))
+    assert first["summary"]["status"] == "missing"
     count(alice, OIL, "500")
-    assert ok(alice.put(url(made), json=sent)) == first and first["summary"]["status"] == "missing"
-    # One from before plans had a summary gets it now.
-    with kitchen.app.state.engine.begin() as connection:
-        connection.exec_driver_sql("UPDATE operations SET response = json_remove(response, '$.summary') WHERE operation_id = 'save'")
-    assert ok(alice.put(url(made), json=sent)) == {**first, "summary": ok(alice.get(url(made)))["summary"]}
+    again = ok(alice.put(url(made), json=sent))
+    assert again == {**first, "summary": ok(alice.get(url(made)))["summary"]} and again["summary"]["status"] == "ready"
+
+
+@pytest.mark.parametrize("problem", [RuntimeError("No summary"), OperationalError("SELECT", {}, sqlite3.OperationalError("database is locked"))])
+def test_a_plan_is_saved_whether_or_not_what_it_lacks_is_known(kitchen, alice, monkeypatch, problem):
+    """It is worked out after the commit, so other writes do not wait for it."""
+    made = pasta(alice, either("100"))
+    sent = {"operation_id": "save", **body(ok(alice.get(url(made))), picked(made, 0, 1))}
+    seen = []
+
+    def broken(*_):
+        with closing(sqlite3.connect(kitchen.path, timeout=0)) as other:
+            other.execute("BEGIN IMMEDIATE")
+            seen.append(other.execute("SELECT count(*) FROM cook_plans").fetchone()[0])
+        raise problem
+
+    with monkeypatch.context() as failing:
+        failing.setattr(recipe_summaries, "with_summary", broken)
+        saved = ok(alice.put(url(made), json=sent))
+    assert seen == [1] and "summary" not in saved
+    TypeAdapter(plan_replies.SavedCookingPlan).validate_python(saved)
+    again = ok(alice.put(url(made), json=sent))
+    assert again == {**saved, "summary": ok(alice.get(url(made)))["summary"]} and again["summary"]["status"] == "missing"
+    assert len(rows(kitchen, "SELECT * FROM cook_plans")) == 1
 
 
 def test_only_deliberate_choices_are_learned(kitchen, alice):

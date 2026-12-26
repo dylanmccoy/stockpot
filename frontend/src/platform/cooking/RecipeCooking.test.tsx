@@ -12,7 +12,7 @@ import {
   timerOf,
 } from "./cooking.fixture";
 import type { Cook } from "./cooks";
-import { summaryOf } from "../recipePage.fixture";
+import { savedPlan, summaryOf } from "../recipePage.fixture";
 import { household, NOON, openPage, panel, pass } from "./household.fixture";
 
 beforeEach(() => {
@@ -345,18 +345,75 @@ const saved = (version: number) => ({
 const plans = (calls: Array<{ body: Record<string, unknown> }>) =>
   calls.map(({ body }) => body.plan);
 
-test.each([
-  ["still loading", () => new Promise(() => {})],
-  ["not to be had", refuse(503, "Too busy.")],
-])("choices %s", async (_, route) => {
+test("choices not to be had", async () => {
   const { sent } = await kitchen({
-    routes: { "GET /recipes/r1/cooking-plan": route },
+    routes: { "GET /recipes/r1/cooking-plan": refuse(503, "Too busy.") },
   });
   await pass(3);
   await press("Cook");
   // The server takes what this cook has saved.
   expect(plans(sent())).toEqual([{ version: null }]);
   expect(panel()).toHaveTextContent("Step 1 of 8");
+});
+
+/** The page 3 seconds after it was opened, with a plan that is still on its way. */
+async function slowPlan() {
+  const slow = held();
+  const { sent } = await kitchen({
+    routes: { "GET /recipes/r1/cooking-plan": slow.route },
+  });
+  await pass(3);
+  return { sent, slow };
+}
+
+test.each([
+  ["for other servings", { ...saved(1), scale: "2" }, false],
+  ["for these servings", saved(1), true],
+  ["that nobody saved", saved(0), true],
+])("Cook waits for a slow plan %s", async (_, plan, starts) => {
+  const { sent, slow } = await slowPlan();
+  await press("Cook");
+  expect(button("Starting…")).toBeVisible();
+  expect(sent()).toEqual([]);
+  await slow.answer(savedPlan(plan));
+  await pass(0.1);
+  if (!starts) {
+    expect(page()).toHaveTextContent(
+      "Nothing started. Your cooking plan is for 8 servings. Choose the servings, and press Cook again.",
+    );
+    // The amounts under the reader stay as they were.
+    expect(page()).toHaveTextContent("4 servings");
+    expect(sent()).toEqual([]);
+    await press("Show 8 servings");
+    await press("Cook");
+  }
+  expect(sent().map(({ body }) => [body.scale, body.plan])).toEqual([
+    [plan.scale, { version: plan.version, base_revision: "rev1" }],
+  ]);
+});
+
+test("servings that were picked while the plan was on its way count", async () => {
+  const { sent, slow } = await slowPlan();
+  await press("More servings");
+  await press("Cook");
+  await slow.answer(savedPlan({ ...saved(1), scale: "2" }));
+  await pass(0.1);
+  expect(sent()[0].body).toMatchObject({
+    ...{ scale: "5/4", plan: { version: 1 } },
+  });
+});
+
+test("a plan that never comes is asked about, and keeps nobody from cooking", async () => {
+  const { sent } = await slowPlan();
+  await press("Cook");
+  await pass(5);
+  expect(page()).toHaveTextContent(
+    "Nothing started. Your cooking plan has not loaded yet. Press Cook again to start for 4 servings anyway.",
+  );
+  expect(sent()).toEqual([]);
+  await press("Cook");
+  // The server takes what this cook has saved.
+  expect(plans(sent())).toEqual([{ version: null }]);
 });
 
 test("the choices saved for 16 servings, opened from a dinner planned for 8", async () => {

@@ -208,6 +208,47 @@ test("an exact multiplier is refused in words, or changes the page", async () =>
   );
 });
 
+test.each([true, false])(
+  "a save that cannot say what is missing is still a save (read again: %s)",
+  async (readable) => {
+    let unknown = true;
+    const saying = (plan: object) => plan as never;
+    const server = planServer({
+      routes: {
+        ["PUT " + PLAN]: (body) => {
+          server.now = saying(planOfWork(body as never, { version: 1 }));
+          const { summary: _, ...plan } = server.now;
+          return plan;
+        },
+        ["GET " + PLAN]: () =>
+          server.now.version && unknown && !readable
+            ? refuse(503, { code: "busy", message: "Too busy." })
+            : server.now,
+      },
+    });
+    const { user } = await openSection();
+    await user.click(row(/^olive oil/));
+    await user.click(radio(/^butter/));
+    await user.click(save());
+    expect(
+      await screen.findByText("Saved as your cooking plan for this recipe"),
+    ).toBeVisible();
+    expect(screen.queryByText(/may not be saved/)).toBeNull();
+    if (!readable) {
+      expect(
+        screen.getByText(
+          "Your choices are saved. What you have for them could not be checked.",
+        ),
+      ).toBeVisible();
+      unknown = false;
+      await user.click(screen.getByRole("button", { name: "Try again" }));
+    }
+    await waitFor(() => expect(row(/^butter/)).toHaveTextContent("Missing"));
+    expect(screen.queryByText(/could not be checked/)).toBeNull();
+    expect(saves(server.calls)).toHaveLength(1);
+  },
+);
+
 test("a save without an answer is sent again as it was, also after a reload", async () => {
   let lose = true;
   const server = planServer({

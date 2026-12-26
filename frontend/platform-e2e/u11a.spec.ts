@@ -435,3 +435,44 @@ test("every size, light and dark", async ({ page }) => {
   await section.locator("summary").filter({ hasText: /More$/ }).click();
   await check();
 });
+
+test("a cooking plan that comes after the buttons", async ({ page }) => {
+  const made = await kitchen(page);
+  const path = `/recipes/${made.id}/cooking-plan`;
+  const plan = await call<Record<string, unknown>>(page, "GET", path);
+  await call(page, "PUT", path, {
+    ...{ operation_id: "plan " + made.id, scale: "2" },
+    ...{ base_revision: plan.revision_id, version: plan.version },
+    ...{ selections: plan.selections, checked: plan.checked },
+    component_choices: plan.component_choices,
+  });
+  let arrive = () => {};
+  const arrived = new Promise<void>((resolve) => (arrive = resolve));
+  await page.route("**/api" + path, async (route) => {
+    await arrived;
+    await route.continue();
+  });
+  // The page opens without the plan after 2 seconds.
+  await page.goto("/recipes/" + made.id);
+  await expect(cook(page)).toBeVisible();
+  await expect(lines(page)).toContainText("100 g butter");
+  await cook(page).click();
+  await expect(button(page, "Starting…")).toBeVisible();
+  arrive();
+  await expect(
+    page.getByText(
+      "Nothing started. Your cooking plan is for 8 servings. Choose the servings, and press Cook again.",
+    ),
+  ).toBeVisible();
+  await expect(lines(page)).toContainText("100 g butter");
+  await button(page, "Show 8 servings").click();
+  await expect(lines(page)).toContainText("200 g butter");
+  await cook(page).click();
+  await expect(page.getByRole("region", { name: "Now cooking" })).toContainText(
+    "8 servings",
+  );
+  const { cook_sessions } = await call<{
+    cook_sessions: Array<{ parts: Array<{ scale: string }> }>;
+  }>(page, "GET", "/cook-sessions");
+  expect(cook_sessions.map(({ parts }) => parts[0].scale)).toEqual(["2"]);
+});

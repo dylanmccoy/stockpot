@@ -8,6 +8,7 @@ from pydantic import Field
 from platform_app import automatic_foods, components, recipe_pictures, recipe_summaries, step_details
 from platform_app import history as lifecycle
 from platform_app.database import read_transaction
+from platform_app.turns import read_in_turn
 from platform_app.ingredient_backup import read_line
 from platform_app.recipes import Replace, Save, StrictModel, execute, read_recipe, save_recipe
 
@@ -112,19 +113,17 @@ def install(app, authenticate, engine):
                             for row in rows if include_archived or not row["archived"]]}
 
     @app.get("/api/recipe-summaries", responses={200: {"model": recipe_summaries.SummaryList}})
-    def list_summaries(actor=Depends(authenticate)):
-        with read_transaction(engine) as connection:
-            return {"recipes": recipe_summaries.read_all(connection, actor)}
+    async def list_summaries(actor=Depends(authenticate)):
+        return {"recipes": await read_in_turn(engine, lambda connection: recipe_summaries.read_all(connection, actor))}
 
     @app.get("/api/recipe-summaries/{recipe_id}", responses={200: {"model": recipe_summaries.ScaledSummary}})
-    def get_summary(recipe_id: str, scale: Annotated[str, Query(max_length=20)] = "1",
+    async def get_summary(recipe_id: str, scale: Annotated[str, Query(max_length=20)] = "1",
                     plan: Annotated[bool, Query(description="Judge it with the saved choices of this cook.")] = False,
                     cook_session_id: Annotated[str | None, Query(
                         min_length=1, max_length=128, description="Judge it with the foods of a cook that is on.")] = None,
                     actor=Depends(authenticate)):
-        with read_transaction(engine) as connection:
-            return {**recipe_summaries.read_one(connection, actor, recipe_id, scale, plan=plan, cook_session_id=cook_session_id),
-                    "scale": scale}
+        return {**await read_in_turn(engine, lambda connection: recipe_summaries.read_one(
+            connection, actor, recipe_id, scale, plan=plan, cook_session_id=cook_session_id)), "scale": scale}
 
     @app.get("/api/recipes/{recipe_id}", responses={200: {"model": ShownRecipe}})
     def get_recipe(recipe_id: str, scale: Annotated[str, Query(max_length=20)] = "1", actor=Depends(authenticate)):

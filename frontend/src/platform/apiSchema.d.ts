@@ -11267,6 +11267,68 @@ export interface components {
             /** Version */
             version: number;
         };
+        /**
+         * SavedCookingPlan
+         * @description The plan is saved, whether or not the rest could be worked out after that.
+         */
+        SavedCookingPlan: {
+            /** Adjustments */
+            adjustments: string[];
+            /** Batches */
+            batches: components["schemas"]["CookingPlanBatch"][];
+            /** Changed Results */
+            changed_results?: string[];
+            /** Checked */
+            checked: string[];
+            /** Checklist */
+            checklist: {
+                [key: string]: unknown;
+            };
+            /** Component Choices */
+            component_choices: components["schemas"]["PlannedComponent"][];
+            /** Current Revision */
+            current_revision: string;
+            /** Engineering Inputs */
+            engineering_inputs?: components["schemas"]["PlannedInput"][];
+            expansion: components["schemas"]["PlanExpansion"];
+            /** Id */
+            id?: string;
+            /** Prepared Stock */
+            prepared_stock: {
+                [key: string]: unknown;
+            }[];
+            /** Requirements */
+            requirements: components["schemas"]["PlannedLine"][];
+            /** Revision Id */
+            revision_id: string;
+            /** Scale */
+            scale: string;
+            /** Selections */
+            selections: {
+                [key: string]: components["schemas"]["PlannedSelection"];
+            };
+            /** Steps */
+            steps: {
+                [key: string]: unknown;
+            }[];
+            /** Stock */
+            stock: string;
+            /** Stock Check */
+            stock_check: {
+                [key: string]: unknown;
+            };
+            summary?: components["schemas"]["JudgedPlan"];
+            /** Unresolved */
+            unresolved: {
+                [key: string]: unknown;
+            }[];
+            /** Uses */
+            uses: components["schemas"]["PlannedUse"][];
+            /** Version */
+            version: number;
+            /** Yield Scale */
+            yield_scale: string | null;
+        };
         /** SavedDishAnswer */
         SavedDishAnswer: {
             /** Note */
@@ -21570,7 +21632,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["CookingPlan"];
+                    "application/json": components["schemas"]["SavedCookingPlan"];
                 };
             };
             /** @description Validation Error */
