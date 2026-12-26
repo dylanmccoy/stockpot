@@ -13,6 +13,7 @@ from collections import Counter
 from fractions import Fraction
 import re
 
+from platform_app.ingredient_models import choices_in, needs_in
 from platform_app.ingredient_parser import UNITS, interpret, unreadable
 from platform_app.measurements import unit_info
 
@@ -275,10 +276,9 @@ def _foods(lines):
     found = {}
     for identity, line in lines.items():
         reading = line.get("interpretation") or {}
-        if reading.get("source_text") not in (None, line["text"]) or not reading.get("requirements"):
+        if reading.get("source_text") not in (None, line["text"]) or not needs_in(reading):
             reading = interpret(line["text"]).model_dump()
-        found[identity] = frozenset(choice["food"].casefold() for requirement in reading["requirements"]
-                                    for choice in requirement["choices"] if choice.get("food"))
+        found[identity] = frozenset(choice["food"].casefold() for choice in choices_in(reading).values() if choice.get("food"))
     return found
 
 
