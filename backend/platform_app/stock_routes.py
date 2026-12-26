@@ -72,6 +72,8 @@ class StockEntry(TypedDict):
     merge_id: str | None
     actor: str
     reversed_by: str | None
+    before_said: Annotated[bool, Field(description="False when the amount before was 0 and nobody had said so.")]
+    after_said: Annotated[bool, Field(description="The same for the amount after.")]
 
 
 class StockHistory(TypedDict):
@@ -135,13 +137,15 @@ def install(app, authenticate, engine):
         with read_transaction(engine) as c:
             stock.setting(c, h, food_id)
             foods = food_redirects.alike(food_redirects.saved(c, h), food_id)
-            # `first_id` only joins the entries of one change for an undo.
-            return {"changes": [{name: value for name, value in r.items() if name != "first_id"}
-                                for r in execute(c, """SELECT sc.*,u.username AS actor,
+            changes = execute(c, """SELECT sc.*,u.username AS actor,
                 (SELECT id FROM stock_changes rev WHERE rev.reverses_id=sc.id) AS reversed_by
                 FROM stock_changes sc JOIN users u ON u.id=sc.actor_id
                 WHERE sc.household_id=:h AND sc.food_id IN (SELECT value FROM json_each(:foods))
-                ORDER BY sc.sequence DESC""", h=h, foods=encode(foods)).mappings()]}
+                ORDER BY sc.sequence DESC""", h=h, foods=encode(foods)).mappings().all()
+            said = stock.said(reversed(changes))
+            # `first_id` only joins the entries of one change for an undo.
+            return {"changes": [{**{name: value for name, value in r.items() if name != "first_id"},
+                                 **dict(zip(("before_said", "after_said"), said[r["id"]]))} for r in changes]}
 
     @app.post("/api/stock/change", responses={200: {"model": stock.StockChanged}})
     def change(payload: stock.Change, actor=Depends(authenticate)):

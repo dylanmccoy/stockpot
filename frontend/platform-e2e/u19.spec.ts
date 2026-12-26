@@ -6,7 +6,7 @@ import { openLibrary, place, register, SCREENS, tap, test } from "./fixtures";
 import { expectFocusShown, pressEnter } from "./keyboard";
 import { recipeLoaded } from "./loaded";
 import { expectNoSideways, expectReadable, expectTouchable } from "./looks";
-import { counted } from "./pantry";
+import { change, counted, historyLine, openFood, openPart } from "./pantry";
 import {
   details,
   inStock,
@@ -412,6 +412,45 @@ test("what leaves stock moves nothing under a finger", async ({ page }) => {
   expect(await topOf(lower)).toBe(Math.round(y));
   await page.mouse.click(x + width / 2, y + height / 2);
   await expect(lower).not.toBeChecked();
+});
+
+test("a count taken back is not none", async ({ page }) => {
+  await register(page, { chef: true });
+  await counted(page, "food:butter", "500");
+  await seed(page, {
+    title: "Toast",
+    ingredients: [butter("100")],
+    steps: [{ text: "Cook." }],
+  });
+  await openFood(page, "Butter");
+  await openPart(page, "History");
+  const undo = historyLine(page, /^Counted 500 g/);
+  await undo.getByRole("button", { name: /^Undo/ }).click();
+  await expect(historyLine(page, "Undone 500 g → Needs a count")).toBeVisible();
+  await page.getByRole("searchbox").fill("");
+  await expect(
+    page.getByRole("button", { name: /^Butter Needs a count/ }),
+  ).toBeVisible();
+  await expect(page.getByText("None left")).toHaveCount(0);
+
+  await openLibrary(page);
+  await expect(cards(page).filter({ hasText: "Toast" })).toContainText(
+    "Check stock",
+  );
+  await page.goto("/foods/food:butter");
+  await expect(page.getByText("Needs a count", { exact: true })).toBeVisible();
+  await expect(page.getByText(/\b0 g/)).toHaveCount(0);
+
+  // Somebody who counts none says so.
+  await change(page, "food:butter", { action: "recalibrate", amount: "0" });
+  await openFood(page, "Butter");
+  await expect(
+    page.getByRole("list", { name: "Buy soon" }).getByRole("listitem"),
+  ).toContainText("None left");
+  await openLibrary(page);
+  await expect(cards(page).filter({ hasText: "Toast" })).toContainText(
+    "Missing 1 of 1",
+  );
 });
 
 test("Foods asks about an amount", async ({ page }) => {

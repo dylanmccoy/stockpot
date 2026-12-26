@@ -361,6 +361,7 @@ class Merge:
     def balances(self, tracking):
         """Add amounts only where unit, state and basis are equal. Every amount stays in some bucket."""
         groups, forms = {}, {food["id"]: food["form"] for food in self.foods_listed}
+        counted = stock.counted_foods(self.connection, self.household, self.redirects)
         for balance in execute(self.connection, """SELECT * FROM stock_balances WHERE household_id=:h
                 ORDER BY unit,state,basis,food_id""", h=self.household).mappings():
             if balance["food_id"] not in self.members:
@@ -375,7 +376,7 @@ class Merge:
             stale = bool(balance["stale"]) or side.id in tracking["changed"] or not read
             groups.setdefault((*place.values(), form), []).append(
                 {"food_id": balance["food_id"], "value": balance["value"], "estimated": bool(balance["estimated"]),
-                 "stale": stale})
+                 "stale": stale, "unsaid": stock.nobody_said(balance, side.id, counted)})
         return [_bucket(dict(zip(("unit", "state", "basis", "form"), place)), amounts, tracking["proposed"])
                 for place, amounts in groups.items()]
 
@@ -387,7 +388,8 @@ def _reads(mode, unit):
 def _bucket(place, amounts, mode):
     """`in_use` is whether the proposed tracking reads this unit at all. Presence words are never added.
 
-    `total` is the one balance that the merge leaves. All of it needs a count if any part of it does.
+    `total` is the one balance that the merge leaves. All of it needs a count if any part of it does. A 0 that nobody
+    said adds nothing to it and is only shown as needing one.
     """
     presence = place["unit"] == "presence"
 
@@ -402,7 +404,9 @@ def _bucket(place, amounts, mode):
     differ = presence and bool(active) and stock.together(active) is None
     return {**place, "active": combined(active), "stale": combined(stale), "total": combined([*active, *stale]),
             "estimated": any(amount["estimated"] for amount in amounts), "needs_count": bool(stale) or differ,
-            "in_use": _reads(mode, place["unit"]), "amounts": amounts}
+            "in_use": _reads(mode, place["unit"]),
+            "amounts": [{**{name: amount[name] for name in ("food_id", "value", "estimated")},
+                         "stale": amount["stale"] or amount["unsaid"]} for amount in amounts]}
 
 
 def _ends(source, target):

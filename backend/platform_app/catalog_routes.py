@@ -43,6 +43,7 @@ class HeldChange(TypedDict):
     action: str
     unit: str
     after_value: str
+    after_said: Annotated[bool, Field(description="False when that is 0 and nobody had said so.")]
     created_at: str
 
 

@@ -166,7 +166,7 @@ class Shelf:
                     covers = self._covers(row, supply, amount, unit, convention, supply.context)
                 if covers:
                     supply.usable.append((self._balance(row, food), covers))
-                elif Fraction(row["value"]) > 0:
+                elif row["stale"] or Fraction(row["value"]) > 0:
                     supply.flag(reason)
         return supply
 

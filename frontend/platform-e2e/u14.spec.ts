@@ -217,6 +217,8 @@ test("two people on one list", async ({ browser, page }) => {
   answer();
   await expect(said(page, "The list now says “6 eggs”.")).toBeVisible();
   await tick(page, "6 eggs").check();
+  // He buys what his own page shows as ticked.
+  await expect(tick(bob, "6 eggs")).toBeChecked();
 
   await tick(bob, "1 kg wheat flour").click();
   await inStock(bob).click();

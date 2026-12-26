@@ -745,6 +745,7 @@ test("stock, units and history read as words", async () => {
         stock: [
           { ...place, unit: "presence", value: "available" },
           { ...place, unit: "g", value: "40" },
+          { ...place, unit: "ml", value: "0", stale: 1 },
         ],
         history: [
           {
@@ -752,6 +753,15 @@ test("stock, units and history read as words", async () => {
             action: "recalibrate",
             unit: "presence",
             after_value: "low",
+            after_said: true,
+            created_at: at,
+          },
+          {
+            id: "undo",
+            action: "reverse",
+            unit: "ml",
+            after_value: "0",
+            after_said: false,
             created_at: at,
           },
         ],
@@ -760,6 +770,13 @@ test("stock, units and history read as words", async () => {
   });
   expect(await screen.findByText("Plenty")).toBeVisible();
   expect(screen.getByText("40 g")).toBeVisible();
+  expect(screen.getByText("Needs a count")).toBeVisible();
+  expect(
+    screen.getByText(
+      `Undid a change · needs a count · ${new Date(at).toLocaleString()}`,
+    ),
+  ).toBeInTheDocument();
+  expect(screen.queryByText(/0 ml/)).toBeNull();
   expect(screen.getByText("Counted in g · as used")).toBeInTheDocument();
   expect(
     screen.getByText(

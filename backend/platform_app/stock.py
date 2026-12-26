@@ -6,9 +6,11 @@ they hold to the survivor's row through `transfer`, and undoing it moves that ba
 apart from the merge preview, its journal and its undo, which list the rows themselves, and a change of tracking
 mode, which marks them all as needing a count.
 """
+from collections import defaultdict
 from datetime import datetime, timezone
 from fractions import Fraction
 from functools import partial
+from itertools import groupby
 import re
 from typing import Annotated, Literal, NotRequired, TypedDict, get_args
 
@@ -158,23 +160,34 @@ def as_tracked(c, household, food, tracking):
 def as_read(c, household, food, tracking):
     """`as_tracked` as a cook reads it, where a 0 that nobody said needs a count."""
     now = as_tracked(c, household, food, tracking)
-    if any(row["value"] == "0" for row in now["stock"]):
-        counted = counted_foods(c, household, tracking.redirects)
-        now["stock"] = [{**row, "stale": row["stale"] or nobody_said(row, food, counted)} for row in now["stock"]]
-    return now
+    marked = with_unsaid(c, household, [{**row, "food_id": food} for row in now["stock"]], tracking.redirects)
+    return {**now, "stock": [{**row, "stale": bool(read["stale"])} for row, read in zip(now["stock"], marked)]}
+
+
+def with_unsaid(c, household, held, redirects):
+    """These balances with each 0 that nobody said marked as needing a count.
+
+    Never store the mark. Whatever is bought or kept is still added to such a 0 without a count.
+    """
+    if not any(row["value"] == "0" for row in held):
+        return held
+    counted = counted_foods(c, household, redirects)
+    return [{**row, "stale": 1} if nobody_said(row, row["food_id"], counted) else row for row in held]
 
 
 def run_out(c, actor, food, tracking, *, operation_id, reason):
     """Say that nothing is left of a food, in every unit, form and package, and return each entry that this wrote.
 
     What already says so for certain stays as it is. A counted food without a balance has nothing to change. An entry
-    says whether its balance waited for a count, since this ends that and nothing else tells.
+    says whether its balance waited for a count, since this ends that and nothing else tells. One with a 0 that nobody
+    said does not wait: an undo of the entry leaves it so again.
     """
     now, entries = as_tracked(c, actor["household_id"], food, tracking), []
+    unsaid = [row["stale"] for row in as_read(c, actor["household_id"], food, tracking)["stock"]]
     presence = now["mode"] == "presence"
     unchecked = [{"unit": "presence", "state": "", "basis": "", "value": "unknown", "estimated": False, "stale": False, "version": 0}]
-    for held in now["stock"] or (unchecked if presence else []):
-        if not held["stale"] and not held["estimated"] and (held["value"] == "out" if presence else not Fraction(held["value"])):
+    for held, waits in zip(now["stock"], unsaid) if now["stock"] else [(row, False) for row in unchecked if presence]:
+        if not waits and not held["estimated"] and (held["value"] == "out" if presence else not Fraction(held["value"])):
             continue
         place = {name: held[name] for name in ("unit", "state", "basis")}
         _, written = write(c, actor, Change(operation_id=operation_id, food_id=food, action="recalibrate", version=held["version"],
@@ -189,12 +202,15 @@ def run_out(c, actor, food, tracking, *, operation_id, reason):
 def recent(c, household, food):
     """What is on hand of one food and its latest changes, also those made to a food merged into it."""
     redirects = food_redirects.saved(c, household)
-    changes = [dict(row) for row in execute(c, """SELECT id,action,unit,after_value,created_at FROM stock_changes
-        WHERE household_id=:h AND food_id IN (SELECT value FROM json_each(:foods)) ORDER BY sequence DESC LIMIT :limit""",
-        h=household, foods=encode(food_redirects.alike(redirects, food)), limit=catalog.HISTORY_LIMIT + 1).mappings()]
+    changes = execute(c, """SELECT * FROM stock_changes WHERE household_id=:h
+        AND food_id IN (SELECT value FROM json_each(:foods)) ORDER BY sequence DESC""",
+        h=household, foods=encode(food_redirects.alike(redirects, food))).mappings().all()
+    known = said(reversed(changes))
+    latest = [{**{name: row[name] for name in ("id", "action", "unit", "after_value", "created_at")}, "after_said": known[row["id"]][1]}
+              for row in changes[:catalog.HISTORY_LIMIT + 1]]
     return {"stock": [{name: row[name] for name in ("unit", "state", "basis", "value", "estimated", "stale")}
-                      for row in balances(c, household, food, redirects)],
-            **capped("history", changes, catalog.HISTORY_LIMIT)}
+                      for row in with_unsaid(c, household, balances(c, household, food, redirects), redirects)],
+            **capped("history", latest, catalog.HISTORY_LIMIT)}
 
 
 # Said of an amount that is no plain number, or one too large or too precise to keep.
@@ -777,6 +793,36 @@ def counted_foods(c, household, redirects):
 def nobody_said(balance, food, counted):
     """Whether a counted food's balance is 0 only because an undo left it so. `counted` comes from `counted_foods`."""
     return balance["unit"] != "presence" and balance["value"] == "0" and (food, "quantity") not in counted
+
+
+def said(entries):
+    """By ID, whether each of these entries had an amount that somebody said before it and after it.
+
+    They are the whole history of some foods, oldest first. An amount is unsaid when it is 0 and nothing that was done
+    to that balance until then still counted. `nobody_said` judges the food as a whole and as it is now.
+    """
+    found, standing, change_of, moved = {}, defaultdict(set), {}, defaultdict(Fraction)
+
+    def known(entry, place, value):
+        return entry["unit"] in ("mode", "presence") or value != "0" or bool(standing[place])
+
+    for change, group in groupby(entries, key=lambda entry: entry["first_id"] or entry["id"]):
+        group = [(entry, tuple(entry[name] for name in ("food_id", "unit", "state", "basis"))) for entry in group]
+        before = {entry["id"]: known(entry, place, entry["before_value"]) for entry, place in group}
+        for entry, place in group:
+            if entry["reverses_id"]:
+                undone = change_of.get(entry["reverses_id"])
+                for each in standing.values():
+                    each.discard(undone)
+                continue
+            change_of[entry["id"]], why = change, entry["merge_id"] or change
+            standing[place].add(why)
+            if entry["merge_id"] and entry["unit"] not in ("mode", "presence"):
+                moved[why, place] += _difference(entry)
+                if entry["action"] == "transfer_back" and not moved[why, place]:
+                    standing[place].discard(why)  # Both foods have what they had before the merge.
+        found.update({entry["id"]: (before[entry["id"]], known(entry, place, entry["after_value"])) for entry, place in group})
+    return found
 
 
 def _without_undone_merges(changes):

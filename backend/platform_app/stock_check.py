@@ -126,7 +126,7 @@ def planned_amount(choice, convention, evidence, context=""):
 
 
 def snapshot(c, household, redirects):
-    """Each food by every ID it has, the foods that satisfy it, and its balances.
+    """Each food by every ID it has, the foods that satisfy it, and its balances as a cook reads them.
 
     The ID of a food that was merged into another finds that one. The other two list foods in use only.
     """
@@ -138,7 +138,7 @@ def snapshot(c, household, redirects):
         if row["kind"] == "satisfies" and row["source_id"] in foods and row["target_id"] in foods:
             relations[row["target_id"]].append(row["source_id"])
     balances = defaultdict(list)
-    for row in stock.balances(c, household, redirects=redirects):
+    for row in stock.with_unsaid(c, household, stock.balances(c, household, redirects=redirects), redirects):
         balances[row["food_id"]].append(row)
     return foods, relations, balances
 
