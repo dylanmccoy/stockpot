@@ -1,11 +1,11 @@
 import { expect, test } from "vitest";
 import { mergeValue, mergeChecks } from "./draftMerge";
+import type { Document } from "./api";
 import {
   adoptIdentities,
   prepareDraft,
   reconcileDraftWithLatest,
-  type Document,
-} from "./api";
+} from "./recipeDocument";
 
 test("three-way merge retains independent changes and reports competing edits", () => {
   const alone = (value: string) => ({ value, both: false });

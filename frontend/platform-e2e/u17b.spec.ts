@@ -1004,6 +1004,7 @@ test("a button that is off says why, looks off and keeps the focus", async ({
     await expect(control).toHaveCSS("border-style", "dashed");
     await control.focus();
     await page.keyboard.press("Enter");
+    // eslint-disable-next-line no-restricted-syntax -- Neither key does anything here.
     await page.keyboard.press("Space");
     await control.click({ force: true });
     await expect(control).toBeFocused();

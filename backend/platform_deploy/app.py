@@ -1,5 +1,6 @@
 """Starts the app and the worker of a pair, and tells whether they answer."""
 import json
+import random
 import socket
 import time
 import urllib.error
@@ -51,6 +52,14 @@ def port_is_free(port):
     return True
 
 
+def _trial_port(taken):
+    """Below the range that outgoing connections use, since one of those could take it before the trial does."""
+    for port in random.sample(range(20000, 32000), 100):
+        if port != taken and port_is_free(port):
+            return port
+    raise Problem("found no free port for the trial")
+
+
 def ask(port, path="/api/health", seconds=5):
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     with opener.open(f"http://127.0.0.1:{port}{path}", timeout=seconds) as answer:
@@ -97,9 +106,8 @@ def try_out(installation, hold, pair):
     """Start the app of a pair on a private port, with no local AI and no registration, and look at its page."""
     if problem := obstacle(installation, pair):
         raise Problem(problem)
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        port = probe.getsockname()[1]
+    # Never the port that the household uses, even while its own app is stopped.
+    port = _trial_port(installation.settings.port)
     log_path = installation.run / "trial.log"
     with open(log_path, "wb") as log:
         process = processes.start(installation.home, "task", app_command(installation, pair, port), log=log,

@@ -8,6 +8,7 @@ import pty
 import re
 import shutil
 import signal
+import socket
 import sqlite3
 import subprocess
 import sys
@@ -17,13 +18,15 @@ import time
 import pytest
 from fastapi.testclient import TestClient
 
+from platform_app.database import open_database
 from platform_app.main import create_app
 from platform_deploy import change, keeper, processes, settings as operator
 from platform_deploy.__main__ import COMMANDS
 from platform_deploy.installation import Installation
-from platform_deploy.problems import FAILED, IN_USE, NO_WAY_BACK, OTHER_VERSION, TOO_OLD, UNUSABLE
+from platform_deploy.problems import FAILED, IN_USE, NO_WAY_BACK, OTHER_VERSION, TOO_OLD, UNUSABLE, Problem
 from tests.fake_queue import FakeQueue
 from tests.household import BACKEND, CODE, PASSWORD, Checkout, Household, alive, built_once, rows, until
+from tests.test_platform_f03 import REWRITE, crash, fill
 
 KEY = "STOCKPOT_PLATFORM_REGISTRATION_CODE"
 
@@ -441,6 +444,28 @@ def test_a_lost_supervisor_is_replaced(household, checkout, installed, tmp_path)
         decoy.wait()
 
 
+def test_a_trial_takes_a_port_that_no_outgoing_connection_gets(household, monkeypatch):
+    installation, used = Installation(operator.load(str(household.file))), []
+
+    def start(home, role, command, **_):
+        used.append(int(command[command.index("--port") + 1]))
+        raise Problem("far enough")
+    monkeypatch.setattr(processes, "start", start)
+
+    def port():
+        with installation.lock() as hold, pytest.raises(Problem, match="far enough"):
+            change.app.try_out(installation, hold, installation.pair())
+        return used.pop()
+    assert all(20000 <= port() < 32000 for _ in range(5))  # Linux gives those 32768 and up.
+    # Nor one that is taken, nor the household's own while its app is stopped.
+    with socket.socket() as other:
+        other.bind(("127.0.0.1", 0))
+        other.listen()
+        free = household.port + 1 if change.app.port_is_free(household.port + 1) else household.port - 1
+        monkeypatch.setattr(change.app.random, "sample", lambda *_: [household.port, other.getsockname()[1], free])
+        assert port() == free
+
+
 def test_a_taken_port_is_not_healthy(household):
     class Other(BaseHTTPRequestHandler):
         def do_GET(self):
@@ -631,7 +656,7 @@ def test_a_page_is_no_proof_of_health(household, checkout, answer, says):
 
 def broken(household, how, number, *command):
     """Run a command that is broken off at one of its steps."""
-    release = (household.home / "platform.sh").resolve().parents[1]
+    release = household.script.resolve().parents[1]
     return subprocess.run(["python3", "-E", "-s", str(BACKEND / "tests/household_break.py"), how, str(number),
                            str(household.file), *map(str, command)], cwd=release / "backend", env=household.env,
                           stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=240)
@@ -725,7 +750,7 @@ def test_a_kill_at_any_step_leaves_a_whole_pair(prepared, checkout, newer, migra
         prepared.close()
         (prepared.home / "run/stopped").unlink(missing_ok=True)  # The next boot has another ID.
         prepared.run()
-        until(lambda: "before" not in prepared.record(), message=f"the change to be settled after {name}")
+        prepared.settled(message=f"the change to be settled after {name}")
         pair = prepared.record()["pairs"][-1]
         prepared.up(pair["release"])
         assert "Soup" in str(rows(prepared.database(), "revisions")), name
@@ -903,7 +928,7 @@ def test_a_stopped_installation_stays_stopped_through_a_change(household, newer,
     assert household.update(newer)["state"] == "stopped"
     assert "unconfirmed" in household.status(code=FAILED)
     household.run()
-    until(lambda: "before" not in household.record(), message="the change to be confirmed")
+    household.settled(message="the change to be confirmed")
     assert household.health()["build"] == newer
     household.do("stop")
     bad = fails_live(checkout, checkout.first)
@@ -981,6 +1006,7 @@ def test_restore_across_versions(prepared, migrated, checkout):
     prepared.run(up=False)
     until(lambda: prepared.status()["keeper"] == "running", message="the keeper")
     prepared.do("start")
+    prepared.settled()
     prepared.ask("POST", "/api/login", {"username": "alice", "password": PASSWORD})
     assert rows(prepared.database(), "test_notes") == []
     prepared.do("stop")
@@ -989,6 +1015,70 @@ def test_restore_across_versions(prepared, migrated, checkout):
     prepared.do("restore", "--archive", later, code=OTHER_VERSION)
     assert prepared.record() == before
     prepared.do("restore", "--archive", later.replace(".manifest.json", ".sqlite"), code=UNUSABLE)
+
+
+@pytest.mark.long
+def test_a_restore_whose_trial_was_cut_off_changes_nothing(prepared):
+    """Without its journal the copy would keep half of that write."""
+    prepared.run()
+    prepared.save_recipe(prepared.token, "Bread")
+    prepared.do("stop")
+    archive = [prepared.archive, prepared.archive.with_name(json.loads(prepared.archive.read_text())["snapshot_file"])]
+
+    def kept():
+        return [prepared.record(), sorted((prepared.home / "data").iterdir()),
+                *(path.read_bytes() for path in (prepared.database(), *archive))]
+    before = kept()
+    done = broken(prepared, "cut", 0, "restore", "--archive", prepared.archive)
+    assert done.returncode == FAILED, done.stderr
+    assert "Nothing was changed" in done.stderr and "Run the same command again" in done.stderr
+    assert kept() == before
+    assert prepared.do("restore", "--archive", prepared.archive)["state"] == "stopped"
+    prepared.do("start")
+    token = prepared.ask("POST", "/api/login", {"username": "alice", "password": PASSWORD})["token"]
+    assert prepared.titles(token) == ["Soup"] and len(rows(prepared.database(), "households")) == 1
+
+
+@pytest.mark.long
+def test_an_update_and_an_install_finish_a_write_that_was_cut_off(prepared, checkout, migrated, tmp_path):
+    """Both make a backup of the copy after its trial, and that lets SQLite undo the write."""
+    prepared.run()
+    done = broken(prepared, "cut", 0, "update", "--checkout", checkout.path, "--commit", migrated)
+    assert done.returncode == 0, done.stderr
+    assert prepared.health()["build"] == migrated and prepared.titles(prepared.token) == ["Soup"]
+    assert len(rows(prepared.database(), "households")) == 1
+    fresh = Household(tmp_path / "fresh", checkout)
+    try:
+        done = broken(fresh, "cut", 0, "install", "--checkout", checkout.path, "--commit", checkout.first)
+        assert done.returncode == 0, done.stderr
+        assert rows(fresh.database(), "households") == []
+    finally:
+        fresh.close()
+
+
+ONE_ROW = "UPDATE foods SET name = 'x' WHERE id = 'food:tap-water'"  # Killed before it reaches the file.
+
+
+@pytest.mark.parametrize("statement, suffix, placed", [
+    (None, "-journal", True), (None, "-wal", True), (ONE_ROW, "-journal", True), (REWRITE, "-journal", False),
+    (REWRITE, "-wal", False)], ids=["empty journal", "empty log", "nothing written yet", "cut-off write", "log"])
+def test_only_a_leftover_that_sqlite_would_apply_stops_a_new_database(tmp_path, statement, suffix, placed):
+    copy, target = tmp_path / "copy.sqlite", tmp_path / "placed.sqlite"
+    beside, journal = (copy.with_name(copy.name + name) for name in (suffix, "-journal"))
+    open_database(copy).dispose()
+    fill(copy)
+    if statement:
+        crash(copy, statement)
+        journal.replace(beside)  # Any content will do for a log.
+    else:
+        beside.touch()
+    if placed:
+        change._place(copy, target)
+        assert len(rows(target, "households")) == 4000
+    else:
+        with pytest.raises(Problem, match="Run the same command again"):
+            change._place(copy, target)
+        assert copy.exists() and not target.exists()
 
 
 def test_the_pair_is_on_disk_before_the_next_step(household, monkeypatch):
@@ -1127,6 +1217,7 @@ def test_the_address_command_touches_one_port(household):
     assert "reset" not in (household.base / "bin/calls").read_text()
 
 
+@pytest.mark.docs
 def test_the_runbook_lists_every_command_and_code():
     """A51. Each has a test above, which names the command and the constant of its code."""
     assert os.access(BACKEND.parent / "deploy/platform.sh", os.X_OK)

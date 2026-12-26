@@ -5,7 +5,8 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { factsText, groupTitle, type Document, type Recipe } from "./api";
+import type { Document, Recipe } from "./api";
+import { factsText, groupTitle } from "./recipeDocument";
 import { ComponentLinks } from "./ComponentLinks";
 import { DiagramConnections } from "./DiagramConnections";
 import { LayoutDiscards } from "./DiagramLayout";

@@ -4,9 +4,9 @@ import type { Document, Recipe } from "./api";
 import { layoutGraph } from "./diagram";
 import {
   EngineeringTable,
-  formatAmount,
   type EngineeringReadingProps,
 } from "./EngineeringTable";
+import { formatAmount } from "./planAmounts";
 import { planNotes } from "./planNotes";
 import { Button } from "./parts/Button";
 import { Select } from "./parts/Field";

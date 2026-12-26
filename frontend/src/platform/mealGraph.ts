@@ -2,12 +2,8 @@
 import type { Document, EngineeringAction, Line } from "./api";
 import { FLAGS } from "./ComponentLinks";
 import { traceIngredient, type Selection } from "./diagram";
-import {
-  resultScale,
-  type PlanNote,
-  type ReadingScope,
-  type ScaledInput,
-} from "./EngineeringTable";
+import type { PlanNote, ReadingScope, ScaledInput } from "./EngineeringTable";
+import { resultScale } from "./planAmounts";
 import type { PlannedBatch, PlannedDish, Totals } from "./mealApi";
 import { batchProblem, type PlanUse } from "./PlanBatches";
 import { planNotes, stepNotes, WAITING } from "./planNotes";

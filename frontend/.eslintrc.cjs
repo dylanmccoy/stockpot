@@ -91,12 +91,14 @@ module.exports = {
         "no-restricted-imports": [
           "error",
           {
-            paths: ["./api", "../api"].map((name) => ({
-              name,
-              importNames: ["request"],
-              message:
-                "Use usePanelRequest. It owns idempotency keys, the submit lock, late replies and sign-out.",
-            })),
+            patterns: [
+              {
+                group: ["**/api"],
+                importNames: ["request"],
+                message:
+                  "Use usePanelRequest. It owns idempotency keys, the submit lock, late replies and sign-out.",
+              },
+            ],
           },
         ],
       },
@@ -142,6 +144,12 @@ module.exports = {
               "CallExpression[callee.name='expect'] > AwaitExpression > CallExpression[callee.property.name=/^(textContent|innerText|inputValue|getAttribute|allTextContents|allInnerTexts|count|is(Visible|Hidden|Enabled|Disabled|Checked|Editable))$/]",
             message:
               "This reads the page once, maybe before it is ready. Use a check that waits, such as expect(locator).toHaveText() or expect.poll().",
+          },
+          {
+            selector:
+              "ExpressionStatement:has(:matches(CallExpression[callee.name='pressEnter'], CallExpression[callee.property.name='press'] > Literal[value=/^(Enter|Space)$/])) + ExpressionStatement > AwaitExpression > CallExpression[callee.object.property.name='keyboard'][callee.property.name=/^(press|type)$/]",
+            message:
+              "What Enter or Space opens may not have the focus yet, so this key is lost. First check what it opened, such as expect(item).toBeFocused().",
           },
         ],
       },

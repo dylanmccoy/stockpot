@@ -15,7 +15,7 @@ import signal
 import sqlite3
 
 from platform_app import backup, migrations
-from platform_app.database import current_version, open_known
+from platform_app.database import current_version, open_known, overwrite_deleted
 from platform_app.schema import discard, side_files
 
 
@@ -96,6 +96,7 @@ def _move(path, original, archives, source, target):
 def _advance(copy, source, target):
     try:
         with closing(sqlite3.connect(copy, isolation_level=None)) as connection:
+            overwrite_deleted(connection)
             migrations.advance(connection, source, target)
         backup.inspect(copy)
     except Exception as exc:  # A step is ordinary code and can fail in any way.

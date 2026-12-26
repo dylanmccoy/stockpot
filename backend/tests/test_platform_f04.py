@@ -1809,6 +1809,7 @@ def test_unusable_input_exits_two(tracker, case):
     assert tracker.digests() == before
 
 
+@pytest.mark.docs
 def test_documented_result_forms_are_grouped(tracker):
     guide = (Path(__file__).parents[2] / "docs/platform/testing.md").read_text(
         encoding="utf-8"

@@ -7,7 +7,7 @@ import type {
   Line,
 } from "./api";
 import { canMark } from "./connections";
-import { unitIn } from "./EngineeringTable";
+import { unitIn } from "./planAmounts";
 import { Button, buttonLook } from "./parts/Button";
 import { Card } from "./parts/Card";
 import { Checkbox } from "./parts/Checkbox";
