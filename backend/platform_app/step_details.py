@@ -10,7 +10,7 @@ from typing import Any, NamedTuple, TypedDict
 
 from platform_app.amount_evidence import REPEATED, SEVERAL
 from platform_app.engineering import allocated, resolved_inputs
-from platform_app.ingredient_models import Amount
+from platform_app.ingredient_models import Amount, choices_in, needs_in
 from platform_app.ingredient_parser import COUNTED, UNITS, unreadable
 from platform_app.plan_lines import factor, held_scale, recipe_factor, scale_amount, states_line
 from platform_app.step_names import ADVERBS, DESCRIBING, FUNCTION, MADE, MEASURE_WORDS, NEUTRAL, Book, Mention, gap, ingredient, words
@@ -290,7 +290,7 @@ class _Reader:
         """The units that the line of a mention gives a number of."""
         identity = next(iter(target.owners))
         reading = next(item.reading for item in self.book.ingredients if item.identity == identity) or {}
-        return {choice["amount"].get("unit") for requirement in reading.get("requirements") or [] for choice in requirement["choices"]
+        return {choice["amount"].get("unit") for choice in choices_in(reading).values()
                 if choice["amount"].get("value") or choice["amount"].get("min")}
 
     def _parts(self, amounts):
@@ -458,9 +458,9 @@ def _stated(line, item):
     """The one amount a line gives, or None when it gives none or several."""
     saved = line.get("interpretation") or {}
     if (line.get("unresolved") or saved.get("needs_review") or saved.get("source_text") not in (None, line["text"])
-            or not item.reading or len(item.reading["requirements"]) != 1):
+            or len(needs_in(item.reading)) != 1):
         return None
-    amounts = [choice["amount"] for choice in item.reading["requirements"][0]["choices"]]
+    amounts = [choice["amount"] for choice in choices_in(item.reading).values()]
     if any(amount.get("kind", "measured") != "measured" for amount in amounts):
         return None
     # "1 cup milk or 2 cups cream" is two amounts, whatever the units are called.
@@ -481,7 +481,7 @@ def _whole_line(line, item):
     amount = _stated(line, item)
     if not amount or not item.reading:
         return None
-    need = item.reading["requirements"][0]
+    need = needs_in(item.reading)[0]
     if (_OPEN_LINE.search(line["text"]) or need.get("divided") or any(choice.get("additional") for choice in need["choices"])
             or any(re.search(r"\d|[½¼¾⅓⅔⅛]", part) for part in item.reading.get("unresolved") or [])):
         return None
