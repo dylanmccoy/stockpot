@@ -11,14 +11,6 @@ export const LEVELS: Record<string, string> = {
   unknown: "Unknown",
 };
 
-/** What a recipe's stock check says. It does not tell Half from Full, so it never names a level. */
-const STATUSES: Record<string, string> = {
-  available: "On hand",
-  low: "Running low",
-  out: "Out",
-};
-export const statusWord = (status: string) => STATUSES[status] ?? status;
-
 /** A recorded balance: its level, or its amount and unit. */
 export const recorded = (value: string, unit: string) =>
   unit === "presence"

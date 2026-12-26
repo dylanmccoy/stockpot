@@ -4,7 +4,7 @@ import { type Recipe } from "./api";
 import { alice, pancakes } from "./placements.fixture";
 import { renderPanel, scripted } from "./fakeServer";
 import type { CookPlanView } from "./recipe/planView";
-import { pageReply, recipePage } from "./recipePage.fixture";
+import { pageReply, recipePage, savedPlan } from "./recipePage.fixture";
 
 const request = scripted();
 beforeEach(() => {});
@@ -40,7 +40,8 @@ function mockServer(
       };
     if (path.startsWith("/preferences/recipe-view"))
       return { version: 0, format, effective: format };
-    if (path.endsWith("/cooking-plan")) return plan;
+    if (path.endsWith("/cooking-plan"))
+      return savedPlan({ version: 1, ...plan });
     return pageReply(path, body);
   });
 }
@@ -157,8 +158,8 @@ function carbonara(): Recipe {
 }
 
 /** Render the recipe page's format area and print it the way the browser does. */
-async function printed(recipe: Recipe, plan?: CookPlanView) {
-  const view = renderPanel(recipePage({ recipe, plan: plan ?? null }));
+async function printed(recipe: Recipe) {
+  const view = renderPanel(recipePage({ recipe }));
   await waitFor(() =>
     expect(screen.getByRole("button", { name: "Print" })).toBeEnabled(),
   );
@@ -232,16 +233,6 @@ test("a further amount and a second food print once each", async () => {
     expect(sheet.textContent!.split(amount)).toHaveLength(2);
 });
 
-test("a previewed plan prints over the saved one", async () => {
-  mockServer("traditional");
-  const { sheet } = await printed(plain(), {
-    revision_id: "rev1",
-    scale: "2",
-    requirements: [requirement("flour", "flour", "250 g")],
-  });
-  expect(sheet).toHaveTextContent("Plan: 250 g flour");
-});
-
 test("a plan for an earlier revision is not applied and the sheet says so", async () => {
   mockServer("traditional", {
     revision_id: "old",
@@ -250,7 +241,9 @@ test("a plan for an earlier revision is not applied and the sheet says so", asyn
   });
   const { sheet } = await printed(plain());
   expect(sheet).not.toHaveTextContent("250 g");
-  expect(sheet).toHaveTextContent("saved plan is for an earlier revision");
+  expect(sheet).toHaveTextContent(
+    "The recipe changed after you saved your cooking plan",
+  );
 });
 
 test("engineering print keeps stage labels, both [A] ends at 300 ml and every step", async () => {
@@ -601,7 +594,7 @@ test.each(["traditional", "engineering"])(
   "the size of a crust is no amount: %s",
   async (format) => {
     mockServer(format, doubledPie);
-    const twice = await printed(pie(), doubledPie);
+    const twice = await printed(pie());
     const words = twice.sheet.textContent!;
     expect(words).toContain("9-inch pie crust (not scaled)");
     expect(words).not.toMatch(/18|9(?!-inch)/);
@@ -634,12 +627,12 @@ test("a crust that the plan swaps or leaves out says so without a number", async
     },
   };
   mockServer("engineering", swapped(substitute));
-  const other = await printed(pie(), swapped(substitute));
+  const other = await printed(pie());
   expect(other.sheet).toHaveTextContent("Plan: puff pastry (substitute)");
   expect(other.sheet).not.toHaveTextContent("18");
   other.view.unmount();
   mockServer("engineering", swapped({ included: false }));
-  const { sheet } = await printed(pie(), swapped({ included: false }));
+  const { sheet } = await printed(pie());
   expect(sheet).toHaveTextContent("Plan: Omitted");
 });
 
@@ -675,7 +668,7 @@ test("the other food of a line that names a size keeps its amount", async () => 
     ],
   };
   mockServer("traditional", plan);
-  const { sheet } = await printed(recipe, plan);
+  const { sheet } = await printed(recipe);
   expect(sheet).toHaveTextContent(
     "9-inch pie crust and 1 egg (only partly scaled)",
   );

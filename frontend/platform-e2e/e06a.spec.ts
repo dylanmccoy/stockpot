@@ -18,7 +18,7 @@ import {
   type Seeded,
 } from "./dinners";
 import { onEachDevice, test, openLibrary } from "./fixtures";
-import { recipeLoaded } from "./loaded";
+import { deeper, openChoices, recipeLoaded, saveChoices } from "./loaded";
 
 const width = (page: Page) =>
   page.evaluate(() => document.documentElement.scrollWidth);
@@ -138,15 +138,13 @@ test("a reviewed linked method survives reload", async ({
   );
   await expect(page.getByText(RAGU)).toHaveCount(0);
 
-  await button(page, "Open cooking plan").click();
-  await button(page, "Use current revision for Ragù").click();
-  await expect(
-    page.getByText("Preview updated. Save to keep these choices."),
-  ).toBeVisible();
-  // The open plan draws at once. Only saving it keeps it.
+  const section = await openChoices(page);
+  await button(page, "Use the newer Ragù").click();
+  await expect(section.getByText("Changed since last review")).toHaveCount(0);
+  // The page draws what is saved, as Cook does (U11A-A25).
+  await expect(page.getByText(RAGU)).toHaveCount(0);
+  await saveChoices(section);
   await expect(action(page, `Braise the ragù (${RAGU})`)).toBeVisible();
-  await button(page, "Save cooking plan").click();
-  await expect(page.getByText("Cooking plan saved.")).toBeVisible();
   await button(page, "Ragù (1)").click();
   await button(page, "Vertical").click();
   await button(page, "Show availability").click();
@@ -198,11 +196,10 @@ test("an alternative picked by stock still draws", async ({
   await expect(
     row(page, "10 g butter or olive oil", "Pasta").first(),
   ).toContainText("Sufficient");
-  // The cooking plan keeps butter in the sauce, so the diagram does too.
+  // Stock picks inside the sauce too, as it does for a cook (U11A-A24).
   const sauceRow = row(page, "30 g butter or olive oil", "Sauce for Pasta");
-  await expect(sauceRow).not.toContainText("Plan:");
-  await expect(sauceRow).not.toContainText("Sufficient");
-  await expect(sauceRow).toContainText("butter: Missing · 30 g not covered");
+  await expect(sauceRow).toContainText("Plan: 30 g olive oil");
+  await expect(sauceRow).toContainText("Sufficient");
 });
 
 test("a plan for an earlier revision draws the recipe as written", async ({
@@ -217,7 +214,10 @@ test("a plan for an earlier revision draws the recipe as written", async ({
   });
   await openRecipe(page, "Better pasta");
   // Neither the earlier scale nor the unsalted butter on hand shows.
-  await expect(page.getByText(/plan is for an earlier revision/)).toBeVisible();
+  const stale = page.getByText(
+    /recipe changed after you saved your cooking plan/,
+  );
+  await expect(stale).toBeVisible();
   await expect(action(page, "Fry (Better pasta)")).toBeVisible();
   const melt = action(page, "Melt the butter (Sauce for Better pasta)");
   await expect(melt).toBeVisible();
@@ -229,12 +229,11 @@ test("a plan for an earlier revision draws the recipe as written", async ({
     await expect(rows.filter({ hasText: own })).toContainText(amount);
     await expect(rows.filter({ hasText: own })).not.toContainText("Plan:");
   }
-  await button(page, "Open cooking plan").click();
-  await button(page, "Discard saved plan").click();
-  await button(page, "Confirm discard plan").click();
-  await expect(page.getByText(/plan is for an earlier revision/)).toHaveCount(
-    0,
-  );
+  const choices = await openChoices(page);
+  await deeper(choices, /More$/).click();
+  await button(page, "Go back to the recipe").click();
+  await button(page, "Remove my choices").click();
+  await expect(stale).toHaveCount(0);
   await expect(melt).toBeVisible();
 });
 

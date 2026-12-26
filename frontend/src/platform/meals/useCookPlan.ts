@@ -8,7 +8,10 @@ import type { Plan } from "./planWords";
 
 const goesOn = (by: string) => say(`Already cooking, started by ${by}`);
 
-/** Cook on Meals: for a plan, or for an idea that is not planned. Then its page opens. */
+/**
+ * Cook on Meals: for a plan, or for an idea that is not planned. Then its page opens. A recipe cooks
+ * as written, because that is what the week and the ideas judged. Its own page has the choices.
+ */
 export function useCookPlan() {
   const { start, startPlan, said, presses, sending } = useCooking();
   const go = useGo();

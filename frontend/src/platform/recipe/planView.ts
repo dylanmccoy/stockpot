@@ -12,7 +12,6 @@ import type {
   PlanSelection,
   PlanUse,
 } from "../PlanBatches";
-import { planAsDish } from "../StartCooking";
 import { wellRead } from "./readLine";
 
 /** A cooking plan as the page reads it: saved, previewed or worked out for other servings. */
@@ -58,7 +57,7 @@ export const planOf = ({
   uses,
   component_choices,
   ...plan
-}: Reply<"CookingPlan">): CookPlanView => ({
+}: Reply<"SavedCookingPlan">): CookPlanView => ({
   ...plan,
   batches: batches as unknown as PlanBatch[],
   uses: uses as unknown as PlanUse[],
@@ -78,31 +77,62 @@ export const totalsOf = (reply: Reply<"MealPreview"> | null): Totals | null =>
 export const DISH = "temp:recipe";
 
 /**
- * The plan's linked choices, with every line of its batches pinned. A meal lets stock pick
- * among a batch's alternatives, and a cooking plan does not. A line that waits for its amount
- * stays out, because naming it would confirm it.
+ * What a plan takes, as a cook, a preview and the shopping list ask for it.
+ *
+ * - A food that stock picked is no choice, so the line is left open and stock picks again. The
+ *   server refuses such a food unless it is the first of the recipe.
+ * - Whether an optional line is in or out counts as decided, because the cook saw it so.
+ * - `cooking` pins every food, also those of the linked recipes, because that cook has them already.
  */
-function linkedChoices(plan: Planned): ComponentChoice[] {
+export function choicesOf(plan: CookPlanView, cooking = false) {
+  const selections = Object.fromEntries(
+    (plan.requirements ?? []).flatMap(({ id, optional, choices }) => {
+      const chosen = id && plan.selections?.[id];
+      if (!chosen) return [];
+      const open = !cooking && !chosen.explicit && choices[0];
+      return [
+        [
+          id,
+          {
+            ...chosen,
+            ...(open && { choice_id: open.id, stock_food_id: null }),
+            ...(cooking && { explicit: true }),
+            ...(optional && { inclusion_explicit: true }),
+          },
+        ],
+      ];
+    }),
+  );
+  return {
+    selections,
+    component_choices: cooking
+      ? pinnedChoices(plan)
+      : (plan.component_choices ?? []),
+  };
+}
+
+/** The linked choices of a cook with the food of every line in its batches. */
+function pinnedChoices(plan: CookPlanView): ComponentChoice[] {
   const choices = new Map(
     (plan.component_choices ?? []).map((c) => [JSON.stringify(c.path), c]),
   );
-  for (const { paths, revision_id, output_id, inputs } of plan.batches ?? []) {
+  const batches = (plan.batches ?? []) as Array<
+    PlanBatch & { selections?: Record<string, PlanSelection> }
+  >;
+  for (const { paths, revision_id, output_id, inputs, selections } of batches) {
     const pinned = Object.fromEntries(
       inputs
+        // Naming a line that waits for its amount would confirm it.
         .filter((input) => !input.pending)
-        .map((input) => [
-          input.requirement_id,
-          { ...input.selection, explicit: true },
+        .map(({ requirement_id, selection }) => [
+          requirement_id,
+          { ...(selections?.[requirement_id] ?? selection), explicit: true },
         ]),
     );
     for (const path of paths) {
       const at = JSON.stringify(path);
       const old = choices.get(at) ?? {
-        path,
-        revision_id,
-        output_id,
-        separate: false,
-        selections: {},
+        ...{ path, revision_id, output_id, separate: false, selections: {} },
         measurement_context: "",
       };
       choices.set(at, { ...old, selections: { ...old.selections, ...pinned } });
@@ -110,20 +140,6 @@ function linkedChoices(plan: Planned): ComponentChoice[] {
   }
   return [...choices.values()];
 }
-
-type Planned = Omit<Parameters<typeof planAsDish>[2], "requirements"> & {
-  requirements: Array<{ id: string; optional: boolean; choices: unknown[] }>;
-  batches?: PlanBatch[];
-};
-const fromPlan = (plan: CookPlanView): Planned => ({
-  ...plan,
-  scale: plan.scale ?? "1",
-  selections: plan.selections ?? {},
-  requirements: (plan.requirements ?? []).flatMap(
-    ({ id, optional, choices }) =>
-      id ? [{ id, optional: !!optional, choices }] : [],
-  ),
-});
 
 /** Each food of the recipe as the author put it first, so that stock picks nothing instead. */
 const writtenFoods = (
@@ -149,37 +165,30 @@ const writtenFoods = (
   );
 
 /**
- * What to ask for the amounts at another scale: the recipe as a meal of one dish. A plan's choices
- * are sent as the cook's own, since a meal refuses an alternative that only stock picked and would
- * pick again where one is left open. Without a plan for this revision, every food is as written.
+ * What to ask for the amounts at a scale: the recipe as a meal of one dish, with the foods that a
+ * cook started from this plan takes, or those of the cook that is on. Without a plan for this
+ * revision, every food is as written.
  */
-export function previewBody(
+export const previewBody = (
   recipe: Recipe,
   plan: CookPlanView | null,
   scale: string,
-): PreviewBody {
-  if (!plan)
-    return {
-      multiplier: "1",
-      dishes: [
-        {
-          ...{ id: DISH, recipe_id: recipe.id, included: true, factor: scale },
-          revision_id: recipe.revision_id,
-          selections: writtenFoods(recipe.document),
-          component_choices: [],
-        } as never,
-      ],
-    };
-  const planned = { ...fromPlan(plan), scale };
-  const dish = planAsDish(DISH, recipe.id, {
-    ...planned,
-    component_choices: linkedChoices(planned),
-  });
-  for (const { id, choices } of planned.requirements)
-    if (dish.selections[id] && choices.length > 1)
-      dish.selections[id] = { ...dish.selections[id], explicit: true };
-  return { multiplier: "1", dishes: [dish] };
-}
+  cooking = false,
+): PreviewBody => ({
+  multiplier: "1",
+  dishes: [
+    {
+      ...{ id: DISH, recipe_id: recipe.id, included: true, factor: scale },
+      revision_id: recipe.revision_id,
+      ...(plan
+        ? choicesOf(plan, cooking)
+        : {
+            selections: writtenFoods(recipe.document),
+            component_choices: [],
+          }),
+    } as never,
+  ],
+});
 
 /**
  * The same question with the linked recipes as written too, or null if the answer has them so.

@@ -60,7 +60,7 @@ const draft = useRecoverableDraft<Saved, Value>(kind);
 **Storage**
 
 - The module writes on every change, in the same step. No screen writes for itself.
-- No copy is kept while the draft equals what it started from.
+- No copy is kept while the draft equals what it started from. While `latest` waits, that means everything it can have started from.
 - `stored` is false after a write that failed. The recipe editor then says so instead of promising.
 - A failed write leaves the last copy that worked at that revision. A reload goes back to that.
 - A copy belongs to one sign-in. Signing out clears it.
@@ -97,6 +97,7 @@ const draft = useRecoverableDraft<Saved, Value>(kind);
 **Saved elsewhere**
 
 - `base` travels with the draft through storage, so a merge always has the common ancestor.
+- After a save without an answer the edits can have started from two versions: the one before it and what it sent. A screen that sets `reread` gets both in `bases`. A value that differs from any of them is an edit, so the cook is asked if the other device has something else there. `save` then also reads the record again after a repeated save, because the server can repeat an old answer. The cooking plan does this.
 - Nothing new is sent while `latest` waits for a decision.
 - Image text and conversion drafts keep the cook's edits whole, so nothing in them can conflict with the cook's own earlier save. When `save` returns `edited`, these screens call `keep` and save again in the same press. When `open` resolves to true, they call `keep` and leave the later edits unsaved.
 - A conversion draft is polled while a local answer is awaited. The screen shows what that says about the request and the recipe beside the draft. Only a newer version goes to `review`, and not while a save is unconfirmed.

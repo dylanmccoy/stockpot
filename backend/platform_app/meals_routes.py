@@ -3,6 +3,7 @@ from fastapi import Depends
 
 from platform_app import groceries, meal_plan, meals, plan_replies
 from platform_app.database import read_transaction
+from platform_app.turns import read_in_turn
 
 
 def install(app, authenticate, engine):
@@ -21,9 +22,8 @@ def install(app, authenticate, engine):
             return meals.review(connection, actor, payload)
 
     @app.post("/api/meals/preview", responses={200: {"model": plan_replies.MealPreview}})
-    def preview_meal(payload: meal_plan.Preview, actor=Depends(authenticate)):
-        with read_transaction(engine) as connection:
-            return meal_plan.preview(connection, actor, payload)
+    async def preview_meal(payload: meal_plan.Preview, actor=Depends(authenticate)):
+        return await read_in_turn(engine, lambda connection: meal_plan.preview(connection, actor, payload))
 
     @app.post("/api/meals/groceries", status_code=201)
     def create_meal_groceries(payload: groceries.CreateForMeal, actor=Depends(authenticate)):

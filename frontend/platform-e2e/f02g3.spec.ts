@@ -292,6 +292,23 @@ async function readMeal(page: Page, hold: string, fail: boolean) {
 const loading = (page: Page) => page.getByText("The buttons appear when");
 const history = (page: Page) =>
   page.getByRole("button", { name: "History and lifecycle" });
+/** The last thing to press on the page, so all that comes late could push it. */
+const lowest = (page: Page) =>
+  page.getByRole("button", { name: "Library", exact: true });
+/**
+ * A click still lands, and is noted, but opens nothing. So the page stays to be looked at.
+ * A button shrinks by a pixel while it is pressed, unless less motion is asked for.
+ */
+async function stay(page: Page) {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.evaluate(() =>
+    document.addEventListener("click", (event) => event.stopPropagation(), {
+      capture: true,
+    }),
+  );
+}
+const clicked = (page: Page) =>
+  expect.poll(() => page.evaluate(() => window.probe.clicked));
 const frames = (page: Page) =>
   page.evaluate(
     () =>
@@ -371,10 +388,8 @@ for (const width of WIDTHS)
     }) => {
       test.slow(); // It opens the page twelve times, which takes over 20 s on a busy machine.
       await start(page, width);
-      const plan = page.getByRole("button", {
-        name: /^(Open|Close) cooking plan$/,
-      });
-      const place = async () => Math.round((await plan.boundingBox())!.y);
+      const last = lowest(page);
+      const place = async () => Math.round((await last.boundingBox())!.y);
       for (const [reply, pattern] of Object.entries(HELD))
         for (const during of ["pointerdown", "pointerup"])
           await test.step(`${reply}, ${during}`, async () => {
@@ -383,28 +398,26 @@ for (const width of WIDTHS)
             await page.evaluate(() => window.probe.expire());
             await expect(history(page)).toBeVisible();
             await settled(page);
-            await plan.evaluate((node) =>
+            await last.evaluate((node) =>
               node.scrollIntoView({ block: "center", behavior: "instant" }),
             );
             await frames(page);
+            await stay(page);
             const before = await place();
             await page.evaluate((type) => {
               window.probe.clicked = [];
               window.probe.on = type;
             }, during);
-            if (during === "pointerup") await plan.tap();
+            if (during === "pointerup") await last.tap();
             else {
-              await plan.hover();
+              await last.hover();
               await page.mouse.down();
               await frames(page);
               await page.mouse.up();
             }
             await page.evaluate(() => (window.probe.on = ""));
-            await expect(plan).toHaveText("Close cooking plan");
+            await clicked(page).toEqual(["Library"]);
             await frames(page);
-            expect(await page.evaluate(() => window.probe.clicked)).toEqual([
-              "Open cooking plan",
-            ]);
             // The reply was there, but it was drawn after the click.
             const read = await page.evaluate(() => window.probe.read);
             expect(read.click).toBe(read.press);
@@ -424,10 +437,8 @@ for (const width of WIDTHS)
         scale: "1",
       });
       const panel = page.getByRole("region", { name: "Now cooking" });
-      const plan = page.getByRole("button", {
-        name: /^(Open|Close) cooking plan$/,
-      });
-      const place = async () => Math.round((await plan.boundingBox())!.y);
+      const last = lowest(page);
+      const place = async () => Math.round((await last.boundingBox())!.y);
       // Runs after `install`, so the first list of cooks is held too.
       await page.addInitScript(() => (window.probe.hold = "/cook-sessions$"));
 
@@ -451,12 +462,13 @@ for (const width of WIDTHS)
       await expect(history(page)).toBeVisible();
       await expect(panel).toHaveCount(0);
       await settled(page);
-      await plan.evaluate((node) =>
+      await last.evaluate((node) =>
         node.scrollIntoView({ block: "center", behavior: "instant" }),
       );
       await frames(page);
+      await stay(page);
       const before = await place();
-      await plan.hover();
+      await last.hover();
       await page.mouse.down();
       await page.evaluate(() => {
         window.probe.clicked = [];
@@ -465,11 +477,10 @@ for (const width of WIDTHS)
       await frames(page);
       expect(await place()).toBe(before);
       await page.mouse.up();
-      await expect(plan).toHaveText("Close cooking plan");
-      expect(await page.evaluate(() => window.probe.clicked)).toEqual([
-        "Open cooking plan",
-      ]);
+      await clicked(page).toEqual(["Library"]);
       await expect(panel).toHaveCount(1);
+      // The bar of the cook makes the page longer, and its amounts, which come after it, shorter.
+      await settled(page);
       await frames(page);
       expect(Math.abs((await place()) - before)).toBeLessThanOrEqual(1);
     });

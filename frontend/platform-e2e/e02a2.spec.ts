@@ -8,7 +8,7 @@ import {
 } from "@playwright/test";
 import { apiUrl } from "./api-url";
 import { pressEnter } from "./keyboard";
-import { recipeLoaded } from "./loaded";
+import { deeper, openChoices, recipeLoaded, saveChoices } from "./loaded";
 import { devMode, openLibrary } from "./fixtures";
 import { openShopping } from "./shopping";
 
@@ -200,11 +200,14 @@ async function createCarbonara(
 }
 
 async function saveScale2(page: Page) {
-  await pressEnter(page.getByRole("button", { name: "Open cooking plan" }));
-  const panel = page.getByRole("region", { name: "Cooking plan" });
-  await panel.getByLabel("Cooking scale", { exact: true }).fill("2");
-  await pressEnter(page.getByRole("button", { name: "Save cooking plan" }));
-  await expect(page.getByText("Cooking plan saved.")).toBeVisible();
+  const section = await openChoices(page, pressEnter);
+  await pressEnter(deeper(section, /More$/));
+  await section.getByLabel("Exact multiplier").fill("2");
+  await pressEnter(
+    section.getByRole("button", { name: "Use this multiplier" }),
+  );
+  await saveChoices(section, pressEnter);
+  return section;
 }
 
 async function tabTo(page: Page, ariaLabel: string, backwards = false) {
@@ -470,13 +473,12 @@ test.describe("phone", () => {
     const token = await signUp(page, `e02a2_qq_${randomUUID()}`);
     await createCarbonara(request, token, "e02a2-qq");
     await openEngineering(page);
-    await saveScale2(page);
-    const panel = page.getByRole("region", { name: "Cooking plan" });
-    await panel
+    const section = await saveScale2(page);
+    await pressEnter(deeper(section, "Checklist"));
+    await section
       .getByLabel("Boil the spaghetti. Reserve pasta water [A].")
       .check();
-    await pressEnter(page.getByRole("button", { name: "Save cooking plan" }));
-    await expect(page.getByText("Cooking plan saved.")).toBeVisible();
+    await saveChoices(section, pressEnter);
     await page.getByRole("button", { name: "Table", exact: true }).tap();
     await page
       .getByRole("button", { name: "Trace 50 g parmesan (ingredient 4)" })
@@ -493,7 +495,7 @@ test.describe("phone", () => {
       page.getByRole("article", { name: "Whisk sauce" }),
     ).toContainText("In trace");
     await expect(
-      panel.getByLabel("Boil the spaghetti. Reserve pasta water [A]."),
+      section.getByLabel("Boil the spaghetti. Reserve pasta water [A]."),
     ).toBeChecked();
   });
 

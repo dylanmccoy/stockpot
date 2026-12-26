@@ -1,4 +1,12 @@
 import type { RecipeOutput, Reply } from "./api";
+import {
+  choiceAt,
+  forBatch,
+  isSeparate,
+  pinOf,
+  withChoice,
+  withVersion,
+} from "./batchChoices";
 import { FLAGS, yieldText } from "./ComponentLinks";
 import {
   readable,
@@ -69,11 +77,15 @@ type Amount = {
 };
 type BatchInput = {
   requirement_id: string;
+  /** The line as the recipe has it. */
+  original: string;
   food: string;
   included: boolean;
   optional: boolean;
   display: string | null;
   estimated: boolean | null;
+  amount?: object | null;
+  scale_factor?: string | null;
   selection: PlanSelection;
   /** Whether "normal" gives the line the recipe's own scaling, not simply the batch scale. */
   recipe_scaling: boolean;
@@ -124,8 +136,6 @@ export const batchProblem = (batch: PlanBatch) =>
     : PROBLEMS[batch.problem!];
 
 const key = (path: string[]) => JSON.stringify(path);
-const within = (path: string[], root: string[]) =>
-  root.every((id, i) => path[i] === id);
 
 /** How much a use needs at the planned scale. A use that nothing scaled reads as the recipe has it. */
 export function amountNeeded({ demand, demand_unit, supply, ...use }: PlanUse) {
@@ -192,77 +202,7 @@ export function PlanBatches({
   const name = (path: string[]) =>
     (names.get(key(path)) ?? "Linked recipe") + inDish;
   const Heading = dish ? "h5" : "h4";
-  const chosen = (path: string[]) =>
-    choices.find((c) => key(c.path) === key(path));
-
-  /** The unsaved choice wins over the last preview. */
-  const isSeparate = (use: PlanUse) =>
-    chosen(use.path)?.separate ?? use.separate;
-
-  /** Every choice, with the one for this path started from `pin` and changed. */
-  function changed(
-    list: ComponentChoice[],
-    pin: Pick<ComponentChoice, "path" | "revision_id" | "output_id">,
-    change: (old: ComponentChoice) => Partial<ComponentChoice>,
-  ) {
-    const old = list.find((c) => key(c.path) === key(pin.path)) ?? {
-      path: pin.path,
-      revision_id: pin.revision_id,
-      output_id: pin.output_id,
-      separate: false,
-      selections: {},
-      measurement_context: "",
-    };
-    return [
-      ...list.filter((c) => key(c.path) !== key(pin.path)),
-      { ...old, ...change(old) },
-    ];
-  }
-  const pin = (use: PlanUse) => ({
-    path: use.path,
-    revision_id: use.revision_id!,
-    output_id: use.output_id!,
-  });
-  function approve(use: PlanUse, revision: string) {
-    // Choices made against the old revision may not exist in the new one.
-    const kept = choices.filter((c) => !within(c.path, use.path));
-    onPreview(
-      changed(kept, { ...pin(use), revision_id: revision }, () => {
-        const old = chosen(use.path);
-        // The source and amount still mean the same. Extra yield belongs to the
-        // old output, and only a linked food can be bought.
-        const buyable = !!use.current?.output?.food_id;
-        return {
-          separate: isSeparate(use),
-          measurement_context: old?.measurement_context ?? "",
-          sourcing:
-            old?.sourcing === "buy" && !buyable ? undefined : old?.sourcing,
-          stock_amount: old?.stock_amount,
-        };
-      }),
-    );
-  }
-  /** A batch control writes to every path that shares the batch. */
-  const forBatch = (
-    batch: PlanBatch,
-    requirement: string,
-    selection: PlanSelection,
-  ) =>
-    batch.paths.reduce(
-      (list, path) =>
-        changed(
-          list,
-          {
-            path,
-            revision_id: batch.revision_id,
-            output_id: batch.output_id,
-          },
-          (old) => ({
-            selections: { ...old.selections, [requirement]: selection },
-          }),
-        ),
-      choices,
-    );
+  const chosen = (path: string[]) => choiceAt(choices, path);
 
   return (
     <section aria-label={"Linked recipes" + inDish}>
@@ -341,7 +281,11 @@ export function PlanBatches({
                 <div>
                   <button
                     type="button"
-                    onClick={() => approve(use, use.current!.revision_id)}
+                    onClick={() =>
+                      onPreview(
+                        withVersion(choices, use, use.current!.revision_id),
+                      )
+                    }
                   >
                     Use current revision for {at}
                   </button>
@@ -373,10 +317,10 @@ export function PlanBatches({
                   }
                   editable={suppliable}
                   onChange={(patch) =>
-                    onChange(changed(choices, pin(use), () => patch))
+                    onChange(withChoice(choices, pinOf(use), () => patch))
                   }
                   onPreview={(patch) =>
-                    onPreview(changed(choices, pin(use), () => patch))
+                    onPreview(withChoice(choices, pinOf(use), () => patch))
                   }
                 />
               )}
@@ -384,10 +328,10 @@ export function PlanBatches({
                 <label>
                   <input
                     type="checkbox"
-                    checked={isSeparate(use)}
+                    checked={isSeparate(choices, use)}
                     onChange={(e) =>
                       onPreview(
-                        changed(choices, pin(use), () => ({
+                        withChoice(choices, pinOf(use), () => ({
                           separate: e.target.checked,
                         })),
                       )
@@ -404,7 +348,7 @@ export function PlanBatches({
                     maxLength={300}
                     onChange={(e) =>
                       onChange(
-                        changed(choices, pin(use), () => ({
+                        withChoice(choices, pinOf(use), () => ({
                           measurement_context: e.target.value,
                         })),
                       )
@@ -457,7 +401,7 @@ export function PlanBatches({
                   input.selection;
                 const set = (patch: Partial<PlanSelection>) =>
                   onChange(
-                    forBatch(batch, input.requirement_id, {
+                    forBatch(choices, batch, input.requirement_id, {
                       ...selection,
                       ...patch,
                     }),
@@ -478,6 +422,7 @@ export function PlanBatches({
                           onClick={() =>
                             onPreview(
                               forBatch(
+                                choices,
                                 batch,
                                 input.requirement_id,
                                 // The amount on the button, not a factor picked below it.

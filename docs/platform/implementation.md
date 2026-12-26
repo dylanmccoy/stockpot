@@ -153,7 +153,7 @@ tests in [the test map](testing.md#choose-the-test).
 | [Evaluation](evaluation.md#replay-and-promotion) or manual exchange | `evaluation`, `selection_benchmark`, `prompt_exchange` | `PromptExchangePanel`, `ConversionReview` | P09, P28 |
 | [Food identity](spec.md#household-catalog) and [measurement](measurements.md#calculation-rules) | `ingredient_parser`, `catalog_routes`, `catalog`, `units`, `measurements`, `measurement_evidence` | `IngredientReview`, `Catalog`, `MeasurementPanel`, `MeasurementEvidencePanel` | P10–P12, P14 |
 | [Stock and shopping](spec.md#tracking-and-purchases) | `stock_routes`, `stock`, `stock_check`, `groceries` | `Stock`, `Shopping` | P16–P18 |
-| [Actions, plans and cooks](engineering.md#active-behavior) | `engineering`, `cook_plan`, `cook_records` | `EngineeringEditor`, `CookPlanPanel`, `finish/` | E01, P15, P19 |
+| [Actions, plans and cooks](engineering.md#active-behavior) | `engineering`, `cook_plan`, `cook_records` | `EngineeringEditor`, `recipe/plan/`, `finish/` | E01, P15, P19 |
 | [Learning and preferences](spec.md#learning-without-maintenance) | `preferences`, `preference_subjects`, `observations`, `learning`, `learning_evidence`, `learning_scoring` | `PreferencesPanel`, `QuickQuantity` | P25, P26, P29 |
 | [Persistence and recovery](architecture.md#persistence-and-integrity) | `database`, `schema`, `*_schema`, `persistence`, `backup` | Check the restored journey in its panel | F03, P05, P26 |
 

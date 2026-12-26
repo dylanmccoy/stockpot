@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { apiUrl } from "./api-url";
 import { pressEnter } from "./keyboard";
-import { recipeLoaded } from "./loaded";
+import { deeper, openChoices, recipeLoaded, saveChoices } from "./loaded";
 import { openLibrary, devMode } from "./fixtures";
 
 const shots = process.env.E02A1_SHOTS;
@@ -181,7 +181,10 @@ for (const screen of [
       const button = (name: string) =>
         page.getByRole("button", { name, exact: true });
       const tab = (name: string) => page.getByRole("tab", { name });
-      const ingredients = page.getByRole("region", { name: "Ingredients" });
+      const ingredients = page.getByRole("region", {
+        name: "Ingredients",
+        exact: true,
+      });
       const table = page.getByRole("table");
       const region = page.getByRole("region", {
         name: "Table of the diagram",
@@ -211,17 +214,24 @@ for (const screen of [
         page.getByRole("region", { name: "Other steps" }),
       ).toContainText("Serve with more flour if you like.");
 
-      await press(button("Open cooking plan"));
-      const panel = page.getByRole("region", { name: "Cooking plan" });
-      await panel.getByLabel("Cooking scale", { exact: true }).fill("2");
-      await panel
-        .getByLabel("Personal substitute (optional)")
-        .first()
-        .fill("oat milk");
-      await panel.getByLabel("Include optional parsley").uncheck();
-      await panel.getByLabel("Whisk the milk.").check();
-      await press(button("Save cooking plan"));
-      await expect(page.getByText("Cooking plan saved.")).toBeVisible();
+      const section = await openChoices(page, press);
+      /** An exact number for the servings, under “More”. */
+      const multiply = async (scale: string) => {
+        await section.getByLabel("Exact multiplier").fill(scale);
+        await press(
+          section.getByRole("button", { name: "Use this multiplier" }),
+        );
+      };
+      await press(deeper(section, /More$/));
+      await multiply("2");
+      await press(section.getByRole("button", { name: /^milk / }));
+      await section.getByRole("radio", { name: "Something else" }).check();
+      await section.getByLabel("What you use instead of milk").fill("oat milk");
+      await press(section.getByRole("button", { name: /^parsley / }));
+      await section.getByLabel("Leave out parsley").check();
+      await press(deeper(section, "Checklist"));
+      await section.getByLabel("Whisk the milk.").check();
+      await saveChoices(section, press);
 
       await expect(table).toContainText("Plan: 400 ml oat milk (substitute)");
       await expect(table).toContainText("250 g flour");
@@ -250,10 +260,8 @@ for (const screen of [
       await expect(table).toContainText("250 g flour");
       await expect(table).toContainText("Plan: 400 ml oat milk (substitute)");
       await expect(table).toContainText("Plan: Omitted");
-      await expect(panel.getByLabel("Whisk the milk.")).toBeChecked();
-      await expect(
-        panel.getByLabel("Cooking scale", { exact: true }),
-      ).toHaveValue("2");
+      await expect(section.getByLabel("Whisk the milk.")).toBeChecked();
+      await expect(section.getByLabel("Exact multiplier")).toHaveValue("2");
 
       // Stages scroll sideways; the ingredient column stays put.
       await region.scrollIntoViewIfNeeded();
@@ -313,10 +321,10 @@ for (const screen of [
       );
       expect((await unchanged.json()).revision_id).toBe(recipe.revision_id);
 
-      // An unsaved preview ends when the reader leaves the recipe view.
-      await press(button("Open cooking plan"));
-      await panel.getByLabel("Cooking scale", { exact: true }).fill("3");
-      await press(button("Preview plan"));
+      // Unsaved servings end when the reader leaves the recipe view.
+      await openChoices(page, press);
+      await press(deeper(section, /More$/));
+      await multiply("3");
       await expect(table).toContainText("375 g flour");
       await press(button("History and lifecycle"));
       await press(page.getByRole("link", { name: "Pancakes" }));
@@ -340,12 +348,14 @@ for (const screen of [
         "Sift flour",
       );
       // The new revision starts a new plan. At 2×, both branches still end in one mix.
-      await press(button("Open cooking plan"));
-      await press(button("Discard saved plan"));
-      await press(button("Confirm discard plan"));
-      await expect(page.getByText(/uses an earlier recipe/)).toHaveCount(0);
-      await panel.getByLabel("Cooking scale", { exact: true }).fill("2");
-      await press(button("Preview plan"));
+      await openChoices(page, press);
+      await press(deeper(section, /More$/));
+      await press(button("Go back to the recipe"));
+      await press(button("Remove my choices"));
+      await expect(
+        page.getByText(/recipe changed after you saved/),
+      ).toHaveCount(0);
+      await multiply("2");
       await expect(table).toContainText("250 g flour");
       await expect(table).toContainText("400 ml milk");
       const mix = table.getByRole("article", { name: "Combine", exact: true });

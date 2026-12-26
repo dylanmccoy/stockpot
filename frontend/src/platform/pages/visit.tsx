@@ -10,7 +10,6 @@ import {
 } from "react";
 import type { Recipe } from "../api";
 import type { Unsettled } from "../BundleImport";
-import type { CookPlanView } from "../recipe/planView";
 import type { ShownRecipe } from "../recipes/words";
 import type { Change } from "../stock/useCorrections";
 
@@ -23,8 +22,6 @@ type Shown = {
   keepAwake: boolean;
   /** What kitchen view was opened for. It never carries over to anything else. */
   kitchenFor: string | null;
-  /** The cooking plan last shown. It belongs to one revision of a recipe. */
-  plan: { key: string; plan: CookPlanView } | null;
   /** The last request got no answer. */
   cutOff: boolean;
   /** Goes up with each `lookAgain`. */
@@ -86,7 +83,6 @@ export function VisitProvider({
     foodSearch: "",
     keepAwake: true,
     kitchenFor: null,
-    plan: null,
     cutOff: false,
     looks: 0,
   });

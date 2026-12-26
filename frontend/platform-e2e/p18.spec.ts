@@ -3,6 +3,7 @@ import { SCREENS, devMode, register, test, openLibrary } from "./fixtures";
 import { button } from "./dinners";
 import { fillExact, openFood, saveChange } from "./pantry";
 import { pressEnter } from "./keyboard";
+import { deeper, openChoices, saveChoices } from "./loaded";
 import { details, inStock, openShopping, said, tick } from "./shopping";
 
 const receivePurchases = async ({ page, request }: PlaywrightTestArgs) => {
@@ -64,11 +65,16 @@ const receivePurchases = async ({ page, request }: PlaywrightTestArgs) => {
     },
   });
   expect(response.status()).toBe(201);
+  /** Puts what the choices for the recipe need on the list. */
+  const addChoices = async () => {
+    const section = await openChoices(page, pressEnter);
+    await pressEnter(deeper(section, /More$/));
+    await pressEnter(button(page, "Add to shopping list"));
+  };
   await page.reload();
   await openLibrary(page, pressEnter);
   await pressEnter(page.getByRole("button", { name: "Receipt check" }));
-  await pressEnter(page.getByRole("button", { name: "Open cooking plan" }));
-  await pressEnter(button(page, "Add to shopping list"));
+  await addChoices();
   await expect(said(page, "Added 1 thing for Receipt check")).toBeVisible();
   await openShopping(page, pressEnter);
   await pressEnter(details(page, "800 g wheat flour"));
@@ -91,8 +97,7 @@ const receivePurchases = async ({ page, request }: PlaywrightTestArgs) => {
   await page.reload();
   await openLibrary(page, pressEnter);
   await pressEnter(page.getByRole("button", { name: "Receipt check" }));
-  await pressEnter(page.getByRole("button", { name: "Open cooking plan" }));
-  await pressEnter(button(page, "Add to shopping list"));
+  await addChoices();
   await expect(said(page, "Added 1 thing for Receipt check")).toBeVisible();
   await openShopping(page, pressEnter);
   await expect(tick(page, "300 g wheat flour")).not.toBeChecked();
@@ -161,12 +166,13 @@ test("two cups read as 473 ml from plan to receipt and settle exactly", async ({
   await page.reload();
   await openLibrary(page, pressEnter);
   await pressEnter(page.getByRole("button", { name: "Two cups" }));
-  await pressEnter(page.getByRole("button", { name: "Open cooking plan" }));
-  await pressEnter(page.getByRole("button", { name: "Save cooking plan" }));
-  await expect(page.getByText("Cooking plan saved.")).toBeVisible();
-  const readiness = page.getByRole("region", { name: "Stock readiness" });
-  await expect(readiness).toContainText("Need 473 ml");
-  await expect(readiness).toContainText("Shortfall 473 ml");
+  const section = await openChoices(page, pressEnter);
+  await saveChoices(section, pressEnter);
+  await pressEnter(section.getByRole("button", { name: /^Wheat flour / }));
+  await pressEnter(deeper(section, "Stock details"));
+  await expect(section).toContainText("needs 473 ml");
+  await expect(section).toContainText("lacks 473 ml");
+  await pressEnter(deeper(section, /More$/));
   await pressEnter(button(page, "Add to shopping list"));
   await expect(said(page, "Added 1 thing for Two cups")).toBeVisible();
   await openShopping(page, pressEnter);
@@ -256,14 +262,22 @@ test("a pound reads as 454 g, plans without long fractions and can be removed", 
   await page.reload();
   await openLibrary(page, pressEnter);
   await pressEnter(page.getByRole("button", { name: "Pound cake" }));
-  await pressEnter(page.getByRole("button", { name: "Open cooking plan" }));
-  const allocations = page.getByLabel("Scaled action allocations");
+  const section = await openChoices(page, pressEnter);
+  await pressEnter(deeper(section, "How this is worked out"));
+  const allocations = section.getByRole("region", {
+    name: "Amounts of each action",
+  });
   await expect(allocations).toContainText(/Mix · 236.588 g wheat flour 237/);
-  await page.getByRole("textbox", { name: "Cooking scale" }).fill("1.1");
-  await pressEnter(page.getByRole("button", { name: "Preview plan" }));
+  await pressEnter(deeper(section, /More$/));
+  await section.getByRole("textbox", { name: "Exact multiplier" }).fill("1.1");
+  await pressEnter(
+    section.getByRole("button", { name: "Use this multiplier" }),
+  );
   await expect(allocations).toContainText(/Mix · 236.588 g wheat flour 260/);
   await expect(
-    page.getByText("Plan adjustment · Use Wheat flour · 260 g"),
+    section
+      .getByRole("region", { name: "Planned steps" })
+      .getByText("Use Wheat flour · 260 g"),
   ).toBeVisible();
   await expect(page.locator("body")).not.toContainText(/\d{3}\/\d{2}/);
   await allocations.screenshot({ path: info.outputPath("allocations.png") });

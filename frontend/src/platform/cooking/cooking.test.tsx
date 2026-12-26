@@ -18,6 +18,7 @@ import {
 } from "./cooking.fixture";
 import type { Cook } from "./cooks";
 import { FinishTogether } from "./FinishTogether";
+import { useCooking } from "./useCooking";
 import {
   around,
   bar,
@@ -494,8 +495,43 @@ test.each([
   expect(first).toMatchObject({ planned_meal_id: "p1", scale: "2" });
   expect(second).toMatchObject({ recipe_id: "r1", scale: "2" });
   expect(second).not.toHaveProperty("planned_meal_id");
+  // Only the plan of the week goes. The saved choices of the page still count.
+  expect(second.plan).toEqual(first.plan);
+  expect(first.plan).toEqual(expect.anything());
   expect(second.operation_id).not.toBe(first.operation_id);
   expect(panel()).toBeVisible();
+});
+
+test("a lost Cook of the recipe as written, and then Cook on its page", async () => {
+  let arrives = false;
+  const { world, sent } = household({
+    plan: { version: 1, revision_id: "rev1", scale: "1" },
+    routes: {
+      [START]: () => {
+        if (!arrives) return lost();
+        world.cooks = [at(1)];
+        return { ...readCook(at(1)), reused: false, timer_id: null };
+      },
+    },
+  });
+  function Idea() {
+    const { start } = useCooking();
+    return <button onClick={() => void start("r1", "1")}>Cook the idea</button>;
+  }
+  render(around(<Idea />));
+  await pass(0.1);
+  await press("Cook the idea");
+  cleanup();
+  await openPage();
+  arrives = true;
+  await press("Cook");
+  // The page shows the saved choices, so they count there.
+  expect(sent().map(({ body }) => body.plan)).toEqual([
+    undefined,
+    { version: 1, base_revision: "rev1" },
+  ]);
+  expect(panel()).toHaveTextContent("Step 1 of 8");
+  expect(page()).not.toHaveTextContent(QUESTION);
 });
 
 test("a cook that is known after the page follows its own servings", async () => {

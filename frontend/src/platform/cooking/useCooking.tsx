@@ -14,6 +14,7 @@ import { sameValue } from "../draftMerge";
 import { useLoad } from "../pages/useLoad";
 import { useVisible } from "../pages/useOnline";
 import { useVisit } from "../pages/visit";
+import type { PlanShown } from "../recipe/plan/choices";
 import { useKept } from "../recipes/useKept";
 import {
   isFinal,
@@ -80,6 +81,15 @@ const NOBODY = {
   start: (async () => null) as (
     recipeId: string,
     scale: string,
+    /** What the page shows. Without it the recipe cooks as written. */
+    page?: {
+      /** The cooking plan. Nothing starts if another one is saved by now. */
+      plan: PlanShown;
+      /** Reads again what was changed meanwhile, so that nothing started. */
+      onOld: (changed: "plan" | "recipe") => void;
+      /** Nothing started, for whatever reason. */
+      onRefused?: () => void;
+    },
     timer?: NewTimer,
   ) => Promise<{ cook: Cook; reused: boolean } | null>,
   /** Cooks a plan of the week as it was planned, or goes on with its cook. Null when nothing came of it. */
@@ -139,9 +149,19 @@ export const useCooking = () => useContext(CookingContext);
 
 /** How the words of a press begin that found its cook gone. */
 export const HAS_ENDED = "This cook has ended";
+/** The refusals of a Start for what the page showed. */
+const OLD: Record<string, "plan" | "recipe" | undefined> = {
+  cooking_plan_changed: "plan",
+  recipe_changed: "recipe",
+};
+export const NOW_SHOWN = {
+  plan: "Your saved choices had changed. This page loads them as they are now. Look, and press Cook again.",
+  recipe:
+    "Someone changed the recipe. This page loads it as it is now. Look, and press Cook again.",
+};
 export const NO_TIMER = HAS_ENDED + ". No timer started.";
-/** Why a plan cannot be cooked any more. The recipe then cooks without it. */
-const WITHOUT_PLAN: Array<string | undefined> = [
+/** Why a plan of the week cannot be cooked any more. The recipe then cooks without it. */
+const WITHOUT_WEEK: Array<string | undefined> = [
   "not_found",
   "wrong_state",
   "invalid_request",
@@ -446,27 +466,40 @@ export function CookingProvider({ children }: { children: ReactNode }) {
     const tapOf = (recipeId: string, step: string, seconds: number) =>
       nameOf("time", recipeId, step, seconds);
 
-    const start: Cooking["start"] = async (recipeId, scale, timer) => {
-      const plan = planFrom(from.current, recipeId);
-      const fields = {
+    const start: Cooking["start"] = async (recipeId, scale, page, timer) => {
+      const week = planFrom(from.current, recipeId);
+      const asked = {
         ...{ recipe_id: recipeId, scale },
-        ...(plan && { planned_meal_id: plan.id }),
+        ...(week && { planned_meal_id: week.id }),
         ...(timer && {
           timer: { ...toldOf(timer), step: { step_id: timer.step_id } },
         }),
       };
+      const plan = page?.plan;
+      const fields = { ...asked, ...(plan && { plan }) };
       const made = await send<Reply<"StartedCook">>(
         {
-          ...{ name: nameOf("start", fields), recipe: recipeId },
+          // The plan is not in it, so that a press without an answer goes out as it was. One for the
+          // recipe as written is another press than one on a page that shows choices.
+          name: nameOf("start", page ? asked : { ...asked, written: true }),
+          recipe: recipeId,
           ...{ kind: "start", path: START, timer: timer?.label, fields },
           tap: timer && tapOf(recipeId, timer.step_id, timer.duration_seconds),
         },
-        (_, message) => "Nothing started. " + message,
-        (e, body) => {
-          const { operation_id: _, planned_meal_id, ...bare } = body;
-          return planned_meal_id && WITHOUT_PLAN.includes(whyRefused(e)?.code)
-            ? bare
-            : null;
+        (code, message) => {
+          page?.onRefused?.();
+          const changed = OLD[code ?? ""];
+          if (!changed) return "Nothing started. " + message;
+          page?.onOld(changed);
+          return "Nothing started. " + NOW_SHOWN[changed];
+        },
+        (e, { operation_id: _, ...body }) => {
+          const code = whyRefused(e)?.code;
+          // That one never arrived, and was about a plan that this page shows no more.
+          if (OLD[code ?? ""])
+            return sameValue(body.plan, plan) ? null : fields;
+          const { planned_meal_id, ...bare } = body;
+          return planned_meal_id && WITHOUT_WEEK.includes(code) ? bare : null;
         },
       );
       if (!made) return null;

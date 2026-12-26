@@ -1200,23 +1200,21 @@ export function MealEditor({
                 </p>
               )}
               {!!draft.dishes.length && (
-                <div data-old>
-                  <StartCooking
-                    reviewed={startFrom}
-                    blocked={
-                      shownTotals?.plan === plan
-                        ? null
-                        : shownTotals
-                          ? "The plan changed. Update the totals before you start."
-                          : "Show the totals before you start."
-                    }
-                    names={Object.fromEntries(
-                      draft.dishes.map((d, i) => [d.id, dishName(d, i)]),
-                    )}
-                    onStale={() => void showTotals()}
-                    onStarted={onCook}
-                  />
-                </div>
+                <StartCooking
+                  reviewed={startFrom}
+                  blocked={
+                    shownTotals?.plan === plan
+                      ? null
+                      : shownTotals
+                        ? "The plan changed. Update the totals before you start."
+                        : "Show the totals before you start."
+                  }
+                  names={Object.fromEntries(
+                    draft.dishes.map((d, i) => [d.id, dishName(d, i)]),
+                  )}
+                  onStale={() => void showTotals()}
+                  onStarted={onCook}
+                />
               )}
               {!!draft.dishes.length && (
                 <FinishTogether

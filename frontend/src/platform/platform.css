@@ -130,8 +130,7 @@ label:has(input[type="radio"]) {
 }
 
 .quick-quantity section,
-.secondary-actions,
-.cooking-checklist {
+.secondary-actions {
   margin-block: 0.5rem;
 }
 

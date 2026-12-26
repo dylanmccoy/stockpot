@@ -4,6 +4,8 @@ The recipe page reads the parts with a model of their own. The rest is `Any` unt
 """
 from typing import Any, Literal, NotRequired, TypedDict
 
+from platform_app.recipe_summaries import JudgedPlan
+
 
 class PlannedSelection(TypedDict):
     choice_id: str
@@ -210,7 +212,7 @@ class PlannedRecipe(TypedDict):
     expansion: PlanExpansion
 
 
-class CookingPlan(PlannedRecipe):
+class _CookingPlan(PlannedRecipe):
     id: NotRequired[str]
     version: int
     current_revision: str
@@ -220,6 +222,15 @@ class CookingPlan(PlannedRecipe):
     stock_check: dict[str, Any]
     batches: list[CookingPlanBatch]
     prepared_stock: list[dict[str, Any]]
+
+
+class CookingPlan(_CookingPlan):
+    summary: JudgedPlan
+
+
+class SavedCookingPlan(_CookingPlan):
+    """The plan is saved, whether or not the rest could be worked out after that."""
+    summary: NotRequired[JudgedPlan]
 
 
 class PreviewedDish(PlannedRecipe):

@@ -17,7 +17,7 @@ import {
   openCooks,
   openMeals,
 } from "./fixtures";
-import { recipeLoaded } from "./loaded";
+import { deeper, openChoices, recipeLoaded, saveChoices } from "./loaded";
 
 const button = (page: Page, name: string | RegExp) =>
   page.getByRole("button", { name });
@@ -156,24 +156,28 @@ onEachDevice(() => {
     await openLibrary(page, tap);
     await button(page, "Mash").tap();
     await recipeLoaded(page);
-    await button(page, "Open cooking plan").tap();
-    await page.getByRole("textbox", { name: "Cooking scale" }).fill("2");
+    const section = await openChoices(page, tap);
+    await deeper(section, /More$/).tap();
+    await section.getByRole("textbox", { name: "Exact multiplier" }).fill("2");
+    await button(page, "Use this multiplier").tap();
     await expect(
-      page.getByText("Save the cooking plan first. It has unsaved changes."),
+      section.getByText("Nothing is saved, so Cook follows the recipe."),
     ).toBeVisible();
-    await button(page, "Save cooking plan").tap();
-    await expect(page.getByText("Cooking plan saved.")).toBeVisible();
-    await button(page, "Review before cooking").tap();
-    const review = page.getByRole("region", { name: "Cook this plan" });
-    await expect(review).toContainText("Amounts at 2×");
-    await expect(review).toContainText("100 g butter");
+    await saveChoices(section, tap);
+    await expect(
+      page.getByRole("status").filter({ hasText: "2 batches" }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("region", { name: "Ingredients", exact: true }),
+    ).toContainText("100 g butter");
     expect(await call<object>(page, "GET", "/cook-sessions")).toMatchObject({
       cook_sessions: [],
     });
-    await review.screenshot({
-      path: `shots/e07a/review-touch-${page.viewportSize()!.width}.png`,
+    await section.screenshot({
+      path: `shots/e07a/choices-touch-${page.viewportSize()!.width}.png`,
     });
-    await button(page, "Start cooking").tap();
+    await page.getByRole("button", { name: "Cook", exact: true }).tap();
+    await page.getByRole("link", { name: "Checks and timers" }).tap();
     await expect(
       page.getByRole("heading", { name: "Cooking Mash" }),
     ).toBeVisible();
@@ -205,8 +209,6 @@ onEachDevice(() => {
       fullPage: true,
     });
     await button(page, "Back to recipes").tap();
-    await expect(
-      button(page, "Close cooking plan").or(button(page, "Open cooking plan")),
-    ).toBeVisible();
+    await expect(page).toHaveURL("/recipes");
   });
 });

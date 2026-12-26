@@ -2,7 +2,7 @@ import { expect, type Page } from "@playwright/test";
 import { BUTTER, button, call, line, seed } from "./dinners";
 import { SCREENS, test, openLibrary, openCooks } from "./fixtures";
 import { pressEnter } from "./keyboard";
-import { recipeLoaded } from "./loaded";
+import { deeper, openChoices, recipeLoaded, saveChoices } from "./loaded";
 import { inStock, openShopping, said, tick } from "./shopping";
 
 // Release journeys that cross features. Each feature's own journeys are in its own file.
@@ -73,13 +73,13 @@ for (const [screen, viewport] of Object.entries(SCREENS))
       await recount(0, "0");
 
       await openRecipe(page, "Shortbread");
-      await press(page, "Open cooking plan");
-      await page
-        .getByLabel("Choice for requirement 2")
-        .selectOption({ label: "butter" });
-      await page.getByLabel("Include optional Wheat flour").uncheck();
-      await press(page, "Save cooking plan");
-      await expect(page.getByText("Cooking plan saved.")).toBeVisible();
+      const section = await openChoices(page, pressEnter);
+      await pressEnter(section.getByRole("button", { name: /^Olive oil / }));
+      await section.getByRole("radio", { name: /^butter/i }).check();
+      await pressEnter(section.getByRole("button", { name: /^Wheat flour / }));
+      await section.getByLabel("Leave out Wheat flour").check();
+      await saveChoices(section, pressEnter);
+      await pressEnter(deeper(section, /More$/));
       await press(page, "Add to shopping list");
       await openShopping(page, pressEnter);
       const butter = tick(page, "160 g butter");
@@ -129,11 +129,9 @@ for (const [screen, viewport] of Object.entries(SCREENS))
       await rewrite("Bake for an hour.");
       await expect(page.getByText("Revision 2")).toBeVisible();
 
-      await press(page, "Open cooking plan");
-      await press(page, "Save cooking plan");
-      await expect(page.getByText("Cooking plan saved.")).toBeVisible();
-      await press(page, "Review before cooking");
-      await press(page, "Start cooking");
+      await saveChoices(await openChoices(page, pressEnter), pressEnter);
+      await pressEnter(page.getByRole("button", { name: "Cook", exact: true }));
+      await pressEnter(page.getByRole("link", { name: "Checks and timers" }));
       const pinned = page.getByRole("checkbox", {
         name: "Step 1 of Dish 1: Stew: Bake for an hour.",
       });

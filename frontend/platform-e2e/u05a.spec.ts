@@ -233,9 +233,12 @@ test("opens at the saved plan and says so", async ({ page }) => {
   await register(page, { chef: true });
   const made = await seed(page, soup());
   const saved = await plan(page, made, "2");
-  await open(page, made);
+  // On a slow machine the page can open before the plan is there, and then keeps its servings.
+  await expect(async () => {
+    await open(page, made);
+    await expect(page.getByText("From your cooking plan.")).toBeVisible();
+  }).toPass();
   await servings(page, "8 servings");
-  await expect(page.getByText("From your cooking plan.")).toBeVisible();
   await expect(ingredients(page)).toContainText("200 g butter");
   await button(page, "Back to 4 servings").click();
   await servings(page, "4 servings");
@@ -355,12 +358,12 @@ test("a linked sauce that is not counted", async ({ page }) => {
   ]);
   // Its own ingredients follow the servings, and are marked there.
   await expect(links.getByRole("listitem")).toHaveText(
-    /^20 g butter\s*Missing$/,
+    /^20 g butter\s*Not sure$/,
   );
   await button(page, "More servings").click();
   await servings(page, "3 servings");
   await expect(links.getByRole("listitem")).toHaveText(
-    /^30 g butter\s*Missing$/,
+    /^30 g butter\s*Not sure$/,
   );
   await expect(links).toContainText("150 g of sauce");
 });
@@ -527,9 +530,9 @@ test("each tool opens from the menu in chef mode", async ({ page }) => {
   await register(page, { chef: true });
   const made = await seed(page, soup());
   await open(page, made);
-  await expect(page.getByRole("group", { name: "Cooking plan" })).toHaveCount(
-    0,
-  );
+  await expect(
+    page.getByRole("group", { name: "Change what I use" }),
+  ).toHaveCount(0);
   for (const [name, holds] of [
     ["Print", page.getByRole("button", { name: "Print", exact: true })],
     ["Units and measurements", page.getByLabel("Display units")],

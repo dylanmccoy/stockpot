@@ -6,7 +6,12 @@ import type { Recipe } from "../api";
 import { serve } from "../fakeServer";
 import { ModeContext } from "../mode";
 import { VisitProvider } from "../pages/visit";
-import { pageOpened, recipePage, summaryOf } from "../recipePage.fixture";
+import {
+  pageOpened,
+  recipePage,
+  summaryOf,
+  savedPlan,
+} from "../recipePage.fixture";
 import { SignOutContext } from "../usePanelRequest";
 import { CookBar } from "./CookBar";
 import {
@@ -20,6 +25,7 @@ import type { OpenedFrom } from "./planned";
 import { CookingProvider } from "./useCooking";
 
 export const NOON = Date.parse("2026-12-25T12:00:00Z");
+const COOKS = ["c1", "c2", "c3"];
 const SCALES = ["1", "5/4", "3/2", "7/4", "2", "1/2", "3/4"];
 
 /** Moves the clock and lets everything answer. */
@@ -57,10 +63,10 @@ export function household({
       ...{ cook_sessions: world.cooks, read_at: time() },
     }),
     ...Object.fromEntries(
-      ["c1", "c2", "c3"].map((id) => ["GET /cook-sessions/" + id, one(id)]),
+      COOKS.map((id) => ["GET /cook-sessions/" + id, one(id)]),
     ),
     "GET /recipes/r1": () => world.recipe,
-    "GET /recipes/r1/cooking-plan": () => world.plan,
+    "GET /recipes/r1/cooking-plan": () => savedPlan(world.plan),
     "GET /preferences/recipe-view/r1": {
       ...{ version: 0, format: "traditional", recipe_override: null },
       effective: "traditional",
@@ -81,10 +87,22 @@ export function household({
             step_details: detailsOf(curryDocument()),
           }),
         ],
-        [
-          "GET /recipe-summaries/r1" + at(scale),
-          () => summaryOf({ scale, revision_id: world.recipe.revision_id }),
-        ],
+        // As written, with the saved plan, and with what a cook has.
+        ...[
+          "",
+          "&plan=true",
+          ...COOKS.map((id) => "&cook_session_id=" + id),
+        ].map((judged) => [
+          "GET /recipe-summaries/r1" + at(scale) + judged,
+          () =>
+            summaryOf({
+              ...{ scale, revision_id: world.recipe.revision_id },
+              plan_version:
+                judged === "&plan=true"
+                  ? (world.plan as { version: number }).version
+                  : null,
+            }),
+        ]),
       ]),
     ),
     ...routes,

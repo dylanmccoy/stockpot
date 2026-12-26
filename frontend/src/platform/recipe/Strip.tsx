@@ -2,41 +2,15 @@ import type { Recipe } from "../api";
 import { Button } from "../parts/Button";
 import { Card } from "../parts/Card";
 import { Problem } from "../parts/Section";
-import { planChanges } from "../planNotes";
-import { plainName } from "../recipes/words";
 import {
+  answerWords,
   leftOut,
-  listed,
   mayHave,
   notOnList,
   uncounted,
 } from "./shoppingWords";
-import { usesOf, type AmountsOnPage, type Summary } from "./useAmounts";
+import { usesOf, type AmountsOnPage } from "./useAmounts";
 import type { useShopping } from "./useShopping";
-
-/** What the strip says: what is known in bold, and what else matters below it. */
-function words(summary: Summary): [string, ...string[]] {
-  const { status, missing, unsure, food_count, missing_count } = summary;
-  if (status === "ready") return ["You have everything"];
-  if (!missing.length && !unsure.length) return ["No ingredients to check"];
-  const others = food_count - missing_count;
-  // “The other 8” is all that is left, so it stands only when nothing is unsure.
-  const have = !others
-    ? []
-    : unsure.length
-      ? [`You have ${others} ${others > 1 ? "others" : "other"}`]
-      : [`You have the other ${others > 1 ? others : "one"}`];
-  const doubts = unsure.length
-    ? [`Not sure about ${listed(unsure.map((each) => `“${each.text}”`))}`]
-    : [];
-  return missing.length
-    ? [
-        "Missing " + listed(missing.map((each) => plainName(each.name))),
-        ...have,
-        ...doubts,
-      ]
-    : ["Not sure you have everything", ...doubts];
-}
 
 /** What is missing for the servings on the page, with one press that puts it on the shopping list. */
 export function Strip({
@@ -48,7 +22,7 @@ export function Strip({
   amounts: Pick<AmountsOnPage, "shown" | "loading" | "retry">;
   shopping: ReturnType<typeof useShopping>;
 }) {
-  const { summary, summaryError, plan } = shown;
+  const { summary, summaryError } = shown;
   // Its room is kept from the start, because the answer comes after the page.
   const place =
     "flex min-h-36 flex-wrap items-center gap-3 px-4 py-3 md:min-h-20";
@@ -71,7 +45,7 @@ export function Strip({
       </Card>
     );
   const { added, adding, unanswered, problem, undoing } = shopping;
-  const [first, ...more] = words(summary);
+  const [first, ...more] = answerWords(summary);
   const maybe = [
     ...new Set(usesOf(shown).flatMap((use) => uncounted(use) ?? [])),
   ];
@@ -80,9 +54,6 @@ export function Strip({
   const lines = [
     ...more,
     maybe.length > 0 && mayHave(maybe),
-    plan &&
-      planChanges(plan).size > 0 &&
-      "For the recipe as written, without your plan's changes",
     added && left.length > 0 && notOnList(left),
   ].filter((line) => typeof line === "string");
   return (
