@@ -42,7 +42,6 @@ CYCLES_ALLOWED = {
 READERS = ("ingredient_models", {"requirements", "every_requirement", "needs_in", "choices_in"})
 # The functions that may still go from needs to choices themselves, with the reason. Never one that only reads.
 LOOPS_ALLOWED = {
-    "step_names.ingredient": "Not moved yet",
     "stock_check._part_items": "Not moved yet",
 }
 BY_NAME = {"import_module", "__import__"}  # They import what only the running program knows.

@@ -10,6 +10,7 @@ import re
 from typing import NamedTuple
 import unicodedata
 
+from platform_app.ingredient_models import choices_in, needs_in
 from platform_app.ingredient_parser import COUNTED, INFORMAL, LINE_COUNTED, UNITS, interpret, unreadable
 from platform_app.step_text import GLYPHS, ONES, TENS
 
@@ -214,14 +215,14 @@ def ingredient(line):
     # The rules alone, as the diagram and its conversion read a line without a saved reading (B13-A21).
     read = interpret(text).model_dump()
     # Newer rules may find a second food in a line that was saved with one. Its saved reading counts.
-    if current and len(read["requirements"]) > len(saved["requirements"]):
+    if current and len(needs_in(read)) > len(needs_in(saved)):
         read = None
     readings = [reading for reading in (saved if current else None, read) if reading and reading.get("requirements")]
-    foods = [choice["food"] for reading in readings for requirement in reading["requirements"] for choice in requirement["choices"]]
+    foods = [choice["food"] for reading in readings for choice in choices_in(reading).values()]
     unread = unreadable(text) or not readings
     said = [name for food in dict.fromkeys(foods) if (name := _name(food))] if not unread else []
     if said and read:
-        said += [name for need in read["requirements"] for choice in need["choices"] if (name := _with_unit(text, choice))]
+        said += [name for choice in choices_in(read).values() if (name := _with_unit(text, choice))]
     naming = {form for name in said for forms in name.words for form in forms}
     if not said:
         measures = {_folded(unit) for unit in (*UNITS, *COUNTED, *COUNTED.values(), *INFORMAL)}
