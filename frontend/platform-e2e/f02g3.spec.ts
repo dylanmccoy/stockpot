@@ -448,7 +448,9 @@ for (const width of WIDTHS)
       await call(page, "POST", "/cook-sessions", {
         operation_id: "cook " + id,
         recipe_id: id,
-        scale: "1",
+        // As the saved plan says. The page shows that or 1 batch before the cook is there, depending
+        // on which reply is first. It must not get shorter, since then it cannot scroll far enough.
+        scale: "2",
       });
       const panel = page.getByRole("region", { name: "Now cooking" });
       const last = lowest(page);
@@ -494,7 +496,7 @@ for (const width of WIDTHS)
       await page.mouse.up();
       await clicked(page).toEqual([named]);
       await expect(panel).toHaveCount(1);
-      // The bar of the cook makes the page longer, and its amounts, which come after it, shorter.
+      // The bar of the cook makes the page longer, and so can its amounts, which come after it.
       await settled(page);
       await frames(page);
       expect(Math.abs((await place()) - before)).toBeLessThanOrEqual(1);

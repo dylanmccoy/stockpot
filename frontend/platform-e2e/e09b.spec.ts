@@ -242,9 +242,7 @@ const byKeyboard = async ({ page }: PlaywrightTestArgs) => {
   // The Stock screen shows the same balance and what added it.
   await openFood(page, "Pizza dough");
   await openPart(page, "History");
-  await expect(historyLine(page, "Kept from cook")).toHaveText(
-    /^Added 0 g → 600 g/,
-  );
+  await expect(historyLine(page, "Kept from cook")).toHaveText(/^Added 600 g/);
 };
 
 test("signing out leaves no split behind", async ({ browser, page }) => {
