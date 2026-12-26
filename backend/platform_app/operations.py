@@ -61,6 +61,7 @@ def complete(engine, actor, key, reply, field):
     """
     with write_transaction(engine) as connection:
         stored = replied(connection, actor, key)
+        assert stored is not None  # `run` has saved it.
         if field in stored:
             return stored
         execute(connection, "UPDATE operations SET response = :response WHERE actor_id = :actor AND operation_id = :key",
