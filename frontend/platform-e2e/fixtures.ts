@@ -135,14 +135,18 @@ export const storedText = async (page: Page) => {
 };
 
 /**
- * Makes `unroute` safe while the page asks for something. When the last route of a page goes,
- * Chromium can lose a request that is on its way, which then never ends. So one stays, for nothing.
+ * Keeps every request of a page that takes routes. When its last route goes, Playwright with Chromium
+ * can lose a request that is on its way, which then never ends. An empty route stays on the context.
  */
 export function keepRequests(page: Page) {
-  const unroute = page.unroute.bind(page);
-  page.unroute = async (...route) => {
-    await page.route("**/no-such-address", (other) => other.fallback());
-    await unroute(...route);
+  const route = page.route.bind(page);
+  let kept: Promise<unknown> | undefined;
+  page.route = async (...args) => {
+    kept ??= page
+      .context()
+      .route("**/no-such-address", (nothing) => nothing.fallback());
+    await kept;
+    return route(...args);
   };
 }
 

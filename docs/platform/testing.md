@@ -131,6 +131,9 @@ request `{ page }` and call `await register(page)` after resizing. Playwright
 closes the context even on failure. On Linux and WSL it sends SIGINT so the API
 can stop the worker, close the queue and engine, and remove the temporary database.
 
+A page from `browser.newPage()` or `context.newPage()` needs `keepRequests(page)` from the same file
+before its first route. Otherwise a request can stay without an answer once its last route goes.
+
 ### Ingredient lines
 
 [ingredient_lines.json](../../backend/tests/fixtures/ingredient_lines.json) holds
