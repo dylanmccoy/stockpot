@@ -134,8 +134,28 @@ export const storedText = async (page: Page) => {
   return token ? stored.replaceAll(token, "") : stored;
 };
 
+/**
+ * Keeps every request of a page that takes routes. When its last route goes, Playwright with Chromium
+ * can lose a request that is on its way, which then never ends. An empty route stays on the context.
+ */
+export function keepRequests(page: Page) {
+  const route = page.route.bind(page);
+  let kept: Promise<unknown> | undefined;
+  page.route = async (...args) => {
+    kept ??= page
+      .context()
+      .route("**/no-such-address", (nothing) => nothing.fallback());
+    await kept;
+    return route(...args);
+  };
+}
+
 // Playwright owns the page and its fresh context, including teardown on failure.
 export const test = base.extend<{ signedInPage: Page }>({
+  page: async ({ page }, runTest) => {
+    keepRequests(page);
+    await runTest(page);
+  },
   signedInPage: async ({ page }, runTest) => {
     await register(page);
     await runTest(page);

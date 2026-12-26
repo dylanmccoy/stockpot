@@ -76,9 +76,7 @@ const shot = async (page: Page, name: string) => {
 };
 /**
  * Loses the reply to each write there that `lost` names, else to the first. The server still does it.
- *
- * Later replies get through, so leave the route in place. `unroute` can leave a read of the list
- * without an end, and then the page never asks again.
+ * Later replies get through, so leave the route in place.
  */
 async function loseReplies(
   page: Page,

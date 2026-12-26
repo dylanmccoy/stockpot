@@ -7,7 +7,7 @@ import {
   type Page,
 } from "@playwright/test";
 import { expectFocusShown, pressEnter } from "./keyboard";
-import { devMode, tabToken, openCooks } from "./fixtures";
+import { devMode, keepRequests, tabToken, openCooks } from "./fixtures";
 
 // What the cook session journeys share.
 
@@ -144,6 +144,7 @@ export async function twoDevices(
   await enter(page, true);
   await devMode(page);
   const other = await (await browser.newContext(second)).newPage();
+  keepRequests(other);
   await enter(other, false);
   return other;
 }
