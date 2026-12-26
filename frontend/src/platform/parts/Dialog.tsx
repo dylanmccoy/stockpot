@@ -1,7 +1,8 @@
 import { Dialog as BaseDialog } from "@base-ui/react/dialog";
 import { cva } from "class-variance-authority";
-import type { ReactElement, ReactNode } from "react";
+import { useState, type ReactElement, type ReactNode } from "react";
 import { Button } from "./Button";
+import { useCloseRequests } from "./closeRequests";
 
 const popup = cva(
   "fixed z-50 flex flex-col gap-4 overflow-y-auto border-edge bg-raised p-5 shadow-raised motion-safe:transition motion-safe:data-ending-style:opacity-0 motion-safe:data-starting-style:opacity-0",
@@ -43,8 +44,16 @@ function Popup({
   onOpenChange,
   returnTo,
 }: Props & { side: "middle" | "edge" }) {
+  // One that opens from its own button.
+  const [own, setOwn] = useState(false);
+  const shown = open ?? own;
+  const change = (next: boolean) => {
+    setOwn(next);
+    onOpenChange?.(next);
+  };
+  useCloseRequests(shown, () => change(false));
   return (
-    <BaseDialog.Root open={open} onOpenChange={(next) => onOpenChange?.(next)}>
+    <BaseDialog.Root open={shown} onOpenChange={(next) => change(next)}>
       {trigger && <BaseDialog.Trigger render={trigger} />}
       <BaseDialog.Portal>
         <BaseDialog.Backdrop className="fixed inset-0 z-50 bg-backdrop motion-safe:transition motion-safe:data-ending-style:opacity-0 motion-safe:data-starting-style:opacity-0" />
