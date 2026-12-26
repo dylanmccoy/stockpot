@@ -336,6 +336,20 @@ test("a conflict and its choices are there after a reload", async () => {
   );
 });
 
+test("only a tick here, before anything was saved, and choices on the phone", async () => {
+  const server = planServer();
+  const { user, unmount } = await openSection();
+  await user.click(screen.getByText("More"));
+  await user.click(screen.getByText("Checklist"));
+  await user.click(screen.getByRole("checkbox", { name: "Fry it" }));
+  unmount();
+  server.now = chose(oil);
+  await openSection();
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "No food that you changed is different there. Every other food is as it is there.",
+  );
+});
+
 test("going back to the recipe asks once more", async () => {
   const server = planServer({ now: chose(oil) as never });
   const { user } = await openSection();

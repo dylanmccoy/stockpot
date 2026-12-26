@@ -1,4 +1,4 @@
-import { act, screen, waitFor } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
 import type { ComponentChoice } from "../../PlanBatches";
 import { lost, refuse, renderPanel } from "../../fakeServer";
@@ -274,6 +274,33 @@ test.each(
     );
   },
 );
+
+test.each([
+  [
+    "twice the amount, and then back to the servings",
+    foods({ scale_mode: "custom", custom_factor: "2" }),
+    foods({ scale_mode: "normal", custom_factor: "2" }),
+    foods({}),
+  ],
+  [
+    "no parsley, and then parsley again",
+    noParsley,
+    foods({}, { included: true, inclusion_explicit: true }),
+    foods({}),
+  ],
+])("nothing is named after %s", async (_, first, since, there) => {
+  const kitchen = server(1);
+  const { unmount } = renderPanel(<Host />, vi.fn());
+  await settle();
+  act(() => choices.change(first));
+  await act(() => choices.save("1").catch(() => undefined));
+  act(() => choices.change(since));
+  unmount();
+  kitchen.now = planOfWork(there, { version: 2 });
+  await openSection();
+  const alert = await screen.findByRole("alert");
+  expect(within(alert).queryByRole("listitem")).toBeNull();
+});
 
 test.each([1, 2])(
   "a third device that saves while the question is open, after %i lost answers",

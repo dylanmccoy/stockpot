@@ -274,6 +274,10 @@ export function rebase(
   latest?: Plan,
 ): { work: Work; differs: Difference[]; lost: string[] } {
   const differs: Difference[] = [];
+  /** Not a field without effect, such as the factor of an amount that follows the servings again. */
+  const name = (each: Difference) => {
+    if (each.there !== each.here) differs.push(each);
+  };
   const lost: string[] = [];
   const plain = ({ selections }: Work, id: string) =>
     selections[id] && { ...selections[id], ...foodOf(selections[id]) };
@@ -300,7 +304,7 @@ export function rebase(
     }
     selections[id] = merged;
     if (both && latest && need)
-      differs.push({
+      name({
         food: need.choices[0]?.food ?? need.food,
         there: saysOf(there, need, latest),
         here: saysOf(selections[id], need, latest),
@@ -325,7 +329,7 @@ export function rebase(
       (choice) => choice && plainLink(choice),
     );
     if (both)
-      differs.push({
+      name({
         food: names.get(path) ?? "A linked recipe",
         there: linkSays(there.get(path)),
         here: linkSays(kept),

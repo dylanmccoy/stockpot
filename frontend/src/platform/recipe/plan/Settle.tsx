@@ -31,6 +31,7 @@ export function OtherChoices({
   const newer = revision?.split(":")[0] !== latest.revision_id;
   /** Only the recipe is new. Nobody chose anything for it yet. */
   const plain = newer && !latest.version;
+  const since = revision?.endsWith(":0") ? "" : " since your last save";
   const there = plain ? "in the recipe now" : "there";
   return (
     <Card tone="notice" role="alert" className="grid gap-3 p-4">
@@ -56,8 +57,8 @@ export function OtherChoices({
             {!sameFoods(both, chosen(latest))
               ? "What you changed here fits together with that."
               : sameFoods(work, both)
-                ? "Nothing that you chose here is different now."
-                : `No food that you changed since your last save is different ${there}. Every other food is as it is ${there}.`}
+                ? "No food that you chose here is different now."
+                : `No food that you changed${since} is different ${there}. Every other food is as it is ${there}.`}
           </p>
         )
       )}
