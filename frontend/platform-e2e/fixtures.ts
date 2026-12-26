@@ -134,8 +134,24 @@ export const storedText = async (page: Page) => {
   return token ? stored.replaceAll(token, "") : stored;
 };
 
+/**
+ * Makes `unroute` safe while the page asks for something. When the last route of a page goes,
+ * Chromium can lose a request that is on its way, which then never ends. So one stays, for nothing.
+ */
+export function keepRequests(page: Page) {
+  const unroute = page.unroute.bind(page);
+  page.unroute = async (...route) => {
+    await page.route("**/no-such-address", (other) => other.fallback());
+    await unroute(...route);
+  };
+}
+
 // Playwright owns the page and its fresh context, including teardown on failure.
 export const test = base.extend<{ signedInPage: Page }>({
+  page: async ({ page }, runTest) => {
+    keepRequests(page);
+    await runTest(page);
+  },
   signedInPage: async ({ page }, runTest) => {
     await register(page);
     await runTest(page);
