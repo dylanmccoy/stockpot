@@ -130,6 +130,22 @@ test("a page stays closed for what its last answer makes it ask", () => {
   expect(screen.getByText("open")).toBeVisible();
 });
 
+// Before the page below stands in for this one, because its mocks do not go away whole.
+test("a page with nothing to keep in place", async () => {
+  const errors: string[] = [];
+  const note = ({ message }: ErrorEvent) => errors.push(message);
+  window.addEventListener("error", note);
+  const Page = () => {
+    useSteadyPage("a page");
+    return <div data-testid="empty" />;
+  };
+  render(<Page />);
+  screen.getByTestId("empty").toggleAttribute("data-drawn");
+  await Promise.resolve();
+  window.removeEventListener("error", note);
+  expect(errors).toEqual([]);
+});
+
 /** A page of 1000 px in a window of 400 px, read at its end, with a button at 700 px. */
 function readAtTheEnd() {
   const root = document.documentElement;

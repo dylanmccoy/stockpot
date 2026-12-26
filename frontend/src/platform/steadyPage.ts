@@ -209,7 +209,7 @@ export function useSteadyPage(reading: string | null, first?: string) {
         if (Math.abs(lost) < 1) rest = lost;
       } else hold();
       mark();
-      if (kept?.node === node) kept!.place -= rest;
+      if (kept && kept.node === node) kept.place -= rest;
     };
     /** Takes the height that the page has by now. */
     const hold = () => goTo(window.scrollY, () => false);
