@@ -32,17 +32,28 @@ import {
   sent,
   serve,
 } from "./fakeServer";
+import type { Mode } from "./mode";
 import { VisitProvider } from "./pages/visit";
+import { POLL_MS } from "./usePoll";
 
 const Around = ({
   children,
   address = "/cooking/k",
+  around,
 }: {
   children: ReactNode;
   address?: string;
+  /** What the bar around the page knows and does. */
+  around?: Partial<ReturnType<typeof useCooking>>;
 }) => (
   <MemoryRouter initialEntries={[address]}>
-    <VisitProvider signOut={vi.fn()}>{children}</VisitProvider>
+    <VisitProvider signOut={vi.fn()}>
+      {/* The frame puts what stays in sight here. */}
+      <div id="page-below" />
+      <CookingContext value={{ ...useCooking(), cooks: null, ...around }}>
+        {children}
+      </CookingContext>
+    </VisitProvider>
   </MemoryRouter>
 );
 
@@ -189,12 +200,17 @@ const moved = ({ id, state, ...now }: Progress) =>
 const READ = "GET /cook-sessions/k";
 const CHECK = "PATCH /cook-sessions/k";
 const ABANDON = "POST /cook-sessions/k/abandon";
-const melt = "Step 1 of Dish 1: Mash: Melt it";
-const rest = "Step 2 of Dish 1: Mash: Rest it";
+const melt = "Step 1 of Mash, 1 of 2: Melt it";
+const rest = "Step 2 of Mash, 1 of 2: Rest it";
 const box = (name: string) =>
   screen.getByRole("checkbox", { name: new RegExp("^" + name) });
 
-async function open(routes: Record<string, unknown>, address?: string) {
+async function open(
+  routes: Record<string, unknown>,
+  address?: string,
+  around?: Partial<ReturnType<typeof useCooking>>,
+  mode?: Mode,
+) {
   const calls = serve({
     [READ]: session(),
     ...routes,
@@ -207,9 +223,11 @@ async function open(routes: Record<string, unknown>, address?: string) {
     onClose: vi.fn(),
   };
   const view = renderPanel(
-    <Around address={address}>
+    <Around {...{ address, around }}>
       <CookSession id="k" {...props} />
     </Around>,
+    undefined,
+    mode,
   );
   await screen.findByText(/^Started /);
   return { calls, props, user: userEvent.setup(), ...view };
@@ -217,17 +235,19 @@ async function open(routes: Record<string, unknown>, address?: string) {
 
 test("a dish without a graph shows its scaled amount beside the pinned line", async () => {
   await open({});
-  expect(screen.getByText(/^Amounts for scale 2×/)).toBeVisible();
-  const line = box("Ingredient 1 of Dish 1: Mash: 50 g butter").closest("li")!;
+  expect(screen.getByText("For 2 batches")).toBeVisible();
+  const line = box("Ingredient 1 of Mash, 1 of 2: 50 g butter").closest("li")!;
   expect(line).toHaveTextContent("Plan: 100 g butter");
   expect(screen.queryByRole("group", { name: "Format" })).toBeNull();
-  expect(box(melt).closest("li")).toHaveTextContent("Plan: Use butter · 100 g");
+  expect(box(melt).closest("li")).toHaveTextContent(
+    "Plan: Use butter · 100 g in all",
+  );
 });
 
 test("a check is saved at once and belongs to one dish", async () => {
   const { calls, user } = await open({ [CHECK]: progress(2, step("s1")) });
   await user.click(box(melt));
-  await screen.findByRole("button", { name: "Dish 1: Mash · 1 of 3 checked" });
+  await screen.findByRole("button", { name: "Mash, 1 of 2 · 1 of 3 checked" });
   expect(sent(calls, CHECK).map((c) => c.body)).toEqual([
     {
       operation_id: expect.any(String),
@@ -238,9 +258,9 @@ test("a check is saved at once and belongs to one dish", async () => {
   expect(box(melt)).toBeChecked();
   expect(screen.queryByText(/Not saved/)).toBeNull();
   await user.click(
-    screen.getByRole("button", { name: "Dish 2: Mash · 0 of 3 checked" }),
+    screen.getByRole("button", { name: "Mash, 2 of 2 · 0 of 3 checked" }),
   );
-  expect(box("Step 1 of Dish 2: Mash: Melt it")).not.toBeChecked();
+  expect(box("Step 1 of Mash, 2 of 2: Melt it")).not.toBeChecked();
   expect(screen.queryByRole("checkbox", { name: melt })).toBeNull();
 });
 
@@ -257,7 +277,7 @@ test("lines checked while one is on its way are sent after it, against its versi
   expect(box(rest)).toBeChecked();
   expect(box(rest).closest("label")).toHaveTextContent("Not saved yet");
   await act(async () => answer(progress(2, step("s1"))));
-  await screen.findByRole("button", { name: "Dish 1: Mash · 2 of 3 checked" });
+  await screen.findByRole("button", { name: "Mash, 1 of 2 · 2 of 3 checked" });
   expect(
     sent(calls, CHECK).map((c) => [c.body.version, c.body.checks]),
   ).toEqual([
@@ -276,13 +296,13 @@ test("an unsaved check survives a reload and is sent only when applied", async (
   await user.click(box(melt));
   const conflict = () =>
     screen.findByRole("region", { name: "Changed on another device" });
-  expect(await conflict()).toHaveTextContent("Check “Melt it” in Dish 1: Mash");
+  expect(await conflict()).toHaveTextContent("Check “Melt it” in Mash, 1 of 2");
   expect(box(melt)).not.toBeChecked();
   expect(box(melt).closest("label")).toHaveTextContent(
     "Your change is not saved: check",
   );
   expect(
-    screen.getByRole("button", { name: "Dish 2: Mash · 1 of 3 checked" }),
+    screen.getByRole("button", { name: "Mash, 2 of 2 · 1 of 3 checked" }),
   ).toBeVisible();
   unmount();
   const reads = serve({
@@ -294,7 +314,7 @@ test("an unsaved check survives a reload and is sent only when applied", async (
       <CookSession id="k" {...props} />
     </Around>,
   );
-  expect(await conflict()).toHaveTextContent("Check “Melt it” in Dish 1: Mash");
+  expect(await conflict()).toHaveTextContent("Check “Melt it” in Mash, 1 of 2");
   expect(sent(calls, CHECK)).toHaveLength(1);
   expect(sent(reads, CHECK)).toEqual([]);
   await user.click(
@@ -333,7 +353,9 @@ test("a check with no answer says so and is sent again unchanged", async () => {
   const retry = await screen.findByRole("button", {
     name: "Save checks again",
   });
-  expect(screen.getByText(/Not saved yet: Check “Melt it”/)).toBeVisible();
+  expect(unsaved()).toHaveTextContent(
+    "Not saved yet: Check “Melt it” in Mash, 1 of 2.",
+  );
   await user.click(retry);
   await waitFor(() => expect(screen.queryByText(/Not saved yet/)).toBeNull());
   const [first, second] = sent(calls, CHECK).map((c) => c.body);
@@ -406,7 +428,9 @@ test("abandoning asks first, then offers no checks", async () => {
   expect(await screen.findByText("Dropped.")).toBeVisible();
   expect(sent(calls, ABANDON)[0].body).toMatchObject({ version: 2 });
   expect(screen.queryAllByRole("checkbox")).toEqual([]);
-  expect(screen.getByText("Melt it · Checked")).toBeVisible();
+  expect(screen.getByText(/Melt it/).closest("li")).toHaveTextContent(
+    "Melt it · Checked",
+  );
   expect(screen.queryByRole("button", { name: /Drop|Refresh/ })).toBeNull();
   await waitFor(() =>
     expect(screen.getByRole("heading", { level: 1 })).toHaveFocus(),
@@ -418,6 +442,7 @@ test("abandoning after another device's check shows it and asks again", async ()
   await user.click(screen.getByRole("button", { name: "Drop this cook" }));
   await user.click(screen.getByRole("button", { name: "Yes, drop it" }));
   expect(await screen.findByText(/so it was not dropped/)).toBeVisible();
+  await keepIt(user);
   expect(box(melt)).toBeChecked();
   expect(screen.getByRole("button", { name: "Drop this cook" })).toBeEnabled();
 });
@@ -433,16 +458,17 @@ test("a check after another device abandoned says so and stops", async () => {
   expect(JSON.stringify(sessionStorage)).not.toContain("cook-session");
 });
 
-test("refreshing shows what another device checked and unchecked", async () => {
-  const { user } = await open({
+test("coming back shows what another device checked and unchecked", async () => {
+  await open({
     [READ]: inTurn(
       session({ version: 2, checks: [step("s1")] }),
       session({ version: 4, checks: [step("s2")] }),
     ),
   });
-  await user.click(screen.getByRole("button", { name: "Refresh progress" }));
-  await screen.findByText("Progress is up to date.");
-  expect(box(melt)).not.toBeChecked();
+  // The page follows the cook by itself, so it has no button for this.
+  expect(screen.queryByRole("button", { name: /Refresh/ })).toBeNull();
+  show("visible");
+  await waitFor(() => expect(box(melt)).not.toBeChecked());
   expect(box(rest)).toBeChecked();
 });
 
@@ -526,13 +552,9 @@ test("batches of one recipe are told apart, and an unlinked use has no method", 
   expect(new Set(names).size).toBe(3);
   await user.click(parts.getAllByRole("button")[2]);
   expect(
-    screen.getByRole("heading", {
-      name: /^Sauce batch for .* in Dish 1: Pasta$/,
-    }),
+    screen.getByRole("heading", { name: "Sauce for Pasta, 2 of 2" }),
   ).toBeVisible();
-  expect(
-    screen.getByText(/Amounts for scale 1\/2×, making 150 g/),
-  ).toBeVisible();
+  expect(screen.getByText("For ½ batch, making 150 g")).toBeVisible();
 });
 
 test("a lost reply is settled before abandoning, and never blamed on another device", async () => {
@@ -575,7 +597,7 @@ test("a line the plan could not settle is flagged in its own dish or batch", asy
   expect(screen.getByText(/“1 bay leaf”.*nobody confirmed/)).toBeVisible();
   expect(screen.getByText(/“soft” in “50 g butter, soft”/)).toBeVisible();
   expect(screen.queryByText(/A little love/)).toBeNull();
-  await user.click(screen.getByRole("button", { name: /^Dish 2/ }));
+  await user.click(screen.getByRole("button", { name: /^Mash, 2 of 2/ }));
   expect(screen.getByText(/A little love/)).toBeVisible();
   expect(screen.queryByText(/bay leaf/)).toBeNull();
 });
@@ -610,7 +632,7 @@ test("a changed dish keeps its results as written while it cooks", async () => {
     dish("two", drawn),
   ];
   const { user } = await open({ [READ]: session({}, { dishes }) });
-  await user.click(screen.getByRole("button", { name: "Engineering" }));
+  await user.click(screen.getByRole("tab", { name: "Diagram" }));
   expect(
     screen.getAllByText(/^(Makes: )?Melted butter/).map((l) => l.textContent),
   ).toEqual(
@@ -625,7 +647,7 @@ test("a changed dish keeps its results as written while it cooks", async () => {
       ].join(""),
     ),
   );
-  await user.click(screen.getByRole("button", { name: /^Dish 2/ }));
+  await user.click(screen.getByRole("button", { name: /^Mash, 2 of 2/ }));
   expect(screen.getAllByText(/^Makes: Melted butter · 100 g$/)).toHaveLength(1);
 });
 
@@ -643,13 +665,10 @@ test("one dish shows at a time, and a trace stays inside it", async () => {
       },
     ),
   });
-  await user.click(screen.getByRole("button", { name: "Engineering" }));
+  await user.click(screen.getByRole("tab", { name: "Diagram" }));
   expect(screen.getAllByText(/Small pan/).length).toBeGreaterThan(0);
   expect(box(melt)).toBeChecked();
-  // The diagram is made of parts, which lose their look inside an old panel. The checks are old.
-  for (const each of screen.getAllByRole("article"))
-    expect(each.closest("[data-old]")).toBeNull();
-  expect(box(melt).closest("[data-old]")).not.toBeNull();
+  expect(document.querySelectorAll("[data-old]")).toHaveLength(0);
   const diagram = document.querySelectorAll("[data-ingredient-control]");
   expect(diagram).toHaveLength(1);
   await user.click(diagram[0]);
@@ -657,14 +676,14 @@ test("one dish shows at a time, and a trace stays inside it", async () => {
   await user.click(screen.getByRole("button", { name: "Clear trace" }));
   expect(diagram[0]).toHaveFocus();
   await user.click(diagram[0]);
-  await user.click(screen.getByRole("button", { name: /^Dish 2/ }));
+  await user.click(screen.getByRole("button", { name: /^Mash, 2 of 2/ }));
   expect(screen.queryByText(/^Tracing/)).toBeNull();
   expect(document.querySelectorAll("[data-ingredient-control]")).toHaveLength(
     1,
   );
-  await user.click(screen.getByRole("button", { name: /^Dish 1/ }));
+  await user.click(screen.getByRole("button", { name: /^Mash, 1 of 2/ }));
   expect(screen.queryByText(/^Tracing/)).toBeNull();
-  await user.click(screen.getByRole("button", { name: "Traditional" }));
+  await user.click(screen.getByRole("tab", { name: "Recipe" }));
   expect(box(melt)).toBeChecked();
   expect(calls.map((c) => c.method + " " + c.path)).toEqual([READ]);
 });
@@ -739,6 +758,13 @@ const PAUSE = TIMERS + "/t1/pause";
 const button = (name: string | RegExp) => screen.getByRole("button", { name });
 const conflict = () =>
   screen.queryByRole("region", { name: "Changed on another device" });
+const unsaved = () =>
+  screen.getByRole("region", { name: "Checks that are not saved" });
+/** A drop that did not happen says so in its question, which stays open. */
+const keepIt = async (user: ReturnType<typeof userEvent.setup>) => {
+  await user.click(button("Keep it"));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+};
 const versions = (calls: Parameters<typeof sent>[0], route: string) =>
   sent(calls, route).map((call) => call.body.version);
 const keys = (calls: Parameters<typeof sent>[0], route: string) =>
@@ -763,6 +789,7 @@ async function fillTimer(user: ReturnType<typeof userEvent.setup>) {
 }
 afterEach(() => {
   vi.useRealTimers();
+  vi.restoreAllMocks();
   delete (document as { visibilityState?: unknown }).visibilityState;
   delete (navigator as { wakeLock?: unknown }).wakeLock;
 });
@@ -770,7 +797,7 @@ afterEach(() => {
 test("a fast client clock shows the same time left", async () => {
   setClock("12:08");
   await open({ [READ]: session({ timers: [timer()], read_at: at("12:03") }) });
-  expect(screen.getByText("7:00 left")).toBeVisible();
+  expect(screen.getByText("7:00")).toBeVisible();
 });
 
 test("a check and a timer action together both save", async () => {
@@ -785,7 +812,7 @@ test("a check and a timer action together both save", async () => {
   });
   await user.click(box(melt));
   await user.click(button("Pause Boil"));
-  await screen.findByText("Paused with 7:00 left");
+  await screen.findByText("7:00 · paused");
   await act(async () =>
     answer({ ...progress(2, step("s1")), timers: [timer()] }),
   );
@@ -793,7 +820,7 @@ test("a check and a timer action together both save", async () => {
     expect(screen.queryByText(/Saving|Not saved/)).toBeNull(),
   );
   // The late reply to the check is older than the pause.
-  expect(screen.getByText("Paused with 7:00 left")).toBeVisible();
+  expect(screen.getByText("7:00 · paused")).toBeVisible();
   expect(box(melt)).toBeChecked();
   expect(conflict()).toBeNull();
   expect(versions(calls, PAUSE)).toEqual([1, 2]);
@@ -817,7 +844,7 @@ test("a check sent while a timer action is on its way saves after it", async () 
   );
   await act(async () => answer(timed(2, [paused])));
   expect(box(melt)).toBeChecked();
-  expect(screen.getByText("Paused with 7:00 left")).toBeVisible();
+  expect(screen.getByText("7:00 · paused")).toBeVisible();
   expect(conflict()).toBeNull();
   expect([versions(calls, CHECK), keys(calls, CHECK)]).toEqual([[1, 2], 2]);
 });
@@ -852,7 +879,7 @@ test("a change elsewhere to something else is not a conflict", async () => {
   );
   expect([versions(calls, CHECK), keys(calls, CHECK)]).toEqual([[1, 2], 2]);
   await user.click(button("Pause Boil"));
-  expect(await screen.findByText("Paused with 7:00 left")).toBeVisible();
+  expect(await screen.findByText("7:00 · paused")).toBeVisible();
   expect([versions(calls, PAUSE), keys(calls, PAUSE)]).toEqual([[3, 4], 2]);
   expect(box(rest)).toBeChecked();
   expect(conflict()).toBeNull();
@@ -860,8 +887,8 @@ test("a change elsewhere to something else is not a conflict", async () => {
 });
 
 test.each([
-  ["Pause Boil", PAUSE, [paused], "Paused with 7:00 left"],
-  ["Cancel Boil", TIMERS + "/t1/cancel", [], "No timers."],
+  ["Pause Boil", PAUSE, [paused], "7:00 · paused"],
+  ["Cancel this timer Boil", TIMERS + "/t1/cancel", [], "No timers."],
 ])(
   "a timer changed elsewhere is shown, not changed again: %s",
   async (name, route, timers, text) => {
@@ -955,8 +982,8 @@ test("a timer action leaves a conflicting check to the cook", async () => {
   await user.click(box(melt));
   await waitFor(() => expect(conflict()).toBeVisible());
   await user.click(button("Pause Boil"));
-  expect(await screen.findByText("Paused with 7:00 left")).toBeVisible();
-  expect(conflict()).toHaveTextContent("Check “Melt it” in Dish 1: Mash");
+  expect(await screen.findByText("7:00 · paused")).toBeVisible();
+  expect(conflict()).toHaveTextContent("Check “Melt it” in Mash, 1 of 2");
   expect(sent(calls, CHECK)).toHaveLength(1);
   await user.click(button("Apply my changes again"));
   await waitFor(() => expect(conflict()).toBeNull());
@@ -980,7 +1007,7 @@ test("checks changed elsewhere are found by a timer action and never overwritten
   await user.click(box(melt));
   await screen.findByRole("button", { name: "Save checks again" });
   await user.click(button("Pause Boil"));
-  await screen.findByText("Paused with 7:00 left");
+  await screen.findByText("7:00 · paused");
   expect(conflict()).toBeNull();
   await user.click(button("Save checks again"));
   await waitFor(() => expect(conflict()).toBeVisible());
@@ -999,7 +1026,9 @@ test("an unsaved check reloads without a false conflict", async () => {
       timers: [timer()],
     }),
   });
-  expect(screen.getByText(/Not saved yet: Check “Melt it”/)).toBeVisible();
+  expect(unsaved()).toHaveTextContent(
+    "Not saved yet: Check “Melt it” in Mash, 1 of 2.",
+  );
   expect(conflict()).toBeNull();
   expect(sent(calls, CHECK)).toEqual([]);
   await user.click(button("Save checks again"));
@@ -1030,7 +1059,7 @@ test("a timer start with no answer is repeated once", async () => {
   await screen.findByRole("button", { name: /1 of 3 checked/ });
   expect(screen.getByLabelText("Timer name")).toHaveValue("Boil");
   await user.click(button("Start timer"));
-  expect(await screen.findByText("10:00 left")).toBeVisible();
+  expect(await screen.findByText("10:00")).toBeVisible();
   const [first, again, resent] = sent(calls, TIMERS).map((call) => call.body);
   expect(again).toEqual(first);
   expect(resent).toEqual({
@@ -1055,7 +1084,7 @@ test("a start that did arrive clears its form as soon as its timer shows", async
   await user.click(button("Start timer"));
   await screen.findByText(/No answer came, so it may or may not/);
   await user.click(box(melt));
-  expect(await screen.findByText("10:00 left")).toBeVisible();
+  expect(await screen.findByText("10:00")).toBeVisible();
   await waitFor(() =>
     expect(screen.getByLabelText("Timer name")).toHaveValue(""),
   );
@@ -1064,9 +1093,7 @@ test("a start that did arrive clears its form as soon as its timer shows", async
   await user.type(screen.getByLabelText("Timer name"), "Boil");
   await user.type(screen.getByLabelText("Minutes"), "10");
   await user.click(button("Start timer"));
-  await waitFor(() =>
-    expect(screen.getAllByText("10:00 left")).toHaveLength(2),
-  );
+  await waitFor(() => expect(screen.getAllByText("10:00")).toHaveLength(2));
   expect([versions(calls, TIMERS), keys(calls, TIMERS)]).toEqual([[1, 3], 2]);
 });
 
@@ -1079,14 +1106,14 @@ test("an unanswered timer action is repeated unchanged, unless the timer moved",
   });
   await user.click(button("Pause Boil"));
   expect(await screen.findByText(/No answer came/)).toBeVisible();
-  expect(screen.getByText("7:00 left")).toBeVisible();
+  expect(screen.getByText("7:00")).toBeVisible();
   await user.click(button("Pause Boil"));
   await waitFor(() => expect(sent(calls, PAUSE)).toHaveLength(2));
   await user.click(box(melt));
-  expect(await screen.findByText("17:00 left")).toBeVisible();
+  expect(await screen.findByText("17:00")).toBeVisible();
   // It was paused and resumed elsewhere, so this press is a new pause.
   await user.click(button("Pause Boil"));
-  expect(await screen.findByText("Paused with 7:00 left")).toBeVisible();
+  expect(await screen.findByText("7:00 · paused")).toBeVisible();
   expect([versions(calls, PAUSE), keys(calls, PAUSE)]).toEqual([[1, 1, 3], 2]);
   expect(screen.queryByText(/No answer came/)).toBeNull();
 });
@@ -1105,7 +1132,7 @@ test("a timer like an unanswered start answers for it, and nothing is sent again
   await user.click(button("Start timer"));
   await screen.findByText(/No answer came/);
   show("visible");
-  expect(await screen.findAllByText("10:00 left")).toHaveLength(1);
+  expect(await screen.findAllByText("10:00")).toHaveLength(1);
   expect(screen.queryByText(/No answer came/)).toBeNull();
   expect(screen.getByLabelText("Timer name")).toHaveValue("");
   expect(sent(calls, TIMERS)).toHaveLength(1);
@@ -1113,9 +1140,7 @@ test("a timer like an unanswered start answers for it, and nothing is sent again
   await user.type(screen.getByLabelText("Timer name"), "Boil");
   await user.type(screen.getByLabelText("Minutes"), "10");
   await user.click(button("Start timer"));
-  await waitFor(() =>
-    expect(screen.getAllByText("10:00 left")).toHaveLength(2),
-  );
+  await waitFor(() => expect(screen.getAllByText("10:00")).toHaveLength(2));
   expect([versions(calls, TIMERS), keys(calls, TIMERS)]).toEqual([[1, 2], 2]);
 });
 
@@ -1149,7 +1174,7 @@ test("a repeated change shows what happened after it", async () => {
   await user.click(button("Pause Boil"));
   await screen.findByText(/No answer came/);
   await user.click(button("Pause Boil"));
-  expect(await screen.findByText("17:00 left")).toBeVisible();
+  expect(await screen.findByText("17:00")).toBeVisible();
   expect(button("Pause Boil")).toBeVisible();
 });
 
@@ -1168,7 +1193,7 @@ test("a look that slept on its way asks for the time again", async () => {
   await act(async () =>
     answer(session({ timers: [timer()], read_at: at("12:04") })),
   );
-  expect(await screen.findByText("Finished · 2 minutes overdue")).toBeVisible();
+  expect(await screen.findByText("2 min ago")).toBeVisible();
   expect(sent(calls, READ)).toHaveLength(3);
 });
 
@@ -1189,11 +1214,23 @@ test("abandoning after an unsaved check still asks about a timer it finds", asyn
     await screen.findByText(/^The timers changed, so it was not dropped/),
   ).toBeVisible();
   expect(sent(calls, ABANDON)).toEqual([]);
-  expect(screen.getByText("7:00 left")).toBeVisible();
+  await keepIt(user);
+  expect(screen.getByText("7:00")).toBeVisible();
   expect(box(melt)).toBeChecked();
   await user.click(button("Drop this cook"));
   await user.click(button("Yes, drop it"));
   expect(await screen.findByText("Dropped.")).toBeVisible();
+});
+
+test("a refused timer says why in the words of a cook", async () => {
+  const { user } = await open({
+    [READ]: withTimer("12:03"),
+    [PAUSE]: refuse(422, "Cook session is not yours"),
+  });
+  await user.click(button("Pause Boil"));
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    /^It was not done\. Cook is not yours$/,
+  );
 });
 
 test("a cook session removed elsewhere stops here too", async () => {
@@ -1240,7 +1277,7 @@ test.each([
   expect(screen.queryByText(/No answer came/)).toBeNull();
   if (reply === lost)
     expect(await screen.findByText(/may be out of date/)).toBeVisible();
-  else expect(await screen.findByText(/^Finished · /)).toBeVisible();
+  else expect(await screen.findByText("Boil is done")).toBeVisible();
 });
 
 test("returning to the page keeps or reports an unsaved check", async () => {
@@ -1257,12 +1294,16 @@ test("returning to the page keeps or reports an unsaved check", async () => {
   show("hidden");
   expect(sent(calls, READ)).toHaveLength(1);
   show("visible");
-  expect(await screen.findByText("Paused with 7:00 left")).toBeVisible();
-  expect(screen.getByText(/Not saved yet: Check “Melt it”/)).toBeVisible();
+  expect(await screen.findByText("7:00 · paused")).toBeVisible();
+  expect(unsaved()).toHaveTextContent(
+    "Not saved yet: Check “Melt it” in Mash, 1 of 2.",
+  );
   expect(conflict()).toBeNull();
   show("visible");
   expect(
-    await screen.findByText(/already dropped. Your last change was not saved/),
+    await screen.findByText(
+      "This cook was already dropped. This was not saved: Check “Melt it” in Mash, 1 of 2.",
+    ),
   ).toBeVisible();
   expect(JSON.stringify(sessionStorage)).not.toContain("cook-session");
   // It is closed, so there is nothing left to look for.
@@ -1274,9 +1315,10 @@ test("a failed look says the progress may be old", async () => {
   const { user } = await open({ [READ]: inTurn(session(), lost, session()) });
   show("visible");
   expect(await screen.findByText(/may be out of date/)).toBeVisible();
-  await user.click(button("Refresh progress"));
-  await screen.findByText("Progress is up to date.");
-  expect(screen.queryByText(/may be out of date/)).toBeNull();
+  await user.click(button("Try again"));
+  await waitFor(() =>
+    expect(screen.queryByText(/may be out of date/)).toBeNull(),
+  );
 });
 
 test("abandoning after a timer started elsewhere asks again", async () => {
@@ -1289,7 +1331,8 @@ test("abandoning after a timer started elsewhere asks again", async () => {
   expect(
     await screen.findByText(/^The timers changed, so it was not dropped/),
   ).toBeVisible();
-  expect(screen.getByText("7:00 left")).toBeVisible();
+  await keepIt(user);
+  expect(screen.getByText("7:00")).toBeVisible();
   expect(sent(calls, ABANDON)).toHaveLength(1);
   expect(button("Drop this cook")).toBeEnabled();
 });
@@ -1314,14 +1357,16 @@ test("timers stay on screen across dishes and formats", async () => {
   });
   const both = () => {
     const list = within(screen.getByRole("region", { name: "Timers" }));
-    expect(list.getAllByText("7:00 left")).toHaveLength(2);
-    expect(list.getByText(/· Melt in Dish 1: Mash/)).toBeVisible();
-    expect(button("Pause Boil, Melt in Dish 1: Mash")).toBeVisible();
+    expect(list.getAllByText("7:00")).toHaveLength(2);
+    expect(
+      list.getByText("Melt in Mash, 1 of 2", { ignore: "option" }),
+    ).toBeVisible();
+    expect(button("Pause Boil, Melt in Mash, 1 of 2")).toBeVisible();
   };
   both();
-  await user.click(button(/^Dish 2/));
+  await user.click(button(/^Mash, 2 of 2/));
   both();
-  await user.click(button("Engineering"));
+  await user.click(screen.getByRole("tab", { name: "Diagram" }));
   both();
 });
 
@@ -1334,7 +1379,7 @@ test("a late timer reply reaches no other account or cook session", async () => 
   await user.click(button("Pause Boil"));
   sessionStorage.setItem("platform-token", "bob");
   await act(async () => answer(timed(2, [paused])));
-  expect(screen.getByText("7:00 left")).toBeVisible();
+  expect(screen.getByText("7:00")).toBeVisible();
   unmount();
   serve({ "GET /cook-sessions/other": session({ id: "other" }) });
   renderPanel(
@@ -1409,7 +1454,7 @@ async function cookInTab(routes: Record<string, unknown> = {}) {
   await screen.findByText(/^Started /);
   const user = userEvent.setup();
   const another = async () => {
-    await user.click(button("All cook sessions"));
+    await user.click(button("Cooking now"));
     await user.click(button("Open another"));
     await screen.findByText(/^Started /);
   };
@@ -1465,10 +1510,10 @@ test("a wake denial leaves timers and checks working", async () => {
     [PAUSE]: timed(3, [paused], { checks: [step("s1")], checks_version: 2 }),
   });
   await screen.findByText(/could not be kept awake/);
-  expect(screen.getByText("7:00 left")).toBeVisible();
+  expect(screen.getByText("7:00")).toBeVisible();
   await user.click(box(melt));
   await user.click(button("Pause Boil"));
-  expect(await screen.findByText("Paused with 7:00 left")).toBeVisible();
+  expect(await screen.findByText("7:00 · paused")).toBeVisible();
   expect(box(melt)).toBeChecked();
 });
 
@@ -1557,7 +1602,7 @@ test("a cook session recorded elsewhere shows its record", async () => {
     await screen.findByText(/^mia finished Mash, 1 of 2 on Wednesday/),
   ).toBeVisible();
   expect(screen.getByText(/was already recorded/)).toHaveTextContent(
-    "Your last change was not saved.",
+    "This was not saved: Check “Melt it” in Mash, 1 of 2.",
   );
   expect(screen.getByText("Recorded.")).toBeVisible();
   expect(document.body).not.toHaveTextContent(/dropped/i);
@@ -1608,8 +1653,11 @@ test("abandoning keeps a recorded part on screen", async () => {
   expect(
     await within(record).findByText(/^mia finished Mash, 1 of 2 on Wednesday/),
   ).toBeVisible();
-  expect(button(/^Dish 1: Mash · .* checked · Recorded$/)).toBeVisible();
-  // A recorded part can still be checked.
+  expect(button(/^Mash, 1 of 2 · .* checked · Recorded$/)).toBeVisible();
+  // The page opens on what is not recorded yet. A recorded part can still be checked.
+  expect(screen.getByRole("heading", { name: "Mash, 2 of 2" })).toBeVisible();
+  await user.click(button(/^Mash, 1 of 2/));
+  expect(screen.getByText(/You can go on checking it/)).toBeVisible();
   expect(box(melt)).toBeEnabled();
   await user.click(button("Drop this cook"));
   expect(screen.getByRole("dialog")).toHaveTextContent(
@@ -1617,12 +1665,10 @@ test("abandoning keeps a recorded part on screen", async () => {
   );
   await user.click(button("Yes, drop it"));
   expect(
-    await screen.findByText(
-      "Dropped. What was recorded stays recorded, and nothing else was taken from stock.",
-    ),
+    await screen.findByText("Nothing else was taken from stock."),
   ).toBeVisible();
   expect(screen.getByText("Dropped.").parentElement).toHaveTextContent(
-    "The rest was not recorded.",
+    /What was recorded stays recorded.*The rest was not recorded\./,
   );
   expect(
     screen.getByRole("region", { name: "What was recorded" }),
@@ -1648,6 +1694,7 @@ test("a part recorded elsewhere stops abandoning until the cook has seen it", as
       /^The recorded parts changed, so it was not dropped/,
     ),
   ).toBeVisible();
+  await keepIt(user);
   expect(
     await screen.findByRole("region", { name: "What was recorded" }),
   ).toBeVisible();
@@ -2169,7 +2216,7 @@ test("a press meant for Pause stops nothing", async () => {
   const pause = button("Pause Boil");
   // It finishes at the moment the cook presses Pause, which is one element with Stop.
   setClock("12:10");
-  await screen.findByText(/^Finished/, undefined, { timeout: 3000 });
+  await screen.findByText("Boil is done", undefined, { timeout: 3000 });
   expect(button("Stop Boil")).toBe(pause);
   await user.click(pause);
   expect(sent(calls, ACKNOWLEDGE)).toEqual([]);
@@ -2316,7 +2363,7 @@ test("a delay that did arrive is not added again from a newer screen", async () 
   await user.type(screen.getByLabelText("Start later by (min)"), "10");
   await user.click(taskButton("Save delay"));
   await planText("No answer came");
-  await user.click(button("Refresh progress"));
+  show("visible");
   await planText("Delay you reported: 10 minutes later start.");
   await user.click(taskButton("Save delay"));
   await screen.findByText("The delay of “Boil” is saved. It counts once.");
@@ -2341,7 +2388,7 @@ test("a repeated action that was taken back since says so", async () => {
   await user.type(screen.getByLabelText("Start later by (min)"), "10");
   await user.click(taskButton("Save delay"));
   await planText("No answer came");
-  await user.click(button("Refresh progress"));
+  show("visible");
   await planText("Delay you reported");
   setClock("12:01");
   await user.click(taskButton("Undo delay"));
@@ -2370,7 +2417,7 @@ test("a repeated action that was taken back since says so", async () => {
   });
   await again.user.click(taskButton("Start"));
   await planText("No answer came");
-  await again.user.click(button("Refresh progress"));
+  show("visible");
   await planText("Running");
   setClock("12:01");
   await again.user.click(taskButton("Undo start"));
@@ -2680,8 +2727,12 @@ test("a save without an answer that a read finds is settled", async () => {
   await user.click(button("Save plan"));
   await planText("No answer came, so it may or may not have been done.");
   now = mine(2, "0");
+  const focus = vi.spyOn(HTMLElement.prototype, "focus");
   goesOn();
   await planText("The plan is saved.");
+  // The cook may read elsewhere by now, so the page does not scroll to it.
+  expect(focus.mock.calls).toEqual([[{ preventScroll: true }]]);
+  expect(screen.getByText("Change the plan").closest("summary")).toHaveFocus();
   expect(plan()).not.toHaveTextContent(/No answer came|Someone|not saved yet/);
   await user.click(screen.getByText("Change the plan"));
   await user.clear(plating());
@@ -2702,8 +2753,13 @@ test("what was said of a save goes when it is no longer so", async () => {
     [READ]: () => now,
     [SCHEDULE]: madeAt(2),
   });
-  await user.click(button("Save plan"));
+  const save = button("Save plan");
+  const focus = vi.spyOn(HTMLElement.prototype, "focus");
+  await user.click(save);
   await planText("The plan is saved.");
+  // The answer to a press shows its plan.
+  expect(focus).toHaveBeenLastCalledWith();
+  expect(screen.getByText("Change the plan").closest("summary")).toHaveFocus();
   now = session({
     version: 3,
     schedule: planned(3, { plating_minutes: "7" }),
@@ -2741,4 +2797,574 @@ test("a mark that a reply told of before its plan", async () => {
   await planText(
     "The times changed, because of what someone marked on a task.",
   );
+});
+
+// The page as a cook in chef mode reads it
+
+/** One dish of mash for two, cooked for four. */
+const forTwo = { ...mash.document, servings: 2, engineering: graph };
+const alone = {
+  scopes: [scope("one")],
+  dishes: [dish("one", { ...mash, document: forTwo, engineering_inputs: [] })],
+};
+const place = () => screen.getByRole("heading", { level: 2, name: /^Mash/ });
+const drop = async (user: ReturnType<typeof userEvent.setup>) => {
+  await user.click(button("Drop this cook"));
+  await user.click(button("Yes, drop it"));
+};
+
+test("the words in chef mode", async () => {
+  const read = { source_text: "50 g butter", unresolved: ["soft"] };
+  const [part] = alone.dishes;
+  const document = {
+    ...forTwo,
+    ingredients: [{ id: "i1", text: "50 g butter", interpretation: read }],
+  };
+  await open(
+    { [READ]: session({}, { ...alone, dishes: [{ ...part, document }] }) },
+    undefined,
+    undefined,
+    "chef",
+  );
+  expect(screen.getByText("For 4 servings")).toBeVisible();
+  expect(screen.getByText(/^Started/)).toHaveTextContent(
+    /^Started Dec 23, 2026, \d+:00\s[AP]M by alice\. It follows/,
+  );
+  // One dish is no choice, and needs no number.
+  expect(screen.queryByRole("group", { name: "Dish or batch" })).toBeNull();
+  expect(box("Step 2 of Mash: Rest it")).not.toBeChecked();
+  expect(box("Ingredient 1 of Mash: 50 g butter")).toHaveAccessibleName(
+    /Plan: 100 g butter/,
+  );
+  expect(screen.getByText("Check this yourself")).toBeVisible();
+  expect(button("Cooking now")).toBeVisible();
+  for (const each of window.document.querySelectorAll("[aria-label]"))
+    expect(each.getAttribute("aria-label")).not.toMatch(/session|scale/i);
+  expect(window.document.body).not.toHaveTextContent(
+    /session|scale|revision|interpretation/i,
+  );
+});
+
+test("opens on the first dish still to record, and stays there", async () => {
+  const made = (...scope_ids: string[]) => ({
+    cook_records: [{ id: "record", scope_ids }],
+  });
+  const { user } = await open({
+    [READ]: inTurn(
+      session(made("one")),
+      session({ version: 2, ...made("one", "two") }),
+    ),
+    "GET /cook-records/meals/record": recordedMeal,
+  });
+  expect(place()).toHaveTextContent("Mash, 2 of 2");
+  const words = "You can go on checking it. That changes no stock.";
+  expect(screen.queryByText(words, { exact: false })).toBeNull();
+  show("visible");
+  expect(await screen.findByText(words, { exact: false })).toBeVisible();
+  expect(place()).toHaveTextContent("Mash, 2 of 2");
+  expect(button("Mash, 2 of 2 · 0 of 3 checked · Recorded")).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await user.click(button(/^Mash, 1 of 2/));
+  expect(place()).toHaveTextContent("Mash, 1 of 2");
+});
+
+test.each(["chef", "dev"] as const)(
+  "the tabs and their options in %s mode",
+  async (mode) => {
+    const dev = mode === "dev";
+    const drawn = { ...alone.dishes[0], dish_id: "two" };
+    const rice = dish("three", { ...mash, title: "Rice" });
+    const { user } = await open(
+      {
+        [READ]: session(
+          {},
+          {
+            scopes: [scope("one"), scope("two"), scope("three", "Rice")],
+            dishes: [alone.dishes[0], drawn, rice],
+          },
+        ),
+      },
+      undefined,
+      undefined,
+      mode,
+    );
+    const tab = (name: string) => screen.getByRole("tab", { name });
+    expect(tab("Recipe")).toHaveAttribute("aria-selected", "true");
+    await user.click(tab("Diagram"));
+    const options = button("Diagram options");
+    expect(options).toHaveAttribute("aria-expanded", String(dev));
+    if (!dev) await user.click(options);
+    expect(options).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("group", { name: /layout/i })).toBeVisible();
+    // The lines with their checks stand below the diagram.
+    const drawing = window.document.querySelector("[data-ingredient-control]")!;
+    expect(
+      drawing.compareDocumentPosition(box(melt)) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    await user.click(button(/^Mash, 2 of 2/));
+    expect(tab("Diagram")).toHaveAttribute("aria-selected", "true");
+    await user.click(button(/^Rice/));
+    expect(screen.queryByRole("tab")).toBeNull();
+    expect(box("Step 1 of Rice: Melt it")).toBeVisible();
+    await user.click(button(/^Mash, 1 of 2/));
+    expect(tab("Diagram")).toHaveAttribute("aria-selected", "true");
+  },
+);
+
+test("a tab without storage says so, also in a conflict", async () => {
+  vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+    throw new Error("Full");
+  });
+  const { user } = await open({
+    [CHECK]: inTurn(lost, changed(2, step("s2"))),
+  });
+  const words = "This tab cannot keep a copy if you leave before it saves.";
+  await user.click(box(melt));
+  await user.click(
+    await screen.findByRole("button", { name: "Save checks again" }),
+  );
+  await waitFor(() => expect(conflict()).toHaveTextContent(words));
+  expect(conflict()).toHaveTextContent("Another device changed this cook.");
+  // The box waits, and keeps the focus it may have.
+  expect(box(melt)).toHaveAttribute("aria-disabled", "true");
+  await user.click(box(melt));
+  expect(box(melt)).not.toBeChecked();
+});
+
+test.each([
+  ["dropped", "abandoned"],
+  ["recorded", "completed"],
+] as const)(
+  "a reload after the cook was %s names the check",
+  async (word, state) => {
+    const first = await open({ [CHECK]: lost });
+    await first.user.click(box(rest));
+    await screen.findByRole("button", { name: "Save checks again" });
+    first.unmount();
+    // The same request again is the only way to learn whether it had arrived.
+    const { calls } = await open({
+      [READ]: session({ version: 2, state }),
+      [CHECK]: refuse(409, {
+        code: "already_closed",
+        message: "Closed",
+        state,
+      }),
+    });
+    expect(
+      await screen.findByText(
+        `This cook was already ${word}. This was not saved: Check “Rest it” in Mash, 1 of 2.`,
+      ),
+    ).toBeVisible();
+    expect(sent(calls, CHECK).map(({ body }) => body)).toEqual([
+      sent(first.calls, CHECK)[0].body,
+    ]);
+    expect(JSON.stringify(sessionStorage)).not.toContain("cook-session");
+  },
+);
+
+test("a change while the page loads", async () => {
+  const cooks = [{ id: "k", version: 2 }] as ReturnType<
+    typeof useCooking
+  >["cooks"];
+  const { calls } = await open(
+    {
+      [READ]: inTurn(session(), session({ version: 2, checks: [step("s2")] })),
+    },
+    undefined,
+    { cooks },
+  );
+  await waitFor(() => expect(box(rest)).toBeChecked());
+  expect(sent(calls, READ)).toHaveLength(2);
+});
+
+test("a cook that ended while the page loads", async () => {
+  await open(
+    {
+      [READ]: inTurn(session(), session({ version: 2, state: "abandoned" })),
+    },
+    undefined,
+    { cooks: [] },
+  );
+  expect(await screen.findByText("Dropped.")).toBeVisible();
+});
+
+test("a read without an answer is asked again", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  await open({
+    [READ]: inTurn(
+      session(),
+      lost,
+      lost,
+      session({ version: 2, checks: [step("s2")] }),
+    ),
+  });
+  show("visible");
+  expect(await screen.findByText(/may be out of date/)).toHaveTextContent(
+    "The progress shown may be out of date. The server gave no answer.",
+  );
+  expect(box(rest)).not.toBeChecked();
+  await act(() => vi.advanceTimersByTimeAsync(POLL_MS + 100));
+  expect(screen.getByText(/may be out of date/)).toBeVisible();
+  button("Try again").focus();
+  await act(() => vi.advanceTimersByTimeAsync(POLL_MS + 100));
+  expect(screen.queryByText(/may be out of date/)).toBeNull();
+  expect(screen.getByRole("heading", { level: 1 })).toHaveFocus();
+  expect(box(rest)).toBeChecked();
+});
+
+test("the title takes the focus when the cook ends under an unsaved check", async () => {
+  const { user } = await open({
+    [READ]: inTurn(session(), session({ version: 2, state: "abandoned" })),
+    [CHECK]: lost,
+  });
+  await user.click(box(melt));
+  (await screen.findByRole("button", { name: "Save checks again" })).focus();
+  show("visible");
+  expect(await screen.findByText("Dropped.")).toBeVisible();
+  expect(screen.getByRole("heading", { level: 1 })).toHaveFocus();
+});
+
+test("a check on its way takes no room until that lasts", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const slow = held();
+  const { user } = await open({ [CHECK]: slow.route });
+  await user.click(box(melt));
+  const line = within(box(melt).closest("li")!);
+  // It is read aloud at once, but the lines below stay where they are.
+  expect(line.getByText("Not saved yet")).toHaveClass("sr-only");
+  await act(() => vi.advanceTimersByTimeAsync(1100));
+  expect(line.getByText("Not saved yet")).not.toHaveClass("sr-only");
+  await slow.answer(progress(2, step("s1")));
+  expect(line.queryByText("Not saved yet")).toBeNull();
+});
+
+test("a refused drop says so where it was pressed", async () => {
+  const { calls, user } = await open({
+    [ABANDON]: inTurn(
+      refuse(422, "Not of this cook session"),
+      lost,
+      timed(2, [], { state: "abandoned" }),
+    ),
+  });
+  await drop(user);
+  const question = () => within(screen.getByRole("dialog"));
+  expect(await question().findByRole("alert")).toHaveTextContent(
+    /^It was not dropped\. Not of this cook$/,
+  );
+  await user.click(button("Yes, drop it"));
+  await waitFor(() =>
+    expect(question().getByRole("alert")).toHaveTextContent(
+      "No answer came, so it may or may not have been dropped. Press “Yes, drop it” again to make sure.",
+    ),
+  );
+  await user.click(button("Yes, drop it"));
+  expect(await screen.findByText("Dropped.")).toBeVisible();
+  const [, second, third] = sent(calls, ABANDON).map(({ body }) => body);
+  expect(third).toEqual(second);
+});
+
+test("a timer that Sam starts while the question is open stops the drop", async () => {
+  setClock("12:03");
+  const { calls, user } = await open({
+    [READ]: inTurn(
+      session(),
+      session({ version: 2, checks_version: 1, timers: [timer()] }),
+    ),
+  });
+  await user.click(button("Drop this cook"));
+  show("visible");
+  await screen.findByText("7:00");
+  await user.click(button("Yes, drop it"));
+  expect(
+    await screen.findByText(/^The timers changed, so it was not dropped/),
+  ).toBeVisible();
+  expect(sent(calls, ABANDON)).toEqual([]);
+});
+
+test("a drop waits for a check", async () => {
+  const slow = held();
+  const { user } = await open({ [CHECK]: slow.route });
+  await user.click(box(melt));
+  const pressed = button("Drop this cook");
+  expect(pressed).toHaveAttribute("aria-disabled", "true");
+  expect(pressed).toHaveAccessibleDescription(
+    "Wait until your check is saved.",
+  );
+  await user.click(pressed);
+  expect(screen.queryByRole("dialog")).toBeNull();
+  await slow.answer(progress(2, step("s1")));
+  expect(pressed).not.toHaveAttribute("aria-disabled", "true");
+  expect(pressed).not.toHaveAccessibleDescription();
+  await user.click(pressed);
+  expect(screen.getByRole("dialog")).toBeVisible();
+});
+
+test("a drop names the check that it gives up", async () => {
+  const { user } = await open({
+    [CHECK]: refuse(422, "Bad"),
+    [ABANDON]: timed(2, [], { state: "abandoned" }),
+  });
+  await user.click(box(melt));
+  await screen.findByRole("button", { name: "Save checks again" });
+  await drop(user);
+  expect(
+    await screen.findByText(
+      "Nothing was taken from stock. This was not saved: Check “Melt it” in Mash, 1 of 2.",
+    ),
+  ).toBeVisible();
+});
+
+test("Stop is silent here before the server answers", async () => {
+  const slow = held();
+  const silence = vi.fn();
+  const { user } = await open(
+    {
+      [READ]: withTimer("12:11"),
+      [TIMERS + "/t1/acknowledge"]: slow.route,
+    },
+    undefined,
+    { silence },
+  );
+  expect(screen.getByText("Boil is done")).toBeVisible();
+  await user.click(button("Stop Boil"));
+  expect(silence).toHaveBeenCalledTimes(1);
+  expect(silence).toHaveBeenCalledWith("t1");
+  await slow.answer(timed(2, []));
+  expect(await screen.findByText("No timers.")).toBeVisible();
+});
+
+test("a sleeping device is said to make no sound, only while a timer runs", async () => {
+  const words = "This device makes no sound while it sleeps";
+  const { user } = await open({
+    [READ]: withTimer("12:03"),
+    [PAUSE]: timed(2, [paused]),
+  });
+  expect(screen.getByText(words)).toBeVisible();
+  await user.click(button("Pause Boil"));
+  await screen.findByText("7:00 · paused");
+  expect(screen.queryByText(words)).toBeNull();
+});
+
+test.each([
+  ["Recorded.", { state: "completed", ...recordedBy }],
+  ["Dropped.", { state: "abandoned" }],
+  [
+    "mia took this cook back.",
+    {
+      state: "completed",
+      ...recordedBy,
+      undone: { undone_by: "mia", cook_session_id: "copy" },
+    },
+  ],
+] as const)("an ended cook says first: %s", async (words, over) => {
+  await open({
+    [READ]: session({
+      version: 2,
+      checks: [step("s1")],
+      timers: [timer()],
+      ...(over as Partial<StoredCookSession>),
+    }),
+    "GET /cook-records/meals/record": recordedMeal,
+  });
+  const first = screen.getByText(words);
+  const line = screen.getByText(/Melt it/).closest("li")!;
+  expect(line).toHaveTextContent("Melt it · Checked");
+  expect(within(line).getByText("1.")).not.toHaveAttribute(
+    "aria-hidden",
+    "true",
+  );
+  expect(
+    first.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  expect(screen.queryAllByRole("checkbox")).toEqual([]);
+  for (const name of ["Timers", "Finish together"])
+    expect(screen.queryByRole("region", { name })).toBeNull();
+  expect(screen.queryByRole("link", { name: "Finish" })).toBeNull();
+  expect(screen.queryByRole("button", { name: /Drop/ })).toBeNull();
+  if ("undone" in over)
+    expect(screen.getByRole("link", { name: "Go on with it" })).toHaveAttribute(
+      "href",
+      "/cooking/copy/finish",
+    );
+});
+
+test("a cook that was taken back still shows what was recorded, as undone", async () => {
+  await open({
+    [READ]: session({
+      version: 2,
+      state: "completed",
+      ...recordedBy,
+      undone: { undone_by: "mia", cook_session_id: "copy" },
+    } as Partial<StoredCookSession>),
+    "GET /cook-records/meals/record": recordedMeal,
+  });
+  const record = screen.getByRole("region", {
+    name: "What was recorded, now undone",
+  });
+  expect(
+    within(record).getByRole("heading", {
+      name: "What was recorded, now undone",
+    }),
+  ).toBeVisible();
+  expect(
+    await within(record).findByText(/^mia finished Mash, 1 of 2 on Wednesday/),
+  ).toBeVisible();
+  // It comes between what became of the cook and its lines, and nothing in it can be pressed.
+  const follows = (first: Element, next: Element) =>
+    first.compareDocumentPosition(next) & Node.DOCUMENT_POSITION_FOLLOWING;
+  expect(
+    follows(screen.getByText("mia took this cook back."), record),
+  ).toBeTruthy();
+  expect(follows(record, screen.getByText(/Melt it/))).toBeTruthy();
+  expect(within(record).queryAllByRole("button")).toEqual([]);
+  expect(within(record).queryAllByRole("link")).toEqual([]);
+  expect(screen.queryByText("What was recorded")).toBeNull();
+});
+
+test("a page that never loaded can be asked for again", async () => {
+  serve({ [READ]: inTurn(lost, session()) });
+  const nothing = vi.fn();
+  renderPanel(
+    <Around>
+      <CookSession
+        id="k"
+        onOpenRecipe={nothing}
+        onList={nothing}
+        onMissing={nothing}
+        onEnded={nothing}
+        onClose={nothing}
+      />
+    </Around>,
+  );
+  expect(await screen.findByText("The server gave no answer.")).toBeVisible();
+  await userEvent.click(button("Try again"));
+  expect(await screen.findByText(/^Started/)).toBeVisible();
+});
+
+// Several things at once
+
+/** Checks both steps, of which the first has no answer yet, and reloads. */
+async function keptSave() {
+  const first = await open({ [CHECK]: lost });
+  await first.user.click(box(melt));
+  await screen.findByRole("button", { name: "Save checks again" });
+  first.unmount();
+  return sent(first.calls, CHECK)[0].body;
+}
+const dropButton = () => button("Drop this cook");
+
+test("while a reload repeats a check nothing can replace it", async () => {
+  await keptSave();
+  const slow = held();
+  const { calls, user } = await open({
+    [READ]: session({ version: 2, checks: [step("s2")] }),
+    [CHECK]: slow.route,
+  });
+  expect(box(melt)).toBeChecked();
+  expect(box(melt).closest("label")).toHaveTextContent("Not saved yet");
+  await user.click(box(rest));
+  expect(box(rest)).toBeChecked();
+  expect(dropButton()).toHaveAttribute("aria-disabled", "true");
+  expect(sent(calls, CHECK)).toHaveLength(1);
+  await slow.answer(changed(2, step("s2")));
+  expect(conflict()).toHaveTextContent("Check “Melt it” in Mash, 1 of 2");
+  expect(dropButton()).not.toHaveAttribute("aria-disabled", "true");
+});
+
+test("a repeat after a reload that gets no answer either is no conflict", async () => {
+  const body = await keptSave();
+  const { calls, user } = await open({
+    // It has not arrived, and Sam checked the other step.
+    [READ]: session({ version: 2, checks: [step("s2")] }),
+    [CHECK]: inTurn(lost, changed(2, step("s2")), {
+      ...progress(3, step("s1"), step("s2")),
+    }),
+  });
+  const again = await screen.findByRole("button", {
+    name: "Save checks again",
+  });
+  expect(unsaved()).toHaveTextContent("The server gave no answer.");
+  expect(conflict()).toBeNull();
+  expect(screen.queryByText(/Failed to fetch/)).toBeNull();
+  await user.click(again);
+  await waitFor(() => expect(conflict()).toBeVisible());
+  expect(sent(calls, CHECK).map((call) => call.body)).toEqual([body, body]);
+  await user.click(button("Apply my changes again"));
+  await waitFor(() => expect(conflict()).toBeNull());
+  expect(box(melt)).toBeChecked();
+  expect(box(rest)).toBeChecked();
+});
+
+test("a check that had arrived is saved after a reload, also without an answer", async () => {
+  await keptSave();
+  await open({
+    [READ]: session({ version: 2, checks: [step("s1")] }),
+    [CHECK]: lost,
+  });
+  await waitFor(() => expect(screen.queryByText(/Not saved yet/)).toBeNull());
+  expect(box(melt)).toBeChecked();
+  expect(screen.queryByText(/another device/i)).toBeNull();
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+test("one slow check does not make the next one loud", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const slow = held();
+  await open({ [CHECK]: slow.route });
+  const said = () =>
+    screen.queryByRole("region", { name: "Checks that are not saved" });
+  fireEvent.click(box(melt));
+  expect(said()).toBeNull();
+  await act(() => vi.advanceTimersByTimeAsync(2100));
+  expect(said()).toHaveTextContent("Not saved yet: Check “Melt it”");
+  await slow.answer(progress(2, step("s1")));
+  expect(said()).toBeNull();
+  fireEvent.click(box(rest));
+  expect(said()).toBeNull();
+  await slow.answer(progress(3, step("s1"), step("s2")));
+});
+
+test("a refused drop says so after its question was closed", async () => {
+  const slow = held();
+  const { user } = await open({ [ABANDON]: slow.route });
+  await drop(user);
+  await keepIt(user);
+  await slow.answer(refuse(422, "Bad"));
+  expect(screen.getByRole("alert")).toHaveTextContent(
+    "It was not dropped. Bad",
+  );
+  await user.click(dropButton());
+  expect(screen.queryByText("It was not dropped. Bad")).toBeNull();
+});
+
+test("a check made while the drop is on its way is named", async () => {
+  const slow = held();
+  const { user } = await open({ [ABANDON]: slow.route, [CHECK]: held().route });
+  await drop(user);
+  await keepIt(user);
+  await user.click(box(rest));
+  await slow.answer(timed(2, [], { state: "abandoned" }));
+  expect(await screen.findByText("Dropped.")).toBeVisible();
+  expect(
+    screen.getByText(
+      /may not have been saved: Check “Rest it” in Mash, 1 of 2/,
+    ),
+  ).toBeVisible();
+});
+
+test("an ended cook is not out of date", async () => {
+  const { user } = await open({
+    [READ]: inTurn(session(), lost),
+    [CHECK]: refuse(409, {
+      code: "already_closed",
+      message: "Closed",
+      state: "abandoned",
+    }),
+  });
+  await user.click(box(melt));
+  expect(await screen.findByText("Dropped.")).toBeVisible();
+  expect(screen.queryByText(/may be out of date/)).toBeNull();
 });

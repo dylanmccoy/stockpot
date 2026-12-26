@@ -407,7 +407,7 @@ test("everything in the way says what to do", async () => {
     /^1 cook going on\. Drop it in the bar .* the recipe stays for good/,
     /^2 recorded cooks\. The recipe stays in the archive/,
     /^1 unfinished review of a cook\. Whoever started it .* Past cooks/,
-    /^1 saved cooking plan, of this recipe or of one that uses it.* press “Discard saved plan”/,
+    /^1 saved cooking plan, of this recipe or of one that uses it.* press “Go back to the recipe” under “More”/,
     /^The variant Stew\. Remove it for good first/,
     /^Lasagna links to it\. .* removed for good first/,
     /^Pasta linked to it in an earlier version/,
@@ -719,7 +719,7 @@ test("a saved plan may be of a recipe that uses this one", async () => {
   expect(
     await within(removal()).findByText(/^1 saved cooking plan/),
   ).toHaveTextContent(
-    "1 saved cooking plan, of this recipe or of one that uses it. Open “Cooking plan” of that recipe, unarchived, and press “Discard saved plan”.",
+    "1 saved cooking plan, of this recipe or of one that uses it. Open “Change what I use” in the “…” menu of that recipe, unarchived, and press “Go back to the recipe” under “More”.",
   );
 });
 

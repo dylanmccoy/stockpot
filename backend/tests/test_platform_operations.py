@@ -79,6 +79,29 @@ def test_forgetting_a_record_erases_only_replies_about_it(platform):
     assert kept == ["none"]
 
 
+def test_what_was_added_to_a_reply_first_stays(platform):
+    platform.register()
+    engine = platform.app.state.engine
+    with engine.connect() as connection:
+        actor = one(connection, "SELECT * FROM users WHERE username = 'alice'")
+
+    def run():
+        return operations.run(engine, actor, "save", "test", {}, lambda _: {"name": "a"}, about=["a"])
+
+    def complete(summary):
+        return operations.complete(engine, actor, "save", {"name": "a", "summary": summary}, "summary")
+    assert run() == {"name": "a"}
+    # Two of the same request can both get here, one of them after the stock has changed.
+    first = {"name": "a", "summary": "missing"}
+    assert [complete("missing"), complete("ready"), run()] == [first] * 3
+    with write_transaction(engine) as connection:
+        operations.forget(connection, "a", "Removed")
+    for again in (run, lambda: complete("ready")):
+        with pytest.raises(HTTPException) as refused:
+            again()
+        assert refused.value.status_code == 410
+
+
 def test_the_record_in_the_url_is_part_of_the_request(platform):
     alice = platform.register()
     first, second = (fixtures.recipe(alice, key, {"title": key}) for key in ("one", "two"))

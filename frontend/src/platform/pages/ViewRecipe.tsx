@@ -16,18 +16,16 @@ export function ViewRecipe() {
   const go = useGo();
   const { enter } = useInside();
   const { recipe, show, reload, error, setRequest } = useRecipe();
-  const { plan, update, diagramOf } = useVisit();
+  const { diagramOf } = useVisit();
   const [onDiagram] = useState(() => diagramOf.current === recipe.id);
   useEffect(() => {
     diagramOf.current = "";
   }, [diagramOf]);
-  // Its menu opens kitchen view. In dev mode the old button stays on top too (U05A-D7).
+  // Its menu opens kitchen view.
   // The page is steady through `useReading`, so it needs no `useModeOnPage`.
-  const { dev, waiting } = useMode();
-  const reading = useReading("recipe:" + recipe.id, dev);
+  const { waiting } = useMode();
+  const reading = useReading("recipe:" + recipe.id);
   const address = "/recipes/" + recipe.id;
-  // A plan belongs to the revision it was made for.
-  const planKey = recipe.id + ":" + recipe.revision_id;
   return (
     <main data-ui>
       {reading.controls}
@@ -38,11 +36,7 @@ export function ViewRecipe() {
         waiting={waiting}
         kitchen={reading.kitchen}
         onKitchen={reading.enter}
-        plan={plan?.key === planKey ? plan.plan : null}
-        onPlan={(shown) =>
-          update({ plan: shown && { key: planKey, plan: shown } })
-        }
-        onCook={(id) => enter("/cooking/" + id)}
+        kitchenLater={!reading.isOffered}
         onFinish={(id) => enter(finishOf({ id }))}
         onChange={show}
         onReload={() => void reload()}
@@ -68,7 +62,6 @@ export function ViewRecipe() {
         }
         onImport={(id) => go("/imports/" + id)}
         onImage={(id) => go("/images/" + id)}
-        onLibrary={() => go("/recipes")}
       />
     </main>
   );

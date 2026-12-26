@@ -63,6 +63,7 @@ async function saveAndCorrect(page: Page, title: string) {
   await page.getByRole("button", { name: "Save recipe" }).click();
   await expect(page.getByText("25 g sugar")).toBeVisible();
   await recipeLoaded(page);
+  await fromMenu(page, "Check the web page again");
 }
 
 const noSidewaysScroll = (page: Page) =>
@@ -121,6 +122,7 @@ test.describe("with automatic checks", () => {
     });
 
     await openRecipe(page, title);
+    await fromMenu(page, "Check the web page again");
     await expect(review).toContainText("30 g sugar");
     const apply = review.getByRole("button", {
       name: "Apply regenerated fields",

@@ -51,25 +51,24 @@ function sizeText(size: string) {
 }
 
 /**
- * The kitchen view toolbar. Fullscreen and the wake request last only while the
+ * The kitchen view toolbar, which shows nothing until the page opens that view. Fullscreen and the wake request last only while the
  * view is open. Display settings follow the signed-in reader.
  * parts/theme.css has the colors of each theme.
  */
 export function KitchenControls({
   open,
-  offer = true,
-  onOpenChange,
+  onClose,
+  onOffered,
 }: {
   open: boolean;
-  /** Whether it shows its own button to open. Leave it out where a menu does that. */
-  offer?: boolean;
-  onOpenChange: (open: boolean) => void;
+  onClose: () => void;
+  /** The settings are in, or too late, so whatever opens it can show. */
+  onOffered?: () => void;
 }) {
   const display = useKitchenSettings();
   const wake = useWakeLock();
   const [fullscreen, setFullscreen] = useState(false);
   const [refused, setRefused] = useState(false);
-  const toggle = useRef<HTMLButtonElement>(null);
   const about = useRef<HTMLDivElement>(null);
   // Bumped when the view closes, so a late fullscreen grant is left again.
   const view = useRef(0);
@@ -84,6 +83,9 @@ export function KitchenControls({
   // Once it has been offered it stays, also while the settings load again.
   const [offered, setOffered] = useState(false);
   if (!offered && (!loading || late)) setOffered(true);
+  useEffect(() => {
+    if (offered) onOffered?.();
+  }, [offered]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useLayoutEffect(() => {
     if (!open) return;
@@ -145,15 +147,12 @@ export function KitchenControls({
     }
   }
 
-  function toggleView() {
-    if (open) {
-      view.current++;
-      wake.withdraw();
-      exitFullscreen();
-      setRefused(false);
-    }
-    onOpenChange(!open);
-    toggle.current?.focus();
+  function close() {
+    view.current++;
+    wake.withdraw();
+    exitFullscreen();
+    setRefused(false);
+    onClose();
   }
 
   const ready = display.load === "ready";
@@ -177,113 +176,98 @@ export function KitchenControls({
     action();
   };
 
-  if (!open && !offer) return null;
+  if (!open) return null;
   return (
     <>
       <div
         data-ui
         data-kitchen-bar
         // The timers then take less room on a phone.
-        data-top-bar={open || undefined}
-        className={
-          "flex flex-wrap items-center gap-2 px-4 py-2 md:px-6 " +
-          (open ? "sticky top-0 z-10 border-b border-line bg-page" : "")
-        }
+        data-top-bar
+        className="sticky top-0 z-10 flex flex-wrap items-center gap-2 border-b border-line bg-page px-4 py-2 md:px-6"
       >
+        <Button onClick={close}>Exit kitchen view</Button>
         <Button
-          ref={toggle}
-          className={open || offered ? "" : "invisible"}
-          onClick={toggleView}
+          disabled={!fullscreenSupported()}
+          onClick={() =>
+            fullscreen ? exitFullscreen() : void enterFullscreen()
+          }
         >
-          {open ? "Exit kitchen view" : "Kitchen view"}
+          {fullscreen ? "Exit fullscreen" : "Fullscreen"}
         </Button>
-        {open && (
-          <Button
-            disabled={!fullscreenSupported()}
-            onClick={() =>
-              fullscreen ? exitFullscreen() : void enterFullscreen()
-            }
-          >
-            {fullscreen ? "Exit fullscreen" : "Fullscreen"}
-          </Button>
-        )}
-        {!open && !offered && <span role="status">Loading kitchen view…</span>}
       </div>
-      {open && (
-        <div
-          data-ui
-          className="mx-auto grid max-w-page justify-items-start gap-2 px-4 py-3 md:px-6"
+      <div
+        data-ui
+        className="mx-auto grid max-w-page justify-items-start gap-2 px-4 py-3 md:px-6"
+      >
+        {!fullscreenSupported() && (
+          <p>
+            This browser cannot show fullscreen. Kitchen view works in the page.
+          </p>
+        )}
+        {refused && (
+          <p role="status">
+            Fullscreen was refused. Kitchen view stays open in the page.
+          </p>
+        )}
+        <Chip
+          chosen={wake.requested}
+          disabled={!wake.supported}
+          onClick={wake.requested ? wake.withdraw : wake.request}
         >
-          {!fullscreenSupported() && (
-            <p>
-              This browser cannot show fullscreen. Kitchen view works in the
-              page.
-            </p>
+          Keep screen awake
+        </Chip>
+        {!wake.supported && <p>This browser cannot keep the screen awake.</p>}
+        <p role="status">{WAKE_TEXT[wake.status]}</p>
+        <More title="Kitchen settings">
+          <Setting name="Density">
+            {option("density", "comfortable", "Comfortable")}
+            {option("density", "compact", "Compact")}
+          </Setting>
+          <Setting name="Text size">
+            {SIZES.map((size) => option("text_size", size, size + "%"))}
+          </Setting>
+          <Setting name="Theme">
+            {option("theme", "device", "Same as device")}
+            {option("theme", "light", "Light")}
+            {option("theme", "dark", "Dark")}
+            <Chip
+              chosen={settings.monochrome}
+              disabled={!ready}
+              onClick={() =>
+                display.change({ monochrome: !settings.monochrome })
+              }
+            >
+              Monochrome
+            </Chip>
+          </Setting>
+        </More>
+        <div
+          ref={about}
+          tabIndex={-1}
+          className="grid justify-items-start gap-2"
+        >
+          {display.load === "loading" && (
+            <p role="status">Loading your settings…</p>
           )}
-          {refused && (
-            <p role="status">
-              Fullscreen was refused. Kitchen view stays open in the page.
-            </p>
-          )}
-          <Chip
-            chosen={wake.requested}
-            disabled={!wake.supported}
-            onClick={wake.requested ? wake.withdraw : wake.request}
-          >
-            Keep screen awake
-          </Chip>
-          {!wake.supported && <p>This browser cannot keep the screen awake.</p>}
-          <p role="status">{WAKE_TEXT[wake.status]}</p>
-          <More title="Kitchen settings">
-            <Setting name="Density">
-              {option("density", "comfortable", "Comfortable")}
-              {option("density", "compact", "Compact")}
-            </Setting>
-            <Setting name="Text size">
-              {SIZES.map((size) => option("text_size", size, size + "%"))}
-            </Setting>
-            <Setting name="Theme">
-              {option("theme", "device", "Same as device")}
-              {option("theme", "light", "Light")}
-              {option("theme", "dark", "Dark")}
-              <Chip
-                chosen={settings.monochrome}
-                disabled={!ready}
-                onClick={() =>
-                  display.change({ monochrome: !settings.monochrome })
-                }
-              >
-                Monochrome
-              </Chip>
-            </Setting>
-          </More>
-          <div
-            ref={about}
-            tabIndex={-1}
-            className="grid justify-items-start gap-2"
-          >
-            {display.load === "loading" && (
-              <p role="status">Loading your settings…</p>
-            )}
-            {display.load === "failed" && (
-              <>
-                <Problem>
-                  Saved settings could not load, so changes cannot be saved.
-                </Problem>
-                <Button onClick={andStay(() => void display.reload())}>
-                  Reload settings
-                </Button>
-              </>
-            )}
-            <p role="status">{SAVE_TEXT[display.status]}</p>
-            {(display.status === "failed" || display.status === "conflict") && (
-              <Button onClick={andStay(display.retry)}>
-                {display.status === "failed" ? "Retry save" : "Save again"}
+          {display.load === "failed" && (
+            <>
+              <Problem>
+                Saved settings could not load, so changes cannot be saved.
+              </Problem>
+              <Button onClick={andStay(() => void display.reload())}>
+                Reload settings
               </Button>
-            )}
-          </div>
+            </>
+          )}
+          <p role="status">{SAVE_TEXT[display.status]}</p>
+          {(display.status === "failed" || display.status === "conflict") && (
+            <Button onClick={andStay(display.retry)}>
+              {display.status === "failed" ? "Retry save" : "Save again"}
+            </Button>
+          )}
         </div>
-      )}
+      </div>
     </>
   );
 }

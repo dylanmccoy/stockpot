@@ -6,6 +6,7 @@ export function Band({
   titleRef,
   picture,
   drawn = false,
+  whole = false,
   over,
   children,
 }: {
@@ -16,6 +17,8 @@ export function Band({
   picture?: ReactNode;
   /** The picture is a drawing. On a phone it leaves by the corner, beside the title. */
   drawn?: boolean;
+  /** Something 16:9 in the room of a drawing, such as a photo that is known late. Nothing cuts it. */
+  whole?: boolean;
   /** A few quiet words above the title, such as where it comes from. */
   over?: string;
   children?: ReactNode;
@@ -24,8 +27,10 @@ export function Band({
     <header data-ui className="relative border-b border-line bg-band">
       <div
         className={
-          "mx-auto max-w-page md:flex md:items-stretch md:justify-between md:gap-6 md:px-6 " +
-          (drawn ? "relative" : "max-md:relative")
+          !picture || drawn
+            ? "relative mx-auto max-w-page md:flex md:items-stretch md:justify-between md:gap-6 md:px-6"
+            : // The words and the photo share one cell, which is as high as the higher one.
+              "md:grid"
         }
       >
         {picture && (
@@ -34,14 +39,17 @@ export function Band({
               "overflow-hidden " +
               (drawn
                 ? "max-md:pointer-events-none max-md:absolute max-md:inset-x-0 max-md:top-0 max-md:h-37 md:order-2 md:max-h-72 md:w-96 md:max-w-2/5 md:flex-none"
-                : // A photo goes to the edge of the screen.
-                  "h-52 md:absolute md:inset-y-0 md:right-0 md:h-auto md:w-11/25")
+                : // A photo is whole on every screen, and goes to the edge.
+                  "aspect-16/9 md:col-start-1 md:row-start-1 md:w-11/25 md:max-w-160 md:self-start md:justify-self-end")
             }
           >
             <div
               className={
                 drawn
-                  ? "max-md:-mt-14 max-md:-mr-14 max-md:ml-auto max-md:w-3/5 max-md:max-w-55"
+                  ? "max-md:ml-auto " +
+                    (whole
+                      ? "max-md:w-44"
+                      : "max-md:-mt-14 max-md:-mr-14 max-md:w-3/5 max-md:max-w-55")
                   : "h-full"
               }
             >
@@ -51,8 +59,10 @@ export function Band({
         )}
         <div
           className={
-            "relative grid gap-3 px-4 pb-5 md:px-0 md:pt-7 md:pb-7 " +
-            (picture && !drawn ? "md:min-h-72 md:w-13/25 " : "flex-1 ") +
+            "relative grid gap-3 px-4 pb-5 md:pt-7 md:pb-7 " +
+            (picture && !drawn
+              ? "md:col-start-1 md:row-start-1 md:mx-auto md:w-full md:max-w-page md:grid-cols-[minmax(0,13fr)_12fr] md:px-6 md:*:col-start-1 "
+              : "flex-1 md:px-0 ") +
             (picture && drawn ? "pt-28 " : "pt-5 ") +
             // Without a picture, what to do sits beside the name on a desktop.
             (picture

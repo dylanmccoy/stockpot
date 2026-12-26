@@ -82,13 +82,8 @@ it("finds a class from another component's stylesheet", () => {
 // From before this check. Remove a line once its class moves to platform.css. Add one only for
 // a print or kitchen rule about another component's part, which has to stay in its sheet.
 const KNOWN = [
-  "CookingPart cook-flag",
-  "CookingPart cook-lines",
-  "MealReference meal-flag",
-  "MealTotals meal-flag",
   "PaperTable engineering-table-scroll",
   "PaperTable engineering-table-section",
-  "PlanBatches meal-flag",
   "RecipeProse as-written",
 ];
 
@@ -196,15 +191,7 @@ it("refuses a color outside the theme", () => {
 
 // The old screens' colors, one line per file in the order of the alphabet. A file's own ticket
 // removes its line. If you change an old sheet, correct its number. Add no line.
-const OLD_COLORS = [
-  "CookSession.css 2",
-  "CookTimers.css 3",
-  "MealEditor.css 2",
-  "MealPrintSheet.css 1",
-  "MealReference.css 2",
-  "MealTotals.css 2",
-  "platform.css 7",
-];
+const OLD_COLORS = ["MealPrintSheet.css 1", "platform.css 7"];
 
 it("the list of old files is exact and sorted", () => {
   const files = OLD_COLORS.map((line) => line.split(" ")[0]);
@@ -225,8 +212,12 @@ const NEW_PANELS = [
   "ComponentLinks",
   "ConversionReview",
   "ConversionTransfer",
+  "CookSession",
+  "CookTimers",
+  "CookingPart",
   "DiagramConnections",
   "DiagramLayout",
+  "DeleteMeal",
   "DiagramStep",
   "DinnerTime",
   "EngineeringEditor",
@@ -243,6 +234,9 @@ const NEW_PANELS = [
   "KitchenControls",
   "LocalConversionPanel",
   "LocalRequest",
+  "MealEditor",
+  "MealReference",
+  "MealTotals",
   "MeasurementEvidencePanel",
   "MeasurementPanel",
   "Points",
@@ -268,7 +262,7 @@ const NEW_PANELS = [
 ];
 const parts = Object.entries(everything).filter(
   ([path]) =>
-    /^\.\/(parts(-page)?|dish|pages|editor|foods|images|recipes?|review|cooking|finish|stock)\/.*\.tsx?$/.test(
+    /^\.\/(parts(-page)?|dish|pages|editor|foods|images|recipes?|review|cooking|finish|meals|stock)\/.*\.tsx?$/.test(
       path,
     ) || NEW_PANELS.some((name) => path === `./${name}.tsx`),
 );

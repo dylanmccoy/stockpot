@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { pressEnter } from "./keyboard";
 import { openRarer, devMode, openLibrary } from "./fixtures";
 import { saveImport } from "./imports";
-import { fromMenu } from "./loaded";
+import { fromMenu, recipeLoaded } from "./loaded";
 
 test("refresh proposal keeps a household edit and applies only the source step change", async ({
   page,
@@ -25,6 +25,7 @@ test("refresh proposal keeps a household edit and applies only the source step c
   await openLibrary(page, pressEnter);
   await pressEnter(page.getByRole("button", { name: "Cake", exact: true }));
 
+  await recipeLoaded(page);
   await fromMenu(page, "Edit recipe");
   await page.getByLabel("Ingredient 1").fill("Sea salt");
   await openRarer(page);
@@ -37,6 +38,7 @@ test("refresh proposal keeps a household edit and applies only the source step c
       /\/api\/recipes\/[^/]+\/refresh$/.test(r.url()) &&
       r.request().method() === "POST",
   );
+  await fromMenu(page, "Check the web page again");
   await page.getByRole("button", { name: "Check the web page" }).click();
   expect((await checked).status()).toBe(200);
   const review = page.getByRole("form", { name: "Changes from the web page" });
@@ -83,6 +85,7 @@ test("competing ingredient edit is resolved by keyboard on a phone", async ({
   await openLibrary(page, pressEnter);
   await pressEnter(page.getByRole("button", { name: "Cake", exact: true }));
 
+  await recipeLoaded(page);
   await fromMenu(page, "Edit recipe");
   await page.getByLabel("Ingredient 1").fill("Sea salt");
   await openRarer(page);
@@ -90,6 +93,8 @@ test("competing ingredient edit is resolved by keyboard on a phone", async ({
   await page.getByRole("button", { name: "Save recipe" }).click();
   await expect(page.getByRole("button", { name: "Sea salt" })).toBeVisible();
 
+  await recipeLoaded(page);
+  await fromMenu(page, "Check the web page again", pressEnter);
   // The saved text shows before the form is enabled again, and a key press does not wait for that.
   const check = page.getByRole("button", { name: "Check the web page" });
   await expect(check).toBeEnabled();
@@ -104,6 +109,8 @@ test("competing ingredient edit is resolved by keyboard on a phone", async ({
   await page.reload();
   await openLibrary(page, pressEnter);
   await pressEnter(page.getByRole("button", { name: "Cake", exact: true }));
+  await recipeLoaded(page);
+  await fromMenu(page, "Check the web page again", pressEnter);
   await expect(
     page.getByRole("form", { name: "Changes from the web page" }),
   ).toContainText("Kosher salt");

@@ -43,8 +43,11 @@ const draft = useRecoverableDraft<Saved, Value>(kind);
 | `value(saved)` | The editable part of the record |
 | `prepare(value, revision)` | The draft as it will be sent, against the revision it is based on. New parts get a `temp:` name |
 | `adopt(draft, sent, saved)` | The draft with the names the server gave |
-| `merge(draft, latest, base)` | The draft moved onto a newer record |
+| `merge(draft, latest, base, bases)` | The draft moved onto a newer record. With `reread` the edits can have started from any of `bases` |
 | `send(save, saved)` | One request. Null when the reply is no longer this screen's. `saved` only identifies the record, because a retry can come with a newer one |
+| `shows(saved, sent)` | Optional. Whether the record says what a save asked for, so that a repeat without an answer counts as made |
+| `reread()` | Optional. Reads the record after a late save is confirmed, so that a newer version of someone else is found |
+| `whole` | Optional. The value is kept or replaced as a whole, so it stays something to choose beside a newer version |
 
 `draft` is what the screen uses:
 
@@ -60,7 +63,7 @@ const draft = useRecoverableDraft<Saved, Value>(kind);
 **Storage**
 
 - The module writes on every change, in the same step. No screen writes for itself.
-- No copy is kept while the draft equals what it started from.
+- No copy is kept while the draft equals what it started from. While `latest` waits, that means everything it can have started from.
 - `stored` is false after a write that failed. The recipe editor then says so instead of promising.
 - A failed write leaves the last copy that worked at that revision. A reload goes back to that.
 - A copy belongs to one sign-in. Signing out clears it.
@@ -68,7 +71,7 @@ const draft = useRecoverableDraft<Saved, Value>(kind);
 **Unconfirmed saves**
 
 - A save is frozen with its idempotency key before it is sent. Every retry sends exactly that.
-- `isFinal` in `usePanelRequest` decides when it ends. Lost replies, 401, 408, 429 and 5xx keep it.
+- `isFinal` in `usePanelRequest` decides when it ends. Lost replies, 401, 408, 429 and 5xx keep it, unless the newest record `shows` it.
 - Edits made since are not sent in its place while its outcome is unknown. The save is confirmed first, then the cook reviews. If the retry is refused, the save was never made and the later edits are sent.
 - If the record can be read and shows no trace of the save, the screen can call `unsent`. The next save then takes the later edits under a new key. Only for a server that refuses the older one if it still arrives, as an import does ([U08A](../../docs/platform/tickets/U08A.md)).
 - A screen that `completes` each value, such as with the answers that go with a recipe, gets the refusal of a retry back instead. It asks again before it sends the later edits.
@@ -97,6 +100,7 @@ const draft = useRecoverableDraft<Saved, Value>(kind);
 **Saved elsewhere**
 
 - `base` travels with the draft through storage, so a merge always has the common ancestor.
+- After a save without an answer the edits can have started from two versions: the one before it and what it sent. A screen that sets `reread` gets both in `bases`. A value that differs from any of them is an edit, so the cook is asked if the other device has something else there. `save` then also reads the record again after a repeated save, because the server can repeat an old answer. The cooking plan does this.
 - Nothing new is sent while `latest` waits for a decision.
 - Image text and conversion drafts keep the cook's edits whole, so nothing in them can conflict with the cook's own earlier save. When `save` returns `edited`, these screens call `keep` and save again in the same press. When `open` resolves to true, they call `keep` and leave the later edits unsaved.
 - A conversion draft is polled while a local answer is awaited. The screen shows what that says about the request and the recipe beside the draft. Only a newer version goes to `review`, and not while a save is unconfirmed.

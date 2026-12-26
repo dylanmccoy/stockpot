@@ -1,7 +1,7 @@
 import { expect, type Page } from "@playwright/test";
 import { openMore, test } from "./fixtures";
 import { openTools, saveImport } from "./imports";
-import { recipeLoaded } from "./loaded";
+import { fromMenu, recipeLoaded } from "./loaded";
 
 const accepted = [
   "Lemon cake",
@@ -49,6 +49,7 @@ test("correct a disputed page and approve", async ({ signedInPage: page }) => {
   await recipeLoaded(page);
 
   // A conversion starts from what was decided, and keeps where it came from.
+  await fromMenu(page, "Where it came from");
   await button(page, "View source image").click();
   await openTools(page);
   await page.getByRole("link", { name: "Convert to engineering" }).click();

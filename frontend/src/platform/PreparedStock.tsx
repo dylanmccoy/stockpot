@@ -56,7 +56,7 @@ const COVERAGE = {
   unknown: "Stock unknown",
   short: "Not fully covered by stock",
 };
-const REVIEW: Record<string, string> = {
+export const REVIEW: Record<string, string> = {
   unmapped: "No food is linked to this output",
   untracked: "This food is not tracked",
   presence: "Only presence is recorded, not an amount",
@@ -72,18 +72,6 @@ export function typedChoices(choices: ComponentChoice[] = []) {
     ...(c.stock_amount && { stock_amount: typedAmount(c.stock_amount) }),
     ...(c.extra_amount && { extra_amount: typedAmount(c.extra_amount) }),
   }));
-}
-
-/** A choice's source in words, for a merge conflict. Amounts stay exact, so two sides never look alike. */
-export function describeSupply(choice: ComponentChoice) {
-  return [
-    choice.sourcing && SOURCES[choice.sourcing],
-    choice.stock_amount && choice.stock_amount + " from stock",
-    choice.extra_amount && choice.extra_amount + " extra",
-    choice.retained_food_id && "Keep the extra",
-  ]
-    .filter(Boolean)
-    .join(" · ");
 }
 
 export function UseSupply({

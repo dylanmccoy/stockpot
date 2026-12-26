@@ -229,6 +229,8 @@ export type EngineeringReadingProps = {
   scope?: ReadingScope;
   scaled?: ScaledInput[] | null;
   scale?: string;
+  /** The same in words, such as “4 servings”. Without it the table names the scale. */
+  size?: string;
   /** The results `scaled` leaves unresolved. A `scope` says so in its `scales` instead. */
   changedResults?: string[];
   notes?: Map<string, PlanNote[]>;
@@ -754,7 +756,9 @@ function ScreenTable({ r, ...props }: EngineeringReadingProps & { r: Reader }) {
       className="@container grid w-full gap-5"
     >
       {tools && props.scaled && !scope && (
-        <p className="text-sm">Amounts for scale {props.scale ?? "1"}.</p>
+        <p className="text-sm">
+          Amounts for {props.size ?? "scale " + (props.scale ?? "1")}.
+        </p>
       )}
       <div
         className={

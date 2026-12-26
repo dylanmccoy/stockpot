@@ -10,6 +10,11 @@ const button = cva(
         main: "bg-accent text-on-accent not-data-disabled:hover:bg-accent-strong",
         /** Anything else worth a border. */
         plain: "border border-edge not-data-disabled:hover:bg-hover",
+        /** Fills a place where nothing is yet, such as a day without a dinner. */
+        empty:
+          "border-2 border-dashed border-edge not-data-disabled:hover:bg-hover",
+        /** Turns to the one before or after, beside what turns. */
+        turn: "bg-notice not-data-disabled:hover:bg-hover",
         /** Beside others, such as the + of a stepper. */
         bare: "not-data-disabled:hover:bg-hover",
         /** Deletes or gives up something. */

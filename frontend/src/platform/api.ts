@@ -615,9 +615,10 @@ export async function requestUpload<T>(
   path: string,
   body: ArrayBuffer,
   headers: Record<string, string> = {},
+  method = "POST",
 ): Promise<T> {
   const { response, data } = await sessionFetch(path, {
-    method: "POST",
+    method,
     headers: { "Content-Type": "application/json", ...headers },
     body,
   });

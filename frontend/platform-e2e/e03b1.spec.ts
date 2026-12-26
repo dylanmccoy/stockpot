@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { expect, type Locator, type Page } from "@playwright/test";
 import { openLibrary, openMore, test } from "./fixtures";
 import { openTools, saveImport } from "./imports";
+import { fromMenu, recipeLoaded } from "./loaded";
 import { expectNoSideways } from "./looks";
 
 const file = (name: string) => "platform-e2e/images/" + name;
@@ -86,6 +87,8 @@ test("photo to recipe", async ({ signedInPage: page }) => {
   await button(page, "Cancel").click();
   await saveImport(page);
   await expect(page.getByRole("heading", { name: "Pancakes" })).toBeVisible();
+  await recipeLoaded(page);
+  await fromMenu(page, "Where it came from");
   await expect(page.getByText("Attribution · Nan’s ½ card")).toBeVisible();
   await expect(page.getByRole("article")).toContainText("½ cup sugar");
   await button(page, "View source image").click();

@@ -1,13 +1,7 @@
-import {
-  cleanup,
-  render,
-  screen,
-  waitFor,
-  within,
-} from "@testing-library/react";
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, test } from "vitest";
-import { refuse, serve } from "./fakeServer";
+import { refuse, renderPanel, serve } from "./fakeServer";
 import type { Totals } from "./mealApi";
 import {
   batchOf,
@@ -40,7 +34,7 @@ const inFormat = (name: string) =>
 
 /** Reads a dinner in Engineering, or in what `format` names. */
 async function read(plan: Totals, called: Record<string, string> = names) {
-  render(
+  renderPanel(
     <MealReference
       title="Dinner"
       unsaved=""
@@ -70,6 +64,42 @@ test("a simple dish opens unified", async () => {
   expect(screen.getAllByRole("table")).toHaveLength(1);
   expect(screen.queryByRole("group", { name: "Dishes" })).toBeNull();
   expect(screen.queryByRole("button", { name: /^Group/ })).toBeNull();
+});
+
+test("the diagram and its …", async () => {
+  const plan = previewOf(planOf([lasagna()]));
+  const view = (mode: "chef" | "dev") =>
+    renderPanel(
+      <MealReference
+        {...{ title: "Dinner", unsaved: "", result: plan, names: meal }}
+        {...{ problems: [], error: "", onRetry: () => undefined }}
+      />,
+      undefined,
+      mode,
+    );
+  const group = () => screen.queryByRole("button", { name: /^Group/ });
+  const options = () => button("Diagram options");
+  const user = userEvent.setup();
+  view("chef");
+  await inFormat("Diagram");
+  const table = screen.getByRole("table");
+  // An old box would keep it light on a dark device.
+  expect(table.closest("[data-old]")).toBeNull();
+  expect(table.closest("[data-ui]")).not.toBeNull();
+  expect(options()).toHaveAttribute("aria-expanded", "false");
+  expect(group()).toBeNull();
+  await user.click(options());
+  expect(group()).toBeVisible();
+  await user.click(options());
+  expect(group()).toBeNull();
+  await user.click(button("Recipe"));
+  expect(screen.queryByRole("button", { name: "Diagram options" })).toBeNull();
+  cleanup();
+
+  view("dev");
+  await inFormat("Diagram");
+  expect(options()).toHaveAttribute("aria-expanded", "true");
+  expect(group()).toBeVisible();
 });
 
 test("linked lasagna opens by component and collapses each one", async () => {
@@ -814,7 +844,7 @@ test("nothing is drawn while a preview is missing, refused or not ready", async 
     props: Partial<Omit<Parameters<typeof MealReference>[0], "title">>,
   ) => {
     cleanup();
-    render(
+    renderPanel(
       <MealReference
         title="Dinner"
         unsaved=""
@@ -885,7 +915,7 @@ test("a round trip keeps layout, trace, collapsed groups, grouping and availabil
   );
 });
 
-test("a meal opens in the default format, or in Traditional without one", async () => {
+test("a meal opens in the default format, or as the recipe without one", async () => {
   format = "traditional";
   let user = await read(dinner());
   expect(screen.queryByRole("table")).toBeNull();
@@ -895,9 +925,7 @@ test("a meal opens in the default format, or in Traditional without one", async 
 
   serve({ "GET /preferences/recipe-view": () => refuse(503) });
   user = await read(dinner());
-  expect(
-    await screen.findByText(/default format could not load/),
-  ).toBeVisible();
+  expect(await screen.findByText(/default could not load/)).toBeVisible();
   expect(pressed("Recipe")).toBe("true");
   await user.click(button("Diagram"));
   expect(screen.getByRole("table")).toBeVisible();
@@ -906,7 +934,7 @@ test("a meal opens in the default format, or in Traditional without one", async 
 
 const written = (owner: string) => card("Written recipe: " + owner);
 
-test("Traditional shows each dish and batch once with all its prose", async () => {
+test("the recipe shows each dish and batch once with all its prose", async () => {
   format = "traditional";
   await read(planOf([lasagna(), dishOf("b", carbonara())]), feastNames);
   const parts = screen.getAllByRole("article");
@@ -946,7 +974,7 @@ const lines = (part: HTMLElement) =>
     .getAllByRole("listitem")
     .map((item) => item.textContent);
 
-test("Traditional tells scaled, omitted and reserved amounts at lines and steps", async () => {
+test("the recipe tells scaled, omitted and reserved amounts at lines and steps", async () => {
   format = "traditional";
   const reserved = twice();
   await read(planOf([reserved.dishes[1], buttery()]), {
@@ -1237,7 +1265,7 @@ test("a changed recipe says that its steps are as written, and one that waits gi
   );
 });
 
-test("a linked portion reads the same at both ends in Traditional", async () => {
+test("a linked portion reads the same at both ends in the recipe", async () => {
   format = "traditional";
   await read(planOf([lasagna()]), meal);
   const cheese = written("Grated cheese for dish 1: Lasagna");

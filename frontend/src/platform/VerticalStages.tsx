@@ -53,7 +53,9 @@ export function VerticalStages(props: EngineeringReadingProps) {
       className="@container grid w-full max-w-text gap-5"
     >
       {tools && props.scaled && !scope && (
-        <p className="text-sm">Amounts for scale {props.scale ?? "1"}.</p>
+        <p className="text-sm">
+          Amounts for {props.size ?? "scale " + (props.scale ?? "1")}.
+        </p>
       )}
       <ol
         className="grid @min-[17rem]:[grid-template-columns:var(--columns)]"

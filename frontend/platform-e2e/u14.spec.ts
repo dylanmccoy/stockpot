@@ -21,8 +21,9 @@ import {
   signOut,
   storedText,
   test,
+  openMeals,
 } from "./fixtures";
-import { fromMenu } from "./loaded";
+import { deeper, openChoices } from "./loaded";
 import { expectNoSideways, expectReadable, expectTouchable } from "./looks";
 import {
   details,
@@ -294,7 +295,7 @@ test("the number in the menu", async ({ page }) => {
   await expect(link).toHaveAccessibleName("Shopping");
   await openLibrary(page);
   await button(page, "Bread").click();
-  await fromMenu(page, "Cooking plan");
+  await deeper(await openChoices(page), /More$/).click();
   await button(page, "Add to shopping list").click();
   await expect(said(page, "Added 2 things for Bread")).toBeVisible();
   await expect(link).toHaveAccessibleName("Shopping, 2 to buy");
@@ -335,7 +336,7 @@ test("a meal is added at its amounts", async ({ page }) => {
     multiplier: "2",
     dishes: [dish(pie, "3/2"), dish(mash, "1/2")],
   });
-  await place(page, "Meals").click();
+  await openMeals(page);
   await button(page, /^Sunday/).click();
   await page
     .getByLabel(/^Choice for 100 g butter or olive oil/)
@@ -356,7 +357,7 @@ test("a recipe that is not ready is named", async ({ page }) => {
   const pie = await seed(page, recipe("Pie", butter("100")));
   await openLibrary(page);
   await button(page, "Pie").click();
-  await fromMenu(page, "Cooking plan");
+  await deeper(await openChoices(page), /More$/).click();
   await expect(button(page, "Add to shopping list")).toBeEnabled();
   await call(page, "POST", `/recipes/${pie.id}/archive`, {
     base_revision: pie.revision_id,
@@ -533,7 +534,7 @@ test("lost replies and a reload", async ({ page }) => {
 
   await openLibrary(page);
   await button(page, "Pie").click();
-  await fromMenu(page, "Cooking plan");
+  await deeper(await openChoices(page), /More$/).click();
   await again(/shopping-list\/recipes$/, () =>
     button(page, "Add to shopping list").click(),
   );

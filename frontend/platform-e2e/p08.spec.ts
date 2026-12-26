@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { pressEnter } from "./keyboard";
 import { openLibrary, devMode } from "./fixtures";
 import { saveImport } from "./imports";
-import { expectRevision, fromMenu } from "./loaded";
+import { expectRevision, fromMenu, recipeLoaded } from "./loaded";
 
 const CORE_YAML = `version: 1
 title: Herb omelet fixture
@@ -156,6 +156,8 @@ test("add Sauce group in one edit, keep P02 import evidence, and round-trip ordi
   await saveImport(page);
   await openLibrary(page);
   await page.getByRole("button", { name: "Simple Soup" }).click();
+  await recipeLoaded(page);
+  await fromMenu(page, "Where it came from");
   await expect(
     page.getByRole("button", { name: "Open the import" }),
   ).toBeVisible();
@@ -201,6 +203,8 @@ test("add Sauce group in one edit, keep P02 import evidence, and round-trip ordi
   await page.getByRole("button", { name: "Approve save" }).click();
 
   // Immediate save retains P02 source evidence button and grouped content
+  await recipeLoaded(page);
+  await fromMenu(page, "Where it came from");
   await expect(
     page.getByRole("button", { name: "Open the import" }),
   ).toBeVisible();
@@ -212,6 +216,8 @@ test("add Sauce group in one edit, keep P02 import evidence, and round-trip ordi
   await page.reload();
   await openLibrary(page);
   await page.getByRole("button", { name: "Simple Soup" }).click();
+  await recipeLoaded(page);
+  await fromMenu(page, "Where it came from");
   await expect(
     page.getByRole("button", { name: "Open the import" }),
   ).toBeVisible();
@@ -224,6 +230,8 @@ test("add Sauce group in one edit, keep P02 import evidence, and round-trip ordi
   await expect(
     page.getByRole("heading", { name: "Simple Soup Updated" }),
   ).toBeVisible();
+  await recipeLoaded(page);
+  await fromMenu(page, "Where it came from");
   await expect(
     page.getByRole("button", { name: "Open the import" }),
   ).toBeVisible();

@@ -77,7 +77,6 @@ export function DinnerTime() {
     void open(data);
   }, [data]); // eslint-disable-line react-hooks/exhaustive-deps
 
-
   const save = () =>
     run(async () => {
       setOutcome(null);

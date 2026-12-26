@@ -7,16 +7,16 @@ write, so it holds when they press at the same time. Nothing here changes stock.
 
 from fastapi import HTTPException
 from fastapi.exceptions import RequestValidationError
-from pydantic import Field, ValidationError
+from pydantic import Field, ValidationError, model_validator
 
-from platform_app import component_batches, cook_sessions, cook_steps, meal_plan, meals, planned_meals
+from platform_app import component_batches, cook_plan, cook_sessions, cook_steps, meal_plan, meals, planned_meals, saved_choices
 from platform_app.cook_sessions import Label, ScopedStep, Seconds
 from platform_app.database import one
 from platform_app.persistence import uid
 from platform_app.plan_lines import factor, resolve_plan
 from platform_app.recipes import StrictModel, read_recipe
 from platform_app.refusals import refuse
-from platform_app.stale import stale_edit
+from platform_app.stale import recipe_changed, stale_edit
 
 
 class RecipeStep(StrictModel):
@@ -36,14 +36,28 @@ class MealTimer(StrictModel):
     step: ScopedStep
 
 
+class PlanShown(StrictModel):
+    """The cooking plan that the page shows, 0 for none, and the revision it shows. Null means that it could not read the plan."""
+
+    version: int | None = Field(strict=True, ge=0)
+    base_revision: meals.Identity | None = None
+
+    @model_validator(mode="after")
+    def coherent(self):
+        if (self.version is None) != (self.base_revision is None):
+            raise ValueError("Send base_revision with a version, and only then")
+        return self
+
+
 class RecipeStart(StrictModel):
-    """Cook one recipe at a scale, which is "1" or that of the planned meal."""
+    """Cook one recipe at a scale, which is "1" or that of the planned meal. Without a `plan` it is cooked as written."""
 
     operation_id: str = Field(min_length=1, max_length=128)
     recipe_id: meals.Identity
     scale: str = Field(default="1", max_length=20)
     planned_meal_id: meals.Identity | None = None
     timer: RecipeTimer | None = None
+    plan: PlanShown | None = None
 
 
 class MealStart(StrictModel):
@@ -80,6 +94,7 @@ class Start(StrictModel):
     dishes: list[meals.Dish] | None = None
     planned_meal_id: str | None = None
     timer: FirstTimer | None = None
+    plan: PlanShown | None = None
 
 
 def _kind(payload):
@@ -154,7 +169,7 @@ class _Recipe:
     meal_id = saved = None
 
     def __init__(self, connection, actor, asked):
-        self.asked, self.recipe_id = asked, asked.recipe_id
+        self.connection, self.actor, self.asked, self.recipe_id = connection, actor, asked, asked.recipe_id
         self.recipe = read_recipe(connection, actor, asked.recipe_id)
         factor(asked.scale)
 
@@ -166,8 +181,26 @@ class _Recipe:
         if self.recipe.get("archived"):
             raise refuse(409, "recipe_archived", "Unarchive the recipe before cooking it")
         scale = plan["scale"] if plan and "scale" not in self.asked.model_fields_set else self.asked.scale
-        return meal_plan.Preview(dishes=[meals.Dish(id=uid(), recipe_id=self.recipe_id,
-                                                    revision_id=self.recipe["revision_id"], factor=scale)])
+        return meal_plan.Preview(dishes=[self._chosen(uid(), scale) or meals.Dish(
+            id=uid(), recipe_id=self.recipe_id, revision_id=self.recipe["revision_id"], factor=scale)])
+
+    def _chosen(self, identity, scale):
+        """The dish as this cook planned it, or None. It has to be the plan and the recipe that the page shows.
+
+        A plan for an earlier revision never counts, and what stock lacks never matters.
+        """
+        shown = self.asked.plan
+        if not shown:
+            return None
+        plan = cook_plan.open_plan(self.connection, self.actor, self.recipe_id, version=shown.version)
+        now = self.recipe["revision_id"]
+        # The page shows an earlier recipe, and choices for that one or for the one as it is now.
+        if plan.version and shown.base_revision not in (None, now) and plan.revision_id in (shown.base_revision, now):
+            raise recipe_changed(self.recipe, "This recipe changed since the page showed it with your saved choices.")
+        if not plan.version or plan.revision_id != now:
+            return None
+        return saved_choices.dish(component_batches.Household(self.connection, self.actor), identity, self.recipe_id, plan.revision_id,
+                                  plan.document, scale, plan.saved)
 
     def step(self, connection, snapshot, recorded, asked):
         for scope in snapshot["scopes"]:

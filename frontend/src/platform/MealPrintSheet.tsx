@@ -52,7 +52,7 @@ export function MealPrint({
       incomplete={
         !plan || parts.some((part) => part.drawn)
           ? null
-          : "Engineering print needs a dish with a complete engineering graph."
+          : "No dish has a finished diagram, so only the recipes can be printed."
       }
       waiting={plan ? null : blocked}
       sheet={(format) =>

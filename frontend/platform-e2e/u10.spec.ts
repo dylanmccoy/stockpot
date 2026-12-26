@@ -18,7 +18,7 @@ import {
   tap,
   test,
 } from "./fixtures";
-import { fromMenu, recipeLoaded, settingsLoaded } from "./loaded";
+import { fromMenu, recipeLoaded, saveChoices, settingsLoaded } from "./loaded";
 import { expectNoSideways, expectReadable, expectTouchable } from "./looks";
 import { details, inStock, openShopping, said, tick, typed } from "./shopping";
 
@@ -216,7 +216,13 @@ test("one press cooks at the shown servings", async ({ page }) => {
   await expect(page).toHaveURL(new RegExp(made.id + "$"));
   await servings(page, "6 servings");
   expect(sent.map((request) => request.postDataJSON())).toEqual([
-    { recipe_id: made.id, scale: "3/2", operation_id: expect.any(String) },
+    {
+      recipe_id: made.id,
+      scale: "3/2",
+      // What the page shows of the saved choices, here none.
+      plan: { base_revision: made.revision_id, version: 0 },
+      operation_id: expect.any(String),
+    },
   ]);
   const [running] = await cooks(page);
   expect(running.parts[0].scale).toBe("3/2");
@@ -270,13 +276,12 @@ test("a cook from the saved plan", async ({ page }) => {
     steps: [{ text: "Boil the water for 5 minutes." }],
   });
   await open(page, made);
-  await fromMenu(page, "Cooking plan");
-  const plan = page.getByRole("group", { name: "Cooking plan" });
-  await expect(plan).toBeFocused();
-  await button(page, "Save cooking plan").click();
-  await expect(plan.getByText("Cooking plan saved.")).toBeVisible();
-  await button(page, "Review before cooking").click();
-  await button(page, "Start cooking").click();
+  await fromMenu(page, "Change what I use");
+  const section = page.getByRole("group", { name: "Change what I use" });
+  await expect(section).toBeFocused();
+  await saveChoices(section);
+  await cook(page).click();
+  await page.getByRole("link", { name: "Checks and timers" }).click();
   await expect(page).toHaveURL(/\/cooking\//);
   await expect(bar(page)).toContainText("Cooking Boiled water");
   expect(await cooks(page)).toHaveLength(1);
@@ -1050,5 +1055,8 @@ test("the tools of dev mode stay", async ({ page }) => {
   await devMode(page);
   await open(page, made);
   await expect(panel(page)).toBeVisible();
-  await expect(page.getByRole("group", { name: "Cooking plan" })).toBeVisible();
+  await fromMenu(page, "Print");
+  await expect(
+    page.getByRole("group", { name: "Print", exact: true }),
+  ).toBeVisible();
 });

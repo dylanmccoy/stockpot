@@ -21,7 +21,7 @@ Dylan approved this design and its tickets on 2026-12-23. [Roadmap rows](tickets
 - [H02](tickets/H02.md) waits for [H06](tickets/H06.md), [H07](tickets/H07.md), B01 and B12, and for nothing else here.
 - [R01B1](tickets/R01B1.md) waits for U18, B13 and B14.
 - The waves are a guide. “Depends on” in each ticket decides what can start.
-- Two tickets that edit `RecipePage.tsx`, `CookSession.tsx`, `CookPlanPanel.tsx`, `MealEditor.tsx`, `recipes.py`, `owned_jobs.py` or the theme do not run at the same time. Compare the Files sections before starting one.
+- Two tickets that edit `RecipePage.tsx`, `CookSession.tsx`, `ChangeWhatIUse.tsx`, `MealEditor.tsx`, `recipes.py`, `owned_jobs.py` or the theme do not run at the same time. Compare the Files sections before starting one.
 - Only B01 changes tables. A builder who finds another value with nowhere to go stops and says so while H02 is still open.
 
 ## What waits for Dylan

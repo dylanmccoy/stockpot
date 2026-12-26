@@ -110,15 +110,23 @@ if (typeof window !== "undefined") {
   window.addEventListener("blur", () => window.setTimeout(endPress));
 }
 
+/**
+ * Gives the focus to `to`, for example because what had it has gone. Only a press may scroll there.
+ * After a poll or a late reply the page stays where the cook reads.
+ */
+export const focusInPlace = (to: HTMLElement | null | undefined) =>
+  to?.focus({ preventScroll: !acting });
+
 /** Set while a finger or button is down or its click is due. A reply drawn now could move the target. */
 export const pressOver = () => press?.over;
 
 /**
  * Keeps the control last used, or else the topmost one in view, or else the topmost words, where
  * it is on the screen when the page changes. It replaces the browser's own anchoring, which Safari
- * lacks. `reading` names what is on the page, or null when it is not one to read.
+ * lacks. `reading` names what is on the page, or null when it is not one to read. `first` selects
+ * what to keep before anything else that nobody has used, such as the lines of a recipe.
  */
-export function useSteadyPage(reading: string | null) {
+export function useSteadyPage(reading: string | null, first?: string) {
   useLayoutEffect(() => {
     if (!reading) return;
     const root = document.documentElement;
@@ -151,13 +159,20 @@ export function useSteadyPage(reading: string | null) {
       const node =
         used?.isConnected && inView(used)
           ? used
-          : (topmost(CONTROLS) ?? topmost(WORDS));
+          : (first && topmost(first)) || (topmost(CONTROLS) ?? topmost(WORDS));
       kept = node ? { node, place: place(node) } : null;
       scroll = window.scrollY;
     };
     const steady = () => {
-      // A page that was scrolled meanwhile is where the reader or a panel wants it.
-      if (kept?.node.getClientRects().length && window.scrollY === scroll) {
+      // A page that got too short for where it was is scrolled by the browser, as far as it still goes.
+      const cut =
+        window.scrollY < scroll &&
+        window.scrollY >= root.scrollHeight - root.clientHeight - 1;
+      // One that was scrolled otherwise is where the reader or a panel wants it.
+      if (
+        kept?.node.getClientRects().length &&
+        (window.scrollY === scroll || cut)
+      ) {
         let moved = place(kept.node) - kept.place;
         if (moved > 0 && room) {
           const back = Math.min(moved, room);
@@ -168,8 +183,9 @@ export function useSteadyPage(reading: string | null) {
         const height = scroll + moved + root.clientHeight;
         if (moved >= 1 && height > root.scrollHeight)
           root.style.minHeight = height + "px";
-        if (Math.abs(moved) >= 1)
-          window.scrollBy({ top: moved, behavior: "instant" });
+        const away = scroll + moved - window.scrollY;
+        if (Math.abs(away) >= 1)
+          window.scrollBy({ top: away, behavior: "instant" });
         // At the top there is nothing to scroll back, so a late reply leaves the room it took.
         const lost = scroll - window.scrollY + moved;
         if (lost <= -1 && !acting) leave(room - lost);
@@ -194,7 +210,7 @@ export function useSteadyPage(reading: string | null) {
       root.style.minHeight = "";
       leave(0);
     };
-  }, [reading]);
+  }, [reading, first]);
 }
 
 /** What a reader sees at the top of the screen, without asking every control where it is. */

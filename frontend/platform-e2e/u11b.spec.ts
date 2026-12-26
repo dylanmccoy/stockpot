@@ -235,7 +235,7 @@ test("the minutes in the panel", async ({ page }) => {
   await expect(panel(page)).not.toContainText("Dinner");
   // Once it is checked, the minutes are those of the diagram. The plan still gives no finish.
   await page.goto("/cooking/" + id);
-  await page.getByRole("button", { name: /^Dish 2: Salad/ }).click();
+  await page.getByRole("button", { name: /^Salad · / }).click();
   await page.getByRole("checkbox", { name: /Salad: Dress it\.$/ }).check();
   await expect(plan(page)).toContainText("No finish can be given");
   await page.goto("/recipes/" + made[0].id);

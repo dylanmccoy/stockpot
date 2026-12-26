@@ -2,9 +2,17 @@ import { mkdirSync } from "node:fs";
 import { expect, type Locator, type Page, type Route } from "@playwright/test";
 import { curry, makeRecipe } from "./curry";
 import { butter, button, call, line, seed } from "./dinners";
-import { openLibrary, place, register, SCREENS, tap, test } from "./fixtures";
+import {
+  devMode,
+  openLibrary,
+  place,
+  register,
+  SCREENS,
+  tap,
+  test,
+} from "./fixtures";
 import { expectFocusShown, pressEnter } from "./keyboard";
-import { recipeLoaded } from "./loaded";
+import { fromMenu, recipeLoaded } from "./loaded";
 import { expectNoSideways, expectReadable, expectTouchable } from "./looks";
 import {
   change,
@@ -524,6 +532,55 @@ test("Foods asks about an amount", async ({ page }) => {
   });
 });
 
+test("dev tools open from the menu", async ({ page }) => {
+  await page.setViewportSize(SCREENS.phone);
+  await register(page, { chef: true });
+  const { id } = await seed(page, {
+    title: "Toast",
+    ingredients: [{ text: "100 g bread" }],
+    steps: [{ text: "Toast the bread." }],
+  });
+  const before = await call<{ revision_id: string }>(
+    page,
+    "GET",
+    "/recipes/" + id,
+  );
+  await devMode(page);
+  await page.goto("/recipes/" + id);
+  await recipeLoaded(page);
+  const tool = (name: string) => page.getByRole("group", { name });
+  const TOOLS = ["Print", "Units and measurements", "Change what I use"];
+  for (const name of TOOLS) await expect(tool(name)).toHaveCount(0);
+  for (const old of [/^Revision \d/, /History and lifecycle/, /Edit recipe/])
+    await expect(page.getByText(old)).toHaveCount(0);
+  // The last things on the page belong to the recipe itself.
+  await expect(button(page, "Library")).toHaveCount(0);
+  await expect(button(page, "Kitchen view")).toHaveCount(0);
+  await shot(page, "dev-recipe-390");
+  for (const name of TOOLS) {
+    await fromMenu(page, name, pressEnter);
+    await expect(tool(name)).toBeFocused();
+    await expect(tool(name)).toBeInViewport();
+    await expectNoSideways(page);
+    await pressEnter(tool(name).getByRole("button", { name: "Close" }));
+    await expect(tool(name)).toBeHidden();
+    await expectFocusShown(button(page, "More actions"));
+  }
+  expect(await call(page, "GET", "/recipes/" + id)).toMatchObject({
+    revision_id: before.revision_id,
+  });
+  // The browser's own print command needs none of them.
+  await page.reload();
+  await recipeLoaded(page);
+  await expect(tool("Print")).toHaveCount(0);
+  await page.evaluate(() => dispatchEvent(new Event("beforeprint")));
+  await page.emulateMedia({ media: "print" });
+  const sheet = page.locator("[data-print-sheet]");
+  await expect(sheet).toBeVisible();
+  await expect(sheet).toContainText("100 g bread");
+  await expect(sheet).toContainText("Toast the bread.");
+});
+
 test("each page without a connection", async ({ page }) => {
   test.slow();
   await register(page, { chef: true });
@@ -541,6 +598,7 @@ test("each page without a connection", async ({ page }) => {
     ["/recipes/" + id + "/history", /history/i],
     ["/recipes/" + id + "/cooks", /cook/i],
     ["/cooking/" + cook, "Cooking Curry"],
+    ["/meals", "Dinner"],
     ["/shopping", "Shopping"],
     ["/stock", "Stock"],
     ["/foods", "Foods"],
@@ -553,8 +611,7 @@ test("each page without a connection", async ({ page }) => {
       // Opened for the first time, so nothing of it is known yet.
       await page.goto("/settings").catch(() => undefined);
       await go(page, path);
-      // The cook's own page still has words of its own (U20).
-      const again = button(page, /^(Try again|Load it again)$/);
+      const again = button(page, "Try again");
       await expect(again.first()).toBeVisible();
       await expect(
         page.getByText("The server gave no answer.").first(),

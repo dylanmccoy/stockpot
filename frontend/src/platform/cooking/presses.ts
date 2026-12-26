@@ -16,7 +16,10 @@ export type NewTimer = {
 export type Press = {
   /** Two presses with the same name ask for the same. */
   name: string;
-  /** The recipe on whose page it was made, or the saved meal (`saidOfMeal`). */
+  /**
+   * The recipe on whose page it was made, the plan of the week (`saidOf`) or the saved meal
+   * (`saidOfMeal`).
+   */
   recipe: string;
   kind: "start" | "timer" | "move";
   path: string;
@@ -33,6 +36,10 @@ export const START = "/cook-sessions";
 export const urlOf = (cookId: string) =>
   START + "/" + encodeURIComponent(cookId);
 
+/** The planned meal that a press cooks, or undefined. */
+export const planOfPress = ({ body }: Pick<Press, "body">) =>
+  body.planned_meal_id as string | undefined;
+
 const MEAL = "meal:";
 /** Where a press on a saved meal is kept, and what it came to. No recipe has such an ID. */
 export const saidOfMeal = (mealId: string) => MEAL + mealId;
@@ -44,14 +51,27 @@ export const saidOfCook = (cookId: string) => "cook:" + cookId;
  * have done the same meanwhile. That settles it too, or the next press would do it twice. A cook
  * without the timer that the press should have started with is of someone else: “no timer”.
  *
+ * Cook on a planned meal is settled only by that plan, because the same recipe can be cooked for
+ * another one. `planned` is the cook that the plan has by now, empty once the plan is gone, and
+ * undefined while it has none.
+ *
  * The start of a saved meal is never settled here, because the list names meals without their ID
  * and two can have one name. Only the same press can tell.
  */
-export function settled(press: Press, cooks: Cook[]): boolean | "no timer" {
+export function settled(
+  press: Press,
+  cooks: Cook[],
+  planned?: string,
+): boolean | "no timer" {
   const { kind, path, body, before, recipe } = press;
   if (kind === "start") {
-    const cook = cookOf(cooks, recipe);
     const timer = body.timer as { label: string } | undefined;
+    if (planOfPress(press) && planned === undefined) return false;
+    const cook = planOfPress(press)
+      ? cooks.find(({ id }) => id === planned)
+      : cookOf(cooks, recipe);
+    // It was cooked, or its plan was removed, and the same press would be refused.
+    if (!cook && planOfPress(press)) return true;
     if (!cook || !timer) return !!cook;
     return (
       cook.timers.some(

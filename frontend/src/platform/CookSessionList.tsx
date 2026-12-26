@@ -26,7 +26,7 @@ export function CookSessionList({
     void load();
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   return (
-    <section aria-label="What is cooking now">
+    <section aria-label="The list of cooks">
       <Band title="Cooking now">
         <div className="flex flex-wrap gap-2">
           <Button onClick={onClose}>Back to library</Button>

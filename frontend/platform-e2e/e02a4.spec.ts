@@ -5,6 +5,13 @@ import { apiUrl } from "./api-url";
 import { expect } from "@playwright/test";
 import { test, openLibrary } from "./fixtures";
 import { pressEnter } from "./keyboard";
+import {
+  deeper,
+  fromMenu,
+  openChoices,
+  recipeLoaded,
+  saveChoices,
+} from "./loaded";
 
 const shots = process.env.E02A4_SHOTS;
 
@@ -316,9 +323,9 @@ async function open(
   await page.reload();
   await openLibrary(page, pressEnter);
   await pressEnter(page.getByRole("button", { name: title }));
-  await expect(
-    page.getByRole("button", { name: "Print", exact: true }),
-  ).toBeEnabled();
+  await recipeLoaded(page);
+  await fromMenu(page, "Print", pressEnter);
+  await expect(printButton(page)).toBeEnabled();
   return {
     id: recipe.id as string,
     revision: recipe.revision_id as string,
@@ -346,11 +353,10 @@ test("prints the chosen format and cancel leaves the page as it was", async ({
   await page.getByRole("button", { name: "Sauce (2)" }).click();
   await expect(format(page)).toHaveValue("engineering");
   await format(page).selectOption("traditional");
-  // A typed, unpreviewed choice in the cooking plan must survive too.
-  await page.getByRole("button", { name: "Open cooking plan" }).click();
-  const scale = page
-    .getByRole("region", { name: "Cooking plan" })
-    .getByLabel("Cooking scale", { exact: true });
+  // A number typed and not yet used must survive too.
+  const section = await openChoices(page);
+  await deeper(section, /More$/).click();
+  const scale = section.getByLabel("Exact multiplier");
   await scale.fill("3");
   const writes: string[] = [];
   page.on("request", (r) => {
@@ -363,6 +369,8 @@ test("prints the chosen format and cancel leaves the page as it was", async ({
     for (const name of ["beforeprint", "afterprint"])
       addEventListener(name, () => seen.push(name));
   });
+  // Below the choices nothing else stands, so Print is opened again and still knows the format.
+  await fromMenu(page, "Print");
   await printButton(page).click();
   expect(
     await page.evaluate(() => (window as unknown as { seen: string[] }).seen),
@@ -382,9 +390,11 @@ test("prints the chosen format and cancel leaves the page as it was", async ({
   );
   await expect(page.getByText(/Tracing 200 g spaghetti/)).toBeVisible();
   await expect(page.getByText("Amounts for scale 2.")).toBeVisible();
+  await fromMenu(page, "Change what I use");
   await expect(scale).toHaveValue("3");
 
   // The sheet as the printer sees it.
+  await fromMenu(page, "Print");
   await format(page).selectOption("engineering");
   await page.evaluate(() => dispatchEvent(new Event("beforeprint")));
   await page.emulateMedia({ media: "print" });
@@ -428,17 +438,16 @@ test("a changed line leaves the results made from it as written, on screen and o
 }) => {
   await open(page, request, carbonara(), "Carbonara");
   await showEngineering(page);
-  await page.getByRole("button", { name: "Open cooking plan" }).click();
-  const panel = page.getByRole("region", { name: "Cooking plan" });
+  const section = await openChoices(page);
   const boil = page.getByRole("article", { name: "Boil spaghetti" });
   const emulsify = page.getByRole("article", { name: "Emulsify sauce" });
   await expect(boil).toContainText("Pasta water · 300 ml");
-  await panel
-    .getByLabel("Scaling for this requirement")
-    .first()
-    .selectOption("custom");
-  await panel.getByRole("textbox", { name: "Custom multiplier" }).fill("3");
-  await panel.getByRole("button", { name: "Preview plan" }).click();
+  await section.getByRole("button", { name: /^spaghetti / }).click();
+  await section.getByLabel("Amount of spaghetti").selectOption("custom");
+  await section
+    .getByRole("textbox", { name: "Multiply spaghetti by" })
+    .fill("3");
+  await saveChoices(section);
   const said =
     "Plan: Not worked out, because the plan does not simply scale the whole recipe";
   const ends = [
@@ -468,18 +477,18 @@ test("a changed line leaves the results made from it as written, on screen and o
   await expect(sheet).not.toContainText("300 ml");
 });
 
-test("a previewed plan prints before it is saved", async ({
+test("other servings print before anything is saved", async ({
   signedInPage: page,
   request,
 }) => {
   await open(page, request, longPlain(), "Long plain recipe", false);
-  await page.getByRole("button", { name: "Open cooking plan" }).click();
-  const panel = page.getByRole("region", { name: "Cooking plan" });
-  await panel.getByLabel("Cooking scale", { exact: true }).fill("2");
-  await panel.getByRole("button", { name: "Preview plan" }).click();
+  const section = await openChoices(page);
+  await deeper(section, /More$/).click();
+  await section.getByLabel("Exact multiplier").fill("2");
+  await section.getByRole("button", { name: "Use this multiplier" }).click();
   await expect(
-    page.getByText("Preview updated.", { exact: false }),
-  ).toBeVisible();
+    page.getByRole("region", { name: "Ingredients", exact: true }),
+  ).toContainText("2 g ingredient number 1");
   await page.evaluate(() => dispatchEvent(new Event("beforeprint")));
   await expect(page.locator("[data-print-sheet]")).toContainText(
     "For 2 batches",
@@ -516,7 +525,7 @@ test("kitchen view hides the controls, and its theme stays off paper", async ({
   request,
 }) => {
   await open(page, request, pancakes(), "Pancakes");
-  await page.getByRole("button", { name: "Kitchen view" }).click();
+  await fromMenu(page, "Kitchen view");
   await page.getByText("Kitchen settings").click();
   await page
     .getByRole("group", { name: "Theme" })

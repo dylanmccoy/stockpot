@@ -13,6 +13,7 @@ import { RequestError } from "./api";
 import { Addressed, renderPanel, scripted } from "./fakeServer";
 import { clearPrivateDrafts } from "./draftStorage";
 import { CookingContext, useCooking } from "./cooking/useCooking";
+import { VisitProvider } from "./pages/visit";
 import { MealEditor } from "./MealEditor";
 import { dishOf, planOf, recipeOf } from "./mealGraph.fixture";
 import * as drafts from "./mealDrafts";
@@ -46,6 +47,8 @@ let receipts: Record<string, SavedMeal>;
 /** Why the server refuses to delete a meal, if it does. */
 let cooking: string;
 let loseReply: boolean;
+/** The words of a recipe that nobody could read. */
+let remarks: Record<string, string>;
 /** The format this reader opens recipes in. */
 let usual: string;
 /** What the server works out for a ready meal. */
@@ -187,6 +190,15 @@ async function fake(path: string, method = "GET", body?: any): Promise<any> {
           title: r.title,
         })),
     };
+  if (path === "/recipe-summaries")
+    return {
+      recipes: library
+        .filter((r) => !r.archived)
+        .map(({ id, revision_id }) => ({
+          ...{ id, revision_id },
+          unsure: remarks[id] ? [{ text: id, remarks: [remarks[id]] }] : [],
+        })),
+    };
   if (path === "/preferences/recipe-view") return { version: 0, format: usual };
   if (path === "/meals/review") return reviewed(body.multiplier, body.dishes);
   if (path === "/meals/preview") {
@@ -314,6 +326,7 @@ beforeEach(() => {
   sent = [];
   receipts = {};
   loseReply = false;
+  remarks = {};
   cooking = "";
   usual = "engineering";
   keepsIds = false;
@@ -333,7 +346,11 @@ const Meals = (props: Props) => (
         drafts.oneOff() && drafts.isUnsaved(drafts.oneOff()!) ? "new" : null
       }
     >
-      {(id, onOpen) => <MealEditor id={id} onOpen={onOpen} {...props} />}
+      {(id, onOpen) => (
+        <VisitProvider signOut={vi.fn()}>
+          <MealEditor id={id} onOpen={onOpen} {...props} />
+        </VisitProvider>
+      )}
     </Addressed>
   </MemoryRouter>
 );
@@ -364,7 +381,9 @@ const writes = () =>
     (s) => s.method !== "GET" && !/^\/meals\/(review|preview)$/.test(s.path),
   );
 const titles = () =>
-  screen.getAllByRole("heading", { level: 4 }).map((h) => h.textContent);
+  within(screen.getByRole("list", { name: "Dishes" }))
+    .getAllByRole("heading")
+    .map((h) => h.textContent);
 
 test("a saved dinner reopens in order with its factors and choice", async () => {
   await openDinner();
@@ -655,7 +674,7 @@ test("New meal brings the one-off draft back", async () => {
   await user.selectOptions(await screen.findByLabelText("Add a dish"), "mash");
   await user.click(screen.getByRole("button", { name: "All meals" }));
   await user.click(screen.getByRole("button", { name: "New meal" }));
-  expect(screen.queryAllByRole("heading", { level: 4 })).toHaveLength(1);
+  expect(titles()).toHaveLength(1);
   unmount();
 });
 
@@ -1513,7 +1532,8 @@ test("uncertain, estimated and unmeasured needs never read as definite", async (
   const view = await openDinner();
   await click(view, "Show totals");
   const shown = await region();
-  const rows = [...shown.querySelectorAll(".meal-needs > li")].map((li) =>
+  const needs = within(shown).getByRole("list", { name: "Combined needs" });
+  const rows = [...needs.querySelectorAll(":scope > li")].map((li) =>
     [...li.querySelectorAll(":scope > p")].map((p) => p.textContent),
   );
   expect(rows.map((row) => row[1])).toEqual([
@@ -1841,6 +1861,7 @@ test("the included dishes go on the shopping list at their amounts, without tota
   expect(dishes).toEqual([
     {
       title: "Steak",
+      left: [],
       sent: {
         recipe_id: "steak",
         scale: "3",
@@ -1850,6 +1871,7 @@ test("the included dishes go on the shopping list at their amounts, without tota
     },
     {
       title: "Sauce",
+      left: [],
       sent: {
         recipe_id: "sauce",
         scale: "2",
@@ -1870,6 +1892,65 @@ test("the included dishes go on the shopping list at their amounts, without tota
     ),
   );
   expect(button()).toBeDisabled();
+});
+
+test("words that are not on the list", async () => {
+  remarks = { mash: "then 2 cups chicken broth", other: "not in this meal" };
+  const view = await openDinner();
+  await click(view, "Add to shopping list");
+  const [, dishes] = vi.mocked(view.shopping.addRecipes).mock.calls[0];
+  expect(dishes.map(({ title, left }) => [title, left])).toEqual([
+    ["Steak", []],
+    ["Mash", ["then 2 cups chicken broth"]],
+    ["Sauce", []],
+  ]);
+});
+
+test("words of a recipe that was archived or changed when the page opened", async () => {
+  library[1].archived = true;
+  remarks = { mash: "then 2 cups chicken broth" };
+  const view = await openDinner();
+  await click(view, "Unarchive recipe for dish 2: Mash");
+  const add = screen.getByRole("button", { name: "Add to shopping list" });
+  await waitFor(() => expect(add).toBeEnabled());
+  // Sam changes a recipe, and the cook takes the change over.
+  library[0].revision_id = "steak-2";
+  remarks.steak = "then salt";
+  await view.user.type(screen.getByLabelText("Meal multiplier"), "0");
+  await view.user.click(
+    await screen.findByRole("button", {
+      name: "Review changes to dish 1: Steak",
+    }),
+  );
+  await view.user.click(
+    await screen.findByRole("button", {
+      name: "Use current revision for dish 1: Steak",
+    }),
+  );
+  await waitFor(() => expect(add).toBeEnabled());
+  await view.user.click(add);
+  const [, dishes] = vi.mocked(view.shopping.addRecipes).mock.calls[0];
+  expect(dishes.map(({ left }) => left)).toEqual([
+    ...[["then salt"], ["then 2 cups chicken broth"], []],
+  ]);
+});
+
+test("nothing is added while nobody can say what is left out", async () => {
+  const usual = request.getMockImplementation()!;
+  let fails = true;
+  request.mockImplementation((async (path: string, ...rest: []) => {
+    if (path === "/recipe-summaries" && fails) throw new TypeError("offline");
+    return usual(path, ...rest);
+  }) as never);
+  const view = await openDinner();
+  const add = screen.getByRole("button", { name: "Add to shopping list" });
+  await waitFor(() =>
+    expect(add).toHaveAccessibleDescription(/^The recipes could not load/),
+  );
+  expect(add).toBeDisabled();
+  fails = false;
+  await click(view, "Try again");
+  await waitFor(() => expect(add).toBeEnabled());
 });
 
 test("an optional line follows the usual choice until the cook makes one", async () => {
@@ -2688,7 +2769,7 @@ test("deleting a meal says what stays, and nothing happens until it is confirmed
   await click(view, "Delete meal");
   await click(view, "Confirm delete meal");
   expect(await screen.findByText("“Steak dinner” was deleted.")).toBeVisible();
-  expect(screen.getByRole("heading", { name: "Meals" })).toHaveFocus();
+  expect(screen.getByRole("heading", { name: "Saved meals" })).toHaveFocus();
   expect(await screen.findByText("No saved meals.")).toBeVisible();
   expect(deletes()).toEqual([
     {
@@ -2821,11 +2902,14 @@ test("unsaved changes, another version and a one-off meal cannot finish together
   await user.selectOptions(await screen.findByLabelText("Add a dish"), "mash");
   expect(press()).toBeDisabled();
   expect(press()).toHaveAccessibleDescription("Save the meal first.");
+  const differ = /“Start cooking” is for a cook of its own/;
+  expect(screen.queryByText(differ)).toBeNull();
   await user.click(screen.getByRole("button", { name: "Discard changes" }));
   if (!screen.queryByRole("button", { name: /Steak dinner/ }))
     await user.click(screen.getByRole("button", { name: "All meals" }));
   await user.click(await screen.findByRole("button", { name: /Steak dinner/ }));
   await waitFor(() => expect(press()).toBeEnabled());
+  expect(screen.getByText(differ)).toBeVisible();
   await user.click(press());
   expect(startMeal).toHaveBeenCalledWith("dinner", expect.any(Function));
   const [, titleOf] = startMeal.mock.calls[0] as unknown as [

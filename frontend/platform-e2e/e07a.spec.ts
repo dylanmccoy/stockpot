@@ -13,17 +13,17 @@ import {
   register,
   test,
   openLibrary,
-  place,
   tap,
   openCooks,
+  openMeals,
 } from "./fixtures";
-import { recipeLoaded } from "./loaded";
+import { deeper, openChoices, recipeLoaded, saveChoices } from "./loaded";
 
 const button = (page: Page, name: string | RegExp) =>
   page.getByRole("button", { name });
 const box = (page: Page, name: string) => page.getByRole("checkbox", { name });
-const melt = "Step 1 of Dish 1: Mash: Melt the butter.";
-const rest = "Step 2 of Dish 1: Mash: Let it rest.";
+const melt = "Step 1 of Mash, 1 of 2: Melt the butter.";
+const rest = "Step 2 of Mash, 1 of 2: Let it rest.";
 const resume = async (page: Page) => {
   await openCooks(page, (link) => press(page, link));
   await press(page, button(page, /^Resume Dinner: Mash, Mash, Pasta/));
@@ -49,7 +49,7 @@ test("two devices cook one dinner by keyboard, and the losing check is applied a
           new URL(request.url()).pathname.replace(/[0-9a-f-]{36}/, ":id"),
         );
     });
-  await press(page, place(page, "Meals"));
+  await openMeals(page, (control) => press(page, control));
   await press(page, button(page, "Dinner (3 dishes)"));
   await expect(button(page, "Start cooking")).toBeDisabled();
   await expect(
@@ -78,7 +78,7 @@ test("two devices cook one dinner by keyboard, and the losing check is applied a
   await other.route("**/api/cook-sessions", (route) => route.abort());
   await box(page, melt).focus();
   await page.keyboard.press("Space");
-  await expect(button(page, "Dish 1: Mash · 1 of 3 checked")).toBeVisible();
+  await expect(button(page, "Mash, 1 of 2 · 1 of 3 checked")).toBeVisible();
   expect(await focusShows(page)).toBe(true);
   await expect(box(page, melt)).toBeFocused();
 
@@ -87,36 +87,42 @@ test("two devices cook one dinner by keyboard, and the losing check is applied a
   const conflict = other.getByRole("region", {
     name: "Changed on another device",
   });
-  await expect(conflict).toContainText("Check “Let it rest.” in Dish 1: Mash");
+  await expect(conflict).toContainText("Check “Let it rest.” in Mash, 1 of 2");
   await expect(box(other, melt)).toBeChecked();
   await expect(box(other, rest)).not.toBeChecked();
   await other.screenshot({ path: "shots/e07a/conflict.png", fullPage: true });
   await other.unroute("**/api/cook-sessions");
   await other.reload();
   await resume(other);
-  await expect(conflict).toContainText("Check “Let it rest.” in Dish 1: Mash");
+  await expect(conflict).toContainText("Check “Let it rest.” in Mash, 1 of 2");
   await press(other, button(other, "Apply my changes again"));
-  await expect(button(other, "Dish 1: Mash · 2 of 3 checked")).toBeVisible();
+  await expect(button(other, "Mash, 1 of 2 · 2 of 3 checked")).toBeVisible();
   await expect(box(other, rest)).toBeFocused();
   expect(await focusShows(other)).toBe(true);
 
   // An uncheck on one device shows on the other, in the engineering format too.
   await other.keyboard.press("Space");
-  await expect(button(other, "Dish 1: Mash · 1 of 3 checked")).toBeVisible();
+  await expect(button(other, "Mash, 1 of 2 · 1 of 3 checked")).toBeVisible();
   await page.reload();
   await resume(page);
   await expect(box(page, rest)).not.toBeChecked();
-  await press(page, button(page, "Engineering"));
+  // Tab reaches the tab that is chosen, and the arrows the others.
+  await press(page, page.getByRole("tab", { name: "Recipe" }));
+  await page.keyboard.press("ArrowRight");
+  const diagram = page.getByRole("tab", { name: "Diagram" });
+  await expect(diagram).toBeFocused();
+  await press(page, diagram);
+  await expect(diagram).toHaveAttribute("aria-selected", "true");
   await press(page, page.getByRole("article").first().locator("summary"));
   await expect(page.getByText("Small pan").first()).toBeVisible();
   await expect(box(page, melt)).toBeChecked();
   await expect(page.getByText("Plan: 100 g butter").last()).toBeVisible();
   await page.screenshot({ path: "shots/e07a/engineering.png", fullPage: true });
-  await press(page, button(page, "Dish 2: Mash · 0 of 3 checked"));
+  await press(page, button(page, "Mash, 2 of 2 · 0 of 3 checked"));
   await expect(
-    box(page, "Step 1 of Dish 2: Mash: Melt the butter."),
+    box(page, "Step 1 of Mash, 2 of 2: Melt the butter."),
   ).not.toBeChecked();
-  await press(page, button(page, /^Sauce batch for Sauce in Dish 3: Pasta/));
+  await press(page, button(page, /^Sauce for Pasta/));
   await expect(page.getByText("Stir until smooth.")).toBeVisible();
 
   // The other device does not hear of it before its next check.
@@ -129,7 +135,7 @@ test("two devices cook one dinner by keyboard, and the losing check is applied a
   await other.keyboard.press("Space");
   await expect(other.getByText(/was already dropped/)).toBeVisible();
   await other.unroute("**/api/cook-sessions");
-  await press(other, button(other, "All cook sessions"));
+  await press(other, button(other, "Cooking now"));
   await expect(other.getByText(/Nothing is being cooked/)).toBeVisible();
 
   const after = await changes(page);
@@ -156,33 +162,35 @@ onEachDevice(() => {
     await openLibrary(page, tap);
     await button(page, "Mash").tap();
     await recipeLoaded(page);
-    await button(page, "Open cooking plan").tap();
-    await page.getByRole("textbox", { name: "Cooking scale" }).fill("2");
+    const section = await openChoices(page, tap);
+    await deeper(section, /More$/).tap();
+    await section.getByRole("textbox", { name: "Exact multiplier" }).fill("2");
+    await button(page, "Use this multiplier").tap();
     await expect(
-      page.getByText("Save the cooking plan first. It has unsaved changes."),
+      section.getByText("Nothing is saved, so Cook follows the recipe."),
     ).toBeVisible();
-    await button(page, "Save cooking plan").tap();
-    await expect(page.getByText("Cooking plan saved.")).toBeVisible();
-    await button(page, "Review before cooking").tap();
-    const review = page.getByRole("region", { name: "Cook this plan" });
-    await expect(review).toContainText("Amounts at 2×");
-    await expect(review).toContainText("100 g butter");
+    await saveChoices(section, tap);
+    await expect(
+      page.getByRole("status").filter({ hasText: "2 batches" }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("region", { name: "Ingredients", exact: true }),
+    ).toContainText("100 g butter");
     expect(await call<object>(page, "GET", "/cook-sessions")).toMatchObject({
       cook_sessions: [],
     });
-    await review.screenshot({
-      path: `shots/e07a/review-touch-${page.viewportSize()!.width}.png`,
+    await section.screenshot({
+      path: `shots/e07a/choices-touch-${page.viewportSize()!.width}.png`,
     });
-    await button(page, "Start cooking").tap();
+    await page.getByRole("button", { name: "Cook", exact: true }).tap();
+    await page.getByRole("link", { name: "Checks and timers" }).tap();
     await expect(
       page.getByRole("heading", { name: "Cooking Mash" }),
     ).toBeVisible();
 
     const line = page.getByText("50 g butter").last();
     await line.tap();
-    await expect(
-      box(page, "Ingredient 1 of Dish 1: Mash: 50 g butter"),
-    ).toBeChecked();
+    await expect(box(page, "Ingredient 1 of Mash: 50 g butter")).toBeChecked();
     await expect(page.getByText("Plan: 100 g butter").last()).toBeVisible();
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth),
@@ -191,7 +199,7 @@ onEachDevice(() => {
       path: `shots/e07a/touch-${page.viewportSize()!.width}.png`,
       fullPage: true,
     });
-    await button(page, "Engineering").tap();
+    await page.getByRole("tab", { name: "Diagram" }).tap();
     await expect(page.getByRole("article", { name: /^Melt/ })).toBeVisible();
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth),
@@ -205,8 +213,6 @@ onEachDevice(() => {
       fullPage: true,
     });
     await button(page, "Back to recipes").tap();
-    await expect(
-      button(page, "Close cooking plan").or(button(page, "Open cooking plan")),
-    ).toBeVisible();
+    await expect(page).toHaveURL("/recipes");
   });
 });

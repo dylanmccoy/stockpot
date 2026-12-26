@@ -22,7 +22,7 @@ const timer = (over: Partial<Timer> = {}): Timer => ({
 });
 const parts = ["one", "two"].map((scope_id, i) => ({
   scope: { scope_id, dish_id: scope_id, batch_id: null, title: "Mash" },
-  name: `Dish ${i + 1}: Mash`,
+  name: `Mash, ${i + 1} of 2`,
   plan: {
     document: {
       ingredients: [],
@@ -68,12 +68,12 @@ const button = (name: string) => screen.getByRole("button", { name });
 
 test("an overdue timer says by how much until acknowledged", async () => {
   const { change, user, update } = show([timer()]);
-  expect(screen.getByText("0:02 left")).toBeVisible();
+  expect(screen.getByText("0:02")).toBeVisible();
   expect(button("Pause Boil")).toBeVisible();
   await pass(2);
-  expect(screen.getByText("Finished · 0 seconds overdue")).toBeVisible();
+  expect(screen.getByText("just now")).toBeVisible();
   await pass(120);
-  expect(screen.getByText("Finished · 2 minutes overdue")).toBeVisible();
+  expect(screen.getByText("2 min ago")).toBeVisible();
   expect(screen.queryByRole("button", { name: /Pause|Cancel/ })).toBeNull();
   expect(change).not.toHaveBeenCalled();
   await user.click(button("Stop Boil"));
@@ -83,7 +83,7 @@ test("an overdue timer says by how much until acknowledged", async () => {
   expect(screen.getByRole("heading", { name: "Timers" })).toHaveFocus();
 });
 
-test("timers read without color and are announced once", async () => {
+test("timers read without color, and the bar alone announces the end", async () => {
   const linked = timer({
     id: "t2",
     label: "Melt",
@@ -93,26 +93,19 @@ test("timers read without color and are announced once", async () => {
     remaining_seconds: 4020,
   });
   show([timer(), linked]);
-  expect(screen.getByText("Paused with 1:07:00 left")).toBeVisible();
-  expect(button("Resume Melt, Melt in Dish 2: Mash")).toBeVisible();
-  expect(button("Cancel Melt, Melt in Dish 2: Mash")).toBeVisible();
+  expect(screen.getByText("1:07:00 · paused")).toBeVisible();
+  expect(button("Resume Melt, Melt in Mash, 2 of 2")).toBeVisible();
+  expect(button("Cancel this timer Melt, Melt in Mash, 2 of 2")).toBeVisible();
   const spoken = "[role=alert], [role=status], [aria-live]";
-  expect(document.querySelectorAll(spoken)).toHaveLength(0);
   await pass(2);
-  const alert = screen.getByRole("alert");
-  expect(alert).toHaveTextContent("Timer finished: Boil");
-  const changes = vi.fn();
-  const watch = new MutationObserver(changes);
-  watch.observe(alert, { childList: true, characterData: true, subtree: true });
+  expect(screen.getByText("Boil is done")).toBeVisible();
+  expect(screen.getByText("just now")).toBeVisible();
+  // The bar at the bottom of the screen says it aloud, and this must not say it again.
+  expect(screen.queryByRole("alert")).toBeNull();
   await pass(65);
-  expect(
-    screen.getByText("Finished · 1 minute 5 seconds overdue"),
-  ).toBeVisible();
-  // The words that count up are outside the announcement, which stays as it was.
-  expect(document.querySelectorAll(spoken)).toHaveLength(1);
-  expect(screen.getByRole("alert")).toBe(alert);
-  watch.takeRecords().forEach(changes);
-  expect(changes).not.toHaveBeenCalled();
+  expect(screen.getByText("1 min ago")).toBeVisible();
+  for (const each of document.querySelectorAll(spoken))
+    expect(each).toBeEmptyDOMElement();
 });
 
 test("a pause button keeps the focus while it changes, and is pressed once", async () => {
@@ -123,7 +116,7 @@ test("a pause button keeps the focus while it changes, and is pressed once", asy
   const { user, update } = show([timer()], { change });
   await user.dblClick(button("Pause Boil"));
   expect(change).toHaveBeenCalledTimes(1);
-  expect(screen.getByRole("status")).toHaveTextContent("Sending…");
+  expect(screen.getByText("Sending…")).toBeVisible();
   update([timer({ state: "paused", deadline_at: null, remaining_seconds: 2 })]);
   await act(async () => settle());
   expect(button("Resume Boil")).toHaveFocus();
@@ -131,7 +124,7 @@ test("a pause button keeps the focus while it changes, and is pressed once", asy
 
 test("a timer that finishes keeps the focus of its cancel button in its row", async () => {
   const { user } = show([timer()]);
-  act(() => button("Cancel Boil").focus());
+  act(() => button("Cancel this timer Boil").focus());
   await pass(2);
   expect(screen.getByRole("listitem")).toHaveFocus();
   // A press meant for Cancel must not acknowledge it unseen.
@@ -149,8 +142,8 @@ test("actions with one label are told apart", async () => {
     .map((option) => option.textContent);
   expect(names).toEqual([
     "No step",
-    "Melt (1 of 2) in Dish 2: Mash",
-    "Melt (2 of 2) in Dish 2: Mash",
+    "Melt (1 of 2) in Mash, 2 of 2",
+    "Melt (2 of 2) in Mash, 2 of 2",
   ]);
 });
 
@@ -158,7 +151,7 @@ test("a refused or unanswered start keeps the form and claims nothing", async ()
   const start = vi
     .fn<(timer: object) => Promise<boolean>>()
     .mockRejectedValueOnce(new NoAnswer(new TypeError("Failed to fetch")))
-    .mockRejectedValueOnce(new RequestError("Not of this cook session", 422))
+    .mockRejectedValueOnce(new RequestError("Not of this cook", 422))
     .mockResolvedValueOnce(true);
   const { user } = show([], { start });
   await user.click(screen.getByText("Start a timer"));
@@ -168,17 +161,14 @@ test("a refused or unanswered start keeps the form and claims nothing", async ()
   await user.type(screen.getByLabelText("Seconds"), "30");
   await user.selectOptions(
     screen.getByLabelText("Step (optional)"),
-    "Melt in Dish 2: Mash",
+    "Melt in Mash, 2 of 2",
   );
   const wanted = {
     label: "Simmer",
     duration_seconds: 90,
     action: { scope_id: "two", action_id: "melt" },
   };
-  for (const text of [
-    "The server gave no answer.",
-    "Not of this cook session",
-  ]) {
+  for (const text of ["The server gave no answer.", "Not of this cook"]) {
     await user.click(button("Start timer"));
     expect(await screen.findByRole("alert")).toHaveTextContent(text);
     expect(start).toHaveBeenLastCalledWith(wanted);
@@ -186,7 +176,7 @@ test("a refused or unanswered start keeps the form and claims nothing", async ()
     expect(screen.getByLabelText("Minutes")).toHaveValue("1");
     expect(screen.getByLabelText("Seconds")).toHaveValue("30");
     expect(screen.getByLabelText("Step (optional)")).toHaveDisplayValue(
-      "Melt in Dish 2: Mash",
+      "Melt in Mash, 2 of 2",
     );
     expect(screen.getByText("No timers.")).toBeVisible();
   }
@@ -194,6 +184,21 @@ test("a refused or unanswered start keeps the form and claims nothing", async ()
   await waitFor(() => expect(name).toHaveValue(""));
   expect(name).toHaveFocus();
   expect(screen.queryByRole("alert")).toBeNull();
+});
+
+test("a timer that starts late leaves the focus where the cook is by then", async () => {
+  let answer!: (made: boolean) => void;
+  const start = () => new Promise<boolean>((resolve) => (answer = resolve));
+  const { user } = show([timer()], { start });
+  await user.click(screen.getByText("Start a timer"));
+  await user.type(screen.getByLabelText("Timer name"), "Simmer");
+  await user.type(screen.getByLabelText("Minutes"), "1");
+  await user.click(button("Start timer"));
+  const pause = screen.getByRole("button", { name: /^Pause/ });
+  pause.focus();
+  await act(async () => answer(true));
+  expect(screen.getByLabelText("Timer name")).toHaveValue("");
+  expect(pause).toHaveFocus();
 });
 
 test("a timer without a name or a length is not sent", async () => {

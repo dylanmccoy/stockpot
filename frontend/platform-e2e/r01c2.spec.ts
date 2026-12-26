@@ -18,12 +18,12 @@ import {
   register,
   test,
   openLibrary,
-  place,
   tap,
   openCooks,
+  openMeals,
 } from "./fixtures";
 import { saveImport } from "./imports";
-import { fromMenu, recipeLoaded } from "./loaded";
+import { expectRevision, fromMenu, openChoices, recipeLoaded } from "./loaded";
 
 // Release journeys that cross features: a nested meal, one dinner's times, a guided cook
 // and recovery on one recipe. Each feature's own journeys are in its own file.
@@ -111,7 +111,7 @@ const nestedMeal = async (page: Page, other: Page) => {
   await sunday(page);
   const open = async (device: Page) => {
     await device.reload();
-    await place(device, "Meals").tap();
+    await openMeals(device, tap);
     await button(device, "Sunday (3 dishes)").tap();
     await expect(device.getByText("Ready to use.")).toBeVisible();
     await button(device, "Show totals").tap();
@@ -182,7 +182,7 @@ const nestedMeal = async (page: Page, other: Page) => {
   await expect(salt(other)).toContainText("50 g salt");
   await expect(linked(other, "dish 2: Pizza")).toContainText("Make 150 g");
   await page.reload();
-  await place(page, "Meals").tap();
+  await openMeals(page, tap);
   await button(page, "Sunday (3 dishes)").tap();
   await button(page, "Discard changes").tap();
   await expect(page.getByLabel("Include dish 3: Greens")).toBeChecked();
@@ -265,7 +265,7 @@ const guidedCook = async (page: Page, other: Page) => {
       (await now()) as unknown as Progress;
     return { timers, checks, task_progress, schedule };
   };
-  const melt = "Step 1 of Dish 1: Mash: Melt the butter.";
+  const melt = "Step 1 of Mash: Melt the butter.";
   await openCooks(page, tap);
   await cooking.button(page, /^Resume Mash/).tap();
   await expect(page.getByText(/could not be kept awake/)).toBeVisible();
@@ -285,7 +285,7 @@ const guidedCook = async (page: Page, other: Page) => {
   await checked.tap();
   await expect.poll(async () => (await progress()).checks).toHaveLength(1);
 
-  await button(page, "Engineering").tap();
+  await page.getByRole("tab", { name: "Diagram" }).tap();
   await page
     .getByRole("button", { name: /^Trace 50 g butter/ })
     .first()
@@ -305,10 +305,10 @@ const guidedCook = async (page: Page, other: Page) => {
     expect(await progress()).toEqual(before);
     await fits(page);
   };
-  await button(page, "Traditional").tap();
+  await page.getByRole("tab", { name: "Recipe" }).tap();
   await expect(trace).toHaveCount(0);
   await same();
-  await button(page, "Engineering").tap();
+  await page.getByRole("tab", { name: "Diagram" }).tap();
   await expect(trace).toBeVisible();
   await same();
 
@@ -333,7 +333,7 @@ const guidedCook = async (page: Page, other: Page) => {
   await cooking.button(other, /^Resume Mash/).tap();
   await expect(other.getByText("Cooking is paused")).toBeVisible();
   await expect(other.getByRole("checkbox", { name: melt })).toBeChecked();
-  await button(other, "Engineering").tap();
+  await other.getByRole("tab", { name: "Diagram" }).tap();
   await expect(action(other, "Melt")).toContainText("Melt the butter.");
   await expect(other.getByText("Burn the butter.")).toHaveCount(0);
 
@@ -359,11 +359,11 @@ const guidedCook = async (page: Page, other: Page) => {
     { recipe_id: source.id, revision_id: source.revision_id },
   ]);
   await openRecipe(page, "Mash");
-  await expect(page.getByText("Revision 2")).toBeVisible();
-  await button(page, "History and lifecycle").tap();
+  await expectRevision(page, 2);
+  await fromMenu(page, "History", tap);
   await button(page, "Bring back version 1").tap();
   await button(page, "Bring back").tap();
-  await expect(page.getByText("Revision 3")).toBeVisible();
+  await expectRevision(page, 3);
   const restored = await call(page, "GET", "/recipes/" + source.id);
   expect(restored.document).toEqual(source.document);
   expect(await recorded()).toEqual(kept);
@@ -449,13 +449,13 @@ const editedElsewhere = async (page: Page, other: Page) => {
   await button(page, "Save draft").tap();
   await expect(page.getByText("Draft saved.")).toBeVisible();
   await openRecipe(other, "Lasagna");
-  await button(other, "Edit recipe").tap();
+  await fromMenu(other, "Edit recipe", tap);
   await button(other, "Add step").tap();
   await other
     .getByRole("textbox", { name: "Step 3", exact: true })
     .fill("Serve with basil.");
   await button(other, "Save recipe").tap();
-  await expect(other.getByText("Revision 2")).toBeVisible();
+  await expectRevision(other, 2);
 
   await button(page, "Approve and save recipe").tap();
   await expect(page.getByText(/so it cannot be approved/)).toBeVisible();
@@ -478,7 +478,7 @@ const editedElsewhere = async (page: Page, other: Page) => {
   await button(page, "Save draft").tap();
   await expect(page.getByText("Draft saved.")).toBeVisible();
   await button(page, "Approve and save recipe").tap();
-  await expect(page.getByText("Revision 3")).toBeVisible();
+  await expectRevision(page, 3);
   expect((await now()).document).toMatchObject({
     steps: [{}, {}, { text: "Serve with basil." }],
     engineering: { actions: [{}, { passive_minutes: "15" }] },
@@ -503,7 +503,7 @@ const relabelledFile = async (page: Page) => {
   await expect(links(page)).toContainText("400 g of Filling");
   await expect(links(page)).not.toContainText("Needs relinking");
   await page.reload();
-  await place(page, "Meals").tap();
+  await openMeals(page, tap);
   await button(page, "Lasagna night (1 dish)").tap();
   await button(page, "Review changes to dish 1: Lasagna").tap();
   await button(page, "Use current revision for dish 1: Lasagna").tap();
@@ -540,13 +540,11 @@ const badAnswer = async (page: Page, stranger: Page) => {
   await button(page, "Approve import").tap();
   await expect(links(page)).toContainText("Needs relinking");
   await openRecipe(page, "Lasagna copy");
-  await button(page, "Open cooking plan").tap();
-  const uses = page.getByRole("region", {
-    name: "Linked recipes",
-    exact: true,
-  });
-  await expect(uses).toContainText("Not expanded · Needs relinking");
-  await expect(uses.getByRole("group")).toHaveCount(0);
+  await openChoices(page, tap);
+  const uses = page.getByRole("region", { name: "Recipes in this one" });
+  await expect(uses).toContainText("Needs relinking");
+  // No batch, so there is nothing of the sauce to choose.
+  await expect(uses.getByRole("heading", { level: 4 })).toHaveCount(0);
   await expect(uses).not.toContainText("tomatoes");
 
   // An answer cannot point that use at someone else's recipe. Kept as it is, it is named.
@@ -587,7 +585,7 @@ const badAnswer = async (page: Page, stranger: Page) => {
   await expect(page.getByRole("region", { name: "Source" })).toBeVisible();
   await expect(repair).toContainText("Filling needs relinking.");
   await button(page, "Approve and save recipe").tap();
-  await expect(page.getByText("Revision 2")).toBeVisible();
+  await expectRevision(page, 2);
   const saved = await call(page, "GET", "/recipes/" + id);
   const [use] = saved.document.components as object[];
   expect(use).toMatchObject({ label: "Filling" });
@@ -634,7 +632,7 @@ const urlConversion = async (page: Page) => {
   await draft("Simmer");
   await fits(page);
   await button(page, "Approve and save recipe").tap();
-  await expect(page.getByText("Revision 2")).toBeVisible();
+  await expectRevision(page, 2);
   await openRecipe(page, "Soup");
   await convert(page);
   await page.getByRole("button", { name: /Revision 1 · approved/ }).tap();

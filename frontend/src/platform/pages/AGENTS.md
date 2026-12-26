@@ -9,7 +9,7 @@ Each page of the app has an address and a file here. [Pages.tsx](Pages.tsx) is t
 3. Read with [useLoad](useLoad.ts) and show each of its states: `loading`, `missing` (render [NotFound](NotFound.tsx)), `failed` and `ready`. It also tries again after a lost connection.
 4. Write with [usePanelRequest](../usePanelRequest.ts) and show the state on the control, such as `busy="Saving…"`. Never lock the page.
 5. Open another page with a `Link`, `useLinkTo()` for a `CardLink`, or `useGo()` after something was done. `useGo()` does nothing once the cook has left, so a late reply moves no one. ESLint refuses `useNavigate`.
-6. Test its states in [pages.test.tsx](../pages.test.tsx) and its journey with `place(page, "Meals")` or `openLibrary(page)` from [fixtures.ts](../../../platform-e2e/fixtures.ts). Add its address to the list in [u03a.spec.ts](../../../platform-e2e/u03a.spec.ts).
+6. Test its states in [pages.test.tsx](../pages.test.tsx) and its journey with `place(page, "Meals")`, `openMeals(page)` or `openLibrary(page)` from [fixtures.ts](../../../platform-e2e/fixtures.ts). Add its address to the list in [u03a.spec.ts](../../../platform-e2e/u03a.spec.ts).
 
 A page with several parts keeps them in a folder beside `pages`, as [Foods.tsx](Foods.tsx) and [Food.tsx](Food.tsx) do with [foods](../foods).
 

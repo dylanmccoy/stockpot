@@ -56,8 +56,8 @@ export function ScheduleForm({
   /** Whether it was saved. */
   save: ReturnType<typeof useCookSession>["saveSchedule"];
   onType: () => void;
-  /** It was, and nothing was typed since. */
-  onSaved: () => void;
+  /** It was, and nothing was typed since. A read can tell so, long after the press. */
+  onSaved: (by: "reply" | "read") => void;
 }) {
   const { run, busy, error, setError } = usePanelRequest();
   const [typed, setTyped] = useState<Typed | null>(null);
@@ -77,7 +77,7 @@ export function ScheduleForm({
     if (busy || !typed || !schedule || !asksSame(typed, saved)) return;
     setTyped(null);
     setError("");
-    onSaved();
+    onSaved("read");
   }, [schedule]); // eslint-disable-line react-hooks/exhaustive-deps
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
@@ -126,7 +126,7 @@ export function ScheduleForm({
       });
       if (!done || !sameValue(latest.current, shown)) return;
       setTyped(null);
-      onSaved();
+      onSaved("reply");
     });
   }
   const mode = (value: Typed["mode"], text: string) => (

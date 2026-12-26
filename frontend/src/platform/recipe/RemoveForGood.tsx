@@ -328,9 +328,10 @@ function InTheWay({
       <>
         {counted(plans, "saved cooking plan")}
         {data.dependent_recipes?.length
-          ? ", of this recipe or of one that uses it. Open “Cooking plan” of that recipe, unarchived,"
-          : ". Unarchive the recipe, open “Cooking plan”"}{" "}
-        and press “Discard saved plan”. Each cook does that for their own.
+          ? ", of this recipe or of one that uses it. Open “Change what I use” in the “…” menu of that recipe, unarchived,"
+          : ". Unarchive the recipe, open “Change what I use” in its “…” menu"}{" "}
+        and press “Go back to the recipe” under “More”. Each cook does that for
+        their own.
       </>
     ),
     ...data.variants.map((id) => (

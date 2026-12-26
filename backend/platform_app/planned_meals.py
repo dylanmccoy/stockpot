@@ -6,7 +6,7 @@ on each read and never stored. A day is a plain date that the client sends, neve
 """
 from datetime import date, datetime, timezone
 import re
-from typing import Annotated, Literal
+from typing import Annotated, Literal, TypedDict
 
 from fastapi import Depends, HTTPException
 from pydantic import AfterValidator, Field, model_validator
@@ -95,6 +95,33 @@ class Cook(Whole):
 class Remove(StrictModel):
     operation_id: str = Field(min_length=1, max_length=128)
     version: int = Field(strict=True, ge=1)
+
+
+class PlannedMeal(TypedDict):
+    id: str
+    version: int
+    planned_on: str
+    slot: Slot
+    kind: Literal["cook", "leftovers"]
+    recipe_id: str | None
+    meal_id: str | None
+    title: str
+    archived: bool
+    scale: Annotated[str | None, Field(description="Only of a plan to cook. It multiplies the multiplier of a saved meal.")]
+    portions: Annotated[int | None, Field(description="Only of leftovers.")]
+    leftover_of_id: str | None
+    cook_record_id: str | None
+    cook_session_id: str | None
+    status: Literal["planned", "cooking", "cooked"]
+
+
+class PlannedMeals(TypedDict):
+    planned_meals: list[PlannedMeal]
+
+
+class RemovedPlan(TypedDict):
+    id: str
+    deleted: bool
 
 
 def _standing(plan, cooking):
@@ -434,28 +461,28 @@ def remove(engine, actor, identity, payload):
 
 
 def install(app, authenticate, engine):
-    @app.get("/api/planned-meals")
+    @app.get("/api/planned-meals", responses={200: {"model": PlannedMeals}})
     def list_planned_meals(start_on: Day, end_on: Day, actor=Depends(authenticate)):
         with read_transaction(engine) as connection:
             return {"planned_meals": between(connection, actor, start_on, end_on)}
 
-    @app.post("/api/planned-meals", status_code=201)
+    @app.post("/api/planned-meals", status_code=201, responses={201: {"model": PlannedMeal}})
     def add_planned_meal(payload: Add, actor=Depends(authenticate)):
         return add(engine, actor, payload)
 
-    @app.get("/api/planned-meals/{planned_meal_id}")
+    @app.get("/api/planned-meals/{planned_meal_id}", responses={200: {"model": PlannedMeal}})
     def get_planned_meal(planned_meal_id: str, actor=Depends(authenticate)):
         with read_transaction(engine) as connection:
             return read(connection, actor, planned_meal_id)
 
-    @app.patch("/api/planned-meals/{planned_meal_id}")
+    @app.patch("/api/planned-meals/{planned_meal_id}", responses={200: {"model": PlannedMeal}})
     def change_planned_meal(planned_meal_id: str, payload: Change, actor=Depends(authenticate)):
         return edit(engine, actor, planned_meal_id, payload)
 
-    @app.put("/api/planned-meals/{planned_meal_id}/cook")
+    @app.put("/api/planned-meals/{planned_meal_id}/cook", responses={200: {"model": PlannedMeal}})
     def link_cook(planned_meal_id: str, payload: Cook, actor=Depends(authenticate)):
         return link(engine, actor, planned_meal_id, payload)
 
-    @app.delete("/api/planned-meals/{planned_meal_id}")
+    @app.delete("/api/planned-meals/{planned_meal_id}", responses={200: {"model": RemovedPlan}})
     def remove_planned_meal(planned_meal_id: str, payload: Remove, actor=Depends(authenticate)):
         return remove(engine, actor, planned_meal_id, payload)

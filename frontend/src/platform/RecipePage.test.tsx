@@ -20,7 +20,13 @@ import {
 import type { Mode } from "./mode";
 import { Toaster } from "./parts/Toast";
 import type { Summary } from "./recipe/useAmounts";
-import { pageOpened, recipePage, summaryOf, tab } from "./recipePage.fixture";
+import {
+  pageOpened,
+  recipePage,
+  summaryOf,
+  tab,
+  savedPlan,
+} from "./recipePage.fixture";
 
 /** Butter toast for 4 servings. Its first step names the butter. */
 function toast(over: Partial<Recipe> = {}): Recipe {
@@ -99,10 +105,15 @@ beforeEach(() => {
     const { recipe } = world;
     const scale = new URLSearchParams(path.split("?")[1]).get("scale") ?? "1";
     if (path.startsWith("/recipe-summaries/"))
-      return summaryOf({ scale, ...world.summary(scale) });
+      return summaryOf({
+        plan_version: path.includes("plan=true")
+          ? (world.plan as { version: number }).version
+          : null,
+        ...{ scale, ...world.summary(scale) },
+      });
     if (path.includes("?scale="))
       return { ...recipe, step_details: steps(String(100 * +number(scale))) };
-    if (path.endsWith("/cooking-plan")) return world.plan;
+    if (path.endsWith("/cooking-plan")) return savedPlan(world.plan);
     if (path === "/meals/preview") {
       const { factor } = (body as { dishes: Array<{ factor: string }> })
         .dishes[0];
@@ -191,9 +202,9 @@ test("the menu in chef and dev mode", async () => {
   const { user, unmount } = await open();
   await openMenu(user);
   expect(names()).toEqual([
-    ...["Edit recipe", "Print", "Kitchen view", "Cooking plan"],
+    ...["Edit recipe", "Print", "Kitchen view", "Change what I use"],
     ...["Units and measurements", "Past cooks", "History"],
-    ...["Make a variant", "Archive"],
+    ...["Change picture", "Make a variant", "Archive"],
   ]);
   unmount();
 
@@ -204,12 +215,13 @@ test("the menu in chef and dev mode", async () => {
   const dev = await open({}, "dev");
   await openMenu(dev.user);
   expect(names()).toEqual([
-    ...["Edit recipe", "Print", "Kitchen view", "Cooking plan"],
+    ...["Edit recipe", "Print", "Kitchen view", "Change what I use"],
     ...[
       "Units and measurements",
       "How this recipe opens",
       "Past cooks",
       "History",
+      "Change picture",
       "Make a variant",
     ],
     ...["Check the web page again", "Where it came from", "Archive"],
@@ -218,47 +230,59 @@ test("the menu in chef and dev mode", async () => {
   ]);
 });
 
-test("the tools in chef and dev mode", async () => {
-  world.recipe = toast({ source_import_id: "i", number: 3 });
-  world.recipe.document.engineering = {
-    ...{ complete: true, totals: [], actions: [] },
-  };
-  const TOOLS = [
-    ...["Print", "How this recipe opens", "Check the web page again"],
-    "Where it came from",
-  ];
-  const tools = () =>
-    TOOLS.flatMap((name) => screen.queryAllByRole("group", { name }));
-  const SHORTCUTS = [...["History and lifecycle", "✎ Edit recipe", "Library"]];
-  const chef = await open();
-  expect(tools()).toEqual([]);
-  for (const name of SHORTCUTS)
-    expect(screen.queryByText(name.replace("✎ ", ""))).toBeNull();
-  await openMenu(chef.user);
-  await chef.user.click(
-    screen.getByRole("menuitem", { name: "Check the web page again" }),
-  );
-  expect(await screen.findByText(/^This fetches the web page/)).toBeVisible();
-  expect(screen.queryByText("Preview extraction regeneration")).toBeNull();
-  chef.unmount();
-
-  await open({}, "dev");
-  expect(tools().map((tool) => tool.getAttribute("aria-label"))).toEqual(TOOLS);
-  for (const tool of tools()) {
-    expect(tool).toBeVisible();
-    expect(tool.querySelector("[data-old]")).toBeNull();
-    // They always stand here, so nothing closes them.
-    expect(within(tool).queryByRole("button", { name: "Close" })).toBeNull();
-  }
-  expect(screen.getByText("Preview extraction regeneration")).toBeVisible();
-  expect(screen.getByText("Revision 3").closest("[data-old]")).toBeNull();
-  for (const name of SHORTCUTS)
-    expect(
+test.each(["chef", "dev"] as const)(
+  "nothing stands below a recipe until it is chosen in the menu: %s mode",
+  async (mode) => {
+    world.recipe = toast({ source_import_id: "i", number: 3 });
+    world.recipe.document.engineering = {
+      ...{ complete: true, totals: [], actions: [] },
+    };
+    const { user } = await open({}, mode);
+    const tools = () =>
       screen
-        .getAllByRole("button", { hidden: true })
-        .map((each) => each.textContent),
-    ).toContain(name);
-});
+        .queryAllByRole("group")
+        .filter((each) => each.id.startsWith("recipe-tool-"));
+    expect(tools()).toEqual([]);
+    expect(screen.queryByText(/^Revision \d/)).toBeNull();
+    for (const name of [/History and life/, /Edit recipe/, "Library"])
+      expect(screen.queryByRole("button", { name })).toBeNull();
+    for (const name of [
+      ...["Change what I use", "Print", "Units and measurements"],
+      ...["How this recipe opens", "Check the web page again"],
+      "Where it came from",
+    ]) {
+      await openMenu(user);
+      await user.click(screen.getByRole("menuitem", { name }));
+      const [tool, ...others] = tools();
+      expect(others).toEqual([]);
+      expect(tool).toHaveAccessibleName(name);
+      await waitFor(() => expect(tool).toHaveFocus());
+      expect(tool.querySelector("[data-old]")).toBeNull();
+      if (name === "Check the web page again") {
+        await screen.findByText(/^This fetches the web page/);
+        // Reading the saved copy again is for dev mode.
+        expect(
+          screen.queryAllByText("Preview extraction regeneration"),
+        ).toHaveLength(mode === "dev" ? 1 : 0);
+      }
+      await user.click(within(tool).getByRole("button", { name: "Close" }));
+      expect(tools()).toEqual([]);
+      expect(button("More actions")).toHaveFocus();
+    }
+  },
+);
+
+test.each(["chef", "dev"] as const)(
+  "the browser's own print command needs no tool: %s mode",
+  async (mode) => {
+    await open({}, mode);
+    act(() => void window.dispatchEvent(new Event("beforeprint")));
+    expect(document.querySelector("[data-print-sheet]")).toHaveTextContent(
+      world.recipe.document.ingredients[0].text,
+    );
+    act(() => void window.dispatchEvent(new Event("afterprint")));
+  },
+);
 
 test("a tool from the menu opens alone and takes the focus", async () => {
   const { user } = await open();
@@ -449,7 +473,9 @@ test("opens at the plan, and one press goes back", async () => {
   await user.click(button("Back to 4 servings"));
   await waitFor(() => expect(words("Ingredients")[0]).toBe("100 g butter"));
   expect(screen.queryByText(/^From your cooking plan/)).toBeNull();
-  expect(screen.getByText("Your cooking plan is for 8 servings")).toBeVisible();
+  expect(
+    screen.getByText("Your cooking plan is for 8 servings."),
+  ).toBeVisible();
   expect(calls.filter(({ method }) => method !== "GET")).toEqual([
     expect.objectContaining({ path: "/meals/preview" }),
   ]);
@@ -504,8 +530,11 @@ test("a late plan", async () => {
     await late.send(0);
     expect(words("Ingredients")[0]).toBe("100 g butter");
     expect(
-      await screen.findByText("Your cooking plan is for 8 servings"),
+      await screen.findByText("Your cooking plan is for 8 servings."),
     ).toBeVisible();
+    fireEvent.click(button("Show 8 servings"));
+    await waitFor(() => expect(words("Ingredients")[0]).toBe("200 g butter"));
+    expect(screen.queryByText(/^Your cooking plan is for/)).toBeNull();
   } finally {
     vi.useRealTimers();
   }
@@ -515,7 +544,9 @@ test("a plan of an earlier revision", async () => {
   world.plan = planned("2", {}, "rev0");
   await open();
   expect(words("Ingredients")).toEqual(["100 g butter", "200 g bread"]);
-  expect(screen.getByText(/plan is for an earlier revision/)).toBeVisible();
+  expect(
+    screen.getByText(/The recipe changed after you saved your cooking plan/),
+  ).toBeVisible();
 });
 
 /** What the browser prints now. */
@@ -539,7 +570,9 @@ test("print follows the servings on the page, beside a plan of an earlier revisi
   await waitFor(() => expect(words("Ingredients")[0]).toBe("200 g butter"));
   const sheet = printed();
   expect(sheet).toContain("For 8 servings");
-  expect(sheet).toContain("plan is for an earlier revision, so it is not used");
+  expect(sheet).toContain(
+    "The recipe changed after you saved your cooking plan",
+  );
   expect(sheet).toContain("Plan: 200 g");
   expect(sheet).toContain("Melt 200 g butter for 5 minutes.");
   expect(sheet).toContain("Toast in 2 glugs (not scaled) oil.");
@@ -590,7 +623,7 @@ test("servings between two whole numbers", async () => {
   expect(shown()).toBe("−1⅓ servings+");
   await user.click(button("Fewer servings"));
   expect(shown()).toBe("−1 serving+");
-  await waitFor(() => expect(scalesAsked()).toContain("1/4"));
+  await waitFor(() => expect(scalesAsked()).toContain("1/4&plan=true"));
   expect(button("Fewer servings")).toHaveAttribute("aria-disabled", "true");
   expect(await screen.findByText("1 serving is the least.")).toBeVisible();
 });
@@ -622,12 +655,13 @@ test("the strip beside a changed plan", async () => {
   world.plan = planned("1", {
     requirements: [{ ...first, included: false }, second],
   });
-  world.summary = () => lacksButter;
+  // The server judges what the plan takes, and that is without the butter.
+  world.summary = () => ({});
   await open();
-  expect(strip()).toHaveTextContent(
-    "For the recipe as written, without your plan's changes",
-  );
-  expect(words("Ingredients")[0]).toBe("100 g butterMissingPlan: Omitted");
+  expect(scalesAsked()).toContain("1&plan=true");
+  expect(strip()).toHaveTextContent("You have everything");
+  expect(strip()).not.toHaveTextContent("as written");
+  expect(words("Ingredients")[0]).toBe("100 g butterPlan: Omitted");
 });
 
 const doubt = {
@@ -1050,4 +1084,111 @@ test("a line that comes late waits for a press on a tab", async () => {
   } finally {
     vi.useRealTimers();
   }
+});
+
+/** The page after the cook removed the photo of a recipe in the sheet. */
+async function photoRemoved() {
+  const none = summaryOf().picture;
+  let there: Summary["picture"] = {
+    ...{ ...none, kind: "photo", version: 41 },
+    photo: { media_type: "image/jpeg", width: 1600, height: 900, origin: null },
+  };
+  Object.assign(URL, {
+    createObjectURL: () => "blob:photo",
+    revokeObjectURL: vi.fn(),
+  });
+  world.summary = () => ({ picture: there, drawing: null });
+  const { user, again } = await open();
+  await openMenu(user);
+  await user.click(screen.getByRole("menuitem", { name: "Change picture" }));
+  return {
+    ...{ user, again },
+    /** What the server has from the next save on. */
+    next: (picture: Partial<typeof there>) => {
+      there = { ...none, ...picture };
+      return there;
+    },
+  };
+}
+
+test("a saved picture that cannot be read again", async () => {
+  const { user, next } = await photoRemoved();
+  world.answer = ({ path, method }) => {
+    if (path.endsWith("/picture") && method === "DELETE") return next({});
+    if (path.startsWith("/recipe-summaries/r1?") && !broken.over)
+      throw new RequestError("The server is busy.", 503);
+  };
+  const broken = { over: false };
+  await user.click(await screen.findByRole("button", { name: "Remove photo" }));
+  await user.click(await screen.findByRole("button", { name: "Remove" }));
+  await screen.findByText("Photo removed");
+  await screen.findByText("What is missing could not be worked out.");
+  const band = screen.getByRole("article").querySelector("header")!;
+  expect(band.querySelector("img")).toBeNull();
+  expect(within(band).getByText("servings")).toBeInTheDocument();
+  broken.over = true;
+  await user.click(screen.getByRole("button", { name: "Try again" }));
+  await screen.findByText("You have everything");
+});
+
+test("a save counts no more once the page has read a newer picture", async () => {
+  const { user, again, next } = await photoRemoved();
+  const photo = {
+    media_type: "image/jpeg",
+    ...{ width: 1600, height: 900, origin: null },
+  };
+  let broken = false;
+  world.answer = ({ path, method }) => {
+    if (path.endsWith("/picture/photo")) return "photo";
+    if (path.endsWith("/picture") && method === "DELETE") return next({});
+    if (path.startsWith("/recipe-summaries/r1?") && broken)
+      throw new RequestError("The server is busy.", 503);
+  };
+  await user.click(await screen.findByRole("button", { name: "Remove photo" }));
+  await user.click(await screen.findByRole("button", { name: "Remove" }));
+  await screen.findByText("Photo removed");
+  const band = screen.getByRole("article").querySelector("header")!;
+  await waitFor(() => expect(band.querySelector("svg")).not.toBeNull());
+  // Somebody else saves a photo, and other servings read it.
+  next({ kind: "photo", version: 97, photo });
+  await user.click(screen.getByRole("button", { name: "More servings" }));
+  await waitFor(() => expect(band.querySelector("img")).not.toBeNull());
+  // Then the recipe changes, and what it lacks cannot be read. The removal is long out of date.
+  broken = true;
+  again({ recipe: toast({ revision_id: "rev2", number: 2 }) });
+  await screen.findByText("What is missing could not be worked out.");
+  expect(band.querySelector("img")).toBeNull();
+  expect(band.querySelector("svg")).toBeNull();
+});
+
+test("a new photo that does not load", async () => {
+  const photo = {
+    media_type: "image/jpeg",
+    ...{ width: 1600, height: 900, origin: null },
+  };
+  const page = (version: number) => ({
+    picture: {
+      ...{ kind: "photo" as const, version, drawing: null, photo },
+      updated_at: null,
+    },
+  });
+  Object.assign(URL, {
+    createObjectURL: () => "blob:photo",
+    revokeObjectURL: vi.fn(),
+  });
+  let version = 41;
+  world.summary = () => page(version);
+  world.answer = ({ path }) => {
+    if (path.endsWith("/picture/photo") && version === 97)
+      throw new RequestError("Gone", 404);
+    if (path.endsWith("/picture/photo")) return "photo";
+  };
+  const { user } = await open();
+  const band = screen.getByRole("article").querySelector("header")!;
+  await waitFor(() => expect(band.querySelector("img")).not.toBeNull());
+  // Somebody else saved another one, and other servings read that.
+  version = 97;
+  await user.click(screen.getByRole("button", { name: "More servings" }));
+  await waitFor(() => expect(band.querySelector("img")).toBeNull());
+  expect(band.querySelector("svg")).not.toBeNull();
 });
