@@ -11,6 +11,7 @@ import {
   tap,
   test,
 } from "./fixtures";
+import { imported, recipePage, saveImport } from "./imports";
 import { expectFocusShown, pressEnter } from "./keyboard";
 import { fromMenu, recipeLoaded } from "./loaded";
 import { expectNoSideways, expectReadable, expectTouchable } from "./looks";
@@ -532,6 +533,22 @@ test("Foods asks about an amount", async ({ page }) => {
   });
 });
 
+const tool = (page: Page, name: string) =>
+  page.getByRole("group", { name, exact: true });
+const revisionOf = async (page: Page, id: string) =>
+  (await call<{ revision_id: string }>(page, "GET", "/recipes/" + id))
+    .revision_id;
+/** Opens a tool of the recipe from its menu and closes it again, by keyboard. */
+async function openAndClose(page: Page, name: string) {
+  await fromMenu(page, name, pressEnter);
+  await expect(tool(page, name)).toBeFocused();
+  await expect(tool(page, name)).toBeInViewport();
+  await expectNoSideways(page);
+  await pressEnter(tool(page, name).getByRole("button", { name: "Close" }));
+  await expect(tool(page, name)).toBeHidden();
+  await expectFocusShown(button(page, "More actions"));
+}
+
 test("dev tools open from the menu", async ({ page }) => {
   await page.setViewportSize(SCREENS.phone);
   await register(page, { chef: true });
@@ -540,45 +557,66 @@ test("dev tools open from the menu", async ({ page }) => {
     ingredients: [{ text: "100 g bread" }],
     steps: [{ text: "Toast the bread." }],
   });
-  const before = await call<{ revision_id: string }>(
-    page,
-    "GET",
-    "/recipes/" + id,
-  );
+  const before = await revisionOf(page, id);
   await devMode(page);
   await page.goto("/recipes/" + id);
   await recipeLoaded(page);
-  const tool = (name: string) => page.getByRole("group", { name });
   const TOOLS = ["Print", "Units and measurements", "Change what I use"];
-  for (const name of TOOLS) await expect(tool(name)).toHaveCount(0);
+  for (const name of TOOLS) await expect(tool(page, name)).toHaveCount(0);
   for (const old of [/^Revision \d/, /History and lifecycle/, /Edit recipe/])
     await expect(page.getByText(old)).toHaveCount(0);
   // The last things on the page belong to the recipe itself.
   await expect(button(page, "Library")).toHaveCount(0);
   await expect(button(page, "Kitchen view")).toHaveCount(0);
   await shot(page, "dev-recipe-390");
-  for (const name of TOOLS) {
-    await fromMenu(page, name, pressEnter);
-    await expect(tool(name)).toBeFocused();
-    await expect(tool(name)).toBeInViewport();
-    await expectNoSideways(page);
-    await pressEnter(tool(name).getByRole("button", { name: "Close" }));
-    await expect(tool(name)).toBeHidden();
-    await expectFocusShown(button(page, "More actions"));
-  }
-  expect(await call(page, "GET", "/recipes/" + id)).toMatchObject({
-    revision_id: before.revision_id,
-  });
+  for (const name of TOOLS) await openAndClose(page, name);
+  expect(await revisionOf(page, id)).toBe(before);
   // The browser's own print command needs none of them.
   await page.reload();
   await recipeLoaded(page);
-  await expect(tool("Print")).toHaveCount(0);
+  await expect(tool(page, "Print")).toHaveCount(0);
   await page.evaluate(() => dispatchEvent(new Event("beforeprint")));
   await page.emulateMedia({ media: "print" });
   const sheet = page.locator("[data-print-sheet]");
   await expect(sheet).toBeVisible();
   await expect(sheet).toContainText("100 g bread");
   await expect(sheet).toContainText("Toast the bread.");
+});
+
+test("dev tools of an import and of a diagram change no revision", async ({
+  page,
+}) => {
+  await page.setViewportSize(SCREENS.phone);
+  await register(page, { chef: true });
+  const made = await makeRecipe(page, curry({ title: "Curry" }));
+  const item = await imported(
+    page,
+    recipePage({
+      title: "Toast",
+      ingredients: ["100 g bread"],
+      steps: ["Toast the bread."],
+    }),
+  );
+  await page.goto("/imports/" + item.id);
+  await saveImport(page);
+  const toast = page.url().split("/").pop()!;
+  const both = () =>
+    Promise.all([made.id, toast].map((id) => revisionOf(page, id)));
+  const before = await both();
+  await openLibrary(page);
+  await devMode(page);
+  for (const [id, names] of [
+    [made.id, ["How this recipe opens"]],
+    [toast, ["Check the web page again", "Where it came from"]],
+  ] as const) {
+    await page.goto("/recipes/" + id);
+    await recipeLoaded(page);
+    for (const name of names) {
+      await expect(tool(page, name)).toHaveCount(0);
+      await openAndClose(page, name);
+    }
+  }
+  expect(await both()).toEqual(before);
 });
 
 test("each page without a connection", async ({ page }) => {
