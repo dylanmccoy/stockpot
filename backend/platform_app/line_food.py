@@ -9,10 +9,11 @@ from typing import Any, TypedDict
 from fastapi import Depends, HTTPException, Query
 from pydantic import Field
 
-from platform_app import food_resolution, operations, stock
+from platform_app import food_matching, food_resolution, operations, stock
 from platform_app.database import read_transaction
+from platform_app.food_matching import ELIGIBLE, Foods, shortlist
 from platform_app.food_replies import AiWorker, OfferedFood, SourceConflict, SubstituteFood, UnsuitableFood
-from platform_app.food_resolution import ELIGIBLE, Foods, Write, choices_of, shortlist
+from platform_app.food_resolution import Write, choices_of
 from platform_app.ingredient_backup import read_line
 from platform_app.line_foods import asks_for
 from platform_app.recipe_routes import RevisedRecipe
@@ -147,7 +148,7 @@ def shown(connection, actor, recipe_id, ingredient_id, provider):
         listed.append({
             "requirement": place[0], "choice": place[1], "wanted": asked.wanted,
             **_held(connection, household, foods, tracking, choice), **offered,
-            "unread_amount": None if _taken(choice) else food_resolution.unread_amount(foods, reading, place),
+            "unread_amount": None if _taken(choice) else food_matching.unread_amount(foods, reading, place),
             **_ranking(connection, recipe, choice, offered, open_ones.get(place), provider)})
     return {**view, "reading": reading if unsaved else None, "choices": listed}
 
@@ -195,7 +196,7 @@ def _put(foods, choice, food_id, kind, relation, offered, ranked):
         choice["amount"] = (choice.get("substitution") or {}).get("requested_amount") or choice["amount"]
         for name in OF_THE_FOOD:
             choice.pop(name, None)
-    food_resolution.put_food(foods, choice, food_id)
+    food_matching.put_food(foods, choice, food_id)
     if kind == "satisfies":
         choice["satisfaction"] = {"relation_id": relation["id"], "requested_food": foods.foods[relation["target_id"]]["name"]}
     others = [food["food_id"] for food in offered["candidates"] if food["food_id"] != food_id]
@@ -227,7 +228,7 @@ def save(engine, actor, recipe_id, payload):
         if kind not in ELIGIBLE:
             raise HTTPException(422, foods.refusal(kind, asked, food_id))
         taken = _taken(choices[place])
-        unread = None if taken else food_resolution.unread_amount(foods, reading, place)
+        unread = None if taken else food_matching.unread_amount(foods, reading, place)
         unsure, conflict = _questions(connection, household, recipe_id, before)
         if (unsure or conflict) and not payload.reviewed_line or unread and not payload.reviewed_amount:
             raise refuse(422, "review_required", "Look at this line before its food is saved.", conflict=conflict,
@@ -244,7 +245,7 @@ def save(engine, actor, recipe_id, payload):
         _put(foods, saved["requirements"][place[0]]["choices"][place[1]], food_id, kind, relation,
              shortlist(connection, household, asked, foods), ranked)
         if unread:
-            food_resolution.leave_unread_amount(foods, reading, place, saved)
+            food_matching.leave_unread_amount(foods, reading, place, saved)
         result = persist_document(connection, actor, recipe_id, recipe,
                                   normalize(Document.model_validate(document), recipe["document"]), payload.operation_id,
                                   reason=food_resolution.chosen_reason(foods, food_id, ranked))

@@ -17,12 +17,13 @@ from pydantic import Field, ValidationError
 
 from platform_app import conversion, conversion_jobs, operations, owned_jobs, owner_work, queue_client
 from platform_app.amount_evidence import MARKER, has_number
+from platform_app.contracts import StrictModel
 from platform_app.conversion_jobs import OWNER, TASK
 from platform_app.conversion_transfer import merge
 from platform_app.database import one, read_transaction
 from platform_app.engineering import Engineering
 from platform_app.interchange import InterchangeError, parse_json
-from platform_app.recipes import Document, StrictModel, encode, execute, read_recipe
+from platform_app.recipes import Document, encode, execute, read_recipe
 from platform_app.refusals import refuse
 from platform_app.stale import recipe_changed
 
@@ -602,5 +603,5 @@ def apply(connection, job, result):
         now=datetime.now(timezone.utc).isoformat(), id=row["id"])
 
 
-owner_work.HANDLERS[OWNER] = owner_work.Handler(
+HANDLER = owner_work.Handler(
     tasks=frozenset({TASK}), load=load, validate=validate, apply=apply)

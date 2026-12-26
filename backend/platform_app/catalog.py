@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 from difflib import SequenceMatcher
 import json
 from fractions import Fraction
+import re
 from typing import Annotated, Literal, NotRequired, TypedDict
 
 from fastapi import HTTPException
@@ -218,7 +219,6 @@ def validate_choices(connection, document, household, redirects=None):
                     requested = substitution["requested_amount"]
                     actual = choice["amount"]
                     factor = substitution["quantity_factor"]
-                    import re
                     try:
                         if not re.fullmatch(r"\d+(?:/\d+)?", factor):
                             raise ValueError()
@@ -409,7 +409,6 @@ def create_relation(c, actor, identity, payload):
     factor = None
     if payload.kind == "substitute":
         try:
-            import re
             if not re.fullmatch(r"\d+(?:\.\d+|/\d+)?", payload.quantity_factor or ""):
                 raise ValueError()
             ratio = Fraction(payload.quantity_factor or "")

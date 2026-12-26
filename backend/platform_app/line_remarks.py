@@ -122,7 +122,7 @@ def _value(written):
 
 
 class Remarks:
-    """Reads remarks with the names of one household's foods. `foods` is a `food_resolution.Foods`."""
+    """Reads remarks with the names of one household's foods. `foods` is a `food_matching.Foods`."""
 
     def __init__(self, foods):
         self._foods = foods

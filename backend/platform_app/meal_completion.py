@@ -18,11 +18,12 @@ from fastapi import HTTPException
 from pydantic import Field
 
 from platform_app import cook_answers, cook_sessions, draw_down, food_redirects, meal_deductions, meal_outputs, meals, operations
+from platform_app.contracts import StrictModel
 from platform_app.database import one, write_transaction
 from platform_app.observations import Observation, record
 from platform_app.food_uses import IMMUTABLE, PINNED, Use, reading
 from platform_app.persistence import encode, execute, uid
-from platform_app.recipes import StrictModel, read_recipe
+from platform_app.recipes import read_recipe
 from platform_app.refusals import refuse
 from platform_app.stale import stale_edit
 

@@ -2,6 +2,9 @@
 from collections import deque
 from datetime import datetime, timezone
 from fractions import Fraction as F
+import hashlib
+import json
+import re
 from typing import Annotated, Any, Literal, NotRequired, TypedDict
 
 from fastapi import HTTPException
@@ -151,7 +154,6 @@ def every_entry(connection, actor):
     Its food is the one that the split of a merge assigned it to. One that a split left open is `unassigned`:
     it stays readable, but counts for no food and replaces nothing, except another open one.
     """
-    import json
     household = actor["household_id"]
     answers = split_answers.of_records(connection, household, "evidence")
     redirects = food_redirects.saved(connection, household) if answers else {}
@@ -228,8 +230,6 @@ def recipe_candidates(connection, actor):
 
     These are never physical measurements or automatic conversion evidence.
     """
-    import hashlib
-    import json
     rows = execute(connection, """SELECT r.id, r.head_id, r.source_revision_id, v.document,
         (SELECT s.origin FROM imports i JOIN import_sources s ON s.id=i.source_id
          WHERE i.recipe_id=r.id AND i.household_id=r.household_id LIMIT 1) AS origin,
@@ -523,7 +523,6 @@ def choice_conversion(choice, target, convention, records, basis="consumption", 
         if choice.get("preparation") and not state:
             continue
         # An estimate alone cannot establish the volume of an informal vessel.
-        import re
         units = [record.get(field, {}).get("unit") for field in ("from_amount", "to_amount")]
         if record["provenance"] == "derived" and any(
             re.search(r"\b(?:wine\s*glass(?:es)?|handfuls?|pinch(?:es)?)\b", key(u or "")) for u in units):

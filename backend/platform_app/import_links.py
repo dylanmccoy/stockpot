@@ -19,6 +19,7 @@ from pydantic import Field
 
 from platform_app import operations, owned_jobs
 from platform_app.background_threads import Stopped, Threads
+from platform_app.contracts import StrictModel
 from platform_app.database import is_busy, one, read_transaction, write_transaction
 from platform_app.imports import (
     MATCH_LIMIT, capture, capture_identity, for_review, observe_url_failure, read_import, url_hash, url_matches,
@@ -26,7 +27,6 @@ from platform_app.imports import (
 from platform_app.lists import capped
 from platform_app.persistence import encode, execute, uid
 from platform_app.public_url import FetchError, destination
-from platform_app.recipes import StrictModel
 from platform_app.refusals import refuse
 from platform_app.stages import finished
 from platform_app.stale import stale_edit

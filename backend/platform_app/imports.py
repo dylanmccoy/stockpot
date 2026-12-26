@@ -12,16 +12,18 @@ from pydantic import AfterValidator, Field, model_validator
 
 from platform_app.capture import MAX_BYTES, HoldsCredential
 from platform_app.cards import extract_cards
+from platform_app.contracts import StrictModel
 from platform_app.database import one, read_transaction, write_transaction
 from platform_app.lists import capped
 from platform_app import (automatic_foods, challenge_decisions, conversion_suggestions,
-    import_decisions, import_doubts, operations, review_records)
+    import_decisions, import_doubts, operations, recipe_drawings, review_records)
 from platform_app.food_uses import EDITABLE, IMMUTABLE, Use, reading
 from platform_app.observations import Choice, Observation, record
 from platform_app.refusals import refuse
 from platform_app.stages import finished, queue_new_import, stop_import
-from platform_app.recipes import (Document, Save, StrictModel, WholeDocument, encode, with_empty_fields, execute, normalize,
+from platform_app.recipes import (Document, Save, WholeDocument, encode, with_empty_fields, execute, normalize,
     promote_group_labels, reidentify, uid, write_recipe)
+from platform_app.source_blobs import keep_bytes, release_bytes, stored_bytes
 from platform_app.stale import stale_edit
 
 MATCH_LIMIT = 20
@@ -150,7 +152,6 @@ def read_import(connection, actor, import_id):
 def for_review(engine, actor, view):
     """An import as every reply gives it, with what a person should look at. Working that out can take a second for a
     long recipe, so nothing is locked."""
-    from platform_app import recipe_drawings  # It imports `recipe_pictures`, which imports this module.
     drawn = {**view, "drawing": recipe_drawings.draw(view["document"], {})}
     if view["state"] != "review":
         return {**drawn, "doubts": [], "split_lines": {}, "review_reasons": [], "reason_lines": {}, "left_out_lines": []}
@@ -213,31 +214,6 @@ def _pasted_before(connection, actor, import_id):
         WHERE i.id = :id AND i.household_id = :household AND s.method IN ('paste', 'upload')
         AND (e.state = 'review' OR e.recipe_id IS NOT NULL) LIMIT 1""",
         id=import_id, household=actor["household_id"]) is not None
-
-
-def keep_bytes(connection, household, digest, compressed, size):
-    """Store household evidence once. A record naming the digest must commit with it."""
-    execute(connection, "INSERT OR IGNORE INTO source_blobs VALUES (:household, :digest, :blob, :size)",
-            household=household, digest=digest, blob=compressed, size=size)
-
-
-def stored_bytes(connection, household, digest):
-    row = one(connection, "SELECT compressed FROM source_blobs WHERE household_id = :household AND digest = :digest",
-              household=household, digest=digest)
-    return zlib.decompress(row["compressed"])
-
-
-def release_bytes(connection, household, digest):
-    """Delete bytes once no text source, image or recipe picture names them. Returns the remaining references."""
-    remaining = one(connection, """SELECT
-        (SELECT count(*) FROM import_sources WHERE household_id = :household AND digest = :digest)
-        + (SELECT count(*) FROM image_sources WHERE household_id = :household AND digest = :digest)
-        + (SELECT count(*) FROM recipe_pictures WHERE household_id = :household AND digest = :digest) AS n""",
-        household=household, digest=digest)["n"]
-    if not remaining:
-        execute(connection, "DELETE FROM source_blobs WHERE household_id = :household AND digest = :digest",
-                household=household, digest=digest)
-    return remaining
 
 
 def extract_document(raw, media_type, origin, selected=None, *, check=True):

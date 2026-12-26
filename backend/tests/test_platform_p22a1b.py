@@ -21,12 +21,12 @@ from sqlalchemy.exc import IntegrityError
 
 from platform_app import database, owned_jobs as jobs, queue_client, stages
 from platform_app.database import read_transaction, write_transaction
-from platform_app.owner_work import HANDLERS, Handler, Invalid, Refused, Superseded
+from platform_app.owner_work import Handler, Invalid, Refused, Superseded
 from platform_app.persistence import encode
 from platform_app.queue_client import Provider
 from platform_app.schema import Feature
 from platform_app.worker import ALREADY_RUNNING, INCOMPATIBLE, supervise
-from platform_app.worker_ticks import Worker
+from platform_app.worker_ticks import HANDLERS, Worker
 from tests import platform_fixtures as fixtures, test_platform_p18 as p18
 from tests.platform_fixtures import clock, queue
 from tests.test_platform_p20 import ANSWER, PAGE, check
@@ -280,6 +280,41 @@ def test_acknowledged_job_waits_for_its_handler(bench, queue):
     bench.drain(bench.worker())
     assert bench.state(job) == ("complete", None)
     assert len(queue.submissions) == 1
+
+
+def test_no_module_changes_the_handlers():
+    """Without one of these functions the jobs of an owner wait, or lack what the function does, and no error says so."""
+    code = """
+from importlib import import_module
+import pkgutil
+import platform_app
+from platform_app import worker_ticks
+
+def listed():
+    for kind, handler in worker_ticks.HANDLERS.items():
+        for step in ("load", "validate", "apply", "advance", "group"):
+            if function := getattr(handler, step):
+                yield f"{kind} {step} {function.__module__.removeprefix('platform_app.')}.{function.__qualname__}"
+        yield f"{kind} needs_images {handler.needs_images}"
+
+before = list(listed())
+for module in pkgutil.iter_modules(platform_app.__path__, "platform_app."):
+    import_module(module.name)
+assert list(listed()) == before, list(listed())
+print(*before, sep="\\n")
+"""
+    run = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, cwd=Path(__file__).parents[1])
+    assert run.stdout.splitlines() == [
+        "conversion load conversion_generate.load", "conversion validate conversion_generate.validate",
+        "conversion apply conversion_generate.apply", "conversion advance conversion_suggestions.advance",
+        "conversion needs_images False",
+        "evaluation_run load evaluation_queue.load", "evaluation_run validate evaluation_queue.validate",
+        "evaluation_run apply evaluation_queue.apply", "evaluation_run advance evaluation_queue.advance",
+        "evaluation_run group evaluation_queue._group", "evaluation_run needs_images False",
+        "food_proposal load food_resolution.load", "food_proposal validate food_resolution.validate",
+        "food_proposal apply food_resolution.apply", "food_proposal needs_images False",
+        "image_source load recognition.load", "image_source validate recognition.validate",
+        "image_source apply recognition.apply", "image_source needs_images True"], run.stderr
 
 
 def test_no_production_route_or_handler(bench, queue):

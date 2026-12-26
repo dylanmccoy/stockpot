@@ -8,7 +8,7 @@ import time
 
 import pytest
 
-from platform_app import catalog, food_resolution, learning_evidence
+from platform_app import catalog, food_matching, food_resolution, learning_evidence
 from platform_app.catalog_seed import CATEGORIES, FOODS, RELATIONS
 from platform_app.catalog_values import key, same_but_for_number
 from platform_app.database import read_transaction
@@ -166,7 +166,7 @@ def kitchen(platform):
 
 def foods_of(kitchen):
     with read_transaction(kitchen.engine) as connection:
-        return food_resolution.Foods(connection, kitchen.actor["household_id"])
+        return food_matching.Foods(connection, kitchen.actor["household_id"])
 
 
 def exact(kitchen, *names):
@@ -490,7 +490,7 @@ def test_another_household_changes_no_order(platform, kitchen):
     assert found(bob, "chicken")[:2] == [theirs, "food:chicken-wing"]
     assert kitchen.get("/catalog/search", q="chicken") == before
     with read_transaction(kitchen.engine) as connection:
-        shown = food_resolution.shortlist(connection, kitchen.actor["household_id"], plain("chicken"))
+        shown = food_matching.shortlist(connection, kitchen.actor["household_id"], plain("chicken"))
     assert theirs not in {food["food_id"] for group in shown.values() for food in group}
 
 
@@ -510,14 +510,14 @@ def test_search_and_shortlists_stay_quick(kitchen):
 
     household = kitchen.actor["household_id"]
     with read_transaction(kitchen.engine) as connection:
-        assert median(lambda query: food_resolution.shortlist(connection, household, plain(query))) < 0.1
+        assert median(lambda query: food_matching.shortlist(connection, household, plain(query))) < 0.1
         assert median(lambda query: catalog.search(connection, household, query)) < 0.1
 
 
 def test_a_wording_without_a_known_food_offers_only_near_names(kitchen):
     with read_transaction(kitchen.engine) as connection:
         def offered(wanted):
-            shown = food_resolution.shortlist(connection, kitchen.actor["household_id"], plain(wanted))
+            shown = food_matching.shortlist(connection, kitchen.actor["household_id"], plain(wanted))
             return [food["name"] for food in shown["candidates"]]
         assert offered("dragon fruit") == offered("pound cake") == []
         assert offered("brocoli") == ["Broccoli"]

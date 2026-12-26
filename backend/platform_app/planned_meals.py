@@ -12,11 +12,12 @@ from fastapi import Depends, HTTPException
 from pydantic import AfterValidator, Field, model_validator
 
 from platform_app import cook_sessions, meals, operations
+from platform_app.contracts import StrictModel, Whole
 from platform_app.database import one, read_transaction
 from platform_app.observations import Observation, record
 from platform_app.persistence import encode, execute, uid
 from platform_app.plan_lines import factor
-from platform_app.recipes import StrictModel, Whole, read_recipe
+from platform_app.recipes import read_recipe
 from platform_app.refusals import refuse
 from platform_app.stale import stale_edit
 

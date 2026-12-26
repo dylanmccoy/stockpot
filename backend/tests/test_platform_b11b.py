@@ -7,6 +7,9 @@ from datetime import date, datetime, timedelta, timezone
 from fractions import Fraction
 from itertools import combinations, count as numbers
 import json
+from pathlib import Path
+import subprocess
+import sys
 import time
 
 from hypothesis import given, settings, strategies as st
@@ -1732,3 +1735,12 @@ def test_a_dish_that_requires_nothing_stays_unsure(platform):
     assert week(alice) == [("Water", "unsure", [], [])]
     record(alice, session, "dish-1")
     assert week(alice) == [("Water", "unsure", [], [])]
+
+
+@pytest.mark.parametrize("first", ["stock, buy_soon", "buy_soon, stock"])
+def test_the_levels_keep_their_order_in_the_schema(first):
+    """The API types follow this order. `stock` has the same levels in another one."""
+    code = (f"from platform_app import {first}; from pydantic import TypeAdapter; "
+            "print(TypeAdapter(buy_soon.BuySoon).json_schema()['properties']['presence']['anyOf'][0]['enum'])")
+    run = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, cwd=Path(__file__).parents[1])
+    assert run.stdout.strip() == "['available', 'full', 'half', 'low', 'out', 'unknown']", run.stderr

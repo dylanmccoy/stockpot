@@ -5,8 +5,11 @@ import json
 from typing import Any
 
 from fastapi import HTTPException
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import Field
 
+from platform_app.catalog import validate_choices
+from platform_app.catalog_values import key
+from platform_app.contracts import StrictModel, Whole
 from platform_app.database import one
 from platform_app.persistence import encode, execute, uid
 from platform_app.food_uses import PINNED, Use, reading
@@ -17,27 +20,6 @@ from platform_app.engineering import Engineering, fits_unfinished, normalize_gra
 from platform_app import automatic_foods, components as component_links, conversion_jobs, food_redirects, operations, recipe_facts
 from platform_app.refusals import refuse
 from platform_app.stale import recipe_changed
-
-
-class StrictModel(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-
-def require_all(schema):
-    schema["required"] = list(schema["properties"])
-
-
-class Whole(StrictModel):
-    """Add to a model that replaces a saved record. It refuses a body that leaves any field out."""
-
-    model_config = ConfigDict(json_schema_extra=require_all)
-
-    @model_validator(mode="after")
-    def every_field(self):
-        missing = sorted(type(self).model_fields.keys() - self.model_fields_set)
-        if missing:
-            raise ValueError("Send every field. Missing: " + ", ".join(missing))
-        return self
 
 
 class Group(StrictModel):
@@ -346,7 +328,6 @@ def read_recipe(connection, actor, recipe_id):
 
 def check_foods(connection, actor, document):
     """Refuse a food choice this household cannot use."""
-    from platform_app.catalog import validate_choices
     validate_choices(connection, document, actor["household_id"])
 
 
@@ -420,7 +401,6 @@ def persist_document(connection, actor, recipe_id, current, document, operation_
                             if action_name == "food.selected":
                                 if not evidence and choice["food_id"] in found.get(line["text"], ()):
                                     continue  # The app found it, and the cook changed something else in the reading.
-                                from platform_app.catalog_values import key
                                 # A name of a food merged into the chosen one is as good as its own.
                                 foods = food_redirects.alike(redirects, choice["food_id"])
                                 alias = one(connection, """SELECT a.normalized,f.form FROM food_aliases a

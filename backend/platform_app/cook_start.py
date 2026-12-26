@@ -10,11 +10,12 @@ from fastapi.exceptions import RequestValidationError
 from pydantic import Field, ValidationError, model_validator
 
 from platform_app import component_batches, cook_plan, cook_sessions, cook_steps, meal_plan, meals, planned_meals, saved_choices
+from platform_app.contracts import StrictModel
 from platform_app.cook_sessions import Label, ScopedStep, Seconds
 from platform_app.database import one
 from platform_app.persistence import uid
 from platform_app.plan_lines import factor, resolve_plan
-from platform_app.recipes import StrictModel, read_recipe
+from platform_app.recipes import read_recipe
 from platform_app.refusals import refuse
 from platform_app.stale import recipe_changed, stale_edit
 

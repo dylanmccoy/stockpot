@@ -13,10 +13,10 @@ from pydantic import Field, model_validator
 
 from platform_app import catalog, food_redirects, meals, stock, stock_check, stock_settings
 from platform_app.catalog_values import key
+from platform_app.contracts import StrictModel
 from platform_app.draw_down import quantity
 from platform_app.observations import Observation, record
 from platform_app.persistence import encode, execute
-from platform_app.recipes import StrictModel
 from platform_app.refusals import refuse
 from platform_app.stale import stale_edit
 from platform_app.units import unit_info

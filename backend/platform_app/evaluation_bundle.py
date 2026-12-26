@@ -17,12 +17,12 @@ from typing import Any, Literal, NamedTuple, TypedDict, cast
 from fastapi import Depends, HTTPException, Query, Response
 from pydantic import Field, ValidationInfo, field_validator
 
-from platform_app import evaluation, evaluation_runs, imports, source_families
+from platform_app import evaluation, evaluation_runs, source_blobs, source_families
+from platform_app.contracts import StrictModel
 from platform_app.database import one, read_transaction
 from platform_app.lists import capped
 from platform_app.persistence import execute
 from platform_app.prompt_exchange import REDACTED, redact_text, refuse_leaks, refuse_split_keys, walk
-from platform_app.recipes import StrictModel
 from platform_app.refusals import refuse
 from platform_app.session_values import LONG_TOKEN, NESTED_SESSIONS, SESSIONS, UUID, mark
 from platform_app.stale import stale_edit
@@ -457,7 +457,7 @@ def clean_entries(engine, actor, selection: Selection, datasets):
         if (sum(len(page) for case, page in chosen if case["id"] in fitting)
                 + sum(row["byte_size"] for row in rows.values())) > BYTE_LIMIT:
             raise too_large("This selection holds more than 10 MiB of text. Choose less.")
-        stored = {import_id: imports.stored_bytes(connection, household, row["digest"])
+        stored = {import_id: source_blobs.stored_bytes(connection, household, row["digest"])
                   for import_id, row in rows.items()}
 
     removals, attachments = [], []
@@ -713,7 +713,7 @@ def main(argv=None):
     unpack.add_argument("bundle", type=Path)
     unpack.add_argument("folder", type=Path)
     args = parser.parse_args(argv)
-    from platform_app import evaluation_import  # It reads this module.
+    from platform_app import evaluation_import  # It imports this module, so not at the top.
 
     try:
         manifest = evaluation_import.unpack(args.bundle, args.folder)

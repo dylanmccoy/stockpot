@@ -10,7 +10,7 @@ import sys
 
 import pytest
 
-from platform_app import food_resolution, ingredient_backup, review_records, span_resolution
+from platform_app import food_matching, food_resolution, ingredient_backup, review_records, span_resolution
 from platform_app.catalog_values import key
 from platform_app.database import one, read_transaction
 from platform_app.ingredient_backup import read_line
@@ -268,7 +268,7 @@ def test_the_rules_alone_judge_a_marked_line():
 def foods(platform):
     platform.register("alice")
     with read_transaction(platform.app.state.engine) as connection:
-        yield food_resolution.Foods(connection, one(connection, "SELECT household_id FROM users")["household_id"])
+        yield food_matching.Foods(connection, one(connection, "SELECT household_id FROM users")["household_id"])
 
 
 def looked_up(foods, reading):

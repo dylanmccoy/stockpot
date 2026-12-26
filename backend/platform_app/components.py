@@ -13,6 +13,7 @@ from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from platform_app import food_redirects
+from platform_app.catalog import visible
 from platform_app.database import one
 from platform_app.engineering import normalize_quantity
 from platform_app.measurements import unit_info
@@ -142,8 +143,6 @@ def chosen_foods(connection, recipe_id, previous, outputs, offered):
 
 def validate_links(connection, actor, recipe_id, document):
     """Check every reference a revision is about to hold, inside the writing transaction."""
-    from platform_app.catalog import visible
-
     household = actor["household_id"]
     for output in document.get("outputs", []):
         if output.get("food_id"):

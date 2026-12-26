@@ -29,6 +29,7 @@ from uuid import uuid4
 from recipe_scrapers import scrape_html
 
 from platform_app.cards import VERSION as CARDS_VERSION, extract_cards
+from platform_app.span_resolution_benchmark import line_problem, replay
 
 ALLOWED_SPLITS = ("representative", "challenge", "regression", "held_out")
 ALLOWED_REVIEW_LEVELS = ("unreviewed", "accepted", "verified")
@@ -308,8 +309,6 @@ def case_input(manifest_path: pathlib.Path, case: dict[str, Any]) -> bytes:
 
 
 def _check_line_case(case, content):
-    from platform_app.span_resolution_benchmark import line_problem
-
     try:
         problem = line_problem(content.decode("utf-8"), case.get("expected"), case.get("recorded_answer"))
     except UnicodeDecodeError:
@@ -320,8 +319,6 @@ def _check_line_case(case, content):
 
 def _score_lines(dataset_version, cases):
     """The recorded answers of the line cases, read by today's validator. Apart from the pages, whose scores differ."""
-    from platform_app.span_resolution_benchmark import replay
-
     report = replay({"version": dataset_version, "cases": [
         {"id": case["id"], "group": case["split"], "text": text, "answer": json.dumps(case["recorded_answer"]),
          **case["expected"], "expected": case["expected"]["terms"]} for case, text in cases]})
@@ -456,6 +453,7 @@ def _run_library_recipe_scrapers(raw: bytes, media_type: str, origin: str | None
 def _run_existing_website_import(raw: bytes, media_type: str, origin: str | None) -> dict[str, Any]:
     if media_type != "text/html":
         return {"title": "", "ingredients": [], "steps": [], "error": "Unsupported media type"}
+    # Here, so that only this baseline needs v1.
     from app.services.website_import import extract_recipe as legacy_extract_recipe
 
     html = raw.decode("utf-8-sig")

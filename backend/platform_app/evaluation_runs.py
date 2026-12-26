@@ -607,7 +607,7 @@ def _eligible_cases():
 
 
 def install(app, authenticate, engine, provider, worker_status):
-    """`worker_status()` is passed in because the worker imports the queued runs to register their handler."""
+    """`worker_status()` is passed in because the worker imports the queued runs for their handler."""
 
     # Plain functions run in the thread pool, so a waiting replay never blocks the event loop.
     @app.get("/api/evaluation-runs", responses={200: {"model": EvaluationRunList}})

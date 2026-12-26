@@ -14,9 +14,9 @@ from pydantic import Field
 from sqlalchemy.exc import OperationalError
 
 from platform_app import operations
+from platform_app.contracts import StrictModel
 from platform_app.database import brief_write_transaction, is_busy, one, read_transaction, write_transaction
 from platform_app.persistence import encode, execute, uid
-from platform_app.recipes import StrictModel
 from platform_app.refusals import refuse
 
 passwords = PasswordHash.recommended()

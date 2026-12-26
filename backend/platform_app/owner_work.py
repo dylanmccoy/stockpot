@@ -1,7 +1,7 @@
-"""Dispatch owned jobs through registered owner handlers. `Worker.tick` drives it.
+"""Dispatch owned jobs through the handler of their owner. `Worker.tick` drives it.
 
-An owner feature registers one `Handler` under its owner kind. Nothing else reaches the queue: a job
-without a handler is stopped before it is sent. The storage rules live in `owned_jobs`.
+An owner feature offers one `Handler`, and `worker_ticks.HANDLERS` lists it under its owner kind. Nothing
+else reaches the queue: a job without a handler is stopped before it is sent. The storage rules live in `owned_jobs`.
 """
 
 from collections.abc import Callable
@@ -55,10 +55,6 @@ class Handler:
     advance: Callable | None = None
     group: Callable | None = None
     needs_images: bool = False
-
-
-# Owner kind to handler. `conversion_generate`, `evaluation_queue`, `food_resolution` and `recognition` add their own.
-HANDLERS: dict[str, Handler] = {}
 
 
 class OwnerWork:

@@ -239,7 +239,7 @@ def _group(job):
     return _digest(f"{OWNER}/{job['owner_id']}")[:32]
 
 
-owner_work.HANDLERS[OWNER] = owner_work.Handler(
+HANDLER = owner_work.Handler(
     tasks=frozenset(workflows.WORKFLOWS), load=load, validate=validate, apply=apply, advance=advance, group=_group)
 
 

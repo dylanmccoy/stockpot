@@ -13,9 +13,10 @@ from fastapi import Depends, HTTPException
 from pydantic import Field, ValidationError, field_validator
 
 from platform_app import components, operations
+from platform_app.contracts import StrictModel
 from platform_app.database import read_transaction
 from platform_app.engineering import resolved_inputs
-from platform_app.recipes import (Document, StrictModel, encode, normalize, persist_document, read_recipe,
+from platform_app.recipes import (Document, encode, normalize, persist_document, read_recipe,
                                   reidentify, uid)
 from platform_app.refusals import refuse
 from platform_app.stale import recipe_changed, stale_edit

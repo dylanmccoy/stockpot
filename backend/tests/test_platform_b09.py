@@ -10,7 +10,7 @@ from sqlalchemy import event
 
 from platform_app import catalog_seed, line_remarks, recipe_drawings, shortages
 from platform_app.catalog_values import key, same_but_for_number
-from platform_app.food_resolution import Foods
+from platform_app.food_matching import Foods
 from platform_app.ingredient_backup import read_line
 from platform_app.persistence import encode, uid
 from tests import platform_fixtures as fixtures

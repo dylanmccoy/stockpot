@@ -7,6 +7,8 @@ from unicodedata import category
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from platform_app.amount_evidence import has_number
+from platform_app.ingredient_parser import INFORMAL, LINE_COUNTED, LINE_UNITS, SAYS_AMOUNT, SHORT_COUNTED, interpret, unreadable
 from platform_app.units import unit_info
 
 
@@ -117,7 +119,6 @@ def check_total(total, line, convention):
         raise ValueError("Review the changed ingredient before completing its allocation")
     requirements = interpretation.get("requirements") or []
     if not requirements and line.get("text"):
-        from platform_app.ingredient_parser import interpret
         parsed = interpret(line["text"]).model_dump()
         if not parsed.get("needs_review") and not parsed.get("unresolved"):
             requirements = parsed.get("requirements") or []
@@ -140,8 +141,6 @@ def states_no_amount(line):
     Steps can share such a food without saying how much each takes. The parser reads many counted lines as
     unspecified, such as "dozen eggs", so the words themselves must hold no number and no measure either.
     """
-    from platform_app.amount_evidence import has_number
-    from platform_app.ingredient_parser import SAYS_AMOUNT, interpret, unreadable
     text = line.get("text") or ""
     reading = line.get("interpretation") or {}
     if reading.get("automatic"):
@@ -170,7 +169,6 @@ _OTHER_MEASURES = frozenset("""both bowlful capful cc centiliter centilitre cl c
 
 def measure_words():
     """Every word that measures or counts a food, and the "of" that may follow one, as in "pat of butter"."""
-    from platform_app.ingredient_parser import INFORMAL, LINE_COUNTED, LINE_UNITS, SHORT_COUNTED
     # "Bay leaves" is the food itself.
     return {*LINE_UNITS, *LINE_COUNTED, *LINE_COUNTED.values(), *SHORT_COUNTED, *INFORMAL, *_OTHER_MEASURES,
             "of"} - {"leaf", "leaves"}

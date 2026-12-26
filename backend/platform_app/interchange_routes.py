@@ -5,12 +5,13 @@ from fastapi import Depends, HTTPException, Query
 from pydantic import Field
 
 from platform_app import automatic_foods, operations
+from platform_app.contracts import StrictModel
 from platform_app.database import read_transaction
 from platform_app.interchange import (
     InterchangeError, broken_links, export_document, parse_interchange, remap_for_import,
     summarize_import, validate_for_edit,
 )
-from platform_app.recipes import StrictModel, persist_document, read_recipe, save_errors, uid
+from platform_app.recipes import persist_document, read_recipe, save_errors, uid
 from platform_app.refusals import refuse
 from platform_app.stale import recipe_changed
 

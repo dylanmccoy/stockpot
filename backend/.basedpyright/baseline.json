@@ -634,7 +634,7 @@
                 }
             }
         ],
-        "./platform_app/food_resolution.py": [
+        "./platform_app/food_matching.py": [
             {
                 "code": "reportOptionalSubscript",
                 "range": {

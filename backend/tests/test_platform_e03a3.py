@@ -15,14 +15,14 @@ from threading import Event
 import pytest
 from sqlalchemy import text
 
-from platform_app import conversion_generate, owner_work
+from platform_app import conversion_generate
 from platform_app.conversion import Change
 from platform_app.conversion_benchmark import replay
 from platform_app.database import read_transaction, write_transaction
 from platform_app.evaluation import _block_network
 from platform_app.queue_client import Provider, availability
 from platform_app.recipes import encode
-from platform_app.worker_ticks import Worker
+from platform_app.worker_ticks import HANDLERS, Worker
 from tests import platform_fixtures as fixtures
 from tests.fake_queue import FakeQueue
 from tests.platform_fixtures import clock, purge_preview, queue
@@ -980,15 +980,15 @@ def meanwhile(bench, review, moment, change, content):
         bench.answer(content)
         return
     bench.queue.complete(content)
-    validate = owner_work.HANDLERS["conversion"].validate
+    validate = HANDLERS["conversion"].validate
 
     def then_change(job, answer):
         result = validate(job, answer)
         change()
         return result
 
-    handlers = {**owner_work.HANDLERS,
-                "conversion": replace(owner_work.HANDLERS["conversion"], validate=then_change)}
+    handlers = {**HANDLERS,
+                "conversion": replace(HANDLERS["conversion"], validate=then_change)}
     bench.clock.advance(120)
     Worker(bench.engine, Provider(bench.queue.url), clock=bench.clock, handlers=handlers).tick()
 

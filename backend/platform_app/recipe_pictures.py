@@ -14,14 +14,15 @@ from pydantic import AfterValidator, Field
 from starlette.concurrency import run_in_threadpool
 
 from platform_app import operations
+from platform_app.contracts import StrictModel
 from platform_app.database import one, read_transaction
 from platform_app.image_copy import ImageRefused, sanitize
 from platform_app.image_http import image_response, image_type, receive_image
-from platform_app.imports import keep_bytes, release_bytes, stored_bytes
 from platform_app.observations import Observation, record
 from platform_app.persistence import encode, execute, new_version
-from platform_app.recipes import StrictModel, read_recipe
+from platform_app.recipes import read_recipe
 from platform_app.refusals import refuse
+from platform_app.source_blobs import keep_bytes, release_bytes, stored_bytes
 from platform_app.stale import stale_edit
 
 MAX_SIDE = 1600

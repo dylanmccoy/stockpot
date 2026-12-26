@@ -8,6 +8,7 @@ from fastapi import Depends, HTTPException, Query
 from pydantic import Field
 
 from platform_app import food_redirects, operations, preferences, split_answers
+from platform_app.contracts import StrictModel
 from platform_app.database import one, read_transaction
 from platform_app.groceries import positive
 from platform_app.learning_evidence import (
@@ -19,7 +20,6 @@ from platform_app.persistence import encode, execute, uid
 from platform_app.preference_names import Names
 from platform_app.preference_subjects import CAPABILITIES, PERSONAL_UNITS, UNIT_MODES, alike, live, scope, validate_subject
 from platform_app.preferences import overrides, permitted_food
-from platform_app.recipes import StrictModel
 from platform_app.stale import stale_edit
 from platform_app.stock_settings import record_mode_changes, tracking_snapshot
 from platform_app.units import unit_info

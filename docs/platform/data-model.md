@@ -32,7 +32,7 @@ The table below adds eleven later ones. The owner map covers the rest.
 | `operations` | — | `operations.py` | One saved reply per client write, with the records whose removal erases it |
 | `observations` | — | `observations.py` | Versioned event per actor, operation and effect key |
 | `purge_authorizations` | — | `history.py` | Temporary revision deletion gate |
-| `source_blobs` | — | `imports.py` | Compressed bytes per household and uncompressed digest |
+| `source_blobs` | — | `source_blobs.py` | Compressed bytes per household and uncompressed digest |
 | `import_sources` | — | `imports.py` | Origin, method, media, capture date and blob reference |
 | `recipe_pictures` | `recipe_pictures_blob` | `recipe_pictures_schema.py` | A recipe’s one photo or chosen drawing, with its own version |
 | `imports` | — | `imports.py` | Source, draft head, state and optional saved recipe |
@@ -169,7 +169,7 @@ or a person's own draft closes such a review.
 `image_sources` holds one upload: digest, size, origin, attribution, capture time,
 state and pin. `image_transcripts` holds its one text and `version`. The sanitized
 bytes stay in `source_blobs`, shared per household and digest by images, imports and recipe pictures.
-[Release](../../backend/platform_app/imports.py) counts all three reference tables and
+[Release](../../backend/platform_app/source_blobs.py) counts all three reference tables and
 deletes bytes with the last reference. Identical uploads never share a transcript.
 PATCH and approve check the transcript `version`. Approval saves one recipe and
 pins `recipe_id`, `approved_revision`, `approved_version` and `reading_rules` in
@@ -258,8 +258,8 @@ exists. An [import link](tickets/B04.md#for-later-tickets) is the owner ID of it
 Every other owner must authorize the actor via its own record and verify the
 current version before publishing. An ID in payload text grants no access.
 Import stages still use `external_id`. [Owner work](../../backend/platform_app/owner_work.py)
-dispatches owned jobs in turn with imports. Each owner kind registers one handler
-with its tasks and `load`, `validate` and `apply`. `food_proposal` has tasks `food-rank` ([P22A2](tickets/P22A2.md)) and `measurement-spans` ([P22B](tickets/P22B.md)).
+dispatches owned jobs in turn with imports. Each owner kind has one handler in `HANDLERS` of
+[worker_ticks](../../backend/platform_app/worker_ticks.py), with its tasks and `load`, `validate` and `apply`. `food_proposal` has tasks `food-rank` ([P22A2](tickets/P22A2.md)) and `measurement-spans` ([P22B](tickets/P22B.md)).
 
 Same key and frozen text replay the row. Different bytes under that key or a
 second digest at the same owner version conflict. Commit the 120-second claim
