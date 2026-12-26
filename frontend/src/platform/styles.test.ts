@@ -82,8 +82,6 @@ it("finds a class from another component's stylesheet", () => {
 // From before this check. Remove a line once its class moves to platform.css. Add one only for
 // a print or kitchen rule about another component's part, which has to stay in its sheet.
 const KNOWN = [
-  "CookingPart cook-flag",
-  "CookingPart cook-lines",
   "PaperTable engineering-table-scroll",
   "PaperTable engineering-table-section",
   "RecipeProse as-written",
@@ -193,12 +191,7 @@ it("refuses a color outside the theme", () => {
 
 // The old screens' colors, one line per file in the order of the alphabet. A file's own ticket
 // removes its line. If you change an old sheet, correct its number. Add no line.
-const OLD_COLORS = [
-  "CookSession.css 2",
-  "CookTimers.css 3",
-  "MealPrintSheet.css 1",
-  "platform.css 7",
-];
+const OLD_COLORS = ["MealPrintSheet.css 1", "platform.css 7"];
 
 it("the list of old files is exact and sorted", () => {
   const files = OLD_COLORS.map((line) => line.split(" ")[0]);
@@ -219,6 +212,9 @@ const NEW_PANELS = [
   "ComponentLinks",
   "ConversionReview",
   "ConversionTransfer",
+  "CookSession",
+  "CookTimers",
+  "CookingPart",
   "DiagramConnections",
   "DiagramLayout",
   "DeleteMeal",

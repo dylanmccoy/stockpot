@@ -28,14 +28,19 @@ export function Chip({
   );
 }
 
-/** A row of chips. On a phone it scrolls sideways, and the page does not. */
+/**
+ * A row of chips. On a phone it scrolls sideways, and the page does not. With `wrap` all of them
+ * are in sight there too.
+ */
 export function Chips({
   label,
   children,
+  wrap,
   className = "",
 }: {
   label: string;
   children: ReactNode;
+  wrap?: boolean;
   className?: string;
 }) {
   return (
@@ -44,7 +49,9 @@ export function Chips({
       role="group"
       aria-label={label}
       className={
-        "-m-1 flex gap-2 overflow-x-auto p-1 md:flex-wrap " + className
+        "-m-1 flex gap-2 overflow-x-auto p-1 " +
+        (wrap ? "flex-wrap " : "md:flex-wrap ") +
+        className
       }
     >
       {children}

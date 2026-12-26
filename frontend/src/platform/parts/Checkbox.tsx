@@ -15,7 +15,7 @@ export function Checkbox({
     <label
       data-ui
       className={
-        "flex w-fit max-w-full cursor-pointer items-center gap-3 py-1 has-disabled:cursor-not-allowed has-disabled:text-quiet " +
+        "flex w-fit max-w-full cursor-pointer items-center gap-3 py-1 has-disabled:cursor-not-allowed has-disabled:text-quiet has-aria-disabled:cursor-not-allowed has-aria-disabled:text-quiet " +
         (row ? "min-h-18 pl-1 " : "min-h-11 ") +
         className
       }
@@ -24,7 +24,7 @@ export function Checkbox({
         <input
           {...props}
           type="checkbox"
-          className="peer block size-7 appearance-none rounded-md border-2 border-ink checked:border-accent checked:bg-accent disabled:border-dashed disabled:border-edge forced-colors:appearance-auto"
+          className="peer block size-7 appearance-none rounded-md border-2 border-ink checked:border-accent checked:bg-accent disabled:border-dashed disabled:border-edge aria-disabled:border-dashed forced-colors:appearance-auto"
         />
         <Tick className="absolute inset-0 m-auto hidden size-5 text-on-accent peer-checked:block forced-colors:peer-checked:hidden" />
       </span>

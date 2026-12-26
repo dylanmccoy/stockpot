@@ -124,7 +124,8 @@ export function dropConfirmed(scope: string, revision: string, id: string) {
  *
  * - `open` restores this tab's copy of the draft. Without one it starts from `saved`, or
  *   from `proposed` edits to it. It returns a promise when an unconfirmed save must be
- *   sent again first. Until that settles there is no draft to show. It resolves to whether
+ *   sent again first. Until that settles there is no draft, and `settling` holds what it
+ *   will read. It resolves to whether
  *   `latest` is only that save, so nobody else changed anything. It rejects only when the
  *   save is still unconfirmed. A copy that already reads as a newer `saved` does is
  *   dropped, since there is nothing to choose.
@@ -459,6 +460,8 @@ export function useRecoverableDraft<Saved, Value>(
     bases: shown && basesOf(shown, !!kind.reread),
     latest: shown?.latest?.record ?? null,
     changed: !!shown && !sameValue(shown.value, shown.base),
+    /** The draft while `open` repeats an unconfirmed save. A change now would replace it. */
+    settling: state?.confirming ? state.value : null,
     /** A save was sent and its outcome is not known yet. */
     unconfirmed: !!shown?.pending,
     /** False when this tab could not keep the newest changes. */

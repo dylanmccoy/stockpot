@@ -64,7 +64,7 @@ const byKeyboard = async ({ page }: PlaywrightTestArgs) => {
   const step = page.getByRole("checkbox", { name: /Pie: Bake it\.$/ });
   await step.focus();
   await page.keyboard.press("Space");
-  await expect(button(page, "Dish 1: Pie · 1 of 1 checked")).toBeVisible();
+  await expect(button(page, "Pie · 1 of 1 checked")).toBeVisible();
 
   await option(page, "No answer").focus();
   await page.keyboard.press("ArrowDown");

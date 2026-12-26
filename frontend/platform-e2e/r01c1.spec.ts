@@ -133,7 +133,7 @@ for (const [screen, viewport] of Object.entries(SCREENS))
       await pressEnter(page.getByRole("button", { name: "Cook", exact: true }));
       await pressEnter(page.getByRole("link", { name: "Checks and timers" }));
       const pinned = page.getByRole("checkbox", {
-        name: "Step 1 of Dish 1: Stew: Bake for an hour.",
+        name: "Step 1 of Stew: Bake for an hour.",
       });
       await pinned.check();
       const cooking = async () => {

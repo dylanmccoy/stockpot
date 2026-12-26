@@ -16,6 +16,7 @@ import { Button } from "./parts/Button";
 import { Input } from "./parts/Field";
 import { Problem } from "./parts/Section";
 import type { TaskAction } from "./useCookSession";
+import { focusInPlace } from "./steadyPage";
 import { useFocusLost } from "./useFocusLost";
 import { usePanelRequest } from "./usePanelRequest";
 import { useSeconds } from "./cooking/useCooking";
@@ -174,7 +175,7 @@ export function TaskActions({
   /** Which of the controls was pressed last. */
   const [pressed, setPressed] = useState("");
   const main = useRef<HTMLButtonElement>(null);
-  const toMain = () => main.current?.focus();
+  const toMain = () => focusInPlace(main.current);
   const { started_at, completed_at } = task;
   // Each button can come to mean something else then, or take the place of another.
   const progress = JSON.stringify(said ?? null);

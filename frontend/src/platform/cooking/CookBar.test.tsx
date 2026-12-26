@@ -197,6 +197,34 @@ test("still cooking, finish or drop it", async () => {
   expect(bar()).toHaveTextContent("Cooking Curry");
 });
 
+test("a refused drop is said in the bar once its question was closed", async () => {
+  let refused!: () => void;
+  household({
+    cooks: [listedCook({ forgotten: true })],
+    routes: {
+      "POST /cook-sessions/c1/abandon": () =>
+        new Promise((resolve) => {
+          refused = () => resolve(refuse(409, "Someone finished it"));
+        }),
+    },
+  });
+  await open();
+  press("Drop it");
+  await pass(0.1);
+  press("Yes, drop it");
+  await pass(0.1);
+  press("Keep it");
+  await pass(0.1);
+  refused();
+  await pass(0.1);
+  expect(within(bar()!).getByRole("alert")).toHaveTextContent(
+    "Someone finished it",
+  );
+  press("Drop it");
+  await pass(0.1);
+  expect(screen.queryByText("Someone finished it")).toBeNull();
+});
+
 test("the focus stays in the bar when a dropped cook leaves it", async () => {
   const { world } = household({
     cooks: [listedCook({ forgotten: true }), listedCook({ id: "c2" })],

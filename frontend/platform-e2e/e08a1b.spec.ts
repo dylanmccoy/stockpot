@@ -91,7 +91,7 @@ test("a reload and a second device in another zone show the same schedule", asyn
     /Start at 2:45\sPM to be ready at 3:30\sPMYou asked for 3:30\sPM/,
   );
   await page
-    .getByRole("checkbox", { name: "Step 1 of Dish 1: Potatoes: Boil it." })
+    .getByRole("checkbox", { name: "Step 1 of Potatoes: Boil it." })
     .check();
   await expect(plan(page)).toContainText(/Start at 2:45\sPM/);
   await expect(plan(page)).toContainText("Someone saved another one.");
@@ -185,7 +185,7 @@ const byKeyboard = async ({ page }: PlaywrightTestArgs) => {
   const boil = page.getByRole("checkbox", { name: /Boil it\.$/ });
   await boil.focus();
   await page.keyboard.press("Space");
-  await expect(button(page, "Dish 1: Potatoes · 1 of 2 checked")).toBeVisible();
+  await expect(button(page, "Potatoes · 1 of 2 checked")).toBeVisible();
   await press(page, button(page, "Open the recipe for Dress for Salad"));
   await expect(page.getByRole("heading", { name: "Salad" })).toBeVisible();
 };

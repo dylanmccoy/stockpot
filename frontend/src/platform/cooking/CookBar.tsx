@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { dinnerName } from "../mealApi";
 import { Button, buttonLook } from "../parts/Button";
 import { Menu, MenuItem } from "../parts/Menu";
+import { focusInPlace } from "../steadyPage";
 import { errorText } from "../usePanelRequest";
 import { useFocusLost } from "../useFocusLost";
 import { useTurned } from "../useTurned";
@@ -37,7 +38,7 @@ const keepFocus = () =>
     const bar = document.querySelector<HTMLElement>("[data-cook-bar]");
     const title = document.querySelector<HTMLElement>("h1, main h2");
     if (!bar && title) title.tabIndex = -1;
-    (bar ?? title)?.focus();
+    focusInPlace(bar ?? title);
   });
 
 /** The bar itself can have the focus when it goes. */
@@ -199,7 +200,13 @@ function Forgotten({ cook, name }: { cook: Cook; name: string }) {
         <Link to={finishOf(cook)} className={buttonLook({ look: "bar" })}>
           Finish
         </Link>
-        <Button look="bar" onClick={() => setAsking(true)}>
+        <Button
+          look="bar"
+          onClick={() => {
+            setError("");
+            setAsking(true);
+          }}
+        >
           Drop it
         </Button>
       </div>
@@ -213,7 +220,15 @@ function Forgotten({ cook, name }: { cook: Cook; name: string }) {
         recorded={cook.parts.some((part) => part.recorded)}
         open={asking}
         onClose={() => setAsking(false)}
-        onDrop={() => drop(cook)}
+        onDrop={async () => {
+          try {
+            await drop(cook);
+          } catch (e) {
+            // The question says so itself while it is open.
+            if (!asked.current) setError(errorText(e));
+            throw e;
+          }
+        }}
       />
     </>
   );
