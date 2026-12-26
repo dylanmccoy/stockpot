@@ -379,6 +379,7 @@ def test_history_never_changes(kitchen, pair):
     assert kitchen.dump() == stored
 
 
+@pytest.mark.docs
 def test_every_preview_category_has_a_lookup_outcome():
     """The list in the tests, the one in the ticket and the preview's own kinds agree."""
     listed = [kind for kinds in LOOKUP.values() for kind in kinds]

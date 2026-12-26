@@ -38,6 +38,7 @@ def using(sources, table):
             {name for name, text in sources.items() if read.search(text)})
 
 
+@pytest.mark.docs
 def test_every_platform_module_is_in_the_map_beside_it():
     assert unmapped(ROOT) == []
 

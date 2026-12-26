@@ -35,6 +35,7 @@ addopts = "-q"
 tmp_path_retention_policy = "failed"
 tmp_path_retention_count = 1
 markers = [
+    "docs: reads a file in docs or an AGENTS.md, so CI runs it even when only docs change",
     "alone: checks a time that tests running beside it would spoil, so CI runs it by itself",
     "long: takes over 15 s in CI, so each worker starts with its share of these",
 ]

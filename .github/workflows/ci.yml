@@ -3,7 +3,15 @@ name: CI
 on:
   push:
     branches: [main]
+  # A pull request that changes only docs skips all of this. `checks.yml` still runs, with the
+  # tests that read docs. The Markdown in the test fixtures is test data, so it counts as code.
+  # The last pattern that matches a file decides.
   pull_request:
+    paths:
+      - "**"
+      - "!docs/**"
+      - "!**/*.md"
+      - "backend/tests/fixtures/**"
 
 # A newer push to a pull request cancels its older run. Every push to main finishes.
 concurrency:
@@ -12,7 +20,7 @@ concurrency:
 
 jobs:
   # Slow suites are split into shards. Each test runs in exactly one of them,
-  # or by itself in `backend-checks` if it is marked `alone`.
+  # or in `backend-checks` (`checks.yml`) if it is marked `alone` or `docs`.
   backend:
     runs-on: ubuntu-latest
     strategy:
@@ -24,26 +32,8 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           backend: "true"
-      - run: uv run pytest -n auto --dist worksteal --shard ${{ matrix.shard }} -m "not alone" --durations=20
+      - run: uv run pytest -n auto --dist worksteal --shard ${{ matrix.shard }} -m "not alone and not docs" --durations=20
         working-directory: backend
-
-  backend-checks:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: ./.github/actions/setup
-        with:
-          backend: "true"
-      - run: uv run ruff check
-        working-directory: backend
-      - run: uv run basedpyright
-        working-directory: backend
-      - run: uv run python -m scripts.platform_tickets
-        working-directory: backend
-      # The time limits that the shards leave out, since their six workers share four cores.
-      - run: uv run pytest -m alone -rP
-        working-directory: backend
-      - run: git ls-files '*.sh' | xargs shellcheck -x
 
   frontend:
     runs-on: ubuntu-latest
