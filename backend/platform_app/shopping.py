@@ -32,6 +32,7 @@ from platform_app.database import one, read_transaction
 from platform_app.food_matching import Foods
 from platform_app.food_uses import EDITABLE, PINNED, Pick, Use
 from platform_app.ingredient_backup import read_line
+from platform_app.ingredient_models import needs_in
 from platform_app.ingredient_parser import FURTHER
 from platform_app.line_foods import asks_for
 from platform_app.lists import capped
@@ -368,9 +369,10 @@ def _finder(c, household):
     remarks = line_remarks.Remarks(foods)
 
     def find(reading, sent):
-        if [len(need["choices"]) for need in reading["requirements"]] != [1]:
+        needs = needs_in(reading)
+        if [len(need["choices"]) for need in needs] != [1]:
             return None
-        [choice], asked = reading["requirements"][0]["choices"], foods.on_line(asks_for(reading, 0, 0))
+        [choice], asked = needs[0]["choices"], foods.on_line(asks_for(reading, 0, 0))
         amount = choice["amount"]
         number = (amount["value"], amount["unit"]) if amount["value"] else None
         if len(asked) != 1 or remarks.read(reading.get("unresolved") or [], asked, number) != line_remarks.NOTHING:
