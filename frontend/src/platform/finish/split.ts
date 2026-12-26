@@ -5,7 +5,7 @@ import { measured } from "../readableAmount";
 export type BatchOutput = Reply<"PlannedOutput">;
 type KeepableFood = Reply<"KeepableFood">;
 
-type Exact = [bigint, bigint];
+export type Exact = [bigint, bigint];
 const PARTS = ["made", "used", "discarded"] as const;
 type SplitPart = (typeof PARTS)[number];
 /** How the cook splits what one batch made. The rest is kept. */
@@ -19,14 +19,17 @@ export const NEW = "new";
 /** Only written down. Nothing is added to stock. */
 export const RECORD = "record";
 
-/** The amount as an exact fraction, or null when it is none the server takes. */
+/** The amount as an exact fraction, or null when it is none. One of the server can be of any length. */
 export function parse(raw: string): Exact | null {
-  if (raw.length > 60 || !/^\d+(\.\d+|\/\d+)?$/.test(raw)) return null;
+  if (!/^\d+(\.\d+|\/\d+)?$/.test(raw)) return null;
   const [value, over] = raw.split("/");
   const [whole, decimal = ""] = value.split(".");
   const denominator = over ? BigInt(over) : 10n ** BigInt(decimal.length);
   return denominator ? [BigInt(whole + decimal), denominator] : null;
 }
+/** The same for what a box holds. The server takes no more than 200 characters from one. */
+export const parseTyped = (raw: string) =>
+  raw.trim().length > 200 ? null : parse(raw.trim());
 export const plus = ([a, b]: Exact, [c, d]: Exact): Exact => [
   a * d + c * b,
   b * d,
@@ -43,7 +46,7 @@ export function written([n, d]: Exact) {
 }
 
 const amountsOf = (split: Split) =>
-  PARTS.map((part) => parse(split[part].trim()));
+  PARTS.map((part) => parseTyped(split[part]));
 
 /** What is left to keep, or null when that cannot be told. */
 export function leftOf(split: Split): string | null {

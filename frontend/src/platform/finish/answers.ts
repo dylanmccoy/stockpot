@@ -6,6 +6,7 @@ import {
   minus,
   NEW,
   parse,
+  parseTyped,
   plus,
   problemOf,
   RECORD,
@@ -13,6 +14,7 @@ import {
   sentOutput,
   unusable,
   written,
+  type Exact,
   type Split,
 } from "./split";
 import { FACES, placeWords, portionsWords, type Face } from "./words";
@@ -83,6 +85,8 @@ const less = (a: string, b: string) => {
   const [one, other] = [parse(a), parse(b)];
   return !!one && !!other && minus(one, other)[0] < 0n;
 };
+const moreFirst = (a: string, b: string) =>
+  Number(less(a, b)) - Number(less(b, a));
 const isNone = (amount: string) => parse(amount)?.[0] === 0n;
 /** What the box of a line shows. */
 export const amountShown = (line: ReviewLine, answer?: LineAnswer) =>
@@ -94,54 +98,85 @@ export const isChanged = (answer: LineAnswer) =>
   answer.amount !== undefined ||
   !!answer.note?.trim();
 
-/** What a line takes from stock with these answers, and whether other changes can make it less. */
-export type Taking = { amount: string; upTo?: boolean };
+/** What a line takes from stock with these answers, and whether other changes can make it less, or nothing. */
+export type Taking = { amount: string; upTo?: boolean; orNone?: boolean };
+export const takingWords = ({ amount, upTo }: Taking, unit: string | null) =>
+  (upTo ? "up to " : "") + measured(amount, unit);
+/** Less than any amount, and more than any. It stays that, whatever is added. */
+const UNKNOWN: [Exact, Exact] = [
+  [-1n, 0n],
+  [1n, 0n],
+];
 /** What each line takes, by its key. An amount that nobody can read takes nothing. */
 export function takingOf(
   review: Review,
   answers: Answers,
 ): Record<string, Taking> {
   const found: Record<string, Taking> = {};
-  const balances = ({ on_hand }: ReviewLine) =>
-    on_hand.map(({ unit, state, basis }) =>
-      JSON.stringify([unit, state, basis]),
-    );
+  /** The balances that a line has, and the unit that it counts them in. */
+  const sourcesOf = ({ unit, on_hand }: ReviewLine) =>
+    JSON.stringify([
+      unit,
+      on_hand.map(({ unit, state, basis }) => [unit, state, basis]),
+    ]);
   const alike = new Map<string, ReturnType<typeof linesOf>>();
-  for (const each of linesOf(review))
-    alike.set(each.line.food, [...(alike.get(each.line.food) ?? []), each]);
+  for (const each of linesOf(review)) {
+    const { food, food_id } = each.line;
+    // A review from before an update names no food. Two foods can have one name.
+    const of = food_id ? "id " + food_id : "name " + food;
+    alike.set(of, [...(alike.get(of) ?? []), each]);
+  }
   for (const lines of alike.values()) {
-    // Each line has what those before it left, so the one with the most comes first.
-    const inTurn = [...lines].sort((a, b) =>
-      less(a.line.available ?? "0", b.line.available ?? "0") ? 1 : -1,
+    // As the server goes: what was made earlier first, and the optional ones last. Each has what those
+    // before it left, so the most is first.
+    const inTurn = [...lines].sort(
+      (a, b) =>
+        Number(b.line.kind === "prepared") -
+          Number(a.line.kind === "prepared") ||
+        Number(a.line.optional) - Number(b.line.optional) ||
+        moreFirst(a.line.available ?? "0", b.line.available ?? "0"),
     );
-    if (inTurn.length === 1 || !inTurn.some(({ key }) => answers.lines[key])) {
-      for (const { key, line } of lines)
-        found[key] = { amount: alone(line, answers.lines[key]) };
-      continue;
-    }
-    /** What the lines so far leave more than planned. Less than 0 when they take more. */
-    let [more, by]: [bigint, bigint] = [0n, 1n];
-    let changed = false;
-    inTurn.forEach(({ key, line }, index) => {
-      const before = inTurn[0].line;
-      const same =
-        line.unit === before.unit &&
-        balances(line).every((each) => balances(before).includes(each));
+    /** What each line so far leaves more than `available` counts on: at least, and at most. */
+    const before: Array<{ line: ReviewLine; more: Exact[]; changed: boolean }> =
+      [];
+    for (const { key, line } of inTurn) {
+      const answer = answers.lines[key];
       const room = parse(line.available ?? "0")!;
-      const sum = plus(room, [more, by]);
-      const available = !same ? room : sum[0] < 0n ? ([0n, 1n] as const) : sum;
-      const taken = alone(
-        { ...line, available: line.available && written([...available]) },
-        answers.lines[key],
-        index > 0 && changed,
-      );
+      const asked = amountShown(line, answer).trim();
+      const [least, most] = [0, 1].map((end) => {
+        const left = before.reduce((sum, { line: other, more }) => {
+          if (sourcesOf(other) === sourcesOf(line)) return plus(sum, more[end]);
+          // What one of them lacks may be used up, or be stock that it cannot use. So this one may
+          // see all of the change or nothing of it.
+          const [some] = more[end];
+          if (end ? some <= 0n : some >= 0n) return sum;
+          return other.unit === line.unit ? plus(sum, more[end]) : UNKNOWN[end];
+        }, room);
+        const [amount, by] = left;
+        return alone(
+          {
+            ...line,
+            available:
+              line.available &&
+              (amount < 0n ? "0" : by ? written(left) : asked),
+          },
+          answer,
+          before.some(({ changed }) => changed),
+        );
+      });
       found[key] = {
-        amount: taken,
-        ...(!same && changed && !isNone(taken) && { upTo: true }),
+        amount: most,
+        ...(less(least, most) && { upTo: true }),
+        ...(isNone(least) && !isNone(most) && { orNone: true }),
       };
-      [more, by] = plus([more, by], minus(parse(line.taken)!, parse(taken)!));
-      changed ||= taken !== line.taken;
-    });
+      // Not `taken`, because `available` still has what an estimate takes only once it is approved.
+      const counted = parse(line.actual)!;
+      before.push({
+        line,
+        more: [most, least].map((taken) => minus(counted, parse(taken)!)),
+        changed: most !== line.taken || least !== line.taken,
+      });
+    }
   }
   return found;
 }
@@ -156,7 +191,7 @@ function alone(line: ReviewLine, answer?: LineAnswer, again = false): string {
   return less(available, asked) ? available : asked;
 }
 
-/** How many amounts leave stock, and how many of those are estimates. */
+/** How many amounts leave stock at most, and how many of those are estimates. */
 export function leaving(review: Review, answers: Answers) {
   const taking = takingOf(review, answers);
   const taken = linesOf(review).filter(
@@ -164,6 +199,7 @@ export function leaving(review: Review, answers: Answers) {
   );
   return {
     count: taken.length,
+    upTo: taken.some(({ key }) => taking[key].orNone),
     estimates: taken.filter(({ line }) => line.estimated).length,
   };
 }
@@ -185,11 +221,12 @@ export function stockLine(review: Review, answers: Answers) {
       "This cook does not lower stock" +
       (gone ? ", apart from what ran out" : "")
     );
-  const { count, estimates } = leaving(review, answers);
+  const { count, upTo, estimates } = leaving(review, answers);
   if (!count)
     return gone ? "Only what ran out leaves stock" : "Nothing leaves stock";
   const all =
-    count === 1 ? "1 amount leaves stock" : `${count} amounts leave stock`;
+    (upTo ? "Up to " : "") +
+    (count === 1 ? "1 amount leaves stock" : `${count} amounts leave stock`);
   if (!estimates) return all;
   if (count === 1) return all + ", and it is an estimate";
   return `${all}, ${estimates} of them ${estimates === 1 ? "an estimate" : "estimates"}`;
@@ -207,7 +244,7 @@ export function wrongIn(
       amount !== undefined &&
       !skip &&
       line.available !== null &&
-      !parse(amount.trim())
+      !parseTyped(amount)
     )
       return `${line.food} needs an amount, such as 80 or 1/2.`;
   }
@@ -399,9 +436,9 @@ export function movedAmounts(
         ? `${line.food} for ${nameOf(scope_id)}`
         : line.food;
     if (amount !== wasAmount || (line.unit !== last.unit && !isNone(amount)))
-      return `${what}: ${measured(amount, unit)}, was ${measured(wasAmount, last.unit ?? unit)}`;
+      return `${what}: ${takingWords(after[key], unit)}, was ${takingWords(before[key], last.unit ?? unit)}`;
     return line.estimated && !last.estimated && !isNone(amount)
-      ? `${what}: ${measured(amount, unit)} is an estimate now`
+      ? `${what}: ${takingWords(after[key], unit)} is an estimate now`
       : [];
   });
 }

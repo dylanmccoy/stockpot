@@ -128,6 +128,7 @@ def _cause(names, found):
 def conflicts(answers, found, tasks):
     """Each largest set of `tasks` that need one tool at one moment, unless the cook confirmed it.
 
+    Two that `kept_apart` names are never confirmed. They overlap only when the cook started both.
     `tasks` are the solver's. One with a `reason` has no finish or only an earliest one, so it is not compared.
     A tool is held from the start of a task
     until just before its finish, so one that starts at that moment does not overlap.
@@ -139,7 +140,7 @@ def conflicts(answers, found, tasks):
         if start < finish:
             # At one moment, what finishes comes first.
             moments.setdefault(found[name].tool_key, []).extend(((finish, 0, name), (start, 1, name)))
-    listed = []
+    listed, apart = [], kept_apart(answers, found)
     for events in moments.values():
         using, grown = set(), False
         for at, starts, name in sorted(events):
@@ -147,7 +148,8 @@ def conflicts(answers, found, tasks):
                 using.add(name)
                 grown = True
                 continue
-            if grown and len(using) > 1 and not _confirmed(using, answers, found):
+            if grown and len(using) > 1 and (any(len(group & using) > 1 for group in apart)
+                                             or not _confirmed(using, answers, found)):
                 names = sorted(using, key=lambda each: (times[each][0], each))
                 listed.append({"cause": _cause(names, found), "task_ids": names, "start": times[names[-1]][0], "finish": at})
             using.remove(name)

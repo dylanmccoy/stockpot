@@ -21,7 +21,7 @@ from tests.test_platform_e07b import refusal, saved, start as start_timer, write
 from tests.test_platform_e08a1a import action, dish, four_dishes, method, planned as solved, times
 from tests.test_platform_e08a1b import (UNTIMED, URL, cooking, dusk, four, kitchen, planned, put, set_clock,
                                         shared_sauce, step_only, utc)
-from tests.test_platform_e08a2 import answer, overlaps
+from tests.test_platform_e08a2 import answer, baked, overlaps
 from tests.test_platform_e09b import done, review
 
 BOIL, ROAST, SIMMER, SEAR, MASH = (f"{scope}:action:{line}" for scope, line in (
@@ -425,6 +425,30 @@ def test_an_overlap_with_a_running_pan_is_named_and_resolved(kitchen, dusk):
     # Once the stew is done, it holds no pan, and the answer stays.
     shown = cook.do(stew, "complete", "18:03")
     assert (shown["conflicts"], shown["equipment_answers"], clock_of(shown)[fry]) == ([], [names], ("18:05", "18:10"))
+
+
+@pytest.mark.parametrize("heat, given, cause", [
+    ("220 °C", None, "temperature"), ("Hot", "220 °C", "unclear_temperature"), ("Hot", "180 °C", None)])
+def test_room_for_all_hides_no_two_temperatures(kitchen, dusk, heat, given, cause):
+    """The plan keeps them apart, but the cook can start both all the same."""
+    client = kitchen.register()
+    identity, _ = cooking(client, baked(), baked(heat))
+    room = answer("mash", "asparagus", use="shared", heat=given)
+    cook = Cook(client, dusk, identity, plating_minutes="0", equipment_answers=[room])
+    assert cook.do("mash:action:bake", "start")["conflicts"] == []
+    shown = cook.do("asparagus:action:bake", "start", "17:50")
+    assert overlaps(shown) == ([(cause, "mash", "asparagus", utc("17:50"), utc("18:05"))] if cause else [])
+
+
+def test_room_for_all_hides_no_stricter_answer(kitchen, dusk):
+    client = kitchen.register()
+    identity, _ = cooking(client, baked(), baked(), baked())
+    answers = [answer("mash", "asparagus", "sauce", use="shared"), answer("mash", "asparagus")]
+    cook = Cook(client, dusk, identity, plating_minutes="0", equipment_answers=answers)
+    cook.do("sauce:action:bake", "complete")
+    assert cook.do("mash:action:bake", "start")["conflicts"] == []
+    shown = cook.do("asparagus:action:bake", "start", "17:50")
+    assert overlaps(shown) == [("capacity", "mash", "asparagus", utc("17:50"), utc("18:05"))]
 
 
 def test_another_order_only_when_it_helps(dinner):

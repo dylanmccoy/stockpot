@@ -1,5 +1,5 @@
 import type { Body } from "../api";
-import { cookOf, type Cook } from "./cooks";
+import { cookOf, partOf, type Cook } from "./cooks";
 
 /** A step of the cook that a press is for. */
 export type Step = Body<"Move">["step"];
@@ -88,9 +88,10 @@ export function settled(
         timer.label === body.label &&
         timer.duration_seconds === body.duration_seconds,
     );
+  // Its page can only press again for the part that it follows, and that can be another one by now.
   const { scope_id, step_id } = body.step as Step;
-  const part = cook.parts.find((each) => each.scope_id === scope_id);
-  return part?.current_step?.step_id === step_id;
+  const part = cookOf(cooks, recipe) === cook ? partOf(cook, recipe) : null;
+  return part?.scope_id !== scope_id || part.current_step?.step_id === step_id;
 }
 
 /** What was pressed, for “Press it again to make sure”. */

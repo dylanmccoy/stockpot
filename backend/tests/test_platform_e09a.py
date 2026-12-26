@@ -6,7 +6,7 @@ import sqlite3
 
 import pytest
 
-from tests.platform_fixtures import (cook_session, discard_success, dish_of, fail_after_write, installation, meal,
+from tests.platform_fixtures import (cook_session, discard_success, dish_of, fail_after_write, food, installation, meal,
                                      platform, race_writes, recipe, restore_backup)
 from tests.test_platform_e04b import sauce as plain_sauce, use
 from tests.test_platform_e04c import count, prepared_food, presence, quantity_mode, recount, stocked, track
@@ -111,7 +111,7 @@ def test_a_single_dish_is_reviewed_and_completed(platform):
     only, = part["lines"]
     assert only.pop("line_id")
     assert only == {
-        "kind": "raw", "original": "100 g butter", "food": "Butter", "unit": "g", "requested": "100",
+        "kind": "raw", "original": "100 g butter", "food": "Butter", "food_id": BUTTER, "unit": "g", "requested": "100",
         "available": "250", "actual": "100", "taken": "100", "optional": False, "estimated": False, "needs_approval": False,
         "on_hand": [{"unit": "g", "state": "", "basis": "", "value": "250", "estimated": False}], "reason": "Deducted",
         "unused": [],
@@ -221,6 +221,79 @@ def test_edits_decide_what_is_taken(platform):
     skipped = recorded(client, third, shown, operation="skip", edits=[change(shown, skip=True)])
     assert (told(skipped), lines(skipped)[0]["reason"]) == ([("Butter", "100", "0")], "Skipped by the cook")
     assert balance(client) == [("100", False)]
+
+
+def tomatoes(client):
+    """A meal of two dishes that need other foods with one name. The canned ones are left."""
+    canned, fresh = (food(client, "Tomatoes", form, form=form)["id"] for form in ("canned", "fresh"))
+    for each, amount in ((canned, "60"), (fresh, "50")):
+        quantity_mode(client, each)
+        count(client, each, amount)
+    made = [cook(client, title, line(f"{amount} g tomatoes", choice("tomatoes", each, amount)))
+            for title, each, amount in (("Stew", canned, "50"), ("Salad", fresh, "80"))]
+    return cook_session(client, [dish_of(dish, id=name) for dish, name in zip(made, ("stew", "salad"))]), canned, fresh
+
+
+@pytest.mark.parametrize("deduct, taken", [(True, "50"), (False, "0")])
+def test_a_review_tells_two_foods_of_one_name_apart(platform, deduct, taken):
+    client = platform.register()
+    session, canned, fresh = tomatoes(client)
+    shown = review(client, session)
+    assert [(each["food"], each["food_id"], each["available"]) for name in ("stew", "salad") for each in lines(shown, name)] == [
+        ("Tomatoes", canned, "60"), ("Tomatoes", fresh, "50")]
+    record = recorded(client, session, shown, deduct=deduct, edits=[change(shown, 0, "stew", skip=True)])
+    # What the stew leaves is another food, so the salad gets no more.
+    assert (told(record, "stew"), told(record, "salad")) == ([("Tomatoes", "50", "0")], [("Tomatoes", "80", taken)])
+    # A record says the food only in what was taken, also in the saved reply and what was observed.
+    assert not any("food_id" in each for name in ("stew", "salad") for each in lines(record, name))
+    for kept, in rows(platform, "SELECT result FROM meal_cook_records"):
+        assert not any("food_id" in each for scope in json.loads(kept)["scopes"] for each in scope["lines"])
+    seen = [json.loads(each["result"]) for name, each in events(platform) if name.startswith("cook.consume:")]
+    assert len(seen) == 2 and not any("food_id" in each for each in seen)
+
+
+def merge(platform, source, target):
+    with sqlite3.connect(platform.path) as db:
+        household, = db.execute("SELECT household_id FROM foods WHERE id = ?", (source,)).fetchone()
+        db.execute("INSERT INTO food_redirects(household_id,source_id,target_id,version) VALUES (?,?,?,1)", (household, source, target))
+
+
+def test_a_review_names_the_food_that_stands_for_a_merged_one(platform):
+    client = platform.register()
+    session, canned, fresh = tomatoes(client)
+    merge(platform, canned, fresh)
+    shown = review(client, session)
+    assert [each["food_id"] for name in ("stew", "salad") for each in lines(shown, name)] == [fresh, fresh]
+
+
+@pytest.mark.parametrize("mode", ["untracked", "always"])
+def test_a_merge_that_moves_no_stock_keeps_the_review(platform, mode):
+    client = platform.register()
+    canned, fresh = (food(client, "Tomatoes", form, form=form)["id"] for form in ("canned", "fresh"))
+    for each in (canned, fresh):
+        track(client, each, mode)
+    made = cook(client, "Stew", line("50 g tomatoes", choice("tomatoes", canned, "50")))
+    session = cook_session(client, [dish_of(made, id="dish")])
+    shown = review(client, session)
+    merge(platform, canned, fresh)
+    recorded(client, session, shown)
+
+
+def test_a_merge_that_moves_stock_needs_a_fresh_review(platform):
+    client = platform.register()
+    session, canned, fresh = tomatoes(client)
+    shown = review(client, session)
+    merge(platform, canned, fresh)
+    refused(complete(client, session, shown), 409, "stock_changed")
+
+
+def test_a_review_from_before_its_lines_named_a_food_still_counts(platform):
+    client = platform.register()
+    session, _ = toast(client)
+    shown = review(client, session)
+    with sqlite3.connect(platform.path) as db:
+        db.execute("UPDATE meal_cook_reviews SET review = json_remove(review, '$.scopes[0].lines[0].food_id')")
+    recorded(client, session, shown)
 
 
 def test_a_declined_estimate_is_skipped(platform):
