@@ -18,6 +18,7 @@ import { imported, recipePage, saveImport } from "./imports";
 import { fromMenu, openLine, recipeLoaded } from "./loaded";
 import { expectNoSideways } from "./looks";
 import { counted } from "./pantry";
+import * as scallions from "./scallions";
 import { details, inStock, openShopping, tick, typed } from "./shopping";
 
 // The app on an iPhone (U22). These run in Chromium and in WebKit, the engine of Safari.
@@ -921,4 +922,67 @@ test.describe("an own timer", () => {
     await expect(timers(page).getByRole("listitem")).toContainText("Eggs");
     expect((await now()).timers).toHaveLength(1);
   });
+});
+
+test("large text does not scroll sideways", async ({ page }) => {
+  test.slow();
+  await page.setViewportSize(SCREENS.phone);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await register(page, { chef: true });
+  const [garden, market] = await scallions.seed(page);
+  // One of two foods stands further in, so it has the least room.
+  const { id } = await makeRecipe(page, {
+    title: "Pancakes",
+    ingredients: [{ text: "1 cup milk or cream" }],
+    steps: [{ text: "Mix." }],
+  });
+  const field = (name: string | RegExp) =>
+    page.getByRole("textbox", { name, exact: true });
+  /** Each of these fields and the page, with the text as it is and twice as large. */
+  const fits = async (...fields: Locator[]) => {
+    for (const each of fields)
+      expect((await each.boundingBox())!.width).toBeGreaterThanOrEqual(160);
+    const large = await page.addStyleTag({
+      content: "html { font-size: 200%; }",
+    });
+    for (const each of fields) {
+      await expect(each).toBeVisible();
+      const { x, width } = (await each.boundingBox())!;
+      expect(x).toBeGreaterThanOrEqual(0);
+      expect(x + width).toBeLessThanOrEqual(SCREENS.phone.width);
+    }
+    await expectNoSideways(page);
+    await large.evaluate((node: HTMLElement) => node.remove());
+  };
+
+  await page.goto(`/recipes/${id}/edit`);
+  await button(page, "Details of 1 cup milk or cream").click();
+  await page.getByText("Choose from your foods").first().click();
+  await fits(field(/^Search foods/).first());
+
+  await page.goto("/foods");
+  await page.locator("summary").filter({ hasText: "Categories" }).click();
+  await fits(field("Food name"), field("New category"));
+
+  await page.goto("/foods/" + garden);
+  await button(page, "Merge into another food").click();
+  await fits(field("Another name"), field(/^Search foods/).first());
+
+  // Food that came after the merge, so its shares are asked for before the merge is undone.
+  await scallions.merge(page, [garden, market]);
+  await scallions.send(
+    page,
+    "/stock/change",
+    scallions.bought(market, "50", 4),
+  );
+  await page.goto("/foods/" + garden);
+  await button(page, "Past merges").click();
+  const name = "Garden scallions into Market scallions";
+  await button(page, "Preview the undo of " + name).click();
+  await button(page, "Split " + name).click();
+  await fits(
+    ...["Garden scallions", "Market scallions"].map((food) =>
+      field(food + ", share of stock in g"),
+    ),
+  );
 });

@@ -298,7 +298,7 @@ export function FoodPicker({
       <div className="flex flex-wrap items-end gap-2">
         <Input
           label="Search foods"
-          className="min-w-40 flex-1"
+          className="min-w-[min(100%,10rem)] flex-1"
           aria-label={named("Search foods")}
           autoComplete="off"
           value={query}
