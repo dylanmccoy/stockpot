@@ -104,7 +104,7 @@ const textsOf = (doc: Document) =>
     ...[...doc.ingredients, ...doc.steps].map(({ text }) => text),
   ].map(unnumbered);
 /** “200g flour” and “200 g flour” say the same. */
-const unspaced = (words: string) => words.replaceAll(" ", "");
+const unspaced = (words: string) => words.replace(/ /g, "");
 const unnumbered = (text: string) => plain(text.replace(/^\s*\d+[.)]\s+/, ""));
 /** The lines of the original that an import left out and that the cook has not put in the recipe since. */
 export function stillLeftOut(
