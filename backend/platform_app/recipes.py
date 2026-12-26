@@ -14,7 +14,7 @@ from platform_app.database import one
 from platform_app.persistence import encode, execute, uid
 from platform_app.food_uses import PINNED, Use, reading
 from platform_app.observations import Choice, Observation, record
-from platform_app.ingredient_models import Interpretation, identify_interpretation
+from platform_app.ingredient_models import Interpretation, every_requirement, identify_interpretation, needs_in
 from platform_app.units import Convention
 from platform_app.engineering import Engineering, fits_unfinished, normalize_graph
 from platform_app import automatic_foods, components as component_links, conversion_jobs, food_redirects, operations, recipe_facts
@@ -83,7 +83,7 @@ def canonical_reading(reading):
 
     return {**reading, "requirements": [
         {**requirement, "choices": [known(choice) for choice in requirement["choices"]]}
-        for requirement in reading.get("requirements", [])]}
+        for requirement in needs_in(reading)]}
 
 
 def canonical_document(document):
@@ -181,11 +181,10 @@ def reidentify(document, temp_id, graph_id):
             old_id = line["id"]
             line["id"] = temp_id()
             line_ids[old_id] = line["id"]
-            if line.get("interpretation"):
-                for requirement in line["interpretation"]["requirements"]:
-                    requirement["id"] = None
-                    for choice in requirement["choices"]:
-                        choice["id"] = None
+            for requirement in needs_in(line.get("interpretation")):
+                requirement["id"] = None
+                for choice in requirement["choices"]:
+                    choice["id"] = None
             if line.get("group") is not None:
                 line["group"] = mapping[line["group"]]
     component_links.reissue(document, temp_id)
@@ -382,40 +381,37 @@ def persist_document(connection, actor, recipe_id, current, document, operation_
                     time=datetime.fromisoformat(timestamp), action="recipe.output_food_selected",
                     source=recipe_id, revision=revision, result=output["food_id"], choice="deliberate"))
             redirects = food_redirects.saved(connection, actor["household_id"])
-            old_choices = {ch["id"]: ch for line in (previous or {}).get("ingredients", [])
-                for req in (line.get("interpretation") or {}).get("requirements", [])
-                for ch in req["choices"] if ch.get("id")}
+            old_choices = {ch["id"]: ch for _, need in every_requirement(previous or {}) for ch in need["choices"] if ch.get("id")}
             found = automatic_foods.found_foods(connection, actor["household_id"], document, read)
-            for line in document.get("ingredients", []):
-                if (line.get("interpretation") or {}).get("automatic"):
+            for line, need in every_requirement(document):
+                if line["interpretation"].get("automatic"):
                     continue  # Nobody chose these foods.
-                for req in (line.get("interpretation") or {}).get("requirements", []):
-                    for choice in req["choices"]:
-                        old = old_choices.get(choice["id"], {})
-                        fields = ("food_id", "substitution", "satisfaction")
-                        if choice.get("food_id") and any(old.get(field) != choice.get(field) for field in fields):
-                            evidence = choice.get("selection_evidence") or {}
-                            action_name = ("food.substituted" if choice.get("substitution") else
-                                           "food.satisfied" if choice.get("satisfaction") else "food.selected")
-                            context = None
-                            if action_name == "food.selected":
-                                if not evidence and choice["food_id"] in found.get(line["text"], ()):
-                                    continue  # The app found it, and the cook changed something else in the reading.
-                                # A name of a food merged into the chosen one is as good as its own.
-                                foods = food_redirects.alike(redirects, choice["food_id"])
-                                alias = one(connection, """SELECT a.normalized,f.form FROM food_aliases a
-                                    JOIN foods f ON f.id=:food WHERE a.food_id IN (SELECT value FROM json_each(:foods))
-                                    AND a.normalized=:name AND (a.household_id IS NULL OR a.household_id=:h) LIMIT 1""",
-                                    food=choice["food_id"], foods=encode(foods), name=key(choice["food"]),
-                                    h=actor["household_id"])
-                                if alias:
-                                    context = {"approved_alias": alias["normalized"], "form": alias["form"]}
-                            record(connection, operation_id, "food.selected:" + choice["id"], Observation(
-                                actor_id=actor["id"], household_id=actor["household_id"],
-                                time=datetime.fromisoformat(timestamp), action=action_name,
-                                source=recipe_id, revision=revision, suggestion=evidence.get("suggestion"),
-                                alternatives=evidence.get("alternatives"), result=choice["food_id"],
-                                context=context, choice="deliberate"))
+                for choice in need["choices"]:
+                    old = old_choices.get(choice["id"], {})
+                    fields = ("food_id", "substitution", "satisfaction")
+                    if choice.get("food_id") and any(old.get(field) != choice.get(field) for field in fields):
+                        evidence = choice.get("selection_evidence") or {}
+                        action_name = ("food.substituted" if choice.get("substitution") else
+                                       "food.satisfied" if choice.get("satisfaction") else "food.selected")
+                        context = None
+                        if action_name == "food.selected":
+                            if not evidence and choice["food_id"] in found.get(line["text"], ()):
+                                continue  # The app found it, and the cook changed something else in the reading.
+                            # A name of a food merged into the chosen one is as good as its own.
+                            foods = food_redirects.alike(redirects, choice["food_id"])
+                            alias = one(connection, """SELECT a.normalized,f.form FROM food_aliases a
+                                JOIN foods f ON f.id=:food WHERE a.food_id IN (SELECT value FROM json_each(:foods))
+                                AND a.normalized=:name AND (a.household_id IS NULL OR a.household_id=:h) LIMIT 1""",
+                                food=choice["food_id"], foods=encode(foods), name=key(choice["food"]),
+                                h=actor["household_id"])
+                            if alias:
+                                context = {"approved_alias": alias["normalized"], "form": alias["form"]}
+                        record(connection, operation_id, "food.selected:" + choice["id"], Observation(
+                            actor_id=actor["id"], household_id=actor["household_id"],
+                            time=datetime.fromisoformat(timestamp), action=action_name,
+                            source=recipe_id, revision=revision, suggestion=evidence.get("suggestion"),
+                            alternatives=evidence.get("alternatives"), result=choice["food_id"],
+                            context=context, choice="deliberate"))
     return result if read is None else {**result, "unmatched_food_count": unmatched}
 
 
