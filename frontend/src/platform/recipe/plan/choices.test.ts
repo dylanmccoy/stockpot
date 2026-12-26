@@ -68,6 +68,25 @@ test.each([
   expect(work.selections.fat).toMatchObject(mine);
 });
 
+test("a typed food is told from the same one of the recipe", () => {
+  const typed = {
+    ...picked("butter"),
+    explicit: true,
+    substitute: "olive oil",
+  };
+  const differ = (mine: object, there: object) => {
+    const theirs = plan({ fat: there });
+    const work = workOf({ fat: mine });
+    return rebase(work, chosen(theirs), [workOf()], theirs).differs;
+  };
+  expect(differ(typed, oil)).toEqual([
+    { food: "butter", there: "olive oil", here: "olive oil (typed in)" },
+  ]);
+  expect(differ(oil, typed)).toEqual([
+    { food: "butter", there: "olive oil (typed in)", here: "olive oil" },
+  ]);
+});
+
 test("linked recipes that two devices chose differently are named too", () => {
   const use = { path: ["u"], label: "Red sauce", title: "Red sauce" };
   const choice = {
@@ -125,6 +144,67 @@ test("a request names the plan and the recipe it was made on", () => {
   });
   // Not read yet: whatever is saved counts.
   expect(planShown(pasta, null)).toEqual({ version: null });
+});
+
+test.each([
+  [
+    "another line of it",
+    { lines: { butter: { scale_mode: "fixed" } } },
+    { lines: { flour: { scale_mode: "fixed" } } },
+    "make what is missing, amounts of its own: fixed",
+  ],
+  [
+    "another version",
+    { sourcing: "buy", revision_id: "s2" },
+    { sourcing: "buy" },
+    "buy what is missing",
+  ],
+  [
+    "a factor that does nothing",
+    { lines: { butter: { custom_factor: "2" } } },
+    { lines: { butter: { custom_factor: "3" } } },
+    null,
+  ],
+])("a linked recipe on two devices: %s", (_, mine, theirs, here) => {
+  const use = { path: ["a"], label: "Sauce", title: "Sauce" };
+  const linked = ({
+    lines = {},
+    ...choice
+  }: {
+    lines?: Record<string, object>;
+    sourcing?: string;
+    revision_id?: string;
+  }) =>
+    plan(
+      {},
+      {
+        uses: [use],
+        component_choices: [
+          {
+            ...{ path: ["a"], revision_id: "s1", output_id: "o1" },
+            ...{ separate: false, measurement_context: "" },
+            selections: Object.fromEntries(
+              Object.entries(lines).map(([id, line]) => [
+                id,
+                { ...picked(id), ...line },
+              ]),
+            ),
+            ...choice,
+          },
+        ],
+      },
+    );
+  const latest = linked(theirs);
+  const { work, differs } = rebase(
+    chosen(linked(mine)),
+    chosen(latest),
+    [workOf()],
+    latest,
+  );
+  expect(differs).toEqual(
+    here ? [{ food: "Sauce", there: "chosen differently", here }] : [],
+  );
+  expect(work.choices).toEqual(chosen(linked(mine)).choices);
 });
 
 test("the amount of a row", () => {

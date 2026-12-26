@@ -133,6 +133,9 @@ const foodOf = (s: PlanSelection) => ({
 /** “50.0” and “50” are one amount. What is not a number yet stays as it was typed. */
 const amountOf = (text: string | undefined) =>
   text && AMOUNT.test(text) ? written(exact(text)) : text || undefined;
+/** An amount that follows the servings again can still hold its old factor, which does nothing. */
+const factorOf = (s: PlanSelection) =>
+  s.scale_mode === "custom" ? amountOf(s.custom_factor) : undefined;
 const plainLines = (selections: Work["selections"]) =>
   Object.fromEntries(
     Object.entries(selections).map(([id, s]) => [
@@ -140,7 +143,7 @@ const plainLines = (selections: Work["selections"]) =>
       {
         ...{ ...s, ...foodOf(s) },
         substitution_factor: amountOf(s.substitution_factor),
-        custom_factor: amountOf(s.custom_factor),
+        custom_factor: factorOf(s),
       },
     ]),
   );
@@ -195,7 +198,7 @@ const SOURCES = {
   buy: "buy what is missing",
   make_all: "make all of it",
 };
-/** A choice for a linked recipe in words. Amounts stay exact, so two sides never look alike. */
+/** A choice for a linked recipe in words. Amounts stay exact, so that two sides rarely look alike. */
 const linkSays = (choice: ComponentChoice | null | undefined) =>
   !choice
     ? "nothing chosen"
@@ -224,6 +227,36 @@ const byPath = (list: ComponentChoice[]) =>
 
 /** One food that two devices chose differently. */
 export type Difference = { food: string; there: string; here: string };
+/**
+ * Both sides in words. They can read the same and still differ, such as in the version of a linked
+ * recipe, or in which of its lines has an amount of its own.
+ */
+const apart = (there: string, here: string) => ({
+  there: there === here ? "chosen differently" : there,
+  here,
+});
+function lineApart(
+  theirs: PlanSelection,
+  mine: PlanSelection,
+  need: PlannedNeed,
+  plan: Plan,
+) {
+  const [there, here] = [theirs, mine].map((s) => saysOf(s, need, plan));
+  if (there !== here || !theirs.substitute === !mine.substitute)
+    return apart(there, here);
+  // A typed food takes nothing from stock, also when the recipe names one like it.
+  return theirs.substitute
+    ? { there: there + " (typed in)", here }
+    : { there, here: here + " (typed in)" };
+}
+/** What a line does in the kitchen. A line that was left out once and is back does nothing new. */
+const effectOf = (s: PlanSelection) =>
+  s.included && {
+    ...foodOf(s),
+    substitution_factor: amountOf(s.substitution_factor),
+    ...{ scale_mode: s.scale_mode, factor: factorOf(s) },
+    measured: s.measurement_context ?? "",
+  };
 
 function mergeLine(
   bases: PlanSelection[],
@@ -241,7 +274,7 @@ function mergeLine(
     }),
     (s: PlanSelection) => ({
       scale_mode: s.scale_mode,
-      custom_factor: amountOf(s.custom_factor),
+      custom_factor: factorOf(s),
     }),
     (s: PlanSelection) => ({
       measurement_context: s.measurement_context ?? "",
@@ -274,10 +307,6 @@ export function rebase(
   latest?: Plan,
 ): { work: Work; differs: Difference[]; lost: string[] } {
   const differs: Difference[] = [];
-  /** Not a field without effect, such as the factor of an amount that follows the servings again. */
-  const name = (each: Difference) => {
-    if (each.there !== each.here) differs.push(each);
-  };
   const lost: string[] = [];
   const plain = ({ selections }: Work, id: string) =>
     selections[id] && { ...selections[id], ...foodOf(selections[id]) };
@@ -303,11 +332,10 @@ export function rebase(
       continue;
     }
     selections[id] = merged;
-    if (both && latest && need)
-      name({
+    if (both && latest && need && !sameValue(effectOf(there), effectOf(merged)))
+      differs.push({
         food: need.choices[0]?.food ?? need.food,
-        there: saysOf(there, need, latest),
-        here: saysOf(selections[id], need, latest),
+        ...lineApart(there, merged, need, latest),
       });
   }
   const [here, there, ...was] = [mine, theirs, ...bases].map((w) =>
@@ -329,10 +357,9 @@ export function rebase(
       (choice) => choice && plainLink(choice),
     );
     if (both)
-      name({
+      differs.push({
         food: names.get(path) ?? "A linked recipe",
-        there: linkSays(there.get(path)),
-        here: linkSays(kept),
+        ...apart(linkSays(there.get(path)), linkSays(kept)),
       });
     return kept ? [kept] : [];
   });
