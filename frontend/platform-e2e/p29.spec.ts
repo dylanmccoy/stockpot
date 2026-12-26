@@ -1,7 +1,7 @@
-import { expect, test } from "@playwright/test";
+import { expect } from "@playwright/test";
 import { tabTo } from "./dinners";
 import { pressEnter } from "./keyboard";
-import { devMode, openLibrary, place, signOut, tap } from "./fixtures";
+import { devMode, openLibrary, place, signOut, tap, test } from "./fixtures";
 import {
   deeper,
   fromMenu,
