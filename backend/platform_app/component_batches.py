@@ -138,10 +138,10 @@ class Household:
     def records(self):
         return usable_evidence(self.connection, self.actor)
 
-    def with_stock(self, stocked):
-        """The same household with other stock, such as what an earlier dinner leaves."""
+    def without(self, taken):
+        """The same household with what is left once these amounts are gone, by balance. This one keeps its stock."""
         other = copy(self)
-        other.stocked = stocked
+        other.stocked = self.stocked.less(taken)
         return other
 
     def read_all(self, chosen=()):
@@ -220,7 +220,7 @@ class Household:
         target = unit_info(target_unit, target_convention)
         if source and target and source[1] == target[1]:
             return amount * source[2] / target[2]
-        if not source and not target and components._kind(unit) == components._kind(target_unit):
+        if not source and not target and components.unit_kind(unit) == components.unit_kind(target_unit):
             return amount
         # Only the output's linked food carries evidence. A label never does.
         if not food_id:
@@ -414,7 +414,7 @@ def _batch(root, members, shelf):
                 problem = "scale_conflict"
     if not problem:
         for use in members:
-            use.supply.made = use.supply.fresh
+            use.supply.make()
             for below in use.children:
                 below.share = (fresh[use.path] + extras[use.path]) / amount
             food_id = use.choice.get("retained_food_id")
@@ -529,7 +529,7 @@ def _finish(expansion, uses):
     expansion.result["batches"] = views
     expansion.result["uses"] = [_view(use) for use in listed]
     expansion.result["expansion"]["complete"] = not (
-        any(use.supply.fresh != use.supply.made for use in listed)
+        any(use.supply.unresolved for use in listed)
         or any(b["problem"] or b["unresolved"] or any(i["pending"] for i in b["inputs"]) for b in views))
     expansion.purchases = _purchases(listed)
 

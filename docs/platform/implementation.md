@@ -163,6 +163,19 @@ Write the smallest failing public test. Make it pass using the existing path.
 Run the relevant [failure cases](testing.md#choose-the-test) before moving on.
 Apply only the sections below that the change touches.
 
+### Ask the owner
+
+- **Another module** · Use only its public names. If you need a private one, give it a public
+  name that says what callers get. `ruff` and
+  [a test](../../backend/tests/test_platform_boundaries.py) refuse the rest.
+- **An object with behavior** · Ask it for the result, as in `household.without(taken)`. Do
+  not change its fields, use its internals such as a thread or process, or repeat its rules.
+  A part that it offers can be asked too: `household.stocked.balances_of(food_id)`.
+- **Values** · Any path is fine through rows, documents, replies, props and dataclasses that only
+  hold values, such as `line["choices"][0]["id"]`. So are chains of a library or the DOM.
+- Add no method that only shortens such a path. Add one when callers repeat a rule or
+  depend on how the owner works inside.
+
 ### Authenticated reads and writes
 
 - Add the route to its feature's `install`, in `<feature>_routes.py` or the feature

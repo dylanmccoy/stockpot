@@ -84,6 +84,7 @@ Read only the one you need, before opening spec files.
 [implementation workflow](docs/platform/implementation.md) and
 [platform test commands](docs/platform/testing.md). These supersede v1 contracts
 and phase rules for this initiative. Use isolated fixtures and leave v1 data alone.
+Use only public names of other modules and [ask the owner](docs/platform/implementation.md#ask-the-owner).
 
 **V1 specs.** For v1 work only. Do not read them for platform tickets.
 

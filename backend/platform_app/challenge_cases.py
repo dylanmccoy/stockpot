@@ -249,7 +249,7 @@ class Cases:
             return "text/plain", None, evidence.text.encode()
         if case := self.registered(evidence):
             return (case.get("media_type", "text/html"), case.get("origin"),
-                    evaluation_bundle._case_page(self.datasets[evidence.refers_to["manifest_id"]], case))
+                    evaluation_bundle.case_page(self.datasets[evidence.refers_to["manifest_id"]], case))
         row = one(self.connection, """SELECT s.media_type, s.origin, s.digest FROM imports i
             JOIN import_sources s ON s.id = i.source_id WHERE i.id = :id AND i.household_id = :h""",
             id=evidence.id, h=self.household)

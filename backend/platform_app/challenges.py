@@ -36,7 +36,7 @@ State = Literal["unverified", "verified", "rejected"]
 # --- Requests ---------------------------------------------------------------------
 
 def _plain(value: str) -> str:
-    if bundles._printable(value) != value:
+    if bundles.printable(value) != value:
         raise ValueError("Use plain text.")
     return value
 
@@ -99,7 +99,7 @@ class Selection(StrictModel):
     @field_validator("challenge_ids")
     @classmethod
     def different(cls, values):
-        return bundles._different(values, bundles.CASE_LIMIT, "cases")
+        return bundles.all_different(values, bundles.CASE_LIMIT, "cases")
 
 
 class ExportRequest(Selection):
@@ -111,7 +111,7 @@ class ExportRequest(Selection):
     def selected(cls, values, info: ValidationInfo):
         if not set(values) <= set(info.data.get("challenge_ids", values)):
             raise ValueError("Only something you selected can be marked as reviewed.")
-        return bundles._different(values, bundles.CASE_LIMIT, "reviewed cases")
+        return bundles.all_different(values, bundles.CASE_LIMIT, "reviewed cases")
 
 
 # --- Reading ----------------------------------------------------------------------
@@ -284,19 +284,19 @@ def _entry(cases, case, evidence, source, identifiers):
     """The bundle entry of one case, not yet redacted."""
     media_type, origin, raw = source
     record = _as_registered(cases, case, evidence, media_type, origin)
-    bundles._refuse_unwritable(record)
+    bundles.refuse_unwritable(record)
     if case.task != LINE:
-        return bundles._entry(record, raw, DATASET, identifiers)
+        return bundles.entry_of(record, raw, DATASET, identifiers)
     # A page holds no recipe here, so the shared fields are read with an empty one.
-    entry = bundles._entry({**record, "expected": {"title": "", "ingredients": [], "steps": []}}, raw, DATASET,
-                           identifiers)
+    entry = bundles.entry_of({**record, "expected": {"title": "", "ingredients": [], "steps": []}}, raw, DATASET,
+                             identifiers)
     return {**entry, "task": LINE, "input": {**entry["input"], "text": _text(raw, LINE)}, "expected": record["expected"], "recorded_answer": cases.recorded_answer(evidence),
             "versions": {**entry["versions"], "scorer": line_scorer.VERSION}}
 
 
 def _names_a_member(entry, identifiers):
     if entry.get("task") != LINE:
-        return bundles._names_a_member(entry, identifiers)
+        return bundles.names_a_member(entry, identifiers)
     values = [term["value"] or "" for answer in ("expected", "recorded_answer") for term in entry[answer]["terms"]]
     return any(identifiers.names.search(text) for text in (entry["input"]["text"], *values))
 
@@ -321,10 +321,10 @@ def build(engine, actor, challenge_ids) -> Built:
             source = cases.source(evidence)
             size += len(source[2])
             if size > bundles.BYTE_LIMIT:
-                raise bundles._too_large("This selection holds more than 10 MiB of text. Choose less.")
+                raise bundles.too_large("This selection holds more than 10 MiB of text. Choose less.")
             try:
                 entry = _entry(cases, case, evidence, source, identifiers)
-            except bundles._Unsupported as exc:
+            except bundles.Unsupported as exc:
                 leave_out(case, "unsupported_case", f"An export cannot hold this case. {exc}.")
                 continue
             if _names_a_member(entry, identifiers):
@@ -349,21 +349,21 @@ def build(engine, actor, challenge_ids) -> Built:
     bundle = {"format": bundles.FORMAT, "version": bundles.VERSION, "entries": cleaned, "attachments": []}
     data = bundles.encode_bundle(bundle)
     if len(data) > bundles.BYTE_LIMIT:
-        raise bundles._too_large("The finished file is larger than 10 MiB. Choose fewer cases.", byte_size=len(data))
+        raise bundles.too_large("The finished file is larger than 10 MiB. Choose fewer cases.", byte_size=len(data))
     return Built(bundle, data, removals, exclusions)
 
 
 def preview(engine, actor, payload):
     built = build(engine, actor, payload.challenge_ids)
     return {"bundle": built.bundle, "byte_size": len(built.data),
-            "preview_digest": bundles._sha256(built.data) if built.bundle else None,
+            "preview_digest": bundles.sha256(built.data) if built.bundle else None,
             "removals": built.removals, "exclusions": built.exclusions}
 
 
 def export(engine, actor, payload):
     """The previewed bytes, once each case in them was marked as reviewed."""
     built = build(engine, actor, payload.challenge_ids)
-    if built.bundle is None or bundles._sha256(built.data) != payload.preview_digest:
+    if built.bundle is None or bundles.sha256(built.data) != payload.preview_digest:
         raise stale_edit("preview_changed", "This file changed after the preview. Preview it again.")
     included = [entry["case_id"] for entry in built.bundle["entries"]]
     if missing := [case_id for case_id in included if case_id not in payload.reviewed_challenge_ids]:

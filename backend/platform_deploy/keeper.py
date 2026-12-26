@@ -175,8 +175,8 @@ def supervise(installation):
 class Service:
     """The app or the worker."""
 
-    def __init__(self, name, supervisor):
-        self.name, self.supervisor = name, supervisor
+    def __init__(self, name, installation, supervisor):
+        self.name, self.installation, self.supervisor = name, installation, supervisor
         self.process = self.reason = self.since = None
         self.delay = self.failures = self.started = self.next_try = 0
 
@@ -192,7 +192,7 @@ class Service:
     def _ended(self, code):
         held_for = time.monotonic() - self.started
         self.process = self.since = None
-        with self.supervisor.installation.starting() as allowed:
+        with self.installation.starting() as allowed:
             if not allowed:  # A command ended it.
                 self.delay = self.failures = self.next_try = 0
                 self.reason = "it waits for a command to finish"
@@ -206,7 +206,7 @@ class Service:
             self.supervisor.refuse_worker()
 
     def _start(self, pair):
-        installation = self.supervisor.installation
+        installation = self.installation
         with installation.starting() as allowed:
             if not allowed:
                 self.reason = "it waits for a command to finish"
@@ -229,9 +229,14 @@ class Service:
         self.started, self.since = time.monotonic(), now()
         say(f"started the {self.name}")
 
-    def end(self):
+    def ask_to_end(self):
+        """Tell its program to end. Only `end` waits for that."""
         if self.process:
             self.process.terminate()
+
+    def end(self):
+        self.ask_to_end()
+        if self.process:
             self.process.wait()
             say(f"stopped the {self.name}")
         self.process = self.since = None
@@ -244,7 +249,7 @@ class Service:
 class Supervisor:
     def __init__(self, installation, stop):
         self.installation, self.stop = installation, stop
-        self.app, self.worker = Service("app", self), Service("worker", self)
+        self.app, self.worker = Service("app", installation, self), Service("worker", installation, self)
         self.backup = Backup(installation)
         self.pair = self.told = None
 
@@ -258,8 +263,7 @@ class Supervisor:
             time.sleep(POLL)
         parts = self.worker, self.app, self.backup
         for part in parts:
-            if part.process:
-                part.process.terminate()  # All at once, and then wait for each.
+            part.ask_to_end()  # All at once, and then wait for each.
         for part in parts:
             part.end()
         self._tell()
@@ -344,9 +348,14 @@ class Backup:
                     folder=release / "backend", environment=operator.clean_environment(), log=log)
         self.started, self.database = time.monotonic(), pair["database"]
 
-    def end(self):
+    def ask_to_end(self):
+        """Tell its program to end. Only `end` waits for that."""
         if self.process:
             self.process.terminate()
+
+    def end(self):
+        self.ask_to_end()
+        if self.process:
             self.process.wait()
         self.process = None
 
