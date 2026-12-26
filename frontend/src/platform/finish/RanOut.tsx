@@ -1,6 +1,7 @@
 import { useId, useState } from "react";
 import { Chip } from "../parts/Chip";
 import { More } from "../parts/More";
+import { Leaves } from "../recipe/line/Leaves";
 import { stockOf, type Answers, type Review } from "./answers";
 import type { Amounts } from "./useFinish";
 import { listOf } from "./words";
@@ -17,6 +18,8 @@ type Props = {
   /** The foods have just come to stand elsewhere, so a press now was aimed at something else. */
   moved: boolean;
   onGone: (change: (gone: Gone) => Gone) => void;
+  /** A food that had the focus is no longer there. */
+  onLost: () => void;
 };
 
 /** The foods of the cook, to tap those that ran out. Without any it is not there. */
@@ -66,7 +69,12 @@ export function RanOutRow({
       onToggle={(e) => setOpen(e.currentTarget.open)}
       title={
         <>
-          <span id={title} className="block text-xl leading-snug font-bold">
+          <span
+            id={title}
+            role="heading"
+            aria-level={2}
+            className="block text-xl leading-snug font-bold"
+          >
             {ASKS}
           </span>
           <span className="grid text-sm font-normal">
@@ -98,6 +106,7 @@ function Foods({
   kept,
   moved,
   onGone,
+  onLost,
   titleId,
 }: Props & { review: Review; titleId: string }) {
   const why = useId();
@@ -113,25 +122,26 @@ function Foods({
         className="flex flex-wrap gap-2 pt-1"
       >
         {foods.map((food) => (
-          <Chip
-            key={food.id}
-            chosen={food.id in answers.gone}
-            disabled={kept.has(food.id)}
-            aria-describedby={kept.has(food.id) ? why : undefined}
-            onClick={() => {
-              if (moved) return;
-              onGone(({ [food.id]: was, ...others }) =>
-                was
-                  ? others
-                  : {
-                      ...others,
-                      [food.id]: { name: food.name, stock: stockOf(food) },
-                    },
-              );
-            }}
-          >
-            {food.name}
-          </Chip>
+          <Leaves key={food.id} onGone={onLost}>
+            <Chip
+              chosen={food.id in answers.gone}
+              disabled={kept.has(food.id)}
+              aria-describedby={kept.has(food.id) ? why : undefined}
+              onClick={() => {
+                if (moved) return;
+                onGone(({ [food.id]: was, ...others }) =>
+                  was
+                    ? others
+                    : {
+                        ...others,
+                        [food.id]: { name: food.name, stock: stockOf(food) },
+                      },
+                );
+              }}
+            >
+              {food.name}
+            </Chip>
+          </Leaves>
         ))}
       </div>
       {foods.some((food) => kept.has(food.id)) && (

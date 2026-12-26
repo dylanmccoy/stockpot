@@ -204,6 +204,34 @@ for (const text of ["100%", "200%"] as const)
     await expect(chip(page, "Parsley")).toHaveAttribute("aria-pressed", "true");
   });
 
+test("words that come with a late review put no Done under a finger", async ({
+  page,
+}) => {
+  const first = await finishing(page);
+  await first.release();
+  await chip(page, "Parsley").click();
+  await page.clock.runFor(1000);
+  await expect(chip(page, "Parsley")).toHaveAttribute("aria-pressed", "true");
+  await level(page, "food:parsley", "low");
+  const review = await hold(page, "**/cook-reviews", "POST");
+  await page.reload();
+  await expect.poll(() => review.held.length).toBe(1);
+  await page.clock.runFor(5000);
+  // Low enough for Back to the cook to be on the screen.
+  await page.setViewportSize({ width: 390, height: 1200 });
+  const { "Back to the cook": back } = await places(page);
+  await review.release();
+  await expect(page.getByRole("alert")).toContainText(
+    "The stock of Parsley changed",
+  );
+  await page.mouse.click(back!.x + back!.width / 2, back!.y + 4);
+  await page.clock.runFor(500);
+  await expect(done(page)).toHaveAccessibleDescription(/has just moved/);
+  await page.clock.runFor(1000);
+  await expect(done(page)).toBeEnabled();
+  expect(await cooks(page)).toHaveLength(1);
+});
+
 test("a tap that is on its way when the review arrives", async ({ page }) => {
   const { release } = await finishing(page);
   await page.clock.runFor(5000);

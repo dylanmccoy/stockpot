@@ -19,6 +19,7 @@ import { Input } from "../parts/Field";
 import { More } from "../parts/More";
 import { Failed, Loading } from "../parts/States";
 import { useDeviceTheme } from "../parts/useDeviceTheme";
+import { Leaves } from "../recipe/line/Leaves";
 import { usePageTitle } from "./address";
 import { NotFound } from "./NotFound";
 
@@ -104,9 +105,9 @@ function FinishCook({ id }: { id: string }) {
 
 function Form({ finish, id }: { finish: Cook; id: string }) {
   const { answers, change, amounts, chosen, open, nameOf, busy } = finish;
-  const { rest, moved } = finish;
+  const { below, moved } = finish;
   /** Nobody knows yet what leaves stock, and for a moment the page waits for that. */
-  const held = rest === "held";
+  const held = below === "held";
   const ready = amounts.state === "ready";
   /** Only of what has a tick. The one on screen can be from before. */
   const review = amounts.review && {
@@ -143,6 +144,7 @@ function Form({ finish, id }: { finish: Cook; id: string }) {
   const gone = review ? emptied(review, answers).map(({ name }) => name) : [];
   const ranOut = {
     ...{ review, answers, kept: keptAs, moved: !!moved?.foods },
+    onLost: finish.focusStock,
     lowers: !!review && answers.deduct && !!leaving(review, answers).count,
     onGone: (change: (gone: Cook["answers"]["gone"]) => typeof answers.gone) =>
       finish.change((now) => ({ ...now, gone: change(now.gone) })),
@@ -173,7 +175,7 @@ function Form({ finish, id }: { finish: Cook; id: string }) {
         ))}
         {held ? (
           <Loading words="Working out what leaves stock…" />
-        ) : rest === "behind" ? (
+        ) : below === "behind" ? (
           <RanOutRow state={amounts.state} {...ranOut} />
         ) : (
           <RanOut {...ranOut} />
@@ -244,6 +246,7 @@ function Form({ finish, id }: { finish: Cook; id: string }) {
             ))}
             <div className="grid">
               <More
+                ref={finish.stockRow}
                 open={listOpen || amounts.state === "none"}
                 onToggle={(e) => setListOpen(e.currentTarget.open)}
                 title={
@@ -329,12 +332,14 @@ function Form({ finish, id }: { finish: Cook; id: string }) {
       {!held && (
         <>
           {amounts.state === "failed" && (
-            <Failed
-              title="What leaves stock could not load."
-              onRetry={() => void finish.loadAmounts()}
-            >
-              <p>{amounts.error} Your answers stay here.</p>
-            </Failed>
+            <Leaves onGone={finish.focusStock}>
+              <Failed
+                title="What leaves stock could not load."
+                onRetry={() => void finish.loadAmounts()}
+              >
+                <p>{amounts.error} Your answers stay here.</p>
+              </Failed>
+            </Leaves>
           )}
           {!!later.length && !!chosen.length && (
             <p>

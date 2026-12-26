@@ -242,6 +242,69 @@ test("a Done that moved takes no press for a second", async () => {
   expect(dones()).toHaveLength(1);
 });
 
+test("a Done that words above it moved takes no press for a second", async () => {
+  const slow = heldBack();
+  const { dones } = finishing({
+    routes: { [REVIEW]: inTurn(THREE, slow.route) },
+  });
+  await open();
+  await press("Garlic");
+  await reload();
+  await pass(2);
+  standsAt(button("Done"), () => (screen.queryByRole("alert") ? 700 : 600));
+  const foods = [foodOf("Chicken"), foodOf("Basil"), foodOf("Garlic", "50")];
+  await slow.answer({ ...THREE, foods });
+  await pass();
+  const MOVED = "One moment, this has just moved.";
+  expect(said()).toContain("The stock of Garlic changed");
+  expect(button("Done")).toHaveAccessibleDescription(MOVED);
+  await press("Done");
+  expect(dones()).toHaveLength(0);
+  await pass(1);
+  expect(button("Done")).toBeEnabled();
+  // So do the words about a Done that was not sent.
+  vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+  standsAt(button("Done"), () =>
+    said()?.includes("no connection") ? 640 : 600,
+  );
+  await press("Done");
+  expect(button("Done")).toHaveAccessibleDescription(MOVED);
+});
+
+test("the focus goes to the row about stock when what had it leaves", async () => {
+  const { world } = finishing({
+    cook: dinner(),
+    routes: {
+      [REVIEW]: inTurn(
+        refuse(503, "Too busy"),
+        { ...THREE, scopes: [] },
+        refuse(503, "Too busy"),
+      ),
+    },
+  });
+  await open();
+  const about = () =>
+    screen.getByText(/leaves? stock/, { selector: "summary *" });
+  button("Try again").focus();
+  await press("Try again");
+  expect(about().closest("summary")).toHaveFocus();
+  fireEvent.click(row().querySelector("summary")!);
+  await pass();
+  button("Garlic").focus();
+  // Someone finished the rice, and the review after that fails.
+  world.cook = {
+    ...world.cook,
+    version: world.cook.version + 1,
+    parts: world.cook.parts.map((each, index) => ({
+      ...each,
+      recorded: index === 1,
+    })),
+  };
+  await pass(10);
+  expect(screen.queryByRole("button", { name: "Garlic" })).toBeNull();
+  expect(about().closest("summary")).toHaveFocus();
+});
+
 test("other foods take no press for a second", async () => {
   const lines = { curry: [], rice: [] };
   const { world } = finishing({ cook: dinner(), lines });

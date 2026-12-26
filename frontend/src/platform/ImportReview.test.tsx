@@ -531,6 +531,45 @@ test("lines left out are named as text", async () => {
   expect(named()).toHaveLength(6);
 });
 
+test("a line that is in the recipe in another way is not named", async () => {
+  const lines = ["Red dal, by Ann", "Serve with rice.", "½ tsp cumin", "Salt"];
+  const document = {
+    ...dal,
+    ingredients: [{ id: "i1", text: "1 tsp salt" }],
+    steps: [{ id: "s1", text: "Rinse them." }],
+  };
+  visit(
+    imported({
+      document,
+      ...{ review_reasons: ["lines_left_out"], left_out_lines: lines },
+    }),
+    {
+      [REASONS]: {
+        review_reasons: ["lines_left_out"],
+        ...{ reason_lines: {}, doubt_ids: [], doubt_lines: {} },
+      },
+    },
+  );
+  await ready();
+  const named = () =>
+    within(screen.getByRole("group", { name: /^Something on the page/ }))
+      .getAllByRole("listitem")
+      .map(({ textContent }) => textContent);
+  expect(named()).toEqual(lines);
+  await press("Change the name");
+  fireEvent.change(screen.getByLabelText("Name of the recipe"), {
+    target: { value: "Red dal by Ann" },
+  });
+  await press("Done");
+  await waitFor(() => expect(named()).toEqual(lines.slice(1)));
+  await edit(/^Edit step 1/, "Rinse them. Serve with rice.");
+  await waitFor(() => expect(named()).toEqual(lines.slice(2)));
+  // Another amount of what was there puts nothing in.
+  await edit(/^Edit 1 tsp salt/, "2 tsp salt");
+  await edit(/^Edit step 1/, "Rinse them. Serve with rice. 1/2 tsp cumin");
+  await waitFor(() => expect(named()).toEqual(["Salt"]));
+});
+
 test("a reason that names no line says what it said", async () => {
   visit(imported({ review_reasons: ["lines_left_out"] }));
   await ready();

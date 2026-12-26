@@ -38,7 +38,7 @@ Every new screen is made of these parts. To see them all, run `npx vite --config
 | A box, a notice, a recipe card | [Card](Card.tsx) · `tone`. With `opens` and a `CardLink`, or a `CardButton` for what opens in place, all of it can be pressed |
 | One thing on a page under its own heading, and why it did not work | [Section, Problem](Section.tsx) |
 | A word about the thing beside it, such as “Draft” | [Tag](Tag.tsx) · `strong` if it needs a look |
-| Something that few need | [More](More.tsx) · One press shows it in place |
+| Something that few need | [More](More.tsx) · One press shows it in place. `off` while it holds nothing |
 | Views of one thing | [Tabs, TabList, TabPanel](Tabs.tsx) |
 | A question that must be answered | [Dialog](Dialog.tsx) · It replaces `window.confirm`. [Question](../Question.tsx) asks before something breaks or goes, with “Keep it” |
 | More about one thing | [Sheet](Dialog.tsx) · From below on a phone, from the side on a desktop. `returnTo` if what opened it can be gone. [closeRequests.ts](closeRequests.ts) closes the newest sheet or question on the Back of Android, so make each popup with one of these two |

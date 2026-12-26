@@ -53,7 +53,7 @@ export type Told = {
  * What stands below the faces. `held` is not shown yet. `whole` came together with the review. `behind`
  * was shown without one, so from then on the foods stand behind a row.
  */
-export type Rest = "held" | "whole" | "behind";
+export type Below = "held" | "whole" | "behind";
 const isAway = (before: number | null, now: number | null) =>
   before !== null && now !== null && Math.abs(before - now) >= 1;
 const idsOf = (foods: Review["foods"]) => foods.map(({ id }) => id);
@@ -73,7 +73,7 @@ export const UNSURE =
  * - A Done without an answer stays in the tab as it was sent. The next one asks first what became of
  *   the cook, and sends the same request again if it may have arrived. The server answers both with
  *   one record, so nothing is recorded twice.
- * - What stands below the faces waits for the first review, for 2 seconds at most (`rest`). After
+ * - What stands below the faces waits for the first review, for 2 seconds at most (`below`). After
  *   that the foods come behind a row that keeps its height, so nothing moves under a finger.
  * - A later review can still change what is on screen. `room` stands above it all, so that the
  *   control last used stays in place (`drawInPlace`). If Done or the foods moved all the same, no
@@ -103,6 +103,16 @@ export function useFinish(id: string, room: RefObject<HTMLElement | null>) {
   const [told, setTold] = useState<Told | null>(null);
 
   const doneButton = useRef<HTMLButtonElement>(null);
+  /** The row that says how far the amounts are. It is there once what stands below the faces is. */
+  const stockRow = useRef<HTMLDetailsElement>(null);
+  /** For what leaves the page while it has the focus. */
+  const focusStock = useCallback(
+    () =>
+      stockRow.current
+        ?.querySelector("summary")
+        ?.focus({ preventScroll: true }),
+    [],
+  );
   /** Where Done was on the screen when the last review was asked for. */
   const doneBefore = useRef<number | null>(null);
   /** Foods that were not there before cannot have been aimed at. */
@@ -118,7 +128,7 @@ export function useFinish(id: string, room: RefObject<HTMLElement | null>) {
     () => doneButton.current?.getBoundingClientRect().top ?? null,
     [],
   );
-  /** Draws what became of a review. */
+  /** Draws what became of a review, or of a Done. */
   const draw = useCallback(
     (act: () => void, foods?: Review["foods"]) => {
       const top = () => room.current?.getBoundingClientRect().bottom ?? null;
@@ -239,16 +249,22 @@ export function useFinish(id: string, room: RefObject<HTMLElement | null>) {
     },
     [askFor, url],
   );
-  /** Shows a review with the answers that still fit it, and gives what someone has to read. */
+  /**
+   * Shows a review with the answers that still fit it and with what someone has to read, which
+   * `words` makes of what became of the answers. Says whether there was any.
+   */
   const show = useCallback(
-    (found: Review) => {
+    (found: Review, words = (said: string[]) => said) => {
       review.current = found;
       const { answers, said } = follow(latest(), found);
+      const toRead = words(said);
       draw(() => {
         if (answers !== latest()) change(() => answers);
         setAmounts({ state: "ready", review: found, error: "" });
+        // It stands above Done, so it belongs to what moves.
+        if (toRead.length) setNotice(toRead);
       }, found.foods);
-      return said;
+      return !!toRead.length;
     },
     [latest, change, draw],
   );
@@ -269,8 +285,7 @@ export function useFinish(id: string, room: RefObject<HTMLElement | null>) {
     try {
       const found = await ask(scopes, version.current);
       if (!found) return;
-      const said = show(found);
-      if (said.length) setNotice(said);
+      show(found);
     } catch (e) {
       if (mine !== turn.current) return;
       const error = failedWords(e);
@@ -281,12 +296,12 @@ export function useFinish(id: string, room: RefObject<HTMLElement | null>) {
   }, [wanted, ask, show, again, draw, placeOfDone]);
   useEffect(() => void loadAmounts(), [loadAmounts]);
 
-  const [rest, setRest] = useState<Rest>("held");
-  const late = usePastLimit(active && rest === "held");
+  const [below, setBelow] = useState<Below>("held");
+  const late = usePastLimit(active && below === "held");
   if (active) {
-    if (rest === "held" && (amounts.state !== "loading" || late))
-      setRest(amounts.review ? "whole" : "behind");
-    else if (rest === "whole" && !amounts.review) setRest("behind");
+    if (below === "held" && (amounts.state !== "loading" || late))
+      setBelow(amounts.review ? "whole" : "behind");
+    else if (below === "whole" && !amounts.review) setBelow("behind");
   }
 
   // --- Done -------------------------------------------------------------------------------------
@@ -425,14 +440,16 @@ export function useFinish(id: string, room: RefObject<HTMLElement | null>) {
       ),
     };
   };
+  /** Says why nothing is saved, above Done. */
+  const tell = (words: string) => draw(() => setNotice([words]));
   const done = () =>
     run(async () => {
       setNotice([]);
       setTold(null);
       if (!navigator.onLine)
-        return setNotice([
+        return tell(
           "There is no connection, so nothing was sent. Your answers stay here.",
-        ]);
+        );
       try {
         const earlier = latestSent().slice(-1)[0] as Sent | undefined;
         let request: Sent | null = null;
@@ -489,31 +506,32 @@ export function useFinish(id: string, room: RefObject<HTMLElement | null>) {
             version.current,
           );
           if (!fresh) return;
-          said.push(
-            ...movedAmounts(shown, fresh, latest(), nameOf),
-            ...show(fresh),
+          said.push(...movedAmounts(shown, fresh, latest(), nameOf));
+          const toRead = show(fresh, (more) =>
+            said.length || more.length
+              ? [
+                  "Nothing is saved yet. Look at this and press Done again.",
+                  ...said,
+                  ...more,
+                ]
+              : [],
           );
-          if (said.length)
-            return setNotice([
-              "Nothing is saved yet. Look at this and press Done again.",
-              ...said,
-            ]);
+          if (toRead) return;
         }
-        setNotice([
+        tell(
           "Stock keeps changing, so nothing is saved yet. Press Done again.",
-        ]);
+        );
       } catch (e) {
         // One that got no answer stays in the tab, and the page says that it may be saved.
         if (isFinal(e) || !latestSent().length)
-          setNotice(["Nothing is saved yet. " + failedWords(e)]);
+          tell("Nothing is saved yet. " + failedWords(e));
       }
     });
 
   return {
     ...{ cook, answers, change, amounts, loadAmounts, parts, names, nameOf },
     ...{ open, recorded, chosen, whole, today, stayed, notice, told, done },
-    rest,
-    doneButton,
+    ...{ below, doneButton, stockRow, focusStock },
     /** What can be pressed has just come to stand elsewhere. */
     moved,
     /** Done is on its way. */

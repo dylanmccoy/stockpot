@@ -17,7 +17,7 @@ const NOTHING: Pinned[] = [];
 
 const RETRY_MS = 5000;
 /** Asking again gives the same answer: signed out, or no such cook. */
-const isFinal = (error: unknown) =>
+const isGone = (error: unknown) =>
   error instanceof RequestError && [401, 404].includes(error.status);
 /**
  * The recipes of a cook as they were when it started. It reads the cook again on each change, so that
@@ -53,7 +53,7 @@ function usePinned(cook: Cook | null) {
         if (!current) return;
         setFound((now) => (now?.id === id ? now : { id, snapshot: null }));
         // The list already says where the cook is, so what is pinned is all that is missing.
-        if (pinnedOf.current !== id && !isFinal(error))
+        if (pinnedOf.current !== id && !isGone(error))
           again = setTimeout(() => setTries((n) => n + 1), RETRY_MS);
       },
     );

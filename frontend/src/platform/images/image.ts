@@ -36,6 +36,7 @@ export const hasText = ({ transcript }: Saved) => !!transcript.text.trim();
 export function asImport({ source, transcript }: Saved): Import {
   const { reading } = transcript;
   const document = reading.document as Document;
+  const unused = reading.lines.filter((line) => line.unused);
   return {
     id: source.id,
     state: source.state,
@@ -63,9 +64,7 @@ export function asImport({ source, transcript }: Saved): Import {
       })),
       ingredients: [],
       steps: [],
-      unassigned: reading.lines
-        .filter(({ unused }) => unused)
-        .map(({ locator }) => locator),
+      unassigned: unused.map(({ locator }) => locator),
       warnings: reading.warnings,
     },
     drawing: transcript.drawing,
@@ -74,11 +73,7 @@ export function asImport({ source, transcript }: Saved): Import {
     review_reasons: transcript.review_reasons,
     reason_lines: transcript.reason_lines,
     // The words of `reading.unassigned`, each once.
-    left_out_lines: [
-      ...new Set(
-        reading.lines.filter(({ unused }) => unused).map(({ text }) => text),
-      ),
-    ],
+    left_out_lines: [...new Set(unused.map(({ text }) => text))],
   };
 }
 export const isImage = ({ source }: Import) => source.method === "image";
