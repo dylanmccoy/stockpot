@@ -41,7 +41,7 @@ Every new screen is made of these parts. To see them all, run `npx vite --config
 | Something that few need | [More](More.tsx) · One press shows it in place. `off` while it holds nothing |
 | Views of one thing | [Tabs, TabList, TabPanel](Tabs.tsx) |
 | A question that must be answered | [Dialog](Dialog.tsx) · It replaces `window.confirm`. [Question](../Question.tsx) asks before something breaks or goes, with “Keep it” |
-| More about one thing | [Sheet](Dialog.tsx) · From below on a phone, from the side on a desktop. `returnTo` if what opened it can be gone. [closeRequests.ts](closeRequests.ts) closes the newest sheet or question on the Back of Android, so make each popup with one of these two |
+| More about one thing | [Sheet](Dialog.tsx) · From below on a phone, from the side on a desktop. `returnTo` if what opened it can be gone. [closeRequests.ts](closeRequests.ts) closes the newest sheet or question on Back, so make each popup with one of these two. [backEntry.ts](backEntry.ts) has the entry in the history for it, and stands between the router and the history, so nothing else writes to the history |
 | Things to do that need no button | [Menu, MenuItem](Menu.tsx) |
 | Say what was done, with Undo | [say, Toaster](Toast.tsx) · 10 seconds or longer. Several scroll in the room above what stays at the bottom |
 | The top of a page | [Band](Band.tsx) · `titleRef` moves the focus to its title when the pressed button is gone |

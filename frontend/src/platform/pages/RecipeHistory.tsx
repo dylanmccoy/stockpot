@@ -13,7 +13,7 @@ export function RecipeHistory() {
   useDeviceTheme();
   usePageTitle("Recipe history");
   const go = useGo();
-  const { leave } = useInside();
+  const { leave, leaveBoth } = useInside();
   const { recipe, show, reload, error } = useRecipe();
   const { saved } = useVisit();
   const page = "/recipes/" + encodeURIComponent(recipe.id);
@@ -48,7 +48,7 @@ export function RecipeHistory() {
           }}
           onRemoved={(already) => {
             say(`“${title}” ${already ? "was gone already" : "was removed"}`);
-            go("/recipes", { replace: true });
+            leaveBoth(page, "/recipes");
           }}
         />
       </div>

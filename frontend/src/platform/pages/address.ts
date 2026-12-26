@@ -69,7 +69,8 @@ export function useLeaveRemoved() {
 
 /**
  * For a page inside another one, such as the editor of a recipe. `enter` remembers where it was
- * opened from, and `leave` goes back there, so Back never opens a page that is done.
+ * opened from, and `leave` goes back there, so Back never opens a page that is done. `leaveBoth` is
+ * for when the page it was opened from is gone as well.
  */
 export function useInside() {
   const go = useGo();
@@ -83,5 +84,9 @@ export function useInside() {
       go(address, { state: { ...more, from: pathname } }),
     leave: (address: string) =>
       from === address ? go(-1) : go(address, { replace: true }),
+    leaveBoth: (gone: string, address: string) => {
+      if (from === gone) go(-1);
+      go(address, { replace: true });
+    },
   };
 }

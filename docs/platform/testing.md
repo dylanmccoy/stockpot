@@ -275,6 +275,29 @@ PLATFORM_TEST_API_PORT=8019 PLATFORM_TEST_WEB_PORT=5179 npx playwright test --co
 PLATFORM_TEST_API_PORT=8029 PLATFORM_TEST_WEB_PORT=5189 npx playwright test --config playwright.platform.config.ts platform-e2e/p01.spec.ts platform-e2e/p06.spec.ts --workers=1
 ```
 
+### In WebKit
+
+WebKit is the engine of Safari, and the household uses only iPhones. CI has no
+WebKit, so run its tests [by hand](followups.md#decisions) (U22-D4):
+
+- before each release
+- for a ticket that changes the frame, sheets or scrolling.
+
+From `frontend/`, once and then each time:
+
+```sh
+npx playwright install --with-deps webkit
+npm run test:e2e:webkit
+```
+
+- The command runs the tests by touch and `u22.spec.ts`. For other files run
+  `npx playwright test --config playwright.webkit.config.ts platform-e2e/u07.spec.ts`.
+- One worker is the limit. With four, the processes of WebKit died. Give them 4 GB of free memory.
+- `--with-deps` needs root. `PLATFORM_TEST_WEBKIT` names the program of another build.
+- The [config](../../frontend/playwright.webkit.config.ts) takes away what an iPhone may lack,
+  and names the tests that Playwright cannot run there.
+- It is no iPhone. Sound, the swipe itself, the keyboard on the screen and the Home Screen need [a real one](tickets/U18.md).
+
 While both APIs are live, register a unique synthetic account on each. Verify
 `POST /api/login` with its credentials and `GET /api/recipes` with its bearer
 token both return 200 on its own API and 401 on the other. P01 registers via
