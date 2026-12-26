@@ -107,6 +107,16 @@ ESLint refuses it, and `waitForTimeout`. If a wait is itself under test, disable
 It also refuses `expect(await locator.textContent())` and the like, which read the page once, maybe too early.
 Use a check that waits, such as `expect(locator).toHaveText()`, or `expect.poll()` for an exact text.
 
+It refuses a key right after Enter or Space. What that opened may not have the focus yet, so check it first.
+
+After some saves the app goes back by itself, which cancels a `reload` or `goto` that has just begun. The `page` of
+[./fixtures](../../frontend/platform-e2e/fixtures.ts) then does it once more. A page of another context does not.
+
+A press waits at most 15 seconds, so a press inside `toPass` is tried again when its button has just gone.
+
+If a page of CI freezes, the failed test has an attachment `frozen-page`. It names the script that keeps the page busy, or says
+that the browser itself stalled ([F02-G2](followups.md)). This too is only for the `page` of `./fixtures`.
+
 After opening a recipe, call `recipeLoaded(page)` from [./loaded](../../frontend/platform-e2e/loaded.ts)
 before the first tap or click. The buttons come when the first replies are in, and a slower reply
 can still change what the page says.

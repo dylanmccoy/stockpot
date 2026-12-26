@@ -145,6 +145,12 @@ module.exports = {
             message:
               "This reads the page once, maybe before it is ready. Use a check that waits, such as expect(locator).toHaveText() or expect.poll().",
           },
+          {
+            selector:
+              "ExpressionStatement:has(:matches(CallExpression[callee.name='pressEnter'], CallExpression[callee.property.name='press'] > Literal[value=/^(Enter|Space)$/])) + ExpressionStatement > AwaitExpression > CallExpression[callee.object.property.name='keyboard'][callee.property.name=/^(press|type)$/]",
+            message:
+              "What Enter or Space opens may not have the focus yet, so this key is lost. First check what it opened, such as expect(item).toBeFocused().",
+          },
         ],
       },
     },
