@@ -244,15 +244,17 @@ def _several_foods(draft):
             for line in draft["ingredients"] if len(interpret(line["text"]).requirements) > 1]
 
 
-def reasons(draft, evidence, media_type, *, earlier):
-    """Why an import waits for a person whatever its lines say. `earlier` is whether this source was imported before."""
-    candidates = evidence.get("candidates") or []
-    chosen = candidates[evidence.get("selected", 0)] if candidates else {}
+def reasons(draft, evidence, media_type, *, earlier, left_out=None):
+    """Why an import waits for a person whatever its lines say. `earlier` is whether this source was imported before.
+    Pass `left_out` if `left_out_lines` was called already."""
+    chosen = _chosen(evidence)
+    if left_out is None:
+        left_out = left_out_lines(evidence, media_type)
     look = next((code for name, code in (("regeneration", "regeneration"), ("refresh_of", "refresh"),
                                          ("recheck_of", "recheck")) if evidence.get(name)), None)
     lines = reason_lines(draft, evidence, media_type)
     found = {
-        "several_recipes": len(candidates) > 1 or bool(chosen.get("two_recipes")) or (media_type == "text/plain" and _starts_again(evidence)),
+        "several_recipes": len(evidence.get("candidates") or []) > 1 or bool(chosen.get("two_recipes")) or (media_type == "text/plain" and _starts_again(evidence)),
         "title_missing": draft["title"].strip().casefold() == "untitled import" or (
             media_type == "text/plain" and _named_after_a_line(draft, evidence)),
         "ingredients_missing": not draft["ingredients"],
@@ -260,7 +262,7 @@ def reasons(draft, evidence, media_type, *, earlier):
         look: look is not None,
         "imported_before": earlier,
         "lines_cut": any(len(chosen.get("document", draft)[field]) >= MOST_LINES for field in FIELDS),
-        "lines_left_out": bool(evidence.get("unassigned")) if media_type == "text/plain" else bool(chosen.get("lines_missing")) or _lists_more(chosen, evidence),
+        "lines_left_out": bool(left_out) or bool(chosen.get("lines_missing")),
         "no_page_data": media_type == "text/html" and not chosen.get("structured_source"),
         "no_amounts": bool(draft["ingredients"]) and not any(card_lines.numbers(line["text"]) for line in draft["ingredients"]),
         **{code: code in lines for code in LINE_REASONS},
@@ -275,8 +277,7 @@ LINE_REASONS = ("line_without_words", "heading_as_line", "tools_among_ingredient
 def reason_lines(draft, evidence, media_type):
     """The IDs of the lines behind each reason that is about lines of the draft, in their order. A reason that does not
     hold is not in it."""
-    candidates = evidence.get("candidates") or []
-    chosen = candidates[evidence.get("selected", 0)] if candidates else {}
+    chosen = _chosen(evidence)
     page = media_type == "text/html"  # Pasted text is read as before.
     ingredients, steps = draft["ingredients"], draft["steps"]
     groups = {group["id"]: group["title"] for group in draft.get("ingredient_groups") or []}
@@ -322,34 +323,51 @@ def _starts_again(evidence):
     return "steps" in labels and "ingredients" in labels[labels.index("steps"):]
 
 
-def _lists_more(chosen, evidence):
-    """Whether the page lists a line beside those of the recipe that is in neither the recipe nor a doubt.
+def _chosen(evidence):
+    """The recipe of the page that the import is of. Pasted text has none."""
+    candidates = evidence.get("candidates") or []
+    return candidates[evidence.get("selected", 0)] if candidates else {}
+
+
+def left_out_lines(evidence, media_type):
+    """The lines of the source that the recipe lacks, each once and in the order of the source. A page can also lack
+    lines that nobody can name, which `lines_missing` says."""
+    spans = {span["locator"]: span for span in evidence.get("spans") or []}
+    if media_type == "text/plain":
+        return list(dict.fromkeys(spans[at]["text"] for at in evidence.get("unassigned") or []))
+    return _listed_beside(_chosen(evidence), spans)
+
+
+def _listed_beside(chosen, spans):
+    """The lines that the page lists beside those of the recipe and that are in neither the recipe nor a doubt.
 
     Text behind a list does not count: on all pages measured it was a note or a button.
     """
     if not chosen.get("structured_source"):
-        return False  # It waits for that.
-    spans = {span["locator"]: span for span in evidence.get("spans") or []}
+        return []  # It waits for that.
     group, visible = None, {field: [] for field in FIELDS}
-    for entry in chosen.get("locators") or []:
+    for place, entry in enumerate(chosen.get("locators") or []):
         span = spans.get(entry["locator"], {"kind": None, "text": ""})
         if entry.get("role") == "around":
             continue  # The reader knows that it is a button, a kitchen tool or the like.
         if entry.get("role") == "line":
-            visible[entry["field"]].append((span["text"], group, span["kind"]))
+            visible[entry["field"]].append((place, span["text"], group, span["kind"]))
         else:
             group = span["text"] if entry.get("role") == "group" else None
     # A page can list its recipe twice.
     known = {(field, card_lines.key(line["text"])) for field in FIELDS for line in chosen["document"][field]}
     known |= {(conflict["field"], card_lines.key(text)) for conflict in chosen.get("conflicts") or [] for text in conflict["visible"]}
+    more = []
     for field, found in visible.items():
         steps = field == "steps"
-        places = card_lines.beside([line["text"] for line in chosen["document"][field]], [text for text, _, _ in found], steps=steps)
-        for text, heading, kind in (found[n] for n in places):
+        beside = card_lines.beside([line["text"] for line in chosen["document"][field]], [text for _, text, _, _ in found], steps=steps)
+        for place, text, heading, kind in (found[n] for n in beside):
             words = re.sub(r"^\d+[.)]\s+", "", text) if steps else text
-            if kind == "item" and (field, card_lines.key(words)) not in known and card_lines.may_belong(text, heading, steps=steps):
-                return True
-    return False
+            own = field, card_lines.key(words)
+            if kind == "item" and own not in known and card_lines.may_belong(text, heading, steps=steps):
+                known.add(own)
+                more.append((place, words))
+    return list(dict.fromkeys(words for _, words in sorted(more)))
 
 
 def _only_an_amount(text):

@@ -884,6 +884,125 @@ test("a newer recipe is asked for again when the server hangs", async () => {
   expect(onReload).toHaveBeenCalledTimes(1);
 });
 
+const NOT_READ =
+  "What this cook uses is not loaded yet, so the amounts here can differ.";
+/** A cook for 5 of a recipe for 4. */
+const forFive = () => at(2, {}, "5/4");
+
+test.each([
+  ["hangs", () => held().route, ANSWER_MS / 1000],
+  ["fails", () => refuse(503, "Too busy"), 0],
+])(
+  "the pinned cook is asked for again when the server %s",
+  async (_, first, cut) => {
+    const cook = forFive();
+    const { calls } = await kitchen({
+      cooks: [cook],
+      routes: { "GET /cook-sessions/c1": inTurn(first(), readCook(cook)) },
+    });
+    const reads = () =>
+      calls.filter(({ path }) => path === "/cook-sessions/c1").length;
+    await pass(2);
+    // The buttons are there, and so is the sentence.
+    expect(button("More servings")).toBeVisible();
+    expect(page()).toHaveTextContent(NOT_READ);
+    expect(page()).toHaveTextContent("4 servings");
+    expect(reads()).toBe(1);
+    await pass(cut + 5.1);
+    expect(reads()).toBe(2);
+    expect(page()).not.toHaveTextContent(NOT_READ);
+    expect(page()).toHaveTextContent("5 servings");
+  },
+);
+
+test("servings that were picked before the pinned cook came stay", async () => {
+  const cook = forFive();
+  await kitchen({
+    cooks: [cook],
+    routes: {
+      "GET /cook-sessions/c1": inTurn(refuse(503, "Busy"), readCook(cook)),
+    },
+  });
+  await press("More servings");
+  await press("More servings");
+  await pass(5.1);
+  expect(page()).not.toHaveTextContent(NOT_READ);
+  expect(page()).toHaveTextContent("6 servings");
+  expect(button("Back to 5 servings")).toBeVisible();
+});
+
+test.each([401, 404])("a refusal with %i is not asked again", async (code) => {
+  const { calls } = await kitchen({
+    cooks: [at(2)],
+    routes: { "GET /cook-sessions/c1": refuse(code, "No") },
+  });
+  await pass(30);
+  const reads = calls.filter(({ path }) => path === "/cook-sessions/c1");
+  expect(reads).toHaveLength(1);
+});
+
+test("the asking stops with the cook, and with the page", async () => {
+  const { world, calls } = await kitchen({
+    cooks: [at(2)],
+    routes: { "GET /cook-sessions/c1": refuse(503, "Busy") },
+  });
+  const reads = () =>
+    calls.filter(({ path }) => path === "/cook-sessions/c1").length;
+  await pass(5.1);
+  expect(reads()).toBe(2);
+  world.cooks = [];
+  // Whether it was finished is asked once, by another part of the page.
+  await pass(4);
+  const then = reads();
+  expect(page()).not.toHaveTextContent(NOT_READ);
+  await pass(30);
+  expect(reads()).toBe(then);
+  world.cooks = [at(2)];
+  await pass(4);
+  expect(page()).toHaveTextContent(NOT_READ);
+  cleanup();
+  const left = reads();
+  await pass(30);
+  expect(reads()).toBe(left);
+});
+
+test("a read that was cut off changes nothing later", async () => {
+  const cook = forFive();
+  const slow = held();
+  await kitchen({
+    cooks: [cook],
+    routes: { "GET /cook-sessions/c1": inTurn(slow.route, readCook(cook)) },
+  });
+  await pass(ANSWER_MS / 1000 + 5.1);
+  expect(page()).toHaveTextContent("5 servings");
+  await slow.answer(readCook(at(7, {}, "2")));
+  await pass(1);
+  expect(page()).toHaveTextContent("5 servings");
+  expect(panel()).toHaveTextContent("Step 2 of 8");
+});
+
+test("a later read that hangs says nothing", async () => {
+  const cook = at(2);
+  const { world } = await kitchen({
+    cooks: [cook],
+    routes: { "GET /cook-sessions/c1": inTurn(readCook(cook), held().route) },
+  });
+  world.cooks = [{ ...at(3), version: cook.version + 1 }];
+  await pass(30);
+  expect(page()).not.toHaveTextContent(NOT_READ);
+});
+
+test("a cook that just began says nothing of its read, unless that takes long", async () => {
+  const slow = held();
+  await kitchen({ routes: { "GET /cook-sessions/c1": slow.route } });
+  await press("Cook");
+  await pass(1);
+  expect(panel()).not.toBeNull();
+  expect(page()).not.toHaveTextContent(NOT_READ);
+  await pass(1.5);
+  expect(page()).toHaveTextContent(NOT_READ);
+});
+
 test("the same soup twice", async () => {
   const pot = (scope_id: string, step: number) =>
     partAt(curryDocument(), step, { scope_id, dish_id: scope_id });

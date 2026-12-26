@@ -5,6 +5,7 @@ import { Button } from "../parts/Button";
 import { Problem } from "../parts/Section";
 import { useTurned } from "../useTurned";
 import { DishPicture, type Picture } from "./picture/DishPicture";
+import { besideText, type Beside } from "./plan/cookBeside";
 import { nextScale, sameScale, servingsText } from "./servings";
 import { STALE_PLAN, type AmountsOnPage, type Summary } from "./useAmounts";
 
@@ -80,7 +81,13 @@ function About({
     </>
   );
   const used = cook.cooking ? (
-    <span className="block">{COOK_KEEPS}</span>
+    <>
+      <span className="block">{COOK_KEEPS}</span>
+      {cook.unread && <span className="block font-semibold">{NOT_READ}</span>}
+      {cook.beside && (
+        <span className="block font-semibold">{besideText(cook.beside)}</span>
+      )}
+    </>
   ) : (
     unsaved && <span className="block font-semibold">{NOT_SAVED}</span>
   );
@@ -152,6 +159,8 @@ function About({
 /** What was chosen cannot change once it cooks (U11A). The section where it is chosen says so too. */
 export const COOK_KEEPS =
   "This cook keeps its choices. Amounts can be changed at Finish";
+const NOT_READ =
+  "What this cook uses is not loaded yet, so the amounts here can differ.";
 const NOT_SAVED = "Your changes are not saved, so Cook does not use them";
 
 /** What the household cooks of this recipe. */
@@ -165,6 +174,10 @@ export type CookState = {
   why: string | null;
   /** The press on Cook is on its way, or waits for the plan. */
   starting: boolean;
+  /** Nobody could read yet what the cook uses, so the page works it out like any other. */
+  unread: boolean;
+  /** How the cook differs from what this person saved for the recipe. */
+  beside: Beside;
 };
 
 /** A picture that the cook just saved here. It counts until the page has read what is there now. */

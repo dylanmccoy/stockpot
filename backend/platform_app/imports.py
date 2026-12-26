@@ -153,11 +153,13 @@ def for_review(engine, actor, view):
     from platform_app import recipe_drawings  # It imports `recipe_pictures`, which imports this module.
     drawn = {**view, "drawing": recipe_drawings.draw(view["document"], {})}
     if view["state"] != "review":
-        return {**drawn, "doubts": [], "split_lines": {}, "review_reasons": [], "reason_lines": {}}
+        return {**drawn, "doubts": [], "split_lines": {}, "review_reasons": [], "reason_lines": {}, "left_out_lines": []}
     checked, earlier = _looked_up(engine, actor, view)
+    left_out = import_doubts.left_out_lines(view["evidence"], view["source"]["media_type"])
     found = doubts_of(view, checked)
     return {**drawn, "doubts": import_doubts.shown(found, view["original_document"], view["document"]),
-            "split_lines": import_doubts.split_lines(found, view["document"]), **_reasons_of(view, view["document"], earlier)}
+            "split_lines": import_doubts.split_lines(found, view["document"]), "left_out_lines": left_out,
+            **_reasons_of(view, view["document"], earlier, left_out)}
 
 
 def reasons_now(engine, actor, import_id, document):
@@ -187,9 +189,10 @@ def _looked_up(engine, actor, view):
         return finished(connection, actor, view["id"]), _pasted_before(connection, actor, view["id"])
 
 
-def _reasons_of(view, document, earlier):
+def _reasons_of(view, document, earlier, left_out=None):
     about = document, view["evidence"], view["source"]["media_type"]
-    return {"review_reasons": import_doubts.reasons(*about, earlier=earlier), "reason_lines": import_doubts.reason_lines(*about)}
+    return {"review_reasons": import_doubts.reasons(*about, earlier=earlier, left_out=left_out),
+            "reason_lines": import_doubts.reason_lines(*about)}
 
 
 def doubts_of(view, checked):
@@ -511,6 +514,7 @@ class CapturedImport(TypedDict):
     split_lines: Annotated[dict[str, list[str] | None], Field(description="By the ID of a doubt about several foods.")]
     review_reasons: list[str]
     reason_lines: Annotated[dict[str, list[str]], Field(description="The IDs of the lines that a reason is about.")]
+    left_out_lines: Annotated[list[str], Field(description="The lines of the source behind `lines_left_out`. Empty when nobody knows which.")]
     unmatched_food_count: NotRequired[int]
 
 

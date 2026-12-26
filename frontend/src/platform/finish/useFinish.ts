@@ -16,7 +16,7 @@ import { useLoad } from "../pages/useLoad";
 import { say } from "../parts/Toast";
 import { useKept } from "../recipes/useKept";
 import { sentence } from "../recipes/words";
-import { drawInPlace } from "../steadyPage";
+import { drawInPlace, focusInPlace, usePastLimit } from "../steadyPage";
 import { isFinal, usePanelRequest, whyRefused } from "../usePanelRequest";
 import {
   about,
@@ -49,7 +49,17 @@ export type Told = {
   saved: string;
   not: string[];
 };
+/**
+ * What stands below the faces. `held` is not shown yet. `whole` came together with the review. `behind`
+ * was shown without one, so from then on the foods stand behind a row.
+ */
+export type Below = "held" | "whole" | "behind";
+const isAway = (before: number | null, now: number | null) =>
+  before !== null && now !== null && Math.abs(before - now) >= 1;
+const idsOf = (foods: Review["foods"]) => foods.map(({ id }) => id);
 const LOADING = { state: "loading", review: null, error: "" } as const;
+/** How long a press may still be aimed at what stood there before. */
+const MOVED_MS = 1000;
 /** Someone who changes stock all the time must not keep this device busy. */
 const TRIES = 3;
 export const UNSURE =
@@ -63,8 +73,11 @@ export const UNSURE =
  * - A Done without an answer stays in the tab as it was sent. The next one asks first what became of
  *   the cook, and sends the same request again if it may have arrived. The server answers both with
  *   one record, so nothing is recorded twice.
- * - A review brings questions above what the cook may be pressing. `room` stands above them all, so
- *   that nothing moves under a finger (`drawInPlace`).
+ * - What stands below the faces waits for the first review, for 2 seconds at most (`below`). After
+ *   that the foods come behind a row that keeps its height, so nothing moves under a finger.
+ * - A later review can still change what is on screen. `room` stands above it all, so that the
+ *   control last used stays in place (`drawInPlace`). If Done or the foods moved all the same, no
+ *   press on them counts for a second (`moved`).
  */
 export function useFinish(id: string, room: RefObject<HTMLElement | null>) {
   const { cooks, look, now } = useCooking();
@@ -82,9 +95,58 @@ export function useFinish(id: string, room: RefObject<HTMLElement | null>) {
   } = useKept<Sent[]>(sentAt(id), []);
   const { shown: stayed } = useKept<Stayed>(stayedAt(id), []);
   const [amounts, setAmounts] = useState<Amounts>(LOADING);
+  /** The foods that can be pressed now, if any. */
+  const foodsOnScreen = useRef<Review["foods"] | null>(null);
+  foodsOnScreen.current = amounts.review?.foods ?? null;
   /** What someone has to read before the next Done. */
   const [notice, setNotice] = useState<string[]>([]);
   const [told, setTold] = useState<Told | null>(null);
+
+  const doneButton = useRef<HTMLButtonElement>(null);
+  /** The row that says how far the amounts are. It is there once what stands below the faces is. */
+  const stockRow = useRef<HTMLDetailsElement>(null);
+  /** For what leaves the page while it has the focus. */
+  const focusStock = useCallback(
+    () => focusInPlace(stockRow.current?.querySelector("summary")),
+    [],
+  );
+  /** Where Done was on the screen when the last review was asked for. */
+  const doneBefore = useRef<number | null>(null);
+  /** Foods that were not there before cannot have been aimed at. */
+  const [moved, setMoved] = useState<{ foods: boolean } | null>(null);
+  useEffect(() => {
+    if (!moved) return;
+    // One that moved again since starts anew.
+    const end = () => setMoved((now) => (now === moved ? null : now));
+    const over = window.setTimeout(end, MOVED_MS);
+    return () => window.clearTimeout(over);
+  }, [moved]);
+  const placeOfDone = useCallback(
+    () => doneButton.current?.getBoundingClientRect().top ?? null,
+    [],
+  );
+  /** Draws what became of a review, or of a Done. */
+  const draw = useCallback(
+    (act: () => void, foods?: Review["foods"]) => {
+      const top = () => room.current?.getBoundingClientRect().bottom ?? null;
+      const [asked, done, page] = [doneBefore.current, placeOfDone(), top()];
+      // Until the next review is asked for, someone can scroll.
+      doneBefore.current = null;
+      const shown = foodsOnScreen.current;
+      drawInPlace(act, room.current);
+      const now = placeOfDone();
+      const others =
+        !!foods && !!shown && !sameValue(idsOf(shown), idsOf(foods));
+      // To keep one control in place the page can have scrolled, which moves the others.
+      if (
+        others ||
+        (now !== null &&
+          (isAway(asked, now) || isAway(done, now) || isAway(page, top())))
+      )
+        setMoved({ foods: !!shown });
+    },
+    [placeOfDone, room],
+  );
 
   const cook = useLoad(async (by) => {
     const found = await by<ReadCook>(url);
@@ -186,18 +248,24 @@ export function useFinish(id: string, room: RefObject<HTMLElement | null>) {
     },
     [askFor, url],
   );
-  /** Shows a review with the answers that still fit it, and gives what someone has to read. */
+  /**
+   * Shows a review with the answers that still fit it and with what someone has to read, which
+   * `words` makes of what became of the answers. Says whether there was any.
+   */
   const show = useCallback(
-    (found: Review) => {
+    (found: Review, words = (said: string[]) => said) => {
       review.current = found;
       const { answers, said } = follow(latest(), found);
-      drawInPlace(() => {
+      const toRead = words(said);
+      draw(() => {
         if (answers !== latest()) change(() => answers);
         setAmounts({ state: "ready", review: found, error: "" });
-      }, room.current);
-      return said;
+        // It stands above Done, so it belongs to what moves.
+        if (toRead.length) setNotice(toRead);
+      }, found.foods);
+      return !!toRead.length;
     },
-    [latest, change, room],
+    [latest, change, draw],
   );
   const wanted = active ? JSON.stringify(chosen) : null;
   const version = useRef(1);
@@ -206,6 +274,7 @@ export function useFinish(id: string, room: RefObject<HTMLElement | null>) {
     if (wanted === null) return;
     const scopes = JSON.parse(wanted) as string[];
     review.current = null;
+    doneBefore.current = placeOfDone();
     if (!scopes.length) {
       turn.current++;
       return setAmounts({ state: "none", review: null, error: "" });
@@ -215,20 +284,24 @@ export function useFinish(id: string, room: RefObject<HTMLElement | null>) {
     try {
       const found = await ask(scopes, version.current);
       if (!found) return;
-      const said = show(found);
-      if (said.length) setNotice(said);
+      show(found);
     } catch (e) {
       if (mine !== turn.current) return;
       const error = failedWords(e);
-      drawInPlace(
-        () => setAmounts({ state: "failed", review: null, error }),
-        room.current,
-      );
+      draw(() => setAmounts({ state: "failed", review: null, error }));
       // It has ended, or someone finished a dish of it.
       if (isFinal(e)) void again();
     }
-  }, [wanted, ask, show, again, room]);
+  }, [wanted, ask, show, again, draw, placeOfDone]);
   useEffect(() => void loadAmounts(), [loadAmounts]);
+
+  const [below, setBelow] = useState<Below>("held");
+  const late = usePastLimit(active && below === "held");
+  if (active) {
+    if (below === "held" && (amounts.state !== "loading" || late))
+      setBelow(amounts.review ? "whole" : "behind");
+    else if (below === "whole" && !amounts.review) setBelow("behind");
+  }
 
   // --- Done -------------------------------------------------------------------------------------
 
@@ -366,14 +439,16 @@ export function useFinish(id: string, room: RefObject<HTMLElement | null>) {
       ),
     };
   };
+  /** Says why nothing is saved, above Done. */
+  const tell = (words: string) => draw(() => setNotice([words]));
   const done = () =>
     run(async () => {
       setNotice([]);
       setTold(null);
       if (!navigator.onLine)
-        return setNotice([
+        return tell(
           "There is no connection, so nothing was sent. Your answers stay here.",
-        ]);
+        );
       try {
         const earlier = latestSent().slice(-1)[0] as Sent | undefined;
         let request: Sent | null = null;
@@ -430,29 +505,34 @@ export function useFinish(id: string, room: RefObject<HTMLElement | null>) {
             version.current,
           );
           if (!fresh) return;
-          said.push(
-            ...movedAmounts(shown, fresh, latest(), nameOf),
-            ...show(fresh),
+          said.push(...movedAmounts(shown, fresh, latest(), nameOf));
+          const toRead = show(fresh, (more) =>
+            said.length || more.length
+              ? [
+                  "Nothing is saved yet. Look at this and press Done again.",
+                  ...said,
+                  ...more,
+                ]
+              : [],
           );
-          if (said.length)
-            return setNotice([
-              "Nothing is saved yet. Look at this and press Done again.",
-              ...said,
-            ]);
+          if (toRead) return;
         }
-        setNotice([
+        tell(
           "Stock keeps changing, so nothing is saved yet. Press Done again.",
-        ]);
+        );
       } catch (e) {
         // One that got no answer stays in the tab, and the page says that it may be saved.
         if (isFinal(e) || !latestSent().length)
-          setNotice(["Nothing is saved yet. " + failedWords(e)]);
+          tell("Nothing is saved yet. " + failedWords(e));
       }
     });
 
   return {
     ...{ cook, answers, change, amounts, loadAmounts, parts, names, nameOf },
     ...{ open, recorded, chosen, whole, today, stayed, notice, told, done },
+    ...{ below, doneButton, stockRow, focusStock },
+    /** What can be pressed has just come to stand elsewhere. */
+    moved,
     /** Done is on its way. */
     busy,
     /** It is not known yet whose Done ended this cook. `lost` says why. */

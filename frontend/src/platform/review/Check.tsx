@@ -1,10 +1,12 @@
 import type { ReactNode } from "react";
 import { Button } from "../parts/Button";
+import { More } from "../parts/More";
 import {
   answered,
   below,
   numbered,
   fineAt,
+  stillLeftOut,
   lineOf,
   typedOver,
   without,
@@ -20,8 +22,10 @@ import {
   answeredText,
   answerText,
   doubtText,
+  NAMES_LINES,
   reasonOf,
   shortened,
+  things,
   type Offer,
 } from "./words";
 
@@ -39,6 +43,7 @@ export function Check({
   name,
   words,
   about = "",
+  named,
   children,
 }: {
   /** Left out for a further line of something that already counts once. */
@@ -46,6 +51,8 @@ export function Check({
   words: string;
   /** The line it is about, for whoever cannot see where it stands. */
   about?: string;
+  /** What the words lead up to. */
+  named?: ReactNode;
   children: ReactNode;
 }) {
   return (
@@ -57,6 +64,7 @@ export function Check({
       className="flex flex-wrap items-center gap-x-2 rounded-lg px-2 text-sm focus:outline-3 focus:outline-offset-2 focus:outline-focus"
     >
       <p className="py-1">{words}</p>
+      {named}
       <div className="-ml-2 flex flex-wrap">{children}</div>
     </div>
   );
@@ -143,6 +151,32 @@ export function DoubtCheck({ doubt, ways }: { doubt: Doubt; ways: Ways }) {
   );
 }
 
+/** How many lines are named at once. */
+const MOST = 5;
+/** The lines that an import left out. They are words of someone else's page, so only text. */
+function LeftOut({ lines }: { lines: string[] }) {
+  const list = (some: string[]) => (
+    <ul className="grid list-disc gap-1 pl-6">
+      {some.map((text) => (
+        <li key={text} className="wrap-anywhere">
+          {shortened(text)}
+        </li>
+      ))}
+    </ul>
+  );
+  const more = lines.slice(MOST);
+  return (
+    <div className="basis-full">
+      {list(lines.slice(0, MOST))}
+      {more.length > 0 && (
+        <More title={"And " + things(more.length, "more line")}>
+          {list(more)}
+        </More>
+      )}
+    </div>
+  );
+}
+
 /** These say something about their lines together. The others say it of each line alone. */
 const TOGETHER = ["repeated_lines", "numbers_before_steps"];
 export const isTogether = (code: string) => TOGETHER.includes(code);
@@ -163,6 +197,8 @@ export function ReasonCheck({
   const { view, draft, busy } = ways.review;
   const { change, changeWithUndo, changeClosed, changeNamed } = ways.review;
   const { words, offers } = reasonOf(code, view);
+  const leftOut =
+    code === "lines_left_out" ? stillLeftOut(view, draft!.document) : [];
   const text = line ? (lineOf(draft!.document, line)?.text ?? "") : "";
   const mine = line && !isTogether(code) ? [line] : lines;
   const name = shortened(text);
@@ -233,8 +269,9 @@ export function ReasonCheck({
   return (
     <Check
       name={first ? "reason " + code : undefined}
-      words={words}
+      words={leftOut.length ? NAMES_LINES : words}
       about={text}
+      named={leftOut.length > 0 && <LeftOut lines={leftOut} />}
     >
       {offers.map((each) => (
         <Way

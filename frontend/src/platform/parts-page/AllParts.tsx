@@ -215,6 +215,7 @@ export function AllParts() {
           </Row>
         </Part>
         <Part name="More">
+          <More title="Nothing to choose yet" off />
           <More title="Stock history">
             <p>100 g more, on Monday</p>
           </More>

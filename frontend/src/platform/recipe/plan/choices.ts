@@ -150,7 +150,7 @@ const plainLines = (selections: Work["selections"]) =>
       },
     ]),
   );
-const plainLink = (choice: ComponentChoice) => ({
+export const plainLink = (choice: ComponentChoice) => ({
   ...choice,
   selections: plainLines(choice.selections),
   sourcing: choice.sourcing ?? "make",
@@ -252,14 +252,15 @@ function lineApart(
     ? { there: there + " (typed in)", here }
     : { there, here: here + " (typed in)" };
 }
+/** How much a line takes, whatever the food is. */
+export const amountsOf = (s: PlanSelection) => ({
+  substitution_factor: amountOf(s.substitution_factor),
+  ...{ scale_mode: s.scale_mode, factor: factorOf(s) },
+  measured: s.measurement_context ?? "",
+});
 /** What a line does in the kitchen. A line that was left out once and is back does nothing new. */
 const effectOf = (s: PlanSelection) =>
-  s.included && {
-    ...foodOf(s),
-    substitution_factor: amountOf(s.substitution_factor),
-    ...{ scale_mode: s.scale_mode, factor: factorOf(s) },
-    measured: s.measurement_context ?? "",
-  };
+  s.included && { ...foodOf(s), ...amountsOf(s) };
 
 function mergeLine(
   bases: PlanSelection[],
@@ -380,7 +381,8 @@ export function rebase(
   };
 }
 
-const deliberate = (s: PlanSelection) =>
+/** Whether somebody chose anything for a line. What stock picked is no choice. */
+export const deliberate = (s: PlanSelection) =>
   s.explicit ||
   s.inclusion_explicit ||
   s.scale_mode !== "normal" ||
