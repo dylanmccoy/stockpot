@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { backEntry } from "./backEntry";
 
 /** Android's Back, and in some browsers Escape. TypeScript does not know it yet. */
 type Watcher = { onclose: (() => void) | null; destroy: () => void };
@@ -8,6 +9,14 @@ type HasWatcher = { CloseWatcher?: new () => Watcher };
 const opened: Array<{ close: () => void }> = [];
 /** One for all of them, because a browser may close several with one request. */
 let watcher: Watcher | null = null;
+/** A swipe on an iPhone and Back on a desktop only go through the history. */
+const { router, settle } = backEntry(() => opened[opened.length - 1]);
+/** What the router of the app takes for its window. */
+export const windowOfPages = router;
+/** For a popup that stays open while the page below it changes. */
+export const followPage = settle;
+/** Later, so that one popup can close and another open in one go. */
+const settleSoon = () => queueMicrotask(settle);
 
 function watch() {
   watcher?.destroy();
@@ -26,8 +35,8 @@ function watch() {
 
 /**
  * While `open`, the browser's own way to close something closes this first and leaves the page as it
- * is. `onClose` may leave it open, such as for a question. Where the browser has no `CloseWatcher`
- * nothing changes. It adds nothing to the history.
+ * is. That is a close request of Android, or a step back through the history. `onClose` may leave
+ * it open, such as for a question.
  */
 export function useCloseRequests(open: boolean, onClose: () => void) {
   const latest = useRef(onClose);
@@ -37,9 +46,11 @@ export function useCloseRequests(open: boolean, onClose: () => void) {
     const own = { close: () => latest.current() };
     opened.push(own);
     if (!watcher) watch();
+    settleSoon();
     return () => {
       opened.splice(opened.indexOf(own), 1);
       if (!opened.length) watch();
+      settleSoon();
     };
   }, [open]);
 }
