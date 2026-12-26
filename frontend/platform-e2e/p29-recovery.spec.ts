@@ -119,9 +119,12 @@ test("a cooking plan saved without a reply reopens as saved", async ({
     });
   const section = page.getByRole("group", { name: "Change what I use" });
   const multiplier = section.getByLabel("Exact multiplier");
+  // One that is worked out after the lost save finds it, and the page then settles it by itself.
   const use = async (scale: string) => {
+    const workedOut = page.waitForResponse(/\/cooking-plan\/preview$/);
     await multiplier.fill(scale);
     await section.getByRole("button", { name: "Use this multiplier" }).click();
+    await workedOut;
   };
   const save = section.getByRole("button", { name: "Save", exact: true });
   const unanswered = section.getByText(/^No answer came/);
@@ -160,11 +163,7 @@ test("a cooking plan saved without a reply reopens as saved", async ({
   await use("3");
   await save.click();
   await expect(unanswered).toBeVisible();
-  for (const scale of ["4", "3"]) {
-    const workedOut = page.waitForResponse(/\/cooking-plan\/preview$/);
-    await use(scale);
-    await workedOut;
-  }
+  for (const scale of ["4", "3"]) await use(scale);
   await saveChoices(section);
   await expect(multiplier).toHaveValue("3");
 });

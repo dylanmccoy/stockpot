@@ -749,8 +749,10 @@ def test_every_write_answers_busy_and_saves_nothing(installed, route):
     with commits(engine) as counted:
         first = send()
     assert first.is_success, first.text
-    # An offline evaluation reserves its run, which a busy finish leaves to its deadline.
-    assert len(counted) == (2 if route == "POST /api/evaluation-runs" else 1)
+    # An offline evaluation reserves its run, which a busy finish leaves to its deadline. A cooking plan is saved
+    # whole, and then its reply gets a summary, which a busy finish leaves out.
+    twice = ("POST /api/evaluation-runs", "PUT /api/recipes/{recipe_id}/cooking-plan")
+    assert len(counted) == (2 if route in twice else 1)
     saved = installed.dump()
     assert saved != start
     assert send().json() == first.json()

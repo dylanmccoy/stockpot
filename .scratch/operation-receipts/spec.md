@@ -30,6 +30,7 @@ operations.run(engine, actor, key, action, data, change, about=…, rebuild=None
 operations.prior(connection, actor, key, action, data)
 operations.sent(payload, recipe_id=recipe_id)
 operations.forget(connection, record, reason)
+operations.complete(engine, actor, key, reply, field)
 ```
 
 - `run` returns the saved reply to the same request, or runs `change(connection)` and stores its result in the same transaction.
@@ -38,6 +39,7 @@ operations.forget(connection, record, reason)
 
 - `about` has no default. It is a list of record IDs, or a function that reads them from the reply.
 - `forget` erases every reply about a record. A retry then gets 410 with the reason.
+- `complete` adds one derived field to the saved reply, once, for what is worked out after the commit. The first one stays.
 - `rebuild` is for imports. They store a few IDs and build the reply from the current import.
 - Two small helpers: `client_key` refuses a reserved key before outside work such as a download, and `used` says whether a key has a saved reply.
 

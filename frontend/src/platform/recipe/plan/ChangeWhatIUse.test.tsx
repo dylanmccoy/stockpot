@@ -325,6 +325,35 @@ test.each([
   expect(saves(server.calls)).toHaveLength(2);
 });
 
+test("a repeated save shows what is there now, and not when it was first sent", async () => {
+  let first: unknown = null;
+  const server = planServer({
+    routes: {
+      ["PUT " + PLAN]: (body) => {
+        if (first) return first;
+        first = planOfWork(body as never, { version: 1 });
+        // Butter is bought before Save is pressed again.
+        const { summary } = planOfWork(
+          { selections: { ...body.selections!, fat: picked("oil") } } as never,
+          {},
+        );
+        server.now = { ...(first as typeof server.now), summary };
+        return lost();
+      },
+      ["POST " + PLAN + "/preview"]: (body) => planOfWork(body as never),
+    },
+  });
+  const { user } = await openSection();
+  await user.click(row(/^olive oil/));
+  await user.click(radio(/^butter/));
+  await user.click(save());
+  expect(await screen.findByText(/may not be saved/)).toBeVisible();
+  expect(await answer().findByText("Missing butter")).toBeVisible();
+  await user.click(save());
+  expect(await screen.findByText(SAVED)).toBeVisible();
+  expect(answer().getByText("You have everything")).toBeVisible();
+});
+
 test.each(["Save", "Remove my choices"])(
   "a save that arrived, and that a read finds while “%s” sends it again",
   async (name) => {

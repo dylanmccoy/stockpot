@@ -36,7 +36,7 @@ def install(app, authenticate, engine):
                 return reply
             return await run_in_threadpool(operations.complete, engine, actor, payload.operation_id, reply, "summary")
         except Exception:
-            log.exception("A plan was saved, and what it lacks could not be worked out")
+            log.exception("A plan was saved, and what it lacks could not be worked out or kept")
             return saved
 
     @app.delete("/api/recipes/{recipe_id}/cooking-plan")

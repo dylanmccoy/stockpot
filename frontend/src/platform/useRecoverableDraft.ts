@@ -364,7 +364,7 @@ export function useRecoverableDraft<Saved, Value>(
         throw e;
       }
       if (!reply) return null;
-      const { saved } = reply;
+      let { saved } = reply;
       const late = !!draft.pending;
       if (late && of().reread) {
         const record = await of().reread!();
@@ -374,6 +374,8 @@ export function useRecoverableDraft<Saved, Value>(
           start(record);
           return { saved: record, edited: false };
         }
+        // The same save. What comes with it is as it is now, and not when it was first sent.
+        saved = record;
       }
       const edited = editedSince(saved, pending.value);
       if (edited) carryOn(saved, pending.value, saved, late);
