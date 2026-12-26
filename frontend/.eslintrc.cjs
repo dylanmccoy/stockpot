@@ -85,6 +85,8 @@ module.exports = {
         "src/platform/usePanelRequest.ts",
         "src/platform/App.tsx",
         "src/platform/mealDrafts.ts",
+        // Reads that several places show from one saved reply.
+        "src/platform/queries.ts",
         "**/*.test.{ts,tsx}",
       ],
       rules: {

@@ -11,11 +11,10 @@ import {
 } from "react";
 import { useLocation } from "react-router-dom";
 import { RequestError, type Body, type Reply } from "../api";
-import { sameValue } from "../draftMerge";
 import { useOnline, useVisible } from "../pages/useOnline";
 import { useVisit } from "../pages/visit";
 import { say } from "../parts/Toast";
-import { keepEqual } from "../recipes/useImports";
+import { useQueried } from "../queries";
 import { useKept } from "../recipes/useKept";
 import { drawInPlace } from "../steadyPage";
 import {
@@ -25,7 +24,6 @@ import {
   whyRefused,
   WroteContext,
 } from "../usePanelRequest";
-import { usePoll } from "../usePoll";
 import {
   isTicked,
   lineName,
@@ -150,9 +148,6 @@ export function ShoppingListProvider({ children }: { children: ReactNode }) {
   const [removed, setRemoved] = useState(NONE);
   const [following, setFollowing] = useState(false);
   const room = useRef<RefObject<HTMLElement | null> | null>(null);
-  const known = useRef(list);
-  const changes = useRef(0);
-  const turn = useRef(0);
   const refusals = useRef(new Map<string, OnRefused>());
   /** What was not sent yet. Everything else that waits can have been done already. */
   const unsent = useRef(new Set<string>());
@@ -162,59 +157,25 @@ export function ShoppingListProvider({ children }: { children: ReactNode }) {
     if (room.current) drawInPlace(show, room.current.current);
     else show();
   }, []);
-  const show = useCallback(
-    (next: List) => {
-      const before = known.current;
-      const id = (item: Item) => item.id;
-      const after = before
-        ? {
-            ...next,
-            items: keepEqual(before.items, next.items, id),
-            bought_items: keepEqual(before.bought_items, next.bought_items, id),
-          }
-        : next;
-      if (before && sameValue(before, after)) return;
-      known.current = after;
-      draw(() => setList(after));
+  const resend = useRef<() => void>(() => undefined);
+  // Other pages ask too while something has no answer, because a read that works sends it again.
+  const unanswered = waiting.some(({ state }) => state === "unanswered");
+  const { value, look, touched, patch } = useQueried<List>(
+    "/shopping-list",
+    (following || unanswered) && online && visible,
+    (next, error) => {
+      setProblem(error ? errorText(error) : "");
+      // An answer that is no list would break every page and not only this one.
+      if (error || !next?.items) return;
+      if (next !== list) draw(() => setList(next));
+      resend.current();
     },
-    [draw],
   );
   /** Puts in what the server answered to a request of this tab. */
-  const patch = useCallback((next: (now: List) => Partial<List>) => {
-    changes.current++;
-    const now = known.current;
-    if (!now) return;
-    known.current = { ...now, ...next(now) };
-    setList(known.current);
-  }, []);
-
-  /** Null for an answer that is no list, which would break every page and not only this one. */
-  const readList = useCallback(
-    async (signal?: AbortSignal) => {
-      const next = await read<List>("/shopping-list", undefined, signal);
-      return next?.items ? next : null;
-    },
-    [read],
+  const put = useCallback(
+    (next: (now: List) => Partial<List>) => setList(patch(next) ?? null),
+    [patch],
   );
-  const resend = useRef<() => void>(() => undefined);
-  const look = useCallback(async () => {
-    const mine = ++turn.current;
-    for (;;) {
-      const since = changes.current;
-      try {
-        const next = await readList();
-        if (!next || mine !== turn.current) return;
-        if (since !== changes.current) continue;
-        show(next);
-        setProblem("");
-        resend.current();
-      } catch (e) {
-        if (mine !== turn.current) return;
-        setProblem(errorText(e));
-      }
-      return;
-    }
-  }, [readList, show]);
 
   /** Says why something was refused, where it was pressed or else in a message. */
   const refused = useCallback((id: string, why: string, about = "") => {
@@ -234,9 +195,9 @@ export function ShoppingListProvider({ children }: { children: ReactNode }) {
           const { items } = reply as Reply<"ListedItems">;
           const ids = new Set(items.map(({ id }) => id));
           // An answer that got lost before is old by now, and what it added can be gone.
-          if (replayed) changes.current++;
+          if (replayed) touched();
           else
-            patch((now) => ({
+            put((now) => ({
               items: [...now.items.filter(({ id }) => !ids.has(id)), ...items],
             }));
           const named = items.map((item) => ({
@@ -252,7 +213,7 @@ export function ShoppingListProvider({ children }: { children: ReactNode }) {
         case "tick": {
           const { items } = reply as Reply<"ListedItems">;
           const now = new Map(items.map((item) => [item.id, item]));
-          patch(({ items }) => ({
+          put(({ items }) => ({
             items: items.map((item) => {
               const next = now.get(item.id);
               return next && next.version > item.version ? next : item;
@@ -265,10 +226,10 @@ export function ShoppingListProvider({ children }: { children: ReactNode }) {
             reply as PutInStock;
           const ids = new Set(bought_items.map(({ id }) => id));
           const asked = new Set(sent.items.map(({ id }) => id));
-          const others = (known.current?.items ?? []).filter(
+          const others = (value()?.items ?? []).filter(
             ({ id }) => !asked.has(id),
           );
-          patch((now) => ({
+          put((now) => ({
             items: now.items.filter(({ id }) => !ids.has(id)),
             bought_items: [
               ...[...bought_items].reverse(),
@@ -307,7 +268,6 @@ export function ShoppingListProvider({ children }: { children: ReactNode }) {
         }
         case "return": {
           const { items } = reply as Reply<"ListedItems">;
-          changes.current++;
           say(
             things(linesOf(items.map((i) => ({ ...i, ticked: true }))).length) +
               " back on the list",
@@ -317,7 +277,6 @@ export function ShoppingListProvider({ children }: { children: ReactNode }) {
         }
         case "recipes": {
           const { items } = reply as Reply<"AddedToList">;
-          changes.current++;
           say(
             addedText(sent.dishes, items),
             items.some(({ result }) => result !== "kept")
@@ -328,12 +287,11 @@ export function ShoppingListProvider({ children }: { children: ReactNode }) {
           return;
         }
         case "undoRecipes":
-          changes.current++;
           say("The shopping list is as it was before");
           void look();
       }
     },
-    [patch, look],
+    [put, touched, value, look],
   );
 
   /** What to do once the server refused. Returns what to ask instead, or null. */
@@ -344,10 +302,9 @@ export function ShoppingListProvider({ children }: { children: ReactNode }) {
         !!why &&
         (why.stale || ["already_bought", "not_found"].includes(why.code));
       if ((sent.kind === "tick" || sent.kind === "receive") && moved) {
-        const now = await readList();
-        if (!now) return null;
-        changes.current++;
-        show(now);
+        const now = await read<List>("/shopping-list");
+        if (!now?.items) return null;
+        draw(() => put(() => now));
         const open = new Map(now.items.map((item) => [item.id, item]));
         const items = sent.items.flatMap((item) => open.get(item.id) ?? []);
         if (sent.kind === "tick") {
@@ -406,7 +363,7 @@ export function ShoppingListProvider({ children }: { children: ReactNode }) {
       );
       return null;
     },
-    [readList, show, look, latest, refused],
+    [read, draw, put, look, latest, refused],
   );
 
   const without = useCallback(
@@ -460,7 +417,7 @@ export function ShoppingListProvider({ children }: { children: ReactNode }) {
         if (isGone(said[said.length - 1]))
           draw(() => {
             drop();
-            patch(({ items }) => ({
+            put(({ items }) => ({
               items: items.filter((item) => item.id !== id),
             }));
             refresh();
@@ -473,7 +430,7 @@ export function ShoppingListProvider({ children }: { children: ReactNode }) {
       if (said.some(({ end }) => end !== "taken")) void look();
       return true;
     },
-    [write, keep, draw, patch, refresh, without, look],
+    [write, keep, draw, put, refresh, without, look],
   );
 
   /** Sends one, and says how that ended. */
@@ -572,11 +529,11 @@ export function ShoppingListProvider({ children }: { children: ReactNode }) {
       const id = crypto.randomUUID();
       if (onRefused) refusals.current.set(id, onRefused);
       unsent.current.add(id);
-      changes.current++;
+      touched();
       change((all) => [...all, { ...what, id, state: "sending" }]);
       void send();
     },
-    [change, send],
+    [touched, change, send],
   );
   undoOf.current = ask;
 
@@ -590,29 +547,9 @@ export function ShoppingListProvider({ children }: { children: ReactNode }) {
     void look();
   }, [at, looks, online, visible, look]);
 
-  // Other pages ask too while something has no answer, because a read that works sends it again.
-  const unanswered = waiting.some(({ state }) => state === "unanswered");
-  usePoll({
-    watch: (following || unanswered) && online && visible ? "list" : null,
-    ask: async (signal) => {
-      const since = changes.current;
-      const next = await readList(signal);
-      return next && since === changes.current ? next : null;
-    },
-    show: (next) => {
-      show(next);
-      setProblem("");
-      resend.current();
-    },
-    fail: (e) => setProblem(errorText(e)),
-  });
-
   const wrote = useCallback(
     (path: string) => {
-      if (!CHANGES_LIST.test(path)) return;
-      // A read on its way began before this.
-      changes.current++;
-      void look();
+      if (CHANGES_LIST.test(path)) void look();
     },
     [look],
   );
