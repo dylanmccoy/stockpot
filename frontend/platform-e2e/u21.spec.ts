@@ -284,6 +284,10 @@ test("one Escape closes one sheet", async ({ page }) => {
   await button(sheet, "Pick a drawing").click();
   await sheet.getByLabel("Dish").selectOption("salad");
   await button(sheet, "Lime").click();
+  const writes: string[] = [];
+  page.on("request", (sent) => {
+    if (sent.method() !== "GET") writes.push(sent.method() + " " + sent.url());
+  });
   await page.keyboard.press("Escape");
   await expect(asks).toBeVisible();
   await page.keyboard.press("Escape");
@@ -307,6 +311,7 @@ test("one Escape closes one sheet", async ({ page }) => {
   await button(asks, "Close without saving").click();
   await expect(sheet).toHaveCount(0);
   expect(page.url()).toBe(there);
+  expect(writes).toEqual([]);
 });
 
 test("the read of the cook hangs", async ({ page }) => {
