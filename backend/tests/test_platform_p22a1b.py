@@ -300,7 +300,7 @@ def listed():
 before = list(listed())
 for module in pkgutil.iter_modules(platform_app.__path__, "platform_app."):
     import_module(module.name)
-assert list(listed()) == before
+assert list(listed()) == before, list(listed())
 print(*before, sep="\\n")
 """
     run = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, cwd=Path(__file__).parents[1])

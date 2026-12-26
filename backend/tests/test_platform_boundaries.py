@@ -116,7 +116,7 @@ def follow(sources):
                     lost.append(f"{module}:{node.lineno} {ast.unparse(node)}")
                 else:
                     # It runs the folders around the target first, unless this module is in them.
-                    found |= {target} | folders(target) & sources.keys() - folders(module) - {module}
+                    found |= {target} | (folders(target) & sources.keys()) - folders(module) - {module}
             if BY_NAME & {getattr(node, field, None) for field in ("id", "attr", "name")}:
                 lost.append(f"{module}:{node.lineno} {ast.unparse(node)}")
     return graph, lost
@@ -153,7 +153,10 @@ def links(loop):
 
 
 def new_cycles(graph, allowed):
-    """Every cycle but the allowed ones. Another one lacks a link of each of those, so it is still there without it."""
+    """Every cycle but the allowed ones, also one that shares a link with them.
+
+    Take one link out of each allowed cycle, in every combination. That breaks those, and any other cycle survives one of them.
+    """
     found = set()
     for left_out in product(*map(links, allowed)):
         found.update(cycles({module: {each for each in targets if (module, each) not in left_out}
@@ -178,17 +181,17 @@ def test_no_import_cycle(platform_imports):
     assert not found, "\n".join(["Move what both modules need to a module below them", *found])  # Pytest shortens a list.
 
 
-def gone(graph, allowed):
+def no_longer_cycles(graph, allowed):
     """The allowed cycles that are none any more."""
     return [loop for loop in allowed if any(target not in graph.get(module, ()) for module, target in links(loop))]
 
 
 def test_an_exception_must_still_be_a_cycle(platform_imports):
-    assert gone(platform_imports[0], CYCLES_ALLOWED) == [], "Remove the exception"
+    assert no_longer_cycles(platform_imports[0], CYCLES_ALLOWED) == [], "Remove the exception"
     there, back = "from platform_app import b", "from platform_app import a"
     for a, b, expected in [(there, back, []), (there, "", [("a", "b")]), ("", back, [("a", "b")]), ("", "", [("a", "b")])]:
-        assert gone(follow({"a": a, "b": b})[0], [("a", "b")]) == expected
-    assert gone({}, [("a", "b")]) == [("a", "b")]
+        assert no_longer_cycles(follow({"a": a, "b": b})[0], [("a", "b")]) == expected
+    assert no_longer_cycles({}, [("a", "b")]) == [("a", "b")]
 
 
 def test_the_shared_modules_reach_no_more_than_they_may(platform_imports):

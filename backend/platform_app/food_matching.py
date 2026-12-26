@@ -345,6 +345,3 @@ def leave_unread_amount(foods, reading, position, result):
         if choice["amount"]["kind"] == "measured":
             choice["amount"] = {"kind": "unspecified"}
         result["unresolved"] = [unread, *(result.get("unresolved") or [])][:30]
-
-
-# --- Reading a proposal ------------------------------------------------------

@@ -169,7 +169,7 @@ or a person's own draft closes such a review.
 `image_sources` holds one upload: digest, size, origin, attribution, capture time,
 state and pin. `image_transcripts` holds its one text and `version`. The sanitized
 bytes stay in `source_blobs`, shared per household and digest by images, imports and recipe pictures.
-[Release](../../backend/platform_app/imports.py) counts all three reference tables and
+[Release](../../backend/platform_app/source_blobs.py) counts all three reference tables and
 deletes bytes with the last reference. Identical uploads never share a transcript.
 PATCH and approve check the transcript `version`. Approval saves one recipe and
 pins `recipe_id`, `approved_revision`, `approved_version` and `reading_rules` in

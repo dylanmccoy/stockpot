@@ -178,6 +178,8 @@ def _disagreement(evidence, wording):
     return None
 
 
+# --- Reading a proposal ------------------------------------------------------
+
 def _row(connection, actor, proposal_id):
     row = one(connection, "SELECT * FROM food_proposals WHERE id = :id AND household_id = :household",
               id=proposal_id, household=actor["household_id"])
