@@ -26,7 +26,6 @@ import {
   PhotoRefusal,
   type Cropped,
 } from "./photoFile";
-import { useBackCloses } from "./useBackCloses";
 
 /** What the cook wants instead, and nobody has saved yet. */
 export type Choice =
@@ -206,7 +205,6 @@ export function usePictureChange(props: Props) {
     discard();
     void start();
   }
-  useBackCloses(open, leave);
 
   const holdsPhoto = open && choice?.kind === "photo";
   useEffect(() => {

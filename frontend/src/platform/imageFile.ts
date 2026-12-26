@@ -1,12 +1,18 @@
 // Reads a chosen file's header before any preview exists. The server repeats every check.
-const MAX_BYTES = 10 * 1024 * 1024;
-const MAX_PIXELS = 20_000_000;
+/** What the server takes. */
+export const SENT_BYTES = 10 * 1024 * 1024;
+export const SENT_PIXELS = 20_000_000;
+/** What this device makes smaller first. */
+const MAX_BYTES = 50 * 1024 * 1024;
+const MAX_PIXELS = 64_000_000;
 const PNG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 
 export type ImageFile = {
   type: "image/jpeg" | "image/png";
   width: number;
   height: number;
+  /** It has to be made smaller before it goes up. */
+  tooLarge: boolean;
 };
 
 /** A file that cannot be used, with a reason to show. */
@@ -17,7 +23,7 @@ const damaged = () =>
 
 export async function readImageFile(file: Blob): Promise<ImageFile> {
   if (file.size > MAX_BYTES)
-    throw new ImageRefusal("Use an image of up to 10 MB.");
+    throw new ImageRefusal("Use an image of up to 50 MB.");
   const view = new DataView(await file.arrayBuffer());
   const starts = (bytes: number[]) =>
     view.byteLength >= bytes.length &&
@@ -41,8 +47,40 @@ export async function readImageFile(file: Blob): Promise<ImageFile> {
   }
   if (!size || !size.width || !size.height) throw damaged();
   if (size.width * size.height > MAX_PIXELS)
-    throw new ImageRefusal("Use an image of up to 20 megapixels.");
-  return { type, ...size };
+    throw new ImageRefusal("Use an image of up to 64 megapixels.");
+  const tooLarge =
+    file.size > SENT_BYTES || size.width * size.height > SENT_PIXELS;
+  // Else the server finds it. A browser draws what is there, and the rest in one colour.
+  if (tooLarge && !(type === "image/png" ? pngEnds(view) : jpegEnds(view)))
+    throw damaged();
+  return { type, ...size, tooLarge };
+}
+
+function pngEnds(view: DataView) {
+  for (let at = 8; at + 12 <= view.byteLength; at += 12 + view.getUint32(at))
+    if (view.getUint32(at + 4) === 0x49454e44) return true; // IEND
+  return false;
+}
+
+/** Whether the first picture in it has its end. Another may follow. */
+function jpegEnds(view: DataView) {
+  const last = view.byteLength - 1;
+  let at = 2;
+  while (at < last) {
+    const marker = view.getUint8(at + 1);
+    // Between markers there are packed pixels, where FF is followed by 00 or a restart.
+    if (
+      view.getUint8(at) !== 0xff ||
+      marker === 0 ||
+      marker === 0xff ||
+      (marker >= 0xd0 && marker <= 0xd7)
+    )
+      at += 1;
+    else if (marker === 0xd9) return true;
+    else if (at + 3 > last) return false;
+    else at += 2 + view.getUint16(at + 2);
+  }
+  return false;
 }
 
 function pngSize(view: DataView) {

@@ -563,7 +563,7 @@ function Shares({
           return (
             <div
               key={food}
-              className="min-w-40 flex-1"
+              className="min-w-[min(100%,10rem)] flex-1"
               ref={(box) => {
                 boxes.current[food] = box;
               }}

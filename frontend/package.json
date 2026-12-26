@@ -19,6 +19,7 @@
     "test:ui": "vitest --ui",
     "test:e2e": "playwright test",
     "test:e2e:update": "playwright test --update-snapshots",
+    "test:e2e:webkit": "playwright test --config=playwright.webkit.config.ts -g \"by touch|u22.spec\"",
     "test:integration": "playwright test --config=playwright.integration.config.ts",
     "test:e2e:production": "playwright test --config=playwright.production.config.ts",
     "test:e2e:deployment": "playwright test --config=playwright.deployment.config.ts",

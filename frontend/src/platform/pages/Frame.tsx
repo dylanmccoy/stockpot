@@ -1,5 +1,6 @@
 import {
   useCallback,
+  useEffect,
   useLayoutEffect,
   useRef,
   useState,
@@ -14,6 +15,7 @@ import {
 } from "react-router-dom";
 import { CookBar } from "../cooking/CookBar";
 import { Button } from "../parts/Button";
+import { followPage } from "../parts/closeRequests";
 import { Toaster } from "../parts/Toast";
 import { SavedToasts } from "../recipes/SavedToast";
 import { useLeftToBuy } from "../shopping/ShoppingList";
@@ -146,6 +148,7 @@ export function Frame({ children }: { children: ReactNode }) {
   useLayoutEffect(() => {
     if (opened) window.scrollTo(0, 0);
   }, [pathname, opened]);
+  useEffect(followPage, [key]);
   const kitchen = kitchenFor !== null;
   const interrupted = offline || cutOff;
   // At the end of a page, taking the box away would pull the page down. Its room stays until the next page.

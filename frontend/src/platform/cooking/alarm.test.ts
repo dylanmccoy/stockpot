@@ -12,6 +12,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers();
   hidden(false);
+  delete (navigator as { audioSession?: unknown }).audioSession;
 });
 const hidden = (yes: boolean) =>
   Object.defineProperty(document, "visibilityState", {
@@ -138,4 +139,121 @@ test("leaving stops the sound, and without a timer there is none to open", async
   expect(audio.closed()).toBe(1);
   alarm([]);
   expect(audio.opened()).toBe(1);
+});
+
+/** What Safari on an iPhone has. It lists each type that was set, and `none` when it is unlike that. */
+function fakeSession(take = (type: string) => type) {
+  let now = "auto";
+  const set: string[] = [];
+  Object.defineProperty(navigator, "audioSession", {
+    configurable: true,
+    value: {
+      get type() {
+        return now;
+      },
+      set type(type) {
+        set.push(type);
+        now = take(type);
+      },
+    },
+  });
+  return { now: () => now, set };
+}
+
+test("playback only while it rings", async () => {
+  const session = fakeSession();
+  const first = alarm([ended(-3)]);
+  await pass(2.9);
+  expect(session.now()).toBe("auto");
+  await pass(0.1);
+  expect(audio.tones()).toBe(3);
+  expect(session.now()).toBe("playback");
+  await pass(50.5);
+  expect(audio.tones()).toBe(18);
+  expect(session.now()).toBe("playback");
+  await pass(1);
+  expect(session.now()).toBe("auto");
+  // Once for the whole ring, and never without need.
+  expect(session.set).toEqual(["playback", "auto"]);
+  first.unmount();
+  vi.setSystemTime(NOON);
+
+  // Stopped, cancelled or paused, here or elsewhere.
+  const stopped = alarm([ended(-3, "b")]);
+  await pass(13);
+  stopped.rerender({ due: [] });
+  expect(session.now()).toBe("auto");
+  stopped.unmount();
+  vi.setSystemTime(NOON);
+
+  // The page closes, or the cook signs out.
+  const left = alarm([ended(-3, "c")]);
+  await pass(3);
+  expect(session.now()).toBe("playback");
+  left.unmount();
+  expect(session.now()).toBe("auto");
+  await pass(60);
+  expect(session.set).toHaveLength(6);
+});
+
+test("no playback while the sound waits for a press", async () => {
+  const session = fakeSession();
+  audio.block();
+  alarm([ended(0)]);
+  await pass(12);
+  expect(session.now()).toBe("auto");
+  audio.allow();
+  await act(async () => window.dispatchEvent(new Event("pointerup")));
+  await pass(0);
+  expect(audio.tones()).toBe(3);
+  expect(session.now()).toBe("playback");
+});
+
+test("two timers", async () => {
+  const session = fakeSession();
+  const [one, two] = [ended(0, "one"), ended(-25, "two")];
+  const { rerender } = alarm([one, two]);
+  await pass(1);
+  // Another one starts, and later leaves, while this one rings.
+  const far = ended(-600, "far");
+  rerender({ due: [one, two, far] });
+  await pass(25);
+  rerender({ due: [one, two] });
+  expect(session.now()).toBe("playback");
+  await pass(30);
+  // The first one is over, and the second one still has some turns.
+  expect(session.now()).toBe("playback");
+  rerender({ due: [two] });
+  expect(session.now()).toBe("playback");
+  await pass(20.5);
+  expect(session.now()).toBe("auto");
+  expect(session.set).toEqual(["playback", "auto"]);
+});
+
+test("one that rings is stopped before the next one ends", async () => {
+  const session = fakeSession();
+  const [one, two] = [ended(0, "one"), ended(-25, "two")];
+  const { rerender } = alarm([one, two]);
+  await pass(1);
+  rerender({ due: [two] });
+  expect(session.now()).toBe("auto");
+  await pass(24);
+  expect(session.now()).toBe("playback");
+});
+
+test("a browser that refuses the type", async () => {
+  for (const take of [
+    () => "auto",
+    () => {
+      throw new TypeError("not here");
+    },
+  ]) {
+    fakeSession(take);
+    const { unmount } = alarm([ended(0)]);
+    await pass(21);
+    expect(audio.tones()).toBe(9);
+    unmount();
+    audio = fakeAudio();
+    vi.setSystemTime(NOON);
+  }
 });

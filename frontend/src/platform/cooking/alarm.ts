@@ -1,8 +1,10 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 /** The tones sound at the end of a timer and every 10 seconds after it, six times in all. */
 export const EVERY_MS = 10_000;
 const TIMES = 6;
+/** How long the three tones of a turn take. */
+const TONES_MS = 800;
 /** How long a hidden tab waits for the server before it rings by itself. */
 const ANSWER_MS = 5000;
 
@@ -44,6 +46,35 @@ function threeTones(audio: AudioContext) {
   }
 }
 
+type WithSession = Navigator & { audioSession?: { type: string } };
+/**
+ * An iPhone on silent plays a page only while its audio is of the type “playback”, which also
+ * quiets the music of other apps. So it is that only while a timer rings.
+ */
+function overSilence() {
+  const session = (navigator as WithSession).audioSession;
+  /** What it was before, while it is ours. */
+  let before: string | undefined;
+  const set = (type: string) => {
+    try {
+      session!.type = type;
+    } catch {
+      // It rings like in any other browser.
+    }
+  };
+  return {
+    start() {
+      if (!session || before !== undefined) return;
+      before = session.type;
+      set("playback");
+    },
+    stop() {
+      if (before !== undefined) set(before);
+      before = undefined;
+    },
+  };
+}
+
 type WithAudio = Window & { webkitAudioContext?: typeof AudioContext };
 function openAudio() {
   const Audio = window.AudioContext ?? (window as WithAudio).webkitAudioContext;
@@ -80,6 +111,24 @@ export function useAlarm({
   latest.current = { due, now, ask };
   /** The last turn that each timer had here. */
   const had = useRef(new Map<string, number>());
+  const [silence] = useState(overSilence);
+  const ending = useRef<ReturnType<typeof setTimeout>>(undefined);
+  /** When the last tones that began here are over. */
+  const quiet = useRef(0);
+  /** Gives the type of the audio back, now or once the last of those that rang here is over. */
+  const settle = useCallback(() => {
+    clearTimeout(ending.current);
+    const { due, now } = latest.current;
+    const waits = due.map(({ id, at }) => {
+      const turn = had.current.get(id + at);
+      if (turn === undefined) return 0;
+      const over = turn < TIMES - 1 ? at + TIMES * EVERY_MS : quiet.current;
+      return over - now();
+    });
+    const wait = Math.max(0, ...waits);
+    if (!wait || audio.current?.state !== "running") silence.stop();
+    else ending.current = setTimeout(settle, wait);
+  }, [silence]);
   const waiting = !!due.length;
   const key = JSON.stringify(due);
 
@@ -112,11 +161,14 @@ export function useAlarm({
   }, [waiting]);
   useEffect(
     () => () => {
+      clearTimeout(ending.current);
+      silence.stop();
       void audio.current?.close().catch(() => undefined);
       audio.current = undefined;
     },
-    [],
+    [silence],
   );
+  useEffect(settle, [settle, key, sound, wakes]);
 
   useEffect(() => {
     if (sound !== "on") return;
@@ -149,7 +201,12 @@ export function useAlarm({
       }
       const now = turns(known ?? undefined);
       for (const { key, turn } of now) had.current.set(key, turn);
-      if (now.length) threeTones(audio.current);
+      if (now.length) {
+        silence.start();
+        threeTones(audio.current);
+        quiet.current = latest.current.now() + TONES_MS;
+      }
+      settle();
       const wait = untilNext(latest.current.due, latest.current.now());
       if (wait !== null) timer = setTimeout(() => void ring(), wait);
     };
@@ -158,6 +215,6 @@ export function useAlarm({
       active = false;
       clearTimeout(timer);
     };
-  }, [key, sound, wakes]);
+  }, [key, sound, wakes, settle, silence]);
   return sound;
 }

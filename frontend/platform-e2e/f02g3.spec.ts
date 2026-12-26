@@ -106,7 +106,8 @@ function install([controls, limit]: [string, number]) {
           probe.read.click = text;
           probe.clicked.push(name(control));
         }
-        if (probe.on === type) probe.let_go();
+        // After what the page does with this press. A reply never comes in the middle of it.
+        if (probe.on === type) later(probe.let_go);
       },
       true,
     );

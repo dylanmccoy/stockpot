@@ -17,6 +17,7 @@ import { useMedia } from "./useMedia";
 import { useWakeLock } from "./useWakeLock";
 import "./KitchenControls.css";
 
+/** Not on an iPhone. */
 const fullscreenSupported = () =>
   !!document.documentElement.requestFullscreen &&
   document.fullscreenEnabled !== false;
@@ -187,24 +188,20 @@ export function KitchenControls({
         className="sticky top-0 z-10 flex flex-wrap items-center gap-2 border-b border-line bg-page px-4 py-2 md:px-6"
       >
         <Button onClick={close}>Exit kitchen view</Button>
-        <Button
-          disabled={!fullscreenSupported()}
-          onClick={() =>
-            fullscreen ? exitFullscreen() : void enterFullscreen()
-          }
-        >
-          {fullscreen ? "Exit fullscreen" : "Fullscreen"}
-        </Button>
+        {fullscreenSupported() && (
+          <Button
+            onClick={() =>
+              fullscreen ? exitFullscreen() : void enterFullscreen()
+            }
+          >
+            {fullscreen ? "Exit fullscreen" : "Fullscreen"}
+          </Button>
+        )}
       </div>
       <div
         data-ui
         className="mx-auto grid max-w-page justify-items-start gap-2 px-4 py-3 md:px-6"
       >
-        {!fullscreenSupported() && (
-          <p>
-            This browser cannot show fullscreen. Kitchen view works in the page.
-          </p>
-        )}
         {refused && (
           <p role="status">
             Fullscreen was refused. Kitchen view stays open in the page.

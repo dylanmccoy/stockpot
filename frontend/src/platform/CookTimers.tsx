@@ -3,41 +3,18 @@ import {
   useEffect,
   useRef,
   useState,
-  type FormEvent,
   type ReactNode,
 } from "react";
-import type { Part, ScopedAction, Timer } from "./cookSessionApi";
+import type { Part, Timer } from "./cookSessionApi";
 import { agoInWords, clockTime } from "./cooking/time";
-import { sameValue } from "./draftMerge";
+import { actionsOf, OwnTimer, type Start } from "./cooking/OwnTimer";
 import { Button } from "./parts/Button";
-import { Input, Select } from "./parts/Field";
-import { More } from "./parts/More";
 import { Problem, Section } from "./parts/Section";
-import { NoAnswer, type NewTimer, type TimerAction } from "./useCookSession";
+import type { TimerAction } from "./useCookSession";
 import { useFocusLost } from "./useFocusLost";
 import { focusInPlace } from "./steadyPage";
 import { usePanelRequest } from "./usePanelRequest";
 import { useTurned } from "./useTurned";
-
-const WEEK = 7 * 24 * 60 * 60;
-
-/**
- * Every action a timer can be linked to, with the dish or batch it is in. Actions of one
- * recipe can share a label, so those are numbered.
- */
-const actionsOf = (parts: Part[]) =>
-  parts.flatMap(({ scope, name, plan }) => {
-    const actions = plan.document.engineering?.actions ?? [];
-    return actions.map(({ id, label }) => {
-      const alike = actions.filter((a) => a.label === label);
-      const place = alike.findIndex((a) => a.id === id) + 1;
-      const which = alike.length > 1 ? ` (${place} of ${alike.length})` : "";
-      return {
-        action: { scope_id: scope.scope_id, action_id: id } as ScopedAction,
-        name: `${label}${which} in ${name}`,
-      };
-    });
-  });
 
 type Change = (timer: Timer, action: TimerAction) => Promise<void>;
 
@@ -143,151 +120,6 @@ function TimerRow({
   );
 }
 
-function StartTimer({
-  parts,
-  timers,
-  start,
-  forget,
-}: {
-  parts: Part[];
-  timers: Timer[];
-  start: (timer: NewTimer) => Promise<boolean>;
-  forget: (timer: NewTimer) => void;
-}) {
-  const { run, busy, error, setError } = usePanelRequest();
-  const [label, setLabel] = useState("");
-  const [minutes, setMinutes] = useState("");
-  const [seconds, setSeconds] = useState("");
-  const [linked, setLinked] = useState("");
-  const [invalid, setInvalid] = useState(false);
-  const labelInput = useRef<HTMLInputElement>(null);
-  // The start with no answer yet, and the timers there were before it.
-  const sent = useRef<{ timer: NewTimer; before: string[] } | null>(null);
-  const actions = actionsOf(parts);
-  const whole = (text: string) => (/^\d*$/.test(text) ? Number(text) : NaN);
-  const typed: NewTimer = {
-    label: label.trim(),
-    duration_seconds: whole(minutes) * 60 + whole(seconds),
-    action: linked ? (JSON.parse(linked) as ScopedAction) : null,
-  };
-  const latest = useRef(typed);
-  latest.current = typed;
-  /** Empties the form once its timer did start, unless it holds another one by now. */
-  const empty = (timer: NewTimer) => {
-    if (!sameValue(latest.current, timer)) return;
-    setLabel("");
-    setMinutes("");
-    setSeconds("");
-    setLinked("");
-  };
-  const settle = (timer: NewTimer) =>
-    run(async () => {
-      try {
-        if (await start(timer)) {
-          empty(timer);
-          // The cook may be somewhere else by the time the answer comes.
-          const { activeElement, body } = document;
-          const form = labelInput.current?.form;
-          if (activeElement === body || form?.contains(activeElement))
-            focusInPlace(labelInput.current);
-        }
-        sent.current = null;
-      } catch (e) {
-        if (!(e instanceof NoAnswer)) sent.current = null;
-        throw e;
-      }
-    });
-  // Its reply was lost, but there is now a timer like it, from here or from another device.
-  useEffect(() => {
-    if (busy || !sent.current) return;
-    const { timer, before } = sent.current;
-    const found = timers.some(
-      (t) =>
-        !before.includes(t.id) &&
-        sameValue(
-          [t.label, t.duration_seconds, t.action],
-          [timer.label, timer.duration_seconds, timer.action],
-        ),
-    );
-    if (!found) return;
-    sent.current = null;
-    forget(timer);
-    empty(timer);
-    setError("");
-  }); // Reads only what changed since the start, and does nothing without one.
-
-  function submit(event: FormEvent) {
-    event.preventDefault();
-    const valid =
-      !!typed.label &&
-      typed.duration_seconds >= 1 &&
-      typed.duration_seconds <= WEEK;
-    setInvalid(!valid);
-    if (!valid || busy) return;
-    // The first one of an unanswered start stays, so a timer it made still counts as new.
-    if (!sameValue(sent.current?.timer, typed))
-      sent.current = { timer: typed, before: timers.map((t) => t.id) };
-    void settle(typed);
-  }
-  return (
-    <form
-      onSubmit={submit}
-      noValidate
-      className="grid max-w-text justify-items-start gap-3"
-    >
-      <Input
-        label="Timer name"
-        ref={labelInput}
-        value={label}
-        maxLength={100}
-        onChange={(e) => setLabel(e.target.value)}
-        className="w-full"
-      />
-      <div className="grid w-full grid-cols-2 gap-3">
-        <Input
-          label="Minutes"
-          inputMode="numeric"
-          value={minutes}
-          onChange={(e) => setMinutes(e.target.value.trim())}
-        />
-        <Input
-          label="Seconds"
-          inputMode="numeric"
-          value={seconds}
-          onChange={(e) => setSeconds(e.target.value.trim())}
-        />
-      </div>
-      {!!actions.length && (
-        <Select
-          label="Step (optional)"
-          value={linked}
-          onChange={(e) => setLinked(e.target.value)}
-          className="w-full"
-        >
-          <option value="">No step</option>
-          {actions.map(({ action, name }) => {
-            const value = JSON.stringify(action);
-            return (
-              <option key={value} value={value}>
-                {name}
-              </option>
-            );
-          })}
-        </Select>
-      )}
-      <Button type="submit" look="main" busy={busy && "Starting the timer…"}>
-        Start timer
-      </Button>
-      {invalid && (
-        <Problem>
-          Name the timer and give it whole minutes or seconds, up to 7 days.
-        </Problem>
-      )}
-      {error && <Problem>{error}</Problem>}
-    </form>
-  );
-}
-
 /**
  * Every timer that has not ended, counted down on this device from the server's clock.
  * It sends nothing by itself, and a finished timer stays until someone stops it. The bar at the
@@ -299,7 +131,7 @@ export function CookTimers({
   parts,
   change,
   start,
-  forget,
+  cook,
   said,
   children,
 }: {
@@ -308,8 +140,9 @@ export function CookTimers({
   offset: number;
   parts: Part[];
   change: Change;
-  start: (timer: NewTimer) => Promise<boolean>;
-  forget: (timer: NewTimer) => void;
+  start: Start;
+  /** Which cook they are of. */
+  cook: string;
   /** What the last change came to, if that is worth saying. */
   said?: string;
   /** What else belongs to the timers, such as keeping the screen awake. */
@@ -357,14 +190,13 @@ export function CookTimers({
         {said}
       </p>
       {children}
-      <More title="Start a timer" className="w-full">
-        <StartTimer
-          parts={parts}
-          timers={timers}
-          start={start}
-          forget={forget}
-        />
-      </More>
+      <OwnTimer
+        key={cook}
+        cook={cook}
+        parts={parts}
+        timers={timers}
+        start={start}
+      />
     </Section>
   );
 }

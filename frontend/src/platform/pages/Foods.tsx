@@ -56,7 +56,7 @@ export function Foods() {
         >
           <Input
             label="Food name"
-            className="min-w-40 flex-1"
+            className="min-w-[min(100%,10rem)] flex-1"
             autoComplete="off"
             value={query}
             onChange={(e) => setQuery(e.target.value)}

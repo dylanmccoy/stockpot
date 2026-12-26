@@ -1,4 +1,4 @@
-import { act, screen, waitFor } from "@testing-library/react";
+import { cleanup, act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -113,6 +113,7 @@ afterEach(() => {
   delete (navigator as { wakeLock?: unknown }).wakeLock;
   delete (document.documentElement as { requestFullscreen?: unknown })
     .requestFullscreen;
+  delete (document as { fullscreenEnabled?: unknown }).fullscreenEnabled;
 });
 
 function Harness({ onOffered }: { onOffered?: () => void }) {
@@ -332,11 +333,25 @@ function fakeFullscreen(answer: () => Promise<void>) {
   };
 }
 
-test("a missing fullscreen API is explained and kitchen view works in the page", async () => {
+test("no fullscreen, no button", async () => {
+  const quiet = () => {
+    expect(screen.queryByRole("button", { name: /fullscreen/i })).toBeNull();
+    expect(screen.queryByText(/fullscreen/i)).toBeNull();
+    expect(button("Exit kitchen view")).toBeEnabled();
+    expect(button("Keep screen awake")).toBeVisible();
+  };
+  // An iPhone has no such function.
   await ready();
-  expect(button("Fullscreen")).toBeDisabled();
-  expect(screen.getByText(/cannot show fullscreen/)).toBeVisible();
-  expect(button("Exit kitchen view")).toBeEnabled();
+  quiet();
+  cleanup();
+  // Here it is there, but this page may not use it.
+  fakeFullscreen(async () => {});
+  Object.defineProperty(document, "fullscreenEnabled", {
+    configurable: true,
+    value: false,
+  });
+  await ready();
+  quiet();
 });
 
 test("denied fullscreen leaves the in-page view", async () => {

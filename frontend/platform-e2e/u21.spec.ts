@@ -302,7 +302,8 @@ test("the cook of Sam beside the choices of Alice", async ({
   await sam.context().close();
 });
 
-test("one Escape closes one sheet", async ({ page }) => {
+/** “Change picture” with a drawing that is not saved. */
+async function unsavedDrawing(page: Page) {
   const made = await kitchen(page);
   await open(page, made);
   const there = page.url();
@@ -312,6 +313,11 @@ test("one Escape closes one sheet", async ({ page }) => {
   await button(sheet, "Pick a drawing").click();
   await sheet.getByLabel("Dish").selectOption("salad");
   await button(sheet, "Lime").click();
+  return { there, sheet, asks };
+}
+
+test("one Escape closes one sheet", async ({ page }) => {
+  const { there, sheet, asks } = await unsavedDrawing(page);
   const writes: string[] = [];
   page.on("request", (sent) => {
     if (sent.method() !== "GET") writes.push(sent.method() + " " + sent.url());
@@ -321,7 +327,16 @@ test("one Escape closes one sheet", async ({ page }) => {
   await page.keyboard.press("Escape");
   await expect(asks).toHaveCount(0);
   await expect(sheet).toBeVisible();
+  await page.keyboard.press("Escape");
+  await button(asks, "Close without saving").click();
+  await expect(sheet).toHaveCount(0);
+  expect(page.url()).toBe(there);
+  expect(writes).toEqual([]);
+});
 
+test("one close request closes one sheet", async ({ page, browserName }) => {
+  test.skip(browserName !== "chromium", "Only Chromium has a CloseWatcher");
+  const { there, sheet, asks } = await unsavedDrawing(page);
   // The page does not hear this Escape, so the browser itself asks to close, as Back on Android does.
   await page.evaluate(() =>
     window.addEventListener(
@@ -339,7 +354,6 @@ test("one Escape closes one sheet", async ({ page }) => {
   await button(asks, "Close without saving").click();
   await expect(sheet).toHaveCount(0);
   expect(page.url()).toBe(there);
-  expect(writes).toEqual([]);
 });
 
 test("the read of the cook hangs", async ({ page }) => {

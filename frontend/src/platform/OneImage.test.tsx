@@ -101,10 +101,15 @@ test("cancelling sends nothing", async () => {
   expect(sent(calls, UPLOAD)).toEqual([]);
 });
 
-const wide = [...PNG];
-wide.splice(16, 8, 0, 0, 0x13, 0x89, 0, 0, 0x0f, 0xa0);
+/** A PNG of the given size, as its header says. */
+const sized = (width: number, height: number) => {
+  const bytes = [...PNG, 0, 0, 0, 0, 0x49, 0x45, 0x4e, 0x44, 0, 0, 0, 0];
+  const side = (length: number) => [0, 0, length >> 8, length & 255];
+  bytes.splice(16, 8, ...side(width), ...side(height));
+  return bytes;
+};
 test.each([
-  [wide, "20 megapixels"],
+  [sized(8001, 8000), "64 megapixels"],
   [[0x25, 0x50, 0x44, 0x46], "PDF files are not supported"],
 ])("a refused file gets no preview · %#", async (bytes, reason) => {
   const { calls } = await choose(file("x", bytes), {}, { applyAccept: false });
@@ -114,6 +119,99 @@ test.each([
   expect(
     screen.getByRole("link", { name: "Enter recipe by hand" }),
   ).toHaveAttribute("href", "/recipes/new");
+});
+
+/** A browser that opens a photo and draws `drawn` for it, or nothing. */
+function draws(drawn: string | null) {
+  vi.stubGlobal(
+    "Image",
+    class {
+      onload = () => {};
+      naturalWidth = 5712;
+      naturalHeight = 4284;
+      set src(_: string) {
+        queueMicrotask(() => this.onload());
+      }
+    },
+  );
+  const sizes: string[] = [];
+  const canvas = HTMLCanvasElement.prototype;
+  vi.spyOn(canvas, "getContext").mockImplementation(function (
+    this: HTMLCanvasElement,
+  ) {
+    if (this.width > 16) sizes.push(`${this.width} × ${this.height}`);
+    return new Proxy({} as CanvasRenderingContext2D, {
+      get: (_, name) =>
+        name === "getImageData"
+          ? () => ({ data: new Uint8ClampedArray(1024).fill(drawn ? 255 : 0) })
+          : () => undefined,
+      set: () => true,
+    }) as never;
+  });
+  vi.spyOn(canvas, "toDataURL").mockReturnValue(
+    drawn ? "data:image/jpeg;base64," + btoa(drawn) : "data:,",
+  );
+  return sizes;
+}
+
+test("the hint", async () => {
+  visit({}, { at: "/images" });
+  expect(await photo()).toHaveAccessibleDescription(
+    "A JPEG or PNG of one page. One over 20 megapixels or 10 MB is made smaller on this device first. Nothing is uploaded before you press “Upload image”.",
+  );
+  expect(await photo()).toHaveAttribute("accept", "image/jpeg,image/png");
+});
+
+test("a lost reply sends the same bytes", async () => {
+  const sizes = draws("smaller");
+  const { user } = await choose(file("large.png", sized(5712, 4284)), {
+    [UPLOAD]: inTurn(lost, uploaded),
+  });
+  expect(screen.getByRole("status")).toHaveTextContent(
+    "Making the photo smaller…",
+  );
+  expect(screen.queryByRole("button", { name: "Upload image" })).toBeNull();
+  await user.click(await screen.findByRole("button", { name: "Upload image" }));
+  expect(screen.queryByText("Making the photo smaller…")).toBeNull();
+  expect(sizes).toEqual(["5163 × 3872"]);
+  await screen.findByRole("alert");
+  await press("Upload image");
+  await box();
+  const [first, second] = uploads();
+  expect(second).toEqual(first);
+  expect(first.headers).toMatchObject({ "Content-Type": "image/jpeg" });
+  const [one, other] = vi
+    .mocked(fetch)
+    .mock.calls.filter(([, init]) => init?.method === "POST")
+    .map(([, init]) => init!.body as Blob);
+  expect(other).toBe(one);
+  expect([one.size, one.type]).toEqual([7, "image/jpeg"]);
+});
+
+test("a browser that cannot make it smaller", async () => {
+  const sizes = draws(null);
+  const { calls } = await choose(file("large.png", sized(5712, 4284)));
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "This browser could not make the photo smaller. Choose a smaller one.",
+  );
+  expect(sizes).toEqual(["5163 × 3872", "4729 × 3547"]);
+  expect(screen.queryByText("Making the photo smaller…")).toBeNull();
+  expect(screen.queryByRole("img")).toBeNull();
+  expect(sent(calls, UPLOAD)).toEqual([]);
+  expect(
+    screen.getByRole("link", { name: "Enter recipe by hand" }),
+  ).toBeVisible();
+});
+
+test("another file while a photo is made smaller", async () => {
+  draws("smaller");
+  const { user } = await choose(file("large.png", sized(5712, 4284)));
+  await screen.findByText("Making the photo smaller…");
+  await user.upload(await photo(), file("second.png"));
+  await screen.findByRole("img");
+  expect(screen.queryByText("Making the photo smaller…")).toBeNull();
+  await new Promise((over) => setTimeout(over, 80));
+  expect(drawn()).toEqual(["large.png", "second.png"]);
 });
 
 test("an image that only the server or the browser refuses", async () => {

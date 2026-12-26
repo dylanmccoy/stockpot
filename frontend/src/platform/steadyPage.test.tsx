@@ -130,6 +130,22 @@ test("a page stays closed for what its last answer makes it ask", () => {
   expect(screen.getByText("open")).toBeVisible();
 });
 
+// Before the page below stands in for this one, because its mocks do not go away whole.
+test("a page with nothing to keep in place", async () => {
+  const errors: string[] = [];
+  const note = ({ message }: ErrorEvent) => errors.push(message);
+  window.addEventListener("error", note);
+  const Page = () => {
+    useSteadyPage("a page");
+    return <div data-testid="empty" />;
+  };
+  render(<Page />);
+  screen.getByTestId("empty").toggleAttribute("data-drawn");
+  await Promise.resolve();
+  window.removeEventListener("error", note);
+  expect(errors).toEqual([]);
+});
+
 /** A page of 1000 px in a window of 400 px, read at its end, with a button at 700 px. */
 function readAtTheEnd() {
   const root = document.documentElement;
@@ -143,8 +159,12 @@ function readAtTheEnd() {
   vi.spyOn(root, "scrollHeight", "get").mockImplementation(length);
   vi.spyOn(window, "scrollY", "get").mockImplementation(top);
   vi.stubGlobal("innerHeight", 400);
+  // In whole pixels, as Safari does, and the event comes later.
   vi.stubGlobal("scrollBy", (by: { top: number }) => {
-    scrolled = Math.max(0, scrolled + by.top);
+    scrolled = Math.max(0, Math.floor(scrolled + by.top));
+    queueMicrotask(() =>
+      document.dispatchEvent(new Event("scroll", { bubbles: true })),
+    );
   });
   const Page = () => {
     useSteadyPage("a page");
@@ -167,8 +187,11 @@ function readAtTheEnd() {
       Object.assign(page, next);
       button.toggleAttribute("data-drawn");
       await Promise.resolve();
+      await Promise.resolve();
     },
     now: () => ({ length: length(), button: page.button - top() }),
+    /** The reader scrolls. The browser says so later. */
+    scroll: (by: number) => void (scrolled += by),
   };
 }
 
@@ -193,6 +216,36 @@ test("a button that goes with what it closes leaves only the room from before", 
   send("click");
   await draw({ tall: 500, closed: true });
   expect(now().length).toBe(580);
+});
+
+test("a page that is shorter for a moment moves nothing", async () => {
+  const { page, draw, now } = readAtTheEnd();
+  for (const tall of [1000, 1020, 990]) {
+    // Something is measured while the page is drawn, and the browser scrolls what is too short.
+    page.tall = 900;
+    now();
+    await draw({ tall, button: 700 + tall - 1000 });
+    expect(now().button).toBe(100);
+  }
+});
+
+test("parts of a pixel do not add up", async () => {
+  const { draw, now } = readAtTheEnd();
+  for (let grown = 0.75; grown <= 6; grown += 0.75) {
+    await draw({ tall: 1000 + grown, button: 700 + grown });
+    expect(Math.abs(now().button - 100)).toBeLessThan(1);
+  }
+});
+
+test("a scroll by the reader wins", async () => {
+  const { draw, now, scroll } = readAtTheEnd();
+  scroll(-150);
+  await draw({ tall: 1100, button: 800 });
+  expect(now()).toEqual({ length: 1100, button: 350 });
+  // Also from where the page would end, if it had got shorter.
+  scroll(-50);
+  await draw({ tall: 800, button: 500 });
+  expect(now().button).toBe(100);
 });
 
 test("a page that the cook makes shorter gets no room", async () => {

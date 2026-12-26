@@ -1515,7 +1515,6 @@ test("kitchen view for a meal needs it open to read, names it and hides its cont
     .map((b) => b.textContent);
   expect(left).toEqual([
     "Exit kitchen view",
-    "Fullscreen",
     "Keep screen awake",
     "Comfortable",
     "Compact",
@@ -1592,16 +1591,14 @@ test.each([
   },
 );
 
-test("a meal's kitchen view explains missing fullscreen and wake lock", async () => {
+test("a meal's kitchen view without fullscreen or a wake lock", async () => {
   const { click } = await openDinner();
   await read(click);
   await click("Kitchen view");
   expect(
     screen.getByText("This browser cannot keep the screen awake."),
   ).toBeVisible();
-  expect(
-    screen.getByText(/^This browser cannot show fullscreen/),
-  ).toBeVisible();
+  expect(screen.queryByText(/fullscreen/i)).toBeNull();
   expect(
     within(screen.getByRole("region", { name: "Meal to read" })).getByRole(
       "table",

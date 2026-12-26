@@ -104,7 +104,7 @@ function useOpenedAt(
 /** Every timer, and what keeps this device awake to ring for them. */
 function Timers({
   cook,
-  session: { timers },
+  session: { id, timers },
   parts,
   wake,
 }: {
@@ -131,7 +131,7 @@ function Timers({
         return cook.changeTimer(timer, action);
       }}
       start={cook.startTimer}
-      forget={cook.forgetStart}
+      cook={id}
       said={cook.message}
     >
       <div

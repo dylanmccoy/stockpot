@@ -19,6 +19,7 @@ import { Pages } from "./pages/Pages";
 import { VisitProvider } from "./pages/visit";
 import { Band } from "./parts/Band";
 import { Problem } from "./parts/Section";
+import { windowOfPages } from "./parts/closeRequests";
 import { useDeviceTheme } from "./parts/useDeviceTheme";
 import { EditsProvider } from "./shopping/EditsProvider";
 import { ShoppingListProvider } from "./shopping/ShoppingList";
@@ -83,6 +84,7 @@ export function App() {
   }, [changePerson]);
   return (
     <BrowserRouter
+      window={windowOfPages}
       future={{ v7_startTransition: false, v7_relativeSplatPath: true }}
     >
       {tabToken() ? (

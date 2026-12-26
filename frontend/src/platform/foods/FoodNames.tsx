@@ -46,7 +46,7 @@ export function FoodNames({
       >
         <Input
           label="Another name"
-          className="min-w-40 flex-1"
+          className="min-w-[min(100%,10rem)] flex-1"
           autoComplete="off"
           value={name}
           onChange={(e) => setName(e.target.value)}

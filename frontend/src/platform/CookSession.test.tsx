@@ -800,6 +800,25 @@ test("a fast client clock shows the same time left", async () => {
   expect(screen.getByText("7:00")).toBeVisible();
 });
 
+test("a start that was overtaken and then lost is repeated as it was", async () => {
+  const { calls, user } = await open({
+    [TIMERS]: inTurn(
+      moved(timed(2, [])),
+      lost,
+      timed(3, [timer({ id: "t9" })]),
+    ),
+  });
+  await fillTimer(user);
+  await user.click(button("Start timer"));
+  await screen.findByText(/No answer came/);
+  await user.click(button("Start timer"));
+  await waitFor(() => expect(sent(calls, TIMERS)).toHaveLength(3));
+  const [first, again, repeated] = sent(calls, TIMERS).map(({ body }) => body);
+  expect(again.version).toBe(2);
+  expect(again.operation_id).not.toBe(first.operation_id);
+  expect(repeated).toEqual(again);
+});
+
 test("a check and a timer action together both save", async () => {
   let answer!: (reply: object) => void;
   const { calls, user } = await open({
