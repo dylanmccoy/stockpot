@@ -252,11 +252,11 @@ test.describe("photos", () => {
     expect(grainy.length).toBeGreaterThan(LIMIT);
     expect((await chosen(grainy)).size).toEqual([4000, 3000]);
     // One that is over the limit even at the lowest quality.
-    const noisy = await photo(page, 4000, 3200, { quality: 0.9, grain: 3000 });
+    const noisy = await photo(page, 5000, 4000, { quality: 0.9, grain: 3000 });
     expect(noisy.length).toBeLessThan(5 * LIMIT);
     const [width, height] = (await chosen(noisy)).size;
-    expect(width).toBeLessThan(4000);
-    expect(width).toBeGreaterThan(2500);
+    expect(width).toBeLessThan(5000);
+    expect(width).toBeGreaterThan(3500);
     expect(width / height).toBeCloseTo(1.25, 2);
     // What is clear in a PNG is white in the JPEG.
     const clear = await photo(page, 6000, 4000, {
