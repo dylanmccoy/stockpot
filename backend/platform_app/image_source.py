@@ -22,9 +22,10 @@ from platform_app.database import one, read_transaction
 from platform_app.image_copy import ImageRefused, sanitize
 from platform_app.image_http import image_response, image_type, receive_image
 from platform_app.import_saving import already_saved, recipe_to_save, same_recipe
-from platform_app.imports import Answered, Edited, ReasonsNow, keep_bytes, origin_url, release_bytes, stored_bytes
+from platform_app.imports import Answered, Edited, ReasonsNow, origin_url
 from platform_app.observations import Observation, record
 from platform_app.recipes import Document, Save, execute, normalize, uid, with_empty_fields, write_recipe
+from platform_app.source_blobs import keep_bytes, release_bytes, stored_bytes
 from platform_app.stale import stale_edit
 
 

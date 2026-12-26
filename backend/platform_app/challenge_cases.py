@@ -11,7 +11,7 @@ import json
 from uuid import UUID
 
 from platform_app import (challenge_decisions, evaluation, evaluation_bundle, evaluation_workflows as workflows,
-                          imports, source_families, span_resolution)
+                          source_blobs, source_families, span_resolution)
 from platform_app.database import one
 from platform_app.persistence import encode, execute
 
@@ -254,7 +254,7 @@ class Cases:
             JOIN import_sources s ON s.id = i.source_id WHERE i.id = :id AND i.household_id = :h""",
             id=evidence.id, h=self.household)
         assert row is not None
-        return row["media_type"], row["origin"], imports.stored_bytes(self.connection, self.household, row["digest"])
+        return row["media_type"], row["origin"], source_blobs.stored_bytes(self.connection, self.household, row["digest"])
 
     def recorded_answer(self, evidence):
         """What was first answered: the model's terms or recipe, or what was extracted. Never a later edit."""

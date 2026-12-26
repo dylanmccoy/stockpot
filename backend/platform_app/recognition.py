@@ -16,9 +16,9 @@ from pydantic import Field, model_validator
 from platform_app import image_source, operations, owned_jobs, owner_work, page_reading, queue_client, recognition_jobs
 from platform_app.contracts import StrictModel
 from platform_app.database import one, read_transaction
-from platform_app.imports import stored_bytes
 from platform_app.persistence import encode, execute
 from platform_app.recognition_jobs import OWNER, SPENT, TASK
+from platform_app.source_blobs import stored_bytes
 from platform_app.stale import stale_edit
 
 NOTHING = "There is no running request to cancel."

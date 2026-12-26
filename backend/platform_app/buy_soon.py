@@ -495,7 +495,8 @@ class BuySoon(TypedDict):
     status: Literal["short", "used_up", "out", "low", "due"]
     reason: str
     runs_out_on: str | None
-    presence: Annotated[Literal["available", "full", "half", "low", "out", "unknown"] | None, Field(
+    # Python takes `stock.Presence | None` for the same type and may give this one its order. The note keeps them apart.
+    presence: Annotated[Annotated[Literal["available", "full", "half", "low", "out", "unknown"], "in this order"] | None, Field(
         description="For a food that is tracked by level. It then has no `left`.")]
     left: list[Left]
     needed: list[Needed]

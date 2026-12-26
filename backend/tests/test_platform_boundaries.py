@@ -24,9 +24,9 @@ OWNED = {
                                   "recognition", "span_resolution"}),
     # `planned_meals` imports `meals`, so the deletion of a meal counts its own plans.
     "planned_meals": ("planned_meals", {"meals"}),
-    "recipe_pictures": ("recipe_pictures", {"backup", "imports"}),
+    "recipe_pictures": ("recipe_pictures", {"backup", "source_blobs"}),
     "shopping_items": ("shopping", set()),
-    "source_blobs": ("imports", {"backup", "evaluation_bundle", "image_source"}),
+    "source_blobs": ("source_blobs", {"backup", "evaluation_bundle", "image_source"}),
     "stock_settings": ("stock_settings", {"preferences"}),
 }
 

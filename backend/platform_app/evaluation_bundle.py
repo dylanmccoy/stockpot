@@ -17,7 +17,7 @@ from typing import Any, Literal, NamedTuple, TypedDict, cast
 from fastapi import Depends, HTTPException, Query, Response
 from pydantic import Field, ValidationInfo, field_validator
 
-from platform_app import evaluation, evaluation_runs, imports, source_families
+from platform_app import evaluation, evaluation_runs, source_blobs, source_families
 from platform_app.contracts import StrictModel
 from platform_app.database import one, read_transaction
 from platform_app.lists import capped
@@ -457,7 +457,7 @@ def clean_entries(engine, actor, selection: Selection, datasets):
         if (sum(len(page) for case, page in chosen if case["id"] in fitting)
                 + sum(row["byte_size"] for row in rows.values())) > BYTE_LIMIT:
             raise _too_large("This selection holds more than 10 MiB of text. Choose less.")
-        stored = {import_id: imports.stored_bytes(connection, household, row["digest"])
+        stored = {import_id: source_blobs.stored_bytes(connection, household, row["digest"])
                   for import_id, row in rows.items()}
 
     removals, attachments = [], []

@@ -207,7 +207,7 @@ def test_a_page_that_is_not_text_is_left_out(platform, dataset, monkeypatch):
 def test_a_source_that_is_not_text_is_left_out(platform, monkeypatch):
     alice = platform.register()
     saved = capture(alice, "<h1>Soup</h1><p>1 cup oats</p>")
-    monkeypatch.setattr(evaluation_bundle.imports, "stored_bytes", lambda *_: b"\xff\xfe1 cup")
+    monkeypatch.setattr(evaluation_bundle.source_blobs, "stored_bytes", lambda *_: b"\xff\xfe1 cup")
     shown = preview(alice, import_ids=[saved["id"]]).json()
     assert len(shown["bundle"]["entries"]) == 2 and shown["bundle"]["attachments"] == []
     assert [(item["kind"], item["id"], item["code"]) for item in shown["exclusions"]] == [
