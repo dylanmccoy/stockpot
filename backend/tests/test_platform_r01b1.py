@@ -175,10 +175,16 @@ def stock(client):
     return {food["id"]: food["balances"][0]["value"] for food in ok(client.get("/api/stock"))["foods"]}
 
 
-def check_shown(client, saved):
-    """Every page about the first cook answers as it did when it was saved."""
+def check_shown(client, saved, one_build_only=()):
+    """Every page about the first cook answers as it did when it was saved. Another build may lack a field, or have
+    one more. `one_build_only` names it, and it still counts where both answers have it."""
     for url, shown in saved["shown"].items():
-        assert answer(client, url) == shown, url
+        now, before = answer(client, url), dict(shown)
+        for name in one_build_only:
+            if (name in now) != (name in before):
+                now.pop(name, None)
+                before.pop(name, None)
+        assert now == before, url
     check_import(client, saved["import"], saved["recipe"])
 
 
@@ -421,6 +427,8 @@ def main():
     parser.add_argument("--address", help="of the app, for fill, read and cook-again")
     parser.add_argument("--database", type=Path, help="for inventory and compare. It is only read")
     parser.add_argument("--saved", type=Path, required=True, help="where the steps keep what they saved")
+    parser.add_argument("--one-build-only", action="append", default=[], metavar="FIELD",
+                        help="for read and cook-again on another build: a field of a page that only one of the two has")
     asked = parser.parse_args()
     needed = "database" if asked.step in ("inventory", "compare") else "address"
     if not getattr(asked, needed):
@@ -446,8 +454,8 @@ def main():
         return 1 if different else 0
     with httpx.Client(base_url=asked.address, timeout=30) as client:
         enter(client, "login")
-        check_shown(client, saved)
-        print("read: every page is as it was saved")
+        check_shown(client, saved, asked.one_build_only)
+        print("read: every page is as it was saved", *(f"apart from {name}" for name in asked.one_build_only))
         if asked.step == "cook-again":
             print("second cook:", cook_again(client, saved))
     return 0
