@@ -3,6 +3,7 @@
 import json
 
 import pytest
+from sqlalchemy import text
 
 from platform_app.cards import extract_cards
 from tests import test_platform_p07 as p07
@@ -86,3 +87,73 @@ def test_another_recipe_of_the_page_is_no_new_version(world):
     assert current(client, alice, {"id": saved["recipe_id"]})["document"]["title"] == "Soup"
     assert current(client, alice, recipe) == recipe
     assert merge(client, alice, check).json()["recipe"]["document"]["steps"][0]["text"] == "Bake for 40 minutes"
+
+
+def untitled(text, title="Cake"):
+    return text.replace(f"<h1>{title}</h1>", "")
+
+
+def refused_as_unsure(client, auth, remote, recipe, *cards, key="another"):
+    imports = client.get("/api/imports", headers=auth).json()
+    remote.body = "".join(cards).encode()
+    refused = refresh(client, auth, recipe, key=key)
+    assert (refused.status_code, refused.json()["detail"]["code"]) == (409, "blocked"), refused.text
+    assert "not clear which of its recipes is this one" in refused.json()["detail"]["message"]
+    assert client.get("/api/imports", headers=auth).json() == imports
+    assert client.get(f"/api/recipes/{recipe['id']}/refresh", headers=auth).json() == {"proposal": None}
+    return True
+
+
+@pytest.mark.parametrize("url", [URL, URL + "?id=5"])
+@pytest.mark.parametrize("before, after", [
+    (CAKE, SOUP),
+    (untitled(CAKE), untitled(SOUP, "Soup")),
+    (untitled(CAKE), SOUP),
+    (CAKE, untitled(SOUP, "Soup")),
+])
+def test_another_recipe_at_the_address_is_not_offered(world, monkeypatch, url, before, after):
+    client, _, remote, people = world
+    alice = people["alice"]
+    monkeypatch.setattr(p07, "URL", url)
+    recipe = saved_card(client, alice, remote, 0, before)
+    assert refused_as_unsure(client, alice, remote, recipe, after)
+    assert current(client, alice, recipe) == recipe
+
+
+def test_an_import_from_before_the_address_was_kept_is_protected_too(world):
+    client, app, remote, people = world
+    alice = people["alice"]
+    recipe = saved_card(client, alice, remote, 0, CAKE)
+    with app.state.engine.begin() as connection:
+        connection.execute(text("UPDATE import_runs SET evidence = json_remove(evidence, '$.url_identity')"))
+    assert refused_as_unsure(client, alice, remote, recipe, SOUP)
+    assert checked(client, alice, remote, recipe, LONGER)[1] == "Cake"
+
+
+TEN = tuple(f"{n} g part {n}" for n in range(1, 10))  # And one step.
+
+
+@pytest.mark.parametrize("before, after, title", [
+    (CAKE, METRIC, "Cake"),  # Every line changed under the same title.
+    (card("Cake", *TEN), card("Classic cake", "20 g part 1", "30 g part 2", *TEN[2:]), "Classic cake"),
+    (untitled(CAKE), untitled(LONGER), "Untitled import"),
+    (CAKE, untitled(LONGER), "Untitled import"),
+])
+def test_the_same_recipe_is_still_offered(world, before, after, title):
+    client, _, remote, people = world
+    recipe = saved_card(client, people["alice"], remote, 0, before)
+    found, compared = checked(client, people["alice"], remote, recipe, after)
+    assert (found["outcome"], compared) == ("proposed", title)
+
+
+def test_the_protection_survives_an_applied_check(world, monkeypatch):
+    """The check itself read the address without its “?” part, so by then nothing tells that one was lost."""
+    client, _, remote, people = world
+    alice = people["alice"]
+    monkeypatch.setattr(p07, "URL", URL + "?id=5")
+    recipe = saved_card(client, alice, remote, 0, CAKE)
+    found, _ = checked(client, alice, remote, recipe, LONGER)
+    assert merge(client, alice, found).status_code == 200
+    recipe = current(client, alice, recipe)
+    assert refused_as_unsure(client, alice, remote, recipe, SOUP)
+    assert current(client, alice, recipe) == recipe

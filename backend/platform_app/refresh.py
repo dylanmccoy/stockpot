@@ -358,8 +358,7 @@ def _card(baseline, evidence):
         kept = {**kept, "candidates": [{"title": document["title"], "document": document}], "selected": 0}
     before, place = kept["candidates"], kept.get("selected", 0)
     # With no recipe left on the page, the first card is empty and `capture` refuses it.
-    if len(before) == len(found) == 1 or not any(
-            other["document"]["ingredients"] or other["document"]["steps"] for other in found):
+    if not any(other["document"]["ingredients"] or other["document"]["steps"] for other in found):
         return 0
     card = before[place]
     for index, other in enumerate(found):
@@ -376,7 +375,8 @@ def _card(baseline, evidence):
     titles = [other["title"].casefold().strip() for other in found]
     if name in ("", "untitled import") or not names.count(name) == titles.count(name) == 1:
         # The title cannot tell. The old place can, if every title kept its place and no wording points elsewhere.
-        kept_place = names == titles and {closest, was(place)} <= {None, place}
+        # The only place on a page tells nothing: the address can show another recipe by now.
+        kept_place = len(names) > 1 and names == titles and {closest, was(place)} <= {None, place}
         return place if kept_place else worded
     titled = titles.index(name)
     return titled if worded in (None, titled) else None
