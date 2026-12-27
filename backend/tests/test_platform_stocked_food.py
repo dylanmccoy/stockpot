@@ -38,6 +38,16 @@ def written(client, *lines):
     return recipe(client, title, {"title": title, "convention": "us_customary", "ingredients": [{"text": each} for each in lines]})
 
 
+def cook_plan(client, made, scale):
+    """The grocery draft of a cook of this many times the recipe, with nothing in stock."""
+    made = done(client.get("/api/recipes/" + made["id"]))
+    path = f"/api/recipes/{made['id']}/cooking-plan"
+    version = done(client.get(path))["version"]
+    saved = done(client.put(path, json={"operation_id": "scale " + scale, "base_revision": made["revision_id"], "version": version,
+                                        "scale": scale, "checked": [], "component_choices": [], "selections": {}}))
+    return done(client.post(path + "/groceries", json={"operation_id": "draft " + scale, "version": saved["version"]}), 201)
+
+
 def status(client, made):
     return done(client.get(f"/api/recipe-summaries/{made['id']}"))["status"]
 
@@ -149,6 +159,21 @@ def test_a_weight_that_the_recipe_gives_is_of_the_plain_food(client):
     assert status(client, made) == "ready"
     cooked(client, made)
     assert on_hand(client, ONION) == {("g", "", ""): "680"}
+
+
+def test_a_line_buys_and_cooks_the_weight_that_it_states(client):
+    made = written(client, "1 cup chopped onion (120 g)")
+    [item] = add(client, made)
+    assert wants([item]) == [(ONION, "120", "g", "", "", "missing")]
+    drafts = [cook_plan(client, made, scale)["lines"] for scale in ("1", "2", "1/2")]
+    assert [[(row["shortfall"], row["unit"]) for row in rows] for rows in drafts] == [[("120", "g")], [("240", "g")], [("60", "g")]]
+    buy(client, done(tick(client, item)))
+    assert on_hand(client, ONION) == {("g", "", ""): "120"}
+    assert status(client, made) == "ready"
+    record = cooked(client, made)
+    assert on_hand(client, ONION) == {("g", "", ""): "0"}
+    undone(client, record)
+    assert on_hand(client, ONION) == {("g", "", ""): "120"}
 
 
 def in_plan(client, made):
