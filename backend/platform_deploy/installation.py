@@ -10,12 +10,14 @@ import fcntl
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 
 from platform_deploy import processes
 from platform_deploy.problems import IN_USE, UNUSABLE, Problem
 
 OURS = "stockpot-platform.txt"  # Marks a folder that `install` made.
+COMPLETE = "complete.json"  # The last file of a release.
 
 
 def now():
@@ -158,6 +160,22 @@ class Installation:
         processes.end(self.home, ("task",))
         for folder in self.data.glob(".trial-*"):
             shutil.rmtree(folder)
+        named = self._named(read_json(self.home / "current.json"))
+        for folder in self.releases.glob("*"):
+            if re.fullmatch("[0-9a-f]{40,64}", folder.name) and folder.name not in named:
+                self.remove_unfinished(folder)
+
+    def _named(self, record):
+        """Every release that the record names: the one in use and each way back."""
+        if not record:
+            return set()
+        return {pair["release"] for pair in record["pairs"]} | self._named(record.get("before"))
+
+    @staticmethod
+    def remove_unfinished(release):
+        """Give back the room of a build that did not finish. Whatever stays is no reason to stop a command."""
+        if not (release / COMPLETE).exists():
+            shutil.rmtree(release, ignore_errors=True)
 
     # --- Whether it should run --------------------------------------------------
 

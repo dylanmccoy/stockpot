@@ -3,6 +3,7 @@
 `run` does little and starts the `supervise` of the release in use, so an update or a broken release never ends the
 process that Windows started.
 """
+from contextlib import suppress
 from datetime import datetime, timedelta
 import fcntl
 import json
@@ -51,7 +52,8 @@ def open_log(path):
 
 
 def say(message):
-    print(f"{now()} {message}", flush=True)
+    with suppress(OSError):  # The disk of the log can be full. That must not end what keeps the app running.
+        print(f"{now()} {message}", flush=True)
 
 
 def run(installation):
@@ -307,21 +309,42 @@ class Backup:
         self.installation = installation
         self.process = self.database = None
         self.started = 0
+        self.unwritten = self.beside = None  # A note that a full disk did not take, and what the file says instead.
 
     def turn(self, wanted, pair):
+        self._write()
         if self.process:
             code = self.process.poll()
             if code is None and time.monotonic() - self.started > BACKUP_SECONDS:
                 self.end()
-                note_backup(self.installation, self.database, FAILED, "it took too long")
+                self._note(FAILED, "it took too long")
             elif code is not None:
                 self.process = None
-                note_backup(self.installation, self.database, code)
+                self._note(code)
         elif wanted and self.is_due(pair["database"]) and not app.obstacle(self.installation, pair):
             self._start(pair)
 
+    def noted(self):
+        """The last try. One that is not in the file yet counts until another command writes there."""
+        found = noted_backup(self.installation)
+        if self.unwritten and found == self.beside:
+            return self.unwritten
+        self.unwritten = None
+        return found
+
+    def _note(self, code, problem=None):
+        self.unwritten = _outcome(self.installation, self.noted(), self.database, code, problem)
+        self.beside = noted_backup(self.installation)
+        self._write()
+
+    def _write(self):
+        if self.unwritten and self.noted() is self.unwritten:
+            with suppress(OSError):  # The next turn tries again. Until then this keeps the half hour.
+                write(self.installation.run / "backup.json", json.dumps(self.unwritten))
+                self.unwritten = None
+
     def is_due(self, database):
-        found = read_json(self.installation.run / "backup.json") or {}
+        found = self.noted()
         if found.get("database") != database:  # A rollback or restore put another file in use.
             return True
         moment = datetime.now().astimezone()
@@ -367,9 +390,17 @@ def _last_line(log):
         return None
 
 
+def noted_backup(installation):
+    return read_json(installation.run / "backup.json") or {}
+
+
 def note_backup(installation, database, code, problem=None):
     """Record how a backup went, because the archives alone do not show one that failed."""
-    before = read_json(installation.run / "backup.json") or {}
+    found = _outcome(installation, noted_backup(installation), database, code, problem)
+    write(installation.run / "backup.json", json.dumps(found))
+
+
+def _outcome(installation, before, database, code, problem):
     # A good backup of another database file does not count for this one.
     good = before.get("good") if before.get("database") == database else None
     found = {"database": database, "tried": now(), "good": good}
@@ -378,4 +409,4 @@ def note_backup(installation, database, code, problem=None):
     else:
         found["problem"] = problem or _last_line(installation.run / "backup.log") or f"it ended with {code}"
         say(f"the backup failed: {found['problem']}")
-    write(installation.run / "backup.json", json.dumps(found))
+    return found
