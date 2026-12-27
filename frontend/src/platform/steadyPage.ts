@@ -290,7 +290,8 @@ let stopSettling = () => undefined as void;
 
 /**
  * Calls `keep` in each of the next frames, after the layout and before anyone sees it. It ends early
- * when the reader scrolls or clicks. The browser would keep something else in place, so it may not.
+ * when the reader scrolls or clicks. Meanwhile the browser's own anchoring is off, because it would
+ * keep something else in place.
  */
 function whileSettling(page: HTMLElement, keep: () => void) {
   if (typeof ResizeObserver === "undefined") return;
@@ -298,10 +299,16 @@ function whileSettling(page: HTMLElement, keep: () => void) {
   let frame = 0;
   let place = window.scrollY;
   page.style.overflowAnchor = "none";
-  // It always reports what it has just begun to observe.
+  /** The page got too short, so the browser cut the scroll. The reader did not. */
+  const isCut = () => {
+    const { scrollHeight, clientHeight } = document.documentElement;
+    const end = scrollHeight - clientHeight;
+    return window.scrollY < place && end - window.scrollY < 1;
+  };
+  // It reports what it has just begun to observe, while that is on the page.
   const laidOut = new ResizeObserver(() => {
     laidOut.disconnect();
-    if (window.scrollY !== place) return stopSettling();
+    if (window.scrollY !== place && !isCut()) return stopSettling();
     keep();
     place = window.scrollY;
     if (!--left) return stopSettling();
@@ -348,10 +355,15 @@ export function drawInPlace(change: () => void, room: HTMLElement | null) {
   const { documentElement: root } = document;
   const missing = () =>
     window.scrollY + away() + root.clientHeight - root.scrollHeight;
+  /** How much the page can grow before the screen is full. */
+  const unfilled = (page: HTMLElement) => {
+    const around = page.parentElement!.getBoundingClientRect();
+    return Math.max(0, around.bottom - page.getBoundingClientRect().bottom);
+  };
   const keep = () => {
-    // Twice, because the first can only fill the screen.
-    for (let i = 0; page && i < 2 && away() >= 1 && missing() > 0; i++)
-      page.style.minHeight = page.offsetHeight + missing() + "px";
+    if (page && away() >= 1 && missing() > 0)
+      page.style.minHeight =
+        page.offsetHeight + unfilled(page) + missing() + "px";
     if (Math.abs(away()) >= 1)
       window.scrollBy({ top: away(), behavior: "instant" });
     if (room && away() <= -1) room.style.paddingTop = -away() + "px";
