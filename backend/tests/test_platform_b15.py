@@ -422,6 +422,69 @@ def test_no_unsure_line_becomes_wrong(corpus, wrong, sure):
         assert sum(case[reader] == "read" for case in cases) >= sure[reader]
 
 
+# --- The size of a container behind it -------------------------------------------
+
+BEHIND = {  # The size of each one, and the same line with that size before its container.
+    "1 can (15 oz) black beans": "1 (15 oz) can black beans", "1 can (14.5 ounces) diced tomatoes, drained": "1 (14.5 ounces) can diced tomatoes, drained",
+    "1 package (8 oz) cream cheese, softened": "1 (8 oz) package cream cheese, softened", "1 jar (24-ounce) marinara sauce": "1 (24-ounce) jar marinara sauce",
+    "1 can (14½ oz) of corn": "1 (14½ oz) can of corn", "2 cans (14 oz) tomatoes": "2 (14 oz) cans tomatoes",
+    "2 cans (400 g) chickpeas": "2 (400 g) cans chickpeas", "3 packages (8 oz each) cream cheese": "3 (8 oz) packages cream cheese",
+    "2 cups corn or 1 can (15 oz) peas": "2 cups corn or 1 (15 oz) can peas"}
+
+
+@pytest.mark.parametrize("line", BEHIND)
+def test_a_size_behind_its_container_is_that_of_one(line):
+    behind, before = ({**without_ids(read_line(text).model_dump()), "source_text": None} for text in (line, BEHIND[line]))
+    assert behind == before and behind["requirements"]
+
+
+@pytest.mark.parametrize("line", [
+    # Maybe the size of all of them together.
+    "2 cans (28 oz total) tomatoes", "2 cans (14 oz) total tomatoes", "2 cans (14 oz) in total tomatoes", "2 cans (28 oz) tomatoes", "3 cans (15 oz) tuna", "2 packages (16 oz) cream cheese", "1/2 package (4 oz) cream cheese",
+    "1 1/2 packages (12 oz) cream cheese", "2 sticks (1 cup) butter", "2 sticks (1/2 cup) butter",
+    # A stick may be measured chopped, and one name may have an "or" in it.
+    "1 stick (1/4 cup) celery", "1 package (3 oz) shrimp or crab boil", "1 can (15 oz) white or yellow hominy", "1 can (15 oz) beans or 1 1/2 cups cooked",
+    "1 can (15 oz) coconut milk and 1 cup water", "1 can (15 oz) + 1 can (8 oz) tomatoes",
+    "1 stick (1/2 cup) butter and 1 cup sugar", "1 stick (1/2 cup) butter & 2 eggs", "1 stick (1/2 cup) butter / margarine", "1 stick (1/2 cup) butter 4 oz"])
+def test_a_size_that_may_mean_more_is_left_unread(line):
+    assert said(line, read_line) == ([], [line])
+
+
+def test_a_stick_of_butter_is_one_amount(alice):
+    [need] = reading(create(alice, "1 stick (1/2 cup) butter"))["requirements"]
+    [choice] = need["choices"]
+    assert (choice["food_id"], choice["amount"]["value"], choice["amount"]["unit"], choice["amount"].get("sum")) == ("food:butter", "1", "stick", None)
+    assert (choice["package"]["value"], choice["package"]["unit"], choice.get("equivalents")) == ("1/2", "cup", None)
+
+
+# --- "Or" with a last word for both ---------------------------------------------
+
+@pytest.mark.parametrize("line,first,second", [
+    ("1 tbsp vegetable or canola oil", "vegetable-oil", "canola-oil"), ("olive or vegetable oil", "olive-oil", "vegetable-oil"),
+    ("2 cups chicken or vegetable stock", "chicken-broth", "vegetable-broth"), ("1/4 cup lime or lemon juice", "lime-juice", "lemon-juice"),
+    ("1 tbsp red or white wine vinegar", "red-wine-vinegar", "white-wine-vinegar"), ("2 tbsp olive or walnut oil, divided", "olive-oil", None),
+    ("1 tbsp canola or peanut oil or butter", "canola-oil", "peanut-oil")])
+def test_a_last_word_counts_for_both(alice, line, first, second):
+    [[found]] = foods(create(alice, line))
+    assert found[:2] == ["food:" + first, second and "food:" + second]
+
+
+@pytest.mark.parametrize("line,names", [
+    ("2 tbsp butter or olive oil", ["butter", "olive oil"]), ("1 cup milk or heavy cream", ["milk", "heavy cream"]),
+    ("salt or soy sauce", ["salt", "soy sauce"]), ("1 cup white wine or chicken broth", ["white wine", "chicken broth"]),
+    # A drink, a whole fruit, a weight of meat, two kinds of vinegar, and one food named twice.
+    ("1 tbsp white wine or cider vinegar", ["white wine", "cider vinegar"]), ("1 lemon or lime juice", ["lemon", "lime juice"]),
+    ("1 lb chicken or beef broth", ["chicken", "beef broth"]), ("1 tbsp white or red wine vinegar", ["white", "red wine vinegar"]),
+    ("1 cup lemon or lemon juice", ["lemon", "lemon juice"]), ("2 tbsp chopped chicken or beef broth", ["chicken", "beef broth"]),
+    ("2 lemons or 1/4 cup lime juice", ["lemons", "lime juice"]), ("1 cup almond or soy milk", ["almond", "soy milk"]),
+    ("1 tsp orange or lemon zest or lemon juice", ["orange", "lemon zest", "lemon juice"]),
+    # The remark has the size, not the food.
+    ("1 tbsp butter or oil, plus more for the can (see note)", ["butter", "oil"])])
+def test_other_last_words_stay_with_their_food(line, names):
+    [need] = interpret(line).requirements
+    assert [choice.food for choice in need.choices] == names
+
+
 # --- Notes in brackets with a comma that stands there by mistake ----------------
 
 ODD_NOTES = {  # What a site or a cook wrote, and the plain line that it is read as.
