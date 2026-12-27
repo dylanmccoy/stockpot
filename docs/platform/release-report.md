@@ -6,7 +6,7 @@ One report for all release slices. Each one adds its own section. Only [R01D](ti
 
 | Slice | Result |
 | --- | --- |
-| [R01B1](tickets/R01B1.md) · installation, restart, recovery | Every check passed on 2026-12-27. No product fault found |
+| [R01B1](tickets/R01B1.md) · installation, restart, recovery | Every check passed on 2026-12-27, one after a [correction of the guide](#startup). No product fault found |
 | [R01B2](tickets/R01B2.md), [R01C1](tickets/R01C1.md), [R01C2](tickets/R01C2.md), [R01D](tickets/R01D.md) | Open |
 
 ## Candidate
@@ -18,7 +18,7 @@ One report for all release slices. Each one adds its own section. Only [R01D](ti
 
 - Both are detached worktrees. The last change of product code before the candidate is `a74de44a` (#474).
 - The gap sweep was done at `013cb976` on 2026-12-26. Since then only U18 and B17 merged.
-- Both builds have database version 1, with the identity `fbf061440672fca93164161ed04cb3383f5e48945155bb7dba084a9fc958097f`. Either opens a file of the other.
+- Both builds have database version 1, with the identity `fbf061440672fca93164161ed04cb3383f5e48945155bb7dba084a9fc958097f`. Each opened a file that the other had written to.
 
 ### Environment
 
@@ -43,7 +43,7 @@ git rev-parse 6ef3ab1f:backend/tests/fixtures
 | `selection_p20.json`, the dataset that this slice ran | `e5b75274323feb827eb7c3ee4b3d763e30b34b80bb7d1db1f7b7bad496368312` |
 | The page of the first import | `d422d8e4ff9f94e509d8e3afaa2329d63cd8a7decfff825141a8252f4e0b6395` |
 
-The page is `PAGE` in [`test_platform_r01b1.py`](../../backend/tests/test_platform_r01b1.py). It is invented: two recipes with a story and a comment line around them. From `backend/`:
+The page is `PAGE` in [`test_platform_r01b1.py`](../../backend/tests/test_platform_r01b1.py). It is invented: two recipes with a story and a comment line around them. The candidate does not have that test yet, so run this from `backend/` of main:
 
 ```sh
 uv run python -c "import hashlib; from tests.test_platform_r01b1 import PAGE; print(hashlib.sha256(PAGE.encode()).hexdigest())"
@@ -61,6 +61,7 @@ Every path was unused before. All data is synthetic. Ports are on `127.0.0.1` on
 | Prior build on its own copy | 9201 | `prior/platform.sqlite` |
 | Candidate as a [household installation](operations.md) | 9202 | `household/data/` |
 | Refused files | 9203, never opened | `refused-version/`, `refused-table/` |
+| Handoff script: candidate, prior build | 9210, 9211 | `../handoff/live/`, `../handoff/prior-copy/` |
 
 | Setting | Value |
 | --- | --- |
@@ -99,7 +100,7 @@ The [installation guide](install.md) on an unused path.
 | `curl /api/recipes`, signed out | 0 | 401 |
 | `npx vite --config vite.platform.config.ts --port 6379` | Runs | The page answers and reaches the API |
 
-Chromium signed in at phone width on 9199 and 6379 and showed the recipe. It asked no other host for anything, and the page had no error.
+Chromium signed in at phone width on 9199 and 6379 and showed the recipe. It sent nothing to another address, and the page had no error.
 
 **First failure** · In a fresh checkout `npx vite build --config vite.platform.config.ts` exits 1: “Cannot find package `@tailwindcss/vite`”. The guide did not say to run `npm ci` first. It does now. With `npm ci` the same command exits 0.
 
@@ -144,7 +145,7 @@ Chromium signed in at phone width on 9199 and 6379 and showed the recipe. It ask
 
 - `read` opens the purchase, stock with its history, the recipe, the import with its page, and the first cook. IDs, items and amounts are the same.
 - `cook-again` first changes the recipe to 100 g butter and a new title. The new cook shows that. The first cook still shows its own revision, with 200 g butter.
-- **Nothing ends with age** · The app has no limit on how long it keeps a source, record or observation. With its clock ten years ahead, only the old session was gone (`test_nothing_goes_away_with_age`). Sessions end 30 days after their last use and join codes after a day.
+- **Nothing ends with age** · No code deletes a source, record or observation because of its age. After a sign-in and a second cook ten years later, only the old session was gone (`test_nothing_goes_away_with_age`). Sessions end 30 days after their last use and join codes after a day.
 
 ### Recovery
 
@@ -174,6 +175,7 @@ As in [Go back to an earlier build](install.md#go-back-to-an-earlier-build), fro
 | `restore --to <unused path>` | 0 | Its own copy |
 | Start on 9201, then `curl /api/health` | 0 | `"build":"cd7d0fe4…"` |
 | Fixture `read` and `cook-again` | 0 | Every page is as it was saved. The copy takes a new cook |
+| And back: `backup` of that copy, `restore` with the candidate, start on 9200 | 0 | It lists both cooks |
 
 ### Refused files
 
@@ -186,7 +188,19 @@ Both builds share a database version, so these files are synthetic. Each is a co
 
 ### Scheduled backup
 
-SCHEDULED
+The app keeps this schedule itself: `run` of [`deploy/platform.sh`](operations.md#commands) makes the backup at `STOCKPOT_BACKUP_TIME`. Windows would only start `run`, so here it was started by hand. No timer, task or address of this PC was changed.
+
+| Command, as in [Household operation](operations.md) | Exit | Result |
+| --- | --- | --- |
+| `install --checkout <candidate> --commit 6ef3ab1f…` | 0 | `state: stopped` |
+| `restore --archive <the backup from Recovery>` | 0 | A database with the records of the first cook |
+| `run`, with `STOCKPOT_BACKUP_TIME=00:34`, then `start` | 0 | `state: running` at 23:58:53, and one backup at once, because there was none yet. That one does not count |
+| `status`, after 00:34 | 0 | `backup: …/platform-20261227T053400493146Z.manifest.json` |
+| `cat run/backup.json` | 0 | `"tried"` and `"good"` at `2026-12-27T00:34:00-05:00`, `"problem": null` |
+| `verify` of that backup | 0 | `version: 1`, `build: 6ef3ab1f…`. It has the recipe, both bought items and the cook |
+| `stop --all` | 0 | Nothing runs any more |
+
+A backup that is due within half an hour of the last one waits until that time is over.
 
 ### Tests
 
@@ -208,15 +222,23 @@ The tests ran in the branch of R01B1. Its product code is that of the candidate:
 
 ### Handoff to R01B2
 
-- **Kept** · Both builds and `run1/` stay in `~/.cache/stockpot/queue/R01B1/`. The backup is in `run1/archives`, the database of the prior build in `run1/prior`.
-- **A new start** · Save this as a script and run it with `ROOT`, a folder that does not exist yet, and `CHECKOUT`, any checkout of main. It was followed once with an empty folder and exit 0. It leaves both builds, a filled database and a copy for the prior build.
+- **Ready to use** · `~/.cache/stockpot/queue/R01B1/handoff/` is what the script below left. No app runs on it.
+  - `live/platform.sqlite` · The candidate's database, after the first cook. It matches `saved.json`, apart from sessions.
+  - `archives/` · Its backup.
+  - `prior-copy/platform.sqlite` · The same records in the prior build, with a second cook.
+  - `candidate/`, `prior/` · Both builds.
+- **A new one** · Save this as `handoff.sh`. Run `ROOT=<new folder> CHECKOUT=<checkout of main> bash handoff.sh`, both as absolute paths. It ended with exit 0. `PORT` and `PRIOR_PORT` choose other ports.
+- **Account** · `alice`, with the password in the test file. The steps `read`, `compare` and `cook-again` need the records as `fill` left them.
 
 ```sh
+#!/usr/bin/env bash
 set -eu
 CANDIDATE=6ef3ab1f8583e95b70f98a37fd2173d4b075914b
 PRIOR=cd7d0fe47581b57d263dcc443a216a791a86a6b3
 : "${ROOT:?a folder that does not exist yet}" "${CHECKOUT:?a checkout with backend/tests/test_platform_r01b1.py}"
+[[ $ROOT == /* && $CHECKOUT == /* && ! -e $ROOT ]] || { echo "Use absolute paths, and a new ROOT" >&2; exit 2; }
 PORT=${PORT:-9210} PRIOR_PORT=${PRIOR_PORT:-9211}
+trap 'kill ${APP:-} ${OLD:-} 2> /dev/null || true' EXIT
 for name in $(compgen -e STOCKPOT_ || true); do unset "$name"; done
 export STOCKPOT_PLATFORM_REGISTRATION_CODE=fixture-code
 mkdir -p "$ROOT"/{live,prior-copy}
@@ -232,21 +254,25 @@ serve() {  # <build> <database> <port>
   STOCKPOT_PLATFORM_DB="$2" exec .venv/bin/python -m uvicorn platform_app.main:from_environment --factory \
     --host 127.0.0.1 --port "$3" >> "$ROOT/$1.log" 2>&1
 }
-ready() { curl -fsS --retry 40 --retry-delay 1 --retry-connrefused "http://127.0.0.1:$1/api/health"; echo; }
+ready() {  # <port> <process>: the app that answers has to be the one just started
+  curl -fsS --retry 40 --retry-delay 1 --retry-connrefused "http://127.0.0.1:$1/api/health"
+  echo
+  kill -0 "$2"
+}
 step() { (cd "$CHECKOUT/backend" && uv run python -m tests.test_platform_r01b1 "$@" --saved "$ROOT/saved.json"); }
 admin() { (cd "$ROOT/$1/backend" && uv run python -m platform_app.admin "${@:2}"); }
 
 # Clean start with the built page, first import, purchase and first cook
 export STOCKPOT_PLATFORM_FRONTEND="$ROOT/candidate/frontend/dist-platform"
 serve candidate "$ROOT/live/platform.sqlite" "$PORT" & APP=$!
-ready "$PORT"
+ready "$PORT" "$APP"
 step fill --address "http://127.0.0.1:$PORT"
 step inventory --database "$ROOT/live/platform.sqlite"
 
 # Restart
 kill "$APP"; wait "$APP" || true
 serve candidate "$ROOT/live/platform.sqlite" "$PORT" & APP=$!
-ready "$PORT"
+ready "$PORT" "$APP"
 step compare --database "$ROOT/live/platform.sqlite"
 step read --address "http://127.0.0.1:$PORT"
 
@@ -255,10 +281,9 @@ admin candidate backup --database "$ROOT/live/platform.sqlite" --archives "$ROOT
 unset STOCKPOT_PLATFORM_FRONTEND
 admin prior restore --archive "$(ls "$ROOT"/archives/*.manifest.json)" --to "$ROOT/prior-copy/platform.sqlite"
 serve prior "$ROOT/prior-copy/platform.sqlite" "$PRIOR_PORT" & OLD=$!
-ready "$PRIOR_PORT"
+ready "$PRIOR_PORT" "$OLD"
 step read --address "http://127.0.0.1:$PRIOR_PORT"
-step cook-again --address "http://127.0.0.1:$PORT"
-kill "$APP" "$OLD"
+step cook-again --address "http://127.0.0.1:$PRIOR_PORT"
 ```
 
 ## Limitations
@@ -284,4 +309,12 @@ For whoever uses this release.
 | [F02-G2](followups.md#bugs-and-gaps) | Now and then a page froze in an automated test. The cause is unknown, and nobody has seen it on a device. Reload the page. |
 | [H03-G1](followups.md#bugs-and-gaps) | Four things wait for the switch from v1: the real private address, the start by Windows, a start with nobody signed in, and the way back to v1. Keep v1 installed until they pass. |
 
-On the candidate, the sentences on E03A1-G3, E03A1-G5, E03A1-G6, T05-G1, the credentials and the default for pictures were tried and still hold. The others are taken from the register.
+Tried on the candidate, and still true:
+
+- E03A1-G3 and E03A1-G5, with the advice in each.
+- E03A1-G6, as far as the check goes: it accepts 60 g and 40 g for that step. No model made the suggestion.
+- Both examples of T05-G1.
+- A pasted page with a password field is refused, and its text alone is not. The 13% was not measured again.
+- Pictures are off without a setting.
+
+The rest is taken from the register.
