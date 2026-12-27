@@ -1039,7 +1039,7 @@ An empty page without the app was tried with the same keys (`blank.mjs`, `blank-
 After these runs the review found presses that were not what the test said. Only tests changed, in `aa9568c7`:
 
 - `r01c2` and `e02b1` · A list is changed with the arrow keys. `r01c2` had set it by script in the test by keyboard.
-- `e02a2`, `e03a3` and `e03b2` · A test by touch taps each control. Some had pressed Enter, or ticked by script.
+- `e02a2`, `e03a3` and `e03b2` · More of each test by touch is tapped. Some steps had pressed Enter, or ticked by script. `e03a3` still makes its recipe with Enter before the part that it checks.
 
 Each of the five files ran again on the built page of the candidate, at every size:
 
