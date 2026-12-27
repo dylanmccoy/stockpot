@@ -859,6 +859,18 @@ def test_worker_process_completes_a_check(tmp_path, client, auth, queue):
         assert process.wait(15) == 0
 
 
+def test_a_worker_started_by_hand_sends_nothing_while_verification_is_off(tmp_path, client, auth, queue):
+    draft = capture(client, auth)
+    result = subprocess.run([sys.executable, "-m", "platform_app.worker"], cwd=Path(__file__).parent.parent,
+                            capture_output=True, text=True, timeout=30, check=False, env={
+                                **os.environ, "STOCKPOT_PLATFORM_DB": str(tmp_path / "platform.sqlite"),
+                                "STOCKPOT_PLATFORM_INFERENCE_URL": queue.url,
+                                "STOCKPOT_PLATFORM_INFERENCE_VERIFICATION": "disabled"})
+    assert (result.returncode, result.stdout.strip()) == (0, "inference disabled; no worker started")
+    assert queue.submissions == []
+    assert stage_of(client, auth, draft)["state"] == "queued"
+
+
 def test_selection_benchmark_replays():
     report = replay(json.loads((Path(__file__).parent / "fixtures/selection_p20.json").read_text(encoding="utf-8")))
     assert report["dataset"] == "selection-v1" and report["total"] == 5
