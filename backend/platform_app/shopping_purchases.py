@@ -52,6 +52,11 @@ class Place(NamedTuple):
     state: str
     basis: str
 
+    @property
+    def balance(self):
+        """What tells it from other balances. Two items can spell one state or package differently."""
+        return self.food, *stock.place_of(self._asdict())
+
 
 class Line(NamedTuple):
     """One item with what was bought of it."""
@@ -76,7 +81,7 @@ def receive(engine, actor, payload):
         sent = {item.id: item for item in payload.items}
         rows = shopping.as_read(c, actor, {item.id: item.version for item in payload.items})
         tracking = stock.tracking_preferences(c, actor["household_id"])
-        uncounted = {Place(*(row[name] for name in ("food_id", "unit", "state", "basis")))
+        uncounted = {(row["food_id"], *stock.place_of(row))
                      for row in stock.balances(c, actor["household_id"], redirects=tracking.redirects) if row["stale"]}
         lines, left = [], {}
         for row in rows:
@@ -107,14 +112,14 @@ def _line(c, actor, row, sent, tracking, uncounted) -> tuple[Line, Problem | Non
     food = food_redirects.resolve(tracking.redirects, row["food_id"])
     if mode == "presence":
         place = Place(food, "presence", "", "")
-        return line._replace(place=place), "needs_count" if place in uncounted else None
+        return line._replace(place=place), "needs_count" if place.balance in uncounted else None
     if _counted(row["unit"]) is None:
         line = line._replace(suggested=None)  # Nothing would count without an amount and unit sent.
     counted = _counted(line.unit)
     if counted is None:
         return line, "needs_amount"
     place = Place(food, counted[1], row["state"], row["basis"])
-    if place in uncounted:
+    if place.balance in uncounted:
         return line, "needs_count"
     if amount is None:
         return line, "needs_amount"
@@ -132,17 +137,18 @@ def _counted(unit):
 def _buy(c, actor, operation_id, lines, tracking):
     """Save one purchase of these items, with one stock change for each balance. Returns its ID."""
     purchase, now = uid(), datetime.now(timezone.utc)
-    credits: dict[Place, Fraction | None] = {}
+    credits: dict[tuple, Fraction | None] = {}
     for line in lines:
         if line.place:
-            credits[line.place] = None if line.credit is None else (credits.get(line.place) or 0) + line.credit
+            credits[line.place.balance] = None if line.credit is None else (credits.get(line.place.balance) or 0) + line.credit
     changes = {}
-    for place, total in credits.items():
+    for place in {line.place.balance: line.place for line in lines if line.place}.values():
+        total = credits[place.balance]
         counted = {} if total is None else {"unit": place.unit, "state": place.state, "basis": place.basis, "exact": total}
-        changes[place] = groceries.credit(c, actor, operation_id, place.food, purchase, **counted, tracking=tracking)["id"]
+        changes[place.balance] = groceries.credit(c, actor, operation_id, place.food, purchase, **counted, tracking=tracking)["id"]
     for line in lines:
         saved = {"at": now.isoformat(), "amount": None if line.amount is None else str(line.amount),
-                 "unit": None if line.amount is None else line.unit, "stock_change_id": changes.get(line.place)}
+                 "unit": None if line.amount is None else line.unit, "stock_change_id": changes.get(line.place and line.place.balance)}
         shopping.buy(c, actor, line.row, purchase, operation_id, **saved, choice=line.choice)
         if line.place:
             _observe(c, actor, operation_id, line, purchase, now, saved)

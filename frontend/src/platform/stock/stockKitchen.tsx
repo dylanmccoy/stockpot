@@ -88,6 +88,8 @@ export function kitchen(...start: StockedFood[]) {
             basis: String(body.basis ?? ""),
           };
     const held = balances.find((each) => placeOf(each) === placeOf(place));
+    // The balance keeps its own spelling.
+    if (held) Object.assign(place, { state: held.state, basis: held.basis });
     if ((held?.version ?? 0) !== body.version)
       return refuse(409, {
         code: "stock_changed",

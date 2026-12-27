@@ -370,7 +370,9 @@ class Work:
         later = {}
         for entries in stock.later_changes(self.connection, self.household, self.foods, self.merge.stock_sequence,
                                            {each.id for each in self.later}):
-            later.setdefault(tuple(entries[0][name] for name in BALANCES.place), []).append(_told(entries))
+            # A count can also empty a row whose state or package is spelled another way.
+            for place in dict.fromkeys(tuple(entry[name] for name in BALANCES.place) for entry in entries):
+                later.setdefault(place, []).append(_told(entries))
         for each in self.later:
             if {each.source, each.survivor} & set(self.foods):
                 for place in each.undone.assigned:  # What the split left was decided then, also where the amount is the same.
