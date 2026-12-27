@@ -121,6 +121,7 @@
     {"typed": "Jar", "value": "1", "unit": "jar"},
     {"typed": "CANS", "value": "1", "unit": "can"},
     {"typed": "Cans.", "value": "1", "unit": "can"},
+    {"typed": "cans .", "value": "1", "unit": "can"},
     {"typed": "  US   cup ", "value": "473176473/2000000", "unit": "ml"},
     {"typed": "Kg", "value": "1000", "unit": "g"},
     {"typed": "G.", "value": "1", "unit": "g"},

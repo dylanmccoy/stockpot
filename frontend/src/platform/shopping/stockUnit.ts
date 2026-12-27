@@ -58,7 +58,12 @@ const UNITS = new Map(
 export function stockUnit(
   typed: string,
 ): { value: Exact; unit: string } | null {
-  const words = typed.toLowerCase().trim().replace(/\.+$/, "").split(/\s+/);
+  const words = typed
+    .toLowerCase()
+    .trim()
+    .replace(/\.+$/, "")
+    .trim()
+    .split(/\s+/);
   const region = words.length > 1 ? REGIONS.get(words[0]) : undefined;
   const word = words.slice(region ? 1 : 0).join(" ");
   const name = UNITS.get(word) ?? word;
