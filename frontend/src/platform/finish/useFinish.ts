@@ -152,12 +152,17 @@ export function useFinish(id: string, room: RefObject<HTMLElement | null>) {
     const found = await by<ReadCook>(url);
     if (!found || !found.answers || found.state !== "active")
       return found && { ...found, before: null };
-    // The answers name no units. The record that was taken back does.
+    // The answers name no foods and no units. The record that was taken back does.
     const from = found.snapshot.undone_record_id!;
     const record = await by<CookRecord>(
       "/cook-records/meals/" + encodeURIComponent(from),
     );
-    return record && { ...found, before: answersOf(found.answers, record) };
+    return (
+      record && {
+        ...found,
+        before: answersOf(found.answers, found.asked, record),
+      }
+    );
   });
   const { data, again } = cook;
   // The list is asked every few seconds, so it tells first what another device did.

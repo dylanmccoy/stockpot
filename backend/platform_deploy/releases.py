@@ -4,18 +4,18 @@ import json
 import os
 from pathlib import Path
 import shutil
+import signal
 import subprocess
 import sys
 import tarfile
 
 from platform_deploy import processes
-from platform_deploy.installation import now, read_json, write
+from platform_deploy.installation import COMPLETE, now, read_json, write
 from platform_deploy.problems import UNUSABLE, Problem
 from platform_deploy.settings import clean_environment
 
 BACKUPS = ("backup", "backup-by-hand")  # The roles of the daily one, which a new supervisor ends, and of the command.
 PARTS = ("backend", "frontend", "deploy")
-COMPLETE = "complete.json"
 PAGE = "frontend/dist-platform"
 SOURCE = Path(__file__).resolve().parents[2]  # The release or checkout that these commands run from.
 RELEASE = SOURCE.name
@@ -25,6 +25,11 @@ def say(step):
     """Tell the operator what happens now."""
     with suppress(OSError):  # The terminal can be gone. That is no reason to stop halfway.
         print(f"-- {step}", file=sys.stderr, flush=True)
+
+
+def ignore_signals():
+    for signum in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+        signal.signal(signum, lambda *_: None)  # Not SIG_IGN, which the programs it starts would inherit.
 
 
 def git(checkout, *arguments):
@@ -46,12 +51,24 @@ def is_complete(folder):
 
 
 def build(installation, hold, checkout, commit):
-    """Make the release of this commit, unless it is there. An unfinished one is made again from the start."""
+    """Make the release of this commit, unless it is there. A failure leaves nothing of it, because it may have taken
+    the last room on the disk."""
     folder = installation.releases / commit
     if is_complete(folder):
         say(f"release {commit} is built already")
         return
     say(f"building release {commit}")
+    try:
+        _build(installation, hold, checkout, commit, folder)
+    except BaseException:
+        ignore_signals()  # The command has failed already, and a second Ctrl-C must not leave half of it.
+        with suppress(OSError, RuntimeError):
+            processes.end(installation.home, ("task",))  # One that lost its guard would go on writing.
+        installation.remove_unfinished(folder)
+        raise
+
+
+def _build(installation, hold, checkout, commit, folder):
     if folder.exists():
         shutil.rmtree(folder)
     folder.mkdir(mode=0o700)

@@ -304,6 +304,14 @@ class SavedAnswers(TypedDict):
     leftovers: list[SavedLeftovers]
 
 
+class AskedAmount(TypedDict):
+    """What the recipe asks of a line whose amount someone typed, in the unit they typed it in."""
+    scope_id: str
+    line_id: str
+    unit: str
+    amount: str
+
+
 class ReadCook(_Progress, _Followed):
     """One cook session with all it holds."""
     id: str
@@ -315,4 +323,5 @@ class ReadCook(_Progress, _Followed):
     read_at: str
     snapshot: CookSnapshot
     answers: SavedAnswers | None
+    asked: list[AskedAmount]
     undone: UndoneCook | None
