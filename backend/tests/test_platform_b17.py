@@ -285,6 +285,38 @@ def headed(document):
 SALT = "1 tsp salt"
 
 
+@pytest.mark.parametrize("complete", [True, False])
+@pytest.mark.parametrize("names", [("Dough", "Filling"), ("Base", "Filling"), ("Dough", "Top")])
+def test_a_line_that_now_stands_in_another_part_is_no_proof(world, complete, names):
+    """The dough got more salt, and the filling got as much as the dough had."""
+    client, _, remote, people = world
+    alice = people["alice"]
+    recipe = saved_card(client, alice, remote, 0, two_parts([SALT, *WORDS], ["1 dl milk"]))
+    recipe = household_edit(client, alice, recipe, draws(complete=complete))
+    check, _ = checked(client, alice, remote, recipe, two_parts(["2 tsp salt", *WORDS], ["1 dl milk", SALT], names=names))
+    refused = merge(client, alice, check)
+    assert (refused.status_code, refused.json()["detail"]["code"]) == (422, "diagram_does_not_fit")
+    assert f"“{SALT}”" in refused.json()["detail"]["message"]
+    assert current(client, alice, recipe) == recipe
+
+
+@pytest.mark.parametrize("before, after", [
+    (two_parts([SALT, *WORDS], ["1 dl milk"]), two_parts([SALT, *WORDS], ["1 dl milk"], names=("Base", "Top"))),
+    (method(*WORDS, steps=["Bake"]), two_parts(WORDS[:1], WORDS[1:])),
+    (two_parts(WORDS[:1], WORDS[1:]), method(*WORDS, steps=["Bake"])),
+])
+def test_other_headings_over_the_same_lines_change_no_link(world, before, after):
+    client, _, remote, people = world
+    alice = people["alice"]
+    recipe = saved_card(client, alice, remote, 0, before)
+    recipe = household_edit(client, alice, recipe, draws())
+    check, _ = checked(client, alice, remote, recipe, after)
+    document = merge(client, alice, check).json()["recipe"]["document"]
+    assert document["ingredient_groups"] != recipe["document"]["ingredient_groups"]
+    assert document["engineering"] == recipe["document"]["engineering"]
+    assert linked(document) == linked(recipe["document"]) and None not in linked(document)
+
+
 def test_lines_with_the_same_words_never_cross(world):
     """The page now has Filling first, and one more line in each part."""
     client, _, remote, people = world
@@ -383,6 +415,16 @@ def test_a_finished_diagram_that_no_longer_fits_says_so_in_plain_words(world, fi
     assert current(client, alice, recipe) == recipe
 
 
+def test_a_long_line_without_a_space_is_named_too(world):
+    client, _, remote, people = world
+    alice = people["alice"]
+    step = "よく混ぜてから型に流し込みます" * 7
+    recipe = saved_card(client, alice, remote, 0, method(*WORDS, steps=[step]))
+    recipe = household_edit(client, alice, recipe, draws())
+    check, _ = checked(client, alice, remote, recipe, method(*WORDS, steps=[step + "。"]))
+    assert f"“{step[:79]}…”" in merge(client, alice, check).json()["detail"]["message"]
+
+
 def test_a_link_lost_before_does_not_block(world):
     client, _, remote, people = world
     alice = people["alice"]
@@ -398,18 +440,35 @@ def test_a_link_lost_before_does_not_block(world):
     assert linked(after) == [None, *WORDS[1:], *STEPS]
 
 
+def drawn_in_the_check(client, auth, recipe, check, draw):
+    """A diagram that somebody added to the import of an open check. No screen sends one."""
+    imported = client.get(f"/api/imports/{check['import']['id']}", headers=auth).json()
+    draw(imported["document"])
+    corrected = client.put(f"/api/imports/{imported['id']}", headers=auth, json={
+        "operation_id": "draw", "draft_id": imported["draft_id"], "document": imported["document"]})
+    assert corrected.status_code == 200, corrected.text
+    return client.get(f"/api/recipes/{recipe['id']}/refresh", headers=auth).json()["proposal"]
+
+
+def test_a_new_diagram_that_does_not_fit_the_kept_steps_says_so(world):
+    client, _, remote, people = world
+    alice = people["alice"]
+    recipe = saved_card(client, alice, remote, 0, method(*WORDS, steps=STEPS))
+    recipe = household_edit(client, alice, recipe, lambda document: document["steps"].reverse())
+    check, _ = checked(client, alice, remote, recipe, method(*WORDS, SALT, steps=STEPS))
+    check = drawn_in_the_check(client, alice, recipe, check, draws())
+    refused = merge(client, alice, check, {"steps": "household", "ingredients": "incoming", "engineering": "incoming"})
+    assert (refused.status_code, refused.json()["detail"]["code"]) == (422, "diagram_does_not_fit")
+    assert refused.json()["detail"]["message"].endswith("Nothing was saved. Keep your diagram.")
+
+
 def test_a_new_diagram_whose_lines_are_not_taken_saves_nothing(world):
     """The diagram of an import that somebody corrected, with the ingredients of the household."""
     client, _, remote, people = world
     alice = people["alice"]
     recipe = saved_card(client, alice, remote, 0, method(*WORDS, steps=STEPS))
     check, _ = checked(client, alice, remote, recipe, method("250 g sugar", *WORDS[1:], steps=STEPS))
-    imported = client.get(f"/api/imports/{check['import']['id']}", headers=alice).json()
-    draws(complete=False)(imported["document"])
-    corrected = client.put(f"/api/imports/{imported['id']}", headers=alice, json={
-        "operation_id": "draw", "draft_id": imported["draft_id"], "document": imported["document"]})
-    assert corrected.status_code == 200, corrected.text
-    check = client.get(f"/api/recipes/{recipe['id']}/refresh", headers=alice).json()["proposal"]
+    check = drawn_in_the_check(client, alice, recipe, check, draws(complete=False))
     refused = merge(client, alice, check, {"ingredients": "household"})
     assert (refused.status_code, refused.json()["detail"]["message"]) == (422, (
         "The new diagram uses “250 g sugar”, and it is not clear which line that is after these changes. "

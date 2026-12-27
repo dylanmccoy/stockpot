@@ -18,9 +18,17 @@ def _by_words(document, field):
     return found
 
 
-def _pairs(own, new):
-    """Pairs of lines that all have the same words. Where it is not clear which one is meant there is no pair."""
-    if len(own) == len(new) == 1:
+def _headings(lines):
+    return {title for alike in lines.values() for title, _ in alike}
+
+
+def _pairs(own, new, before, after):
+    """Pairs of lines that all have the same words. Where it is not clear which one is meant there is no pair.
+
+    `before` and `after` are all headings of either side. A line under a part that both have may be a new one, beside
+    the old one that got other words. Only a heading that took the place of another says nothing.
+    """
+    if len(own) == len(new) == 1 and own[0][0] not in after and new[0][0] not in before:
         return [(own[0][1], new[0][1])]
     found = []
     for title in {title for title, _ in own}:
@@ -47,8 +55,9 @@ def keep(household, incoming):
     ids = {}
     for field in LINES:
         own, new = _by_words(household, field), _by_words(incoming, field)
+        before, after = _headings(own), _headings(new)
         for words in own.keys() & new.keys():
-            for mine, line in _pairs(own[words], new[words]):
+            for mine, line in _pairs(own[words], new[words], before, after):
                 ids[line["id"]] = mine["id"]
                 line["id"] = mine["id"]
                 reading = mine.get("interpretation") or {}

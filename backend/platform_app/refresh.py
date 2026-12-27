@@ -9,7 +9,6 @@ household head decide what is automatic and what needs a choice.
 import hashlib
 import json
 import re
-import textwrap
 from typing import Any, Literal, NotRequired, TypedDict
 
 from fastapi import HTTPException
@@ -261,7 +260,7 @@ def apply_fields(household, incoming, taken):
             merged[key] = incoming.get(key, [] if key in LIST_KEYS else None)
     lost = kept_lines.lost(incoming if "engineering" in taken else household, merged)
     if lost:
-        lines = [f"“{textwrap.shorten(line, 80, placeholder='…')}”" for gone in lost.values() for line in gone]
+        lines = [f"“{line if len(line) <= 80 else line[:79] + '…'}”" for gone in lost.values() for line in gone]
         more = f" and {len(lines) - 5} more" if len(lines) > 5 else ""
         whose, advice = (("The new diagram", "Keep your diagram.") if "engineering" in taken else
                          ("Your diagram", f"Keep your {' and '.join(lost)}, or change the diagram first."))
@@ -499,6 +498,7 @@ def merge(engine, actor, import_id, payload):
             # Its own words are for whoever edits the diagram.
             raise _does_not_fit(
                 "The finished diagram does not fit the order of the steps or the amounts after these changes.",
+                "Keep your diagram." if "engineering" in taken else
                 "Keep your ingredients and steps, or change the diagram first.") from exc
         execute(connection, "UPDATE imports SET state = 'approved', recipe_id = :recipe WHERE id = :id",
                 recipe=recipe_id, id=import_id)
