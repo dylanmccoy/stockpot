@@ -344,19 +344,22 @@ def test_nothing_goes_away_with_age(apps, path):
     first, client = apps.start(path)
     with client:
         saved = fill(client)
-    before = inventory(path)
+    before = dump(path)
     apps.stop(first)
     _, client = apps.start(path, program=("-c", TEN_YEARS_ON))
     with client:
         enter(client, "login")
         check_shown(client, saved)
-        session = next(url for url in saved["shown"] if url.startswith("/api/cook-sessions/"))
-        read = ok(client.get(session))["read_at"]
-    assert datetime.fromisoformat(read).year >= datetime.now().year + 10
-    after = inventory(path)
-    # The old session has ended and there is a new one, so the other clock moved too.
-    assert {table for table in before if before[table] != after[table]} == {"sessions"}
-    assert after["sessions"][0] == 1
+        cook_again(client, saved)
+        edited = ok(client.get(f"/api/recipes/{saved['recipe']}/history"))["revisions"]
+    # The edit was saved ten years later, and the first session has ended. So both clocks had moved.
+    assert max(datetime.fromisoformat(each["created_at"]).year for each in edited) >= datetime.now().year + 10
+    after = dump(path)
+    assert not set(before["sessions"]) & set(after["sessions"])
+    # Every other row is still there. A recipe and a balance hold what is current, so the second cook changed them.
+    assert {table for table, rows in before.items() if not set(rows) <= set(after[table])} == {
+        "sessions", "recipes", "stock_balances"}
+    assert len(after["recipes"]) == len(before["recipes"])
 
 
 def of_another_version(path):
