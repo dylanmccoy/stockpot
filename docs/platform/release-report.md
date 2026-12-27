@@ -1021,7 +1021,7 @@ Three tests cannot run in WebKit. “copy a prompt and paste an answer” of `e0
 | `e08a1b` by keyboard, all | This WebKit takes no typed parts in a field for date and time. The same on an empty page | The rest passed. In WebKit the test fills that field without keys |
 | `e02b1` by keyboard, desktop | This WebKit chooses another option of a list by its first letters. The same on an empty page | Passed with the arrow keys |
 | `u12` “half of what the recipe asks” | A race in the test. It also failed 4 of 16 times on main in Chromium | Passed 5 of 5 in each engine after the fix of the test |
-| `u02` “every part by touch at 390 px” | The built page has no `parts.html` on purpose | Not run on the built page |
+| `u02` “every part by touch at 390 px” | The built page has no `parts.html` on purpose | Passed in WebKit on the development bundle, which has it (`u02-webkit.sh`) |
 
 An empty page without the app was tried with the same keys (`blank.mjs`, `blank-radio.mjs`, `blank-ring.mjs`). Neither Safari nor Chrome for iOS was tried with a keyboard.
 
@@ -1153,7 +1153,7 @@ R01C1 ran in Chromium on phone and desktop only. This was left, and ran here (A4
 | --- | --- |
 | `first-pass.sh`, `new-tests.sh` | The scenarios in Chromium, and the changed tests three times |
 | `journeys.sh` | Any of the browser tests on the built page, in either engine, also with AI off |
-| `webkit-pass.sh` | The same and the touch tests in WebKit |
+| `webkit-pass.sh`, `u02-webkit.sh` | The same and the touch tests in WebKit |
 | `evening.mjs`, `scenes.mjs` | The restart, and the pictures |
 | `c4-first.sh`: `behind.mjs`, `beside.mjs`, `second-tap.mjs`, `greasy.mjs`, `quick-more.mjs`, `phone-copy.sh` | A press behind a question, double taps, quick presses that a cook means, and the steps of the iPhone check |
 | `shop-sizes.sh` | The journeys of R01C1 on a tablet, in WebKit and at the other size |
