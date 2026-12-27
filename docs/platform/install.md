@@ -18,7 +18,8 @@ independent household. Start the isolated API with
 uv run uvicorn platform_app.main:from_environment --factory --host 127.0.0.1 --port 8019
 ```
 
-From `frontend` run `npx vite --config vite.platform.config.ts` and open
+From `frontend` run `npm ci` once, or `npx` takes another version of Vite and fails.
+Then run `npx vite --config vite.platform.config.ts` and open
 `http://127.0.0.1:5179/platform.html`. Set `PLATFORM_API_TARGET` if using another
 private API port. For a production build use
 `npx vite build --config vite.platform.config.ts`. Set
