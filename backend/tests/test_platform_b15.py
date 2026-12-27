@@ -440,11 +440,12 @@ def test_a_size_behind_its_container_is_that_of_one(line):
 
 @pytest.mark.parametrize("line", [
     # Maybe the size of all of them together.
-    "2 cans (28 oz total) tomatoes", "2 cans (28 oz) tomatoes", "3 cans (15 oz) tuna", "2 packages (16 oz) cream cheese", "1/2 package (4 oz) cream cheese",
+    "2 cans (28 oz total) tomatoes", "2 cans (14 oz) total tomatoes", "2 cans (14 oz) in total tomatoes", "2 cans (28 oz) tomatoes", "3 cans (15 oz) tuna", "2 packages (16 oz) cream cheese", "1/2 package (4 oz) cream cheese",
     "1 1/2 packages (12 oz) cream cheese", "2 sticks (1 cup) butter", "2 sticks (1/2 cup) butter",
     # A stick may be measured chopped, and one name may have an "or" in it.
     "1 stick (1/4 cup) celery", "1 package (3 oz) shrimp or crab boil", "1 can (15 oz) white or yellow hominy", "1 can (15 oz) beans or 1 1/2 cups cooked",
-    "1 can (15 oz) coconut milk and 1 cup water", "1 can (15 oz) + 1 can (8 oz) tomatoes"])
+    "1 can (15 oz) coconut milk and 1 cup water", "1 can (15 oz) + 1 can (8 oz) tomatoes",
+    "1 stick (1/2 cup) butter and 1 cup sugar", "1 stick (1/2 cup) butter & 2 eggs", "1 stick (1/2 cup) butter / margarine", "1 stick (1/2 cup) butter 4 oz"])
 def test_a_size_that_may_mean_more_is_left_unread(line):
     assert said(line, read_line) == ([], [line])
 
@@ -461,9 +462,11 @@ def test_a_stick_of_butter_is_one_amount(alice):
 @pytest.mark.parametrize("line,first,second", [
     ("1 tbsp vegetable or canola oil", "vegetable-oil", "canola-oil"), ("olive or vegetable oil", "olive-oil", "vegetable-oil"),
     ("2 cups chicken or vegetable stock", "chicken-broth", "vegetable-broth"), ("1/4 cup lime or lemon juice", "lime-juice", "lemon-juice"),
-    ("1 tbsp red or white wine vinegar", "red-wine-vinegar", "white-wine-vinegar"), ("2 tbsp olive or walnut oil, divided", "olive-oil", None)])
+    ("1 tbsp red or white wine vinegar", "red-wine-vinegar", "white-wine-vinegar"), ("2 tbsp olive or walnut oil, divided", "olive-oil", None),
+    ("1 tbsp canola or peanut oil or butter", "canola-oil", "peanut-oil")])
 def test_a_last_word_counts_for_both(alice, line, first, second):
-    assert foods(create(alice, line)) == [[["food:" + first, second and "food:" + second]]]
+    [[found]] = foods(create(alice, line))
+    assert found[:2] == ["food:" + first, second and "food:" + second]
 
 
 @pytest.mark.parametrize("line,names", [
@@ -473,7 +476,10 @@ def test_a_last_word_counts_for_both(alice, line, first, second):
     ("1 tbsp white wine or cider vinegar", ["white wine", "cider vinegar"]), ("1 lemon or lime juice", ["lemon", "lime juice"]),
     ("1 lb chicken or beef broth", ["chicken", "beef broth"]), ("1 tbsp white or red wine vinegar", ["white", "red wine vinegar"]),
     ("1 cup lemon or lemon juice", ["lemon", "lemon juice"]), ("2 tbsp chopped chicken or beef broth", ["chicken", "beef broth"]),
-    ("2 lemons or 1/4 cup lime juice", ["lemons", "lime juice"]), ("1 cup almond or soy milk", ["almond", "soy milk"])])
+    ("2 lemons or 1/4 cup lime juice", ["lemons", "lime juice"]), ("1 cup almond or soy milk", ["almond", "soy milk"]),
+    ("1 tsp orange or lemon zest or lemon juice", ["orange", "lemon zest", "lemon juice"]),
+    # The remark has the size, not the food.
+    ("1 tbsp butter or oil, plus more for the can (see note)", ["butter", "oil"])])
 def test_other_last_words_stay_with_their_food(line, names):
     [need] = interpret(line).requirements
     assert [choice.food for choice in need.choices] == names

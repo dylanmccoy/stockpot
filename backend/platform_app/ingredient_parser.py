@@ -140,7 +140,7 @@ SIZED = [re.compile(rf"^({NUMBER})\s*\(\s*({NUMBER})[\s-]*{SIZE_UNIT}\s*\)\s*{CO
 # "2 cans 400g chickpeas" puts the size after the container. The groups match the patterns above.
 SIZED_AFTER = re.compile(rf"^(?P<count>{NUMBER})\s+(?P<container>{CONTAINER})\s+(?P<size>{NUMBER})[\s-]*(?P<unit>{SIZE_UNIT})\s+(?P<food>.*)$", re.I | re.S)
 # "1 can (15 oz) black beans" and "2 cans (14 oz each) tomatoes" put it in brackets there.
-SIZE_BEHIND = re.compile(rf"^(?P<count>\d+)\s+(?P<container>{CONTAINER})\s*\(\s*(?P<size>{NUMBER})[\s-]*(?P<unit>{SIZE_UNIT})(?P<each>\s+each)?\s*\)\s*(?P<food>[^\s,].*)$", re.I | re.S)
+SIZE_BEHIND = re.compile(rf"^(?P<count>\d+)\s+(?P<container>{CONTAINER})\s*\(\s*(?P<size>{NUMBER})[\s-]*(?P<unit>{SIZE_UNIT})(?P<each>\s+each)?\s*\)\s*(?P<food>(?!(?:(?:in\s+)?total|combined|altogether|each)\b)[^\s,].*)$", re.I | re.S)
 # One stick holds what the brackets say. "2 sticks (1 cup)" says it of both, and a stick of celery may be measured chopped.
 STICK_HOLDS = re.compile(rf"^1\s+stick\s*\(\s*({NUMBER})\s*(cup|tbsps?|tablespoons?)\.?\s*\)\s*((?:[^\W\d]+\s+)*(?:butter|margarine|shortening)(?!\w).*)$", re.I | re.S)
 HELD_SIZE = re.compile(rf"\b(?:{CONTAINER}|stick)\s*\(", re.I)
@@ -474,16 +474,15 @@ def _without_length(part):
 
 def _share_last_word(choices, parts):
     """Give "olive" its oil in "olive or canola oil", when that names one starter food and nothing says how else to read it."""
-    last = choices[-1]
-    words = last.food.split()
-    if words[-1].casefold() not in SHARED_LAST or last.amount.kind != "unspecified":
-        return
-    for choice, part in zip(choices[:-1], parts):
+    for choice, following, part in reversed([*zip(choices, choices[1:], parts)]):
+        words = following.food.split()
+        if words[-1].casefold() not in SHARED_LAST or following.amount.kind != "unspecified":
+            continue
         named = {CATALOG[key(name)]: name for start in range(1, len(words)) if key(name := f"{choice.food} {' '.join(words[start:])}") in CATALOG}
         info = unit_info(choice.amount.unit, "us_customary")
         poured = choice.amount.kind == "unspecified" or choice.amount.kind == "measured" and info and info[1] == "volume"
         if (len(named) == 1 and poured and "," not in part.strip(" ,") and not (choice.preparation or choice.purpose or OWN_DRINK.search(choice.food))
-                and not {*key(choice.food).split()} <= {*key(last.food).split()}):
+                and not {*key(choice.food).split()} <= {*key(following.food).split()}):
             [choice.food] = named.values()
 
 
@@ -564,7 +563,7 @@ def _choice(text) -> Choice | None:
             text = f"{packed[1]} {packed[4]} {packed[5]}"
         except (ValueError, ZeroDivisionError):
             return None
-    elif stick := STICK_HOLDS.match(text):
+    elif (stick := STICK_HOLDS.match(text)) and not ANOTHER.search(stick[3].split(",")[0]):
         package, text = Amount(value=fraction(stick[1]), unit=LINE_UNITS[stick[2].casefold()]), f"1 stick {stick[3]}"
     amount = None
     if UNCLEAR.match(text):
@@ -739,7 +738,7 @@ def _interpret(text: str) -> Interpretation:
             return Interpretation(unresolved=[text])
         readable = [choice for choice in choices if choice]
         # "1 package (3 oz) shrimp or crab boil" may be one food. Only an amount of its own proves the other one.
-        if len(readable) > 1 and HELD_SIZE.search(working) and not all(map(_measured_food, readable)):
+        if len(readable) > 1 and any(map(HELD_SIZE.search, cleaned_parts)) and not all(map(_measured_food, readable)):
             return Interpretation(unresolved=[text])
         _share_last_word(readable, parts)
         _share_amount(readable, sized)
