@@ -74,8 +74,7 @@ export function stockedAs<
     );
   };
   const sized =
-    !CONTAINERS.includes(unit) &&
-    SIZES.test(wordsOf(basis.replace(/-/g, " ")));
+    !CONTAINERS.includes(unit) && SIZES.test(wordsOf(basis.replace(/-/g, " ")));
   return {
     ...typed,
     state: state.split("; ").filter(stays).join("; "),
