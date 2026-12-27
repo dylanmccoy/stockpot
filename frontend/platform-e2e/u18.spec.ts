@@ -317,9 +317,9 @@ async function check(page: Page, name: string, width: number) {
   expect(await style(page.locator("body"), "paddingTop"), name).toBe("0px");
   await looks(page, "page" + name.replace(/[^a-z]+/g, "-"));
 }
-/** Every control, by keyboard, each with its focus in sight. */
+/** Every control after the one with the focus, by keyboard, each with its focus in sight. */
 async function reach(page: Page, name: string) {
-  for (let i = 0; i < 80; i++) {
+  for (let i = 0; i < 200; i++) {
     await page.keyboard.press("Tab");
     const unseen = await page.evaluate(() => {
       const now = document.activeElement!;
@@ -333,6 +333,7 @@ async function reach(page: Page, name: string) {
     if (unseen === null) return;
     expect(unseen, name).toBe("");
   }
+  throw new Error(name + " has no end by keyboard");
 }
 const IDS =
   /[0-9a-f]{8}-[0-9a-f]{4}|[0-9a-f]{16}|temp:|food:|\b[a-z]+_[a-z]+\b/;
