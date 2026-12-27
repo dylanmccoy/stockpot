@@ -4,6 +4,7 @@ Flour is counted as 3,000 ml or 1 lb, and 1 US cup of it is 120 g.
 """
 from fractions import Fraction
 import json
+from pathlib import Path
 
 from fastapi import HTTPException
 from hypothesis import assume, given, strategies as st
@@ -20,6 +21,8 @@ from tests.test_platform_cook_prepared import ask_record, edit, record, review, 
 from tests.test_platform_p13a1a import only
 from tests.test_platform_p13b2 import Kitchen
 
+# What the page makes of a line. `Foods.test.tsx` and `IngredientReview.test.tsx` read the same file.
+FIRST_FOOD = json.loads((Path(__file__).parent / "fixtures" / "first_food.json").read_text(encoding="utf-8"))
 TAKEN = "7154307927210367/8000000000000"
 KEPT = "16845692072789633/8000000000000"
 
@@ -238,6 +241,36 @@ def test_a_food_for_one_line_changes_only_that_line(platform):
     with platform.app.state.engine.connect() as connection:
         events = [json.loads(envelope) for envelope in connection.execute(text("SELECT envelope FROM observations")).scalars()]
     assert sum(each["action"] == "food.selected" for each in events) == 1
+
+
+def test_a_first_food_keeps_what_the_line_says(platform):
+    """Chosen under Foods or in the editor it saves the line that the recipe page saves, so its stock is known."""
+    client, words = platform.register(), FIRST_FOOD["text"]
+    beans = FIRST_FOOD["food"]["id"]
+    stock(client, beans, "1000", "g", next(keys))
+    read = done(client.post("/api/ingredients/interpret", json={"text": words}))
+    parser = read.pop("parser_version")
+    assert read == FIRST_FOOD["reading"]
+
+    page, foods = (made_with(client, {"text": words}, title=title) for title in ("Page", "Foods"))
+    body = {"operation_id": next(keys), "base_revision": page["revision_id"]}
+    done(client.post(f"/api/recipes/{page['id']}/line-food", json={
+        **body, "ingredient_id": page["document"]["ingredients"][0]["id"], "requirement": 0, "choice": 0, "food_id": beans}))
+    document = foods["document"]
+    document["ingredients"][0]["interpretation"] = {**FIRST_FOOD["saved"], "parser_version": parser}
+    done(client.put("/api/recipes/" + foods["id"], json={
+        "operation_id": next(keys), "base_revision": foods["revision_id"], "document": document}))
+
+    def outcome(made):
+        line = done(client.get("/api/recipes/" + made["id"]))["document"]["ingredients"][0]["interpretation"]
+        choice = line["requirements"][0]["choices"][0]
+        plan = done(client.get(f"/api/recipes/{made['id']}/cooking-plan"))
+        return ({name: choice.get(name) for name in ("food", "food_id", "amount", "package", "preparation", "state")},
+                [each["status"] for each in plan["stock_check"]["rows"]])
+
+    assert outcome(foods) == outcome(page)
+    choice, status = outcome(foods)
+    assert (choice["package"]["value"], choice["preparation"], status) == ("15", ["drained and rinsed"], ["sufficient"])
 
 
 # The address of a food

@@ -194,7 +194,7 @@ def save_default(c, actor, food_id: str, unit, state, basis, size, version, oper
 # What a route replies. It only documents, as in measurement_evidence.py.
 class PackageSize(TypedDict):
     food_id: str
-    unit: Annotated[str, Field(description="Always g, ml or unit, as stock counts it.")]
+    unit: Annotated[str, Field(description="As stock counts it: g, ml, unit, or the name of a package, such as can.")]
     state: str
     basis: str
     size: str
