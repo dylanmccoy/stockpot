@@ -500,13 +500,13 @@ def test_a_full_disk_leaves_the_app_up(household):
 
 def test_a_start_on_a_full_disk_leaves_a_good_release_in_use(household, newer):
     """As the Windows task does after a restart. There is no room to confirm the last change, or to go back from it."""
-    household.update(newer)
-    process = household.run(full=True)
-    app, = household.pids("app")
-
     def settles():
         return any(b"settle" in words_of(pid) for pid in household.everything())
-    until(settles, message="the keeper to look at the change")
+    household.update(newer)
+    process = household.run(up=False, full=True)
+    until(settles, message="the keeper to look at the change")  # It ends soon after the app answers.
+    household.up()
+    app, = household.pids("app")
     until(lambda: not settles(), message="the end of that")
     assert process.poll() is None and household.pids("app") == [app]
     assert household.health()["build"] == newer and "before" in household.record()
