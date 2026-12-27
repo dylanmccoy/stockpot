@@ -3,6 +3,7 @@
 Everything is prepared on a copy, while the pair in use stays as it is. One write of `current.json` then switches.
 """
 from contextlib import contextmanager, suppress
+import errno
 import json
 import os
 from pathlib import Path
@@ -20,6 +21,7 @@ from platform_deploy.releases import BACKUPS, admin, build, commit_of, ignore_si
 
 ANSWER_SECONDS = 120
 HOPELESS = 4  # Starts that failed in a row.
+NO_ROOM = {errno.ENOSPC, errno.EDQUOT, errno.EFBIG}
 
 
 # --- Commands -----------------------------------------------------------------------
@@ -386,6 +388,9 @@ def _confirm(installation, hold, record):
         _launch_from(installation, pair["release"])
         installation.save({"pairs": record["pairs"]})
     except (OSError, RuntimeError) as exc:
+        if isinstance(exc, OSError) and exc.errno in NO_ROOM:  # Going back needs room too, and stops an app that answers.
+            raise _Settled(f"release {pair['release']} answers, but the disk has no room to confirm it: {exc}. It stays "
+                           "in use, and `run` tries again each minute", NO_WAY_BACK) from exc
         return str(exc)
     return None
 

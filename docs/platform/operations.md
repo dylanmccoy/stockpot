@@ -56,7 +56,7 @@ The only place that settings come from. `.env` files and exported variables chan
 
 - Results are `name: value` lines on stdout. Progress and problems are on stderr.
 - One command at a time. `status`, `backup` and `address` work at any time. While an update, rollback, restore or migration runs, nothing else starts the app.
-- Nothing finished is ever deleted from `releases`, `data` and `archives`. A build that fails or is stopped leaves nothing. If the command itself was killed, the next one removes what is left.
+- Nothing finished is ever deleted from `releases`, `data` and `archives`. A build that fails or is stopped leaves nothing. If the command itself was killed, the next `start`, `stop`, `update`, `rollback`, `restore` or `migrate` removes what is left.
 - The logs in `run` start over at 10 MB and keep one older file.
 
 ## Exit codes
@@ -69,7 +69,7 @@ The only place that settings come from. `.env` files and exported variables chan
 | 3 | In use: another command runs, `run` runs already, or `restore` and `migrate` need `stop` first |
 | 4 | The database belongs to another version |
 | 5 | `status` only: the app and worker run, but the newest good backup is too old |
-| 6 | The change failed and so did the way back. See [Read the status](#read-the-status) |
+| 6 | The change failed and so did the way back, or a full disk left the change unconfirmed. See [Read the status](#read-the-status) |
 
 ## First install
 

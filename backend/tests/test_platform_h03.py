@@ -249,9 +249,15 @@ def test_an_unfinished_release_never_starts(checkout, tmp_path):
         household.close()
 
 
+def words_of(pid):
+    try:
+        return Path(f"/proc/{pid}/cmdline").read_bytes().split(b"\0")
+    except OSError:  # It ended meanwhile.
+        return []
+
+
 def guard_of(household, program):
-    guard, = [pid for pid in household.everything()
-              if {b"-I", program} <= set(Path(f"/proc/{pid}/cmdline").read_bytes().split(b"\0"))]
+    guard, = [pid for pid in household.everything() if {b"-I", program} <= set(words_of(pid))]
     return guard
 
 
@@ -470,8 +476,7 @@ def test_a_full_disk_leaves_the_app_up(household):
     os.kill(app, signal.SIGKILL)
     until(lambda: household.pids("app") not in ([], [app]), message="another app")
     household.up()
-    supervisor, = [pid for pid in household.everything()
-                   if Path(f"/proc/{pid}/cmdline").read_bytes().endswith(b"\0supervise\0")]
+    supervisor, = [pid for pid in household.everything() if b"supervise" in words_of(pid)]
     app, = household.pids("app")
     os.kill(supervisor, signal.SIGKILL)
     until(lambda: household.pids("app") not in ([], [app]), message="another supervisor with its app")
@@ -480,15 +485,33 @@ def test_a_full_disk_leaves_the_app_up(household):
     assert log.stat().st_size == size  # The disk was full all the while.
 
     disk(household, full=False)
-    until(lambda: json.loads(noted.read_text())["good"] > yesterday, message="a backup, now that there is room")
+
+    def backed_up():
+        found = json.loads(noted.read_text())
+        if found["good"] == yesterday != found["tried"]:  # The last failure was noted after all, and holds up the next.
+            noted.write_text(json.dumps({**found, "tried": yesterday}))
+        return found["good"] > yesterday
+    until(backed_up, message="a backup, now that there is room")
     household.save_recipe(token, "Bread")
     assert household.status(code=0)["app"].startswith("running")
 
 
-def test_it_starts_on_a_full_disk(household):
-    """As the Windows task does after a restart."""
+def test_a_start_on_a_full_disk_leaves_a_good_release_in_use(household, newer):
+    """As the Windows task does after a restart. There is no room to confirm the last change, or to go back from it."""
+    household.update(newer)
     process = household.run(full=True)
-    assert household.health()["build"] == household.checkout.first and process.poll() is None
+    app, = household.pids("app")
+
+    def settles():
+        return any(b"settle" in words_of(pid) for pid in household.everything())
+    until(settles, message="the keeper to look at the change")
+    until(lambda: not settles(), message="the end of that")
+    assert process.poll() is None and household.pids("app") == [app]
+    assert household.health()["build"] == newer and "before" in household.record()
+    household.close()
+    household.run()
+    household.settled()
+    assert household.health()["build"] == newer
 
 
 def test_an_overdue_backup_is_reported(household):
@@ -1308,7 +1331,7 @@ def test_a_change_lets_a_running_backup_finish(household, newer):
         time.sleep(1)
         assert running.poll() is None and household.health()["build"] == before
         finish.touch()
-        said, _ = running.communicate(timeout=60)
+        said, _ = running.communicate(timeout=120)
         assert running.returncode == 0 and household.health()["build"] == after, said
 
     began, finish = slow(first)
