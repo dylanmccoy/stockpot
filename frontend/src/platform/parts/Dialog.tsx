@@ -58,8 +58,10 @@ function Popup({
       {trigger && <BaseDialog.Trigger render={trigger} />}
       <BaseDialog.Portal>
         <BaseDialog.Backdrop
+          // Also over a sheet, or a press beside a question reaches the sheet. Only one is seen.
+          forceRender
           data-beside
-          className="fixed inset-0 z-50 bg-backdrop motion-safe:transition motion-safe:data-ending-style:opacity-0 motion-safe:data-starting-style:opacity-0"
+          className="fixed inset-0 z-50 bg-backdrop has-[~[data-nested-dialog-open]]:opacity-0 motion-safe:transition motion-safe:data-ending-style:opacity-0 motion-safe:data-starting-style:opacity-0"
         />
         <BaseDialog.Popup
           data-ui
