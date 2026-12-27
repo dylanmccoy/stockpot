@@ -388,7 +388,7 @@ def resolve(amount, target, convention, evidence, *, state="", basis="consumptio
     details = {}
     edges = {}
     for index, e in enumerate(evidence):
-        if e.get("state", "") != state or e.get("basis", "consumption") != basis:
+        if key(e.get("state", "")) != key(state) or e.get("basis", "consumption") != basis:
             continue
         if e.get("convention") and e["convention"] != convention:
             continue
@@ -556,7 +556,7 @@ def choice_conversion(choice, target, convention, records, basis="consumption", 
         yielded = dict(y["amount"])
         yielded["approximate"] = (yielded.get("approximate", False) or amount.get("approximate", False)
                                    or y.get("certainty") == "estimated")
-        usable_facts = [e for e in facts if e.get("state", "") == y["state"]]
+        usable_facts = [e for e in facts if key(e.get("state", "")) == key(y["state"])]
         result = resolve(yielded, target, convention, usable_facts, state=y["state"], basis="usable", context=context)
         if result.get("path") is not None:
             result["path"] = ["yield", *result["path"]]
@@ -607,10 +607,14 @@ def save_accounting(engine, actor, payload):
     def mutate(connection):
         _check_food(connection, actor["household_id"], payload)
         choice = food_redirects.live_choice(food_redirects.saved(connection, actor["household_id"]), data)
-        execute(connection, """INSERT INTO measurement_preferences (household_id,food_key,state,basis,unit)
-            VALUES (:h,:food,:state,:basis,:unit) ON CONFLICT(household_id,food_key,state,basis)
-            DO UPDATE SET unit=excluded.unit""", h=actor["household_id"], food=food_scope(choice),
-            state=payload.state, basis=payload.basis, unit=payload.unit)
+        # Every spelling of a state is one state, so a unit saved under another one changes too.
+        saved = execute(connection, "SELECT state FROM measurement_preferences WHERE household_id=:h AND food_key=:food AND basis=:basis",
+                        h=actor["household_id"], food=food_scope(choice), basis=payload.basis).scalars()
+        for state in {payload.state, *(each for each in saved if key(each) == key(payload.state))}:
+            execute(connection, """INSERT INTO measurement_preferences (household_id,food_key,state,basis,unit)
+                VALUES (:h,:food,:state,:basis,:unit) ON CONFLICT(household_id,food_key,state,basis)
+                DO UPDATE SET unit=excluded.unit""", h=actor["household_id"], food=food_scope(choice),
+                state=state, basis=payload.basis, unit=payload.unit)
         record(connection, payload.operation_id, "measurement.accounting", Observation(
             actor_id=actor["id"], household_id=actor["household_id"], time=datetime.now(timezone.utc),
             action="measurement.accounting", source=payload.food, revision=None,

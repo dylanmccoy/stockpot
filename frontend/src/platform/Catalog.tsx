@@ -7,7 +7,7 @@ import { Problem } from "./parts/Section";
 import { Tag } from "./parts/Tag";
 import { readable } from "./readableAmount";
 import { recorded, stockAction } from "./stockLevels";
-import { NEEDS_COUNT } from "./stock/words";
+import { NEEDS_COUNT, type StockedFood } from "./stock/words";
 import { errorText, usePanelRequest } from "./usePanelRequest";
 
 export type Relation = {
@@ -78,6 +78,8 @@ export type Detail = Food & {
   aliases: Array<{ id: string; name: string }>;
   relations: Relation[];
   recipes: Array<{ id: string; title: string }>;
+  /** How the household tracks it. */
+  mode?: StockedFood["mode"];
   knowledge?: Knowledge;
   /** The food that was asked for, if it was merged into this one. */
   merged_from?: { id: string; name: string } | null;

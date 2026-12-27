@@ -115,6 +115,14 @@ def test_an_item_that_cannot_be_credited_stays(kitchen, salt):
     assert kitchen.held(food[3])["value"] == "5" and all(on_hand(alice, each) == {} for each in food[:3])
 
 
+@pytest.mark.parametrize("typed, unit", [("bunches", "bunch"), ("Boxes", "box"), ("pieces", "unit"), ("piece", "unit")])
+def test_a_plural_that_a_cook_types_goes_in_stock(kitchen, typed, unit):
+    alice, [kale] = kitchen.client, kitchen.named("Kale")
+    [item] = add(alice, wanted(kale, "2", "bunch"))
+    buy(alice, done(change(alice, item, amount="3", unit=typed)))
+    assert on_hand(alice, kale) == {(unit, "", ""): "3"}
+
+
 def test_tracking_now_decides_what_is_credited(kitchen, salt):
     alice = kitchen.client
     always, untracked, later = kitchen.named("Always", "Untracked", "Later")

@@ -8,6 +8,7 @@ from typing import Any, Literal, NotRequired, TypedDict
 from pydantic import BaseModel, ConfigDict, Field
 
 from platform_app import operations, stock
+from platform_app.catalog_values import key
 from platform_app.database import one
 from platform_app.ingredient_models import Amount, needs_in, needs_no_review
 from platform_app.measurement_evidence import available_units, choice_conversion, food_scope
@@ -215,8 +216,11 @@ def present(document, options, records=(), accounting=(), display=None):
                 if not identity:
                     continue
                 amount = choice["amount"]
-                preferred = next((p["unit"] for p in accounting if p["food_key"] == food_scope(choice)
-                    and p["state"] == (choice.get("state") or "") and p["basis"] == options.basis), None)
+                state = choice.get("state") or ""
+                saved = [p for p in accounting if p["food_key"] == food_scope(choice)
+                         and key(p["state"]) == key(state) and p["basis"] == options.basis]
+                # One with the same spelling comes first, if units were saved under several.
+                preferred = min(saved, key=lambda p: p["state"] != state)["unit"] if saved else None
                 subjects = (display.subjects(options.activity, choice) if display
                             else display_subjects(options.activity, choice))
                 choice_mode, scoped_unit = mode, None

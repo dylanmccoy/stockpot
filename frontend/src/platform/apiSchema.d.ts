@@ -6460,6 +6460,12 @@ export interface components {
             id: string;
             knowledge: components["schemas"]["FoodKnowledge"];
             merged_from: components["schemas"]["FoodName"] | null;
+            /**
+             * Mode
+             * @description How the household tracks it.
+             * @enum {string}
+             */
+            mode: "quantity" | "presence" | "always" | "untracked";
             /** Name */
             name: string;
             /** Normalized */

@@ -68,6 +68,7 @@ class FoodDetail(TypedDict):
     form: str
     category_id: str | None
     state: Literal["curated", "draft", "approved"]
+    mode: Annotated[stock.Mode, Field(description="How the household tracks it.")]
     aliases: list[FoodName]
     relations: list[FoodRelation]
     recipes: list[NamedRecipe]
@@ -104,6 +105,7 @@ def install(app, authenticate, engine):
         with read_transaction(engine) as c:
             food = catalog.detail(c, actor["household_id"], identity)
             foods = food_redirects.alike(food_redirects.saved(c, actor["household_id"]), identity)
+            food["mode"] = stock.setting(c, actor["household_id"], food["id"])[0]
             food["knowledge"] = dict(
                 **stock.recent(c, actor["household_id"], food["id"]),
                 evidence=[e for e in list_evidence(c, actor) if e.get("food_id") in foods and not e.get("unassigned")],

@@ -224,28 +224,31 @@ def run_out(c, actor, food, tracking, *, operation_id, reason):
 
 
 def recent(c, household, food):
-    """What is on hand of one food and its latest changes, also those made to a food merged into it."""
-    redirects = food_redirects.saved(c, household)
+    """What is on hand of one food as it is tracked now, and its latest changes, also those made to a food merged into it."""
+    tracking = tracking_preferences(c, household)
     changes = execute(c, """SELECT * FROM stock_changes WHERE household_id=:h
         AND food_id IN (SELECT value FROM json_each(:foods)) ORDER BY sequence DESC""",
-        h=household, foods=encode(food_redirects.alike(redirects, food))).mappings().all()
+        h=household, foods=encode(food_redirects.alike(tracking.redirects, food))).mappings().all()
     known = said(reversed(changes))
     latest = [{**{name: row[name] for name in ("id", "action", "unit", "after_value", "created_at")}, "after_said": known[row["id"]][1]}
               for row in changes[:catalog.HISTORY_LIMIT + 1]]
-    return {"stock": [{name: row[name] for name in ("unit", "state", "basis", "value", "estimated", "stale")}
-                      for row in with_unsaid(c, household, balances(c, household, food, redirects), redirects)],
+    return {"stock": [{**{name: row[name] for name in ("unit", "state", "basis", "value")},
+                       **{name: int(row[name]) for name in ("estimated", "stale")}}
+                      for row in as_read(c, household, food, tracking)["stock"]],
             **capped("history", latest, catalog.HISTORY_LIMIT)}
 
 
 # Said of an amount that is no plain number, or one too large or too precise to keep.
 UNBOUNDED = "Enter a bounded nonnegative quantity"
 OPAQUE = ("clove", "bulb", "can", "jar", "bunch", "bag", "bottle", "box", "package")
+# What the screens call a plain count. In a recipe a piece can be a part, as in “1 piece of ginger”, so it stays unknown there.
+PIECES = ("piece", "pieces")
 
 
 def opaque_unit(raw):
     token = " ".join((raw or "").lower().strip().rstrip(".").split())
     for unit in OPAQUE:
-        if token in (unit, unit + "s", "boxes" if unit == "box" else unit + "s"):
+        if token in (unit, unit + "s") or unit in ("box", "bunch") and token == unit + "es":
             return unit
     return None
 
@@ -254,6 +257,8 @@ def canonical(amount, unit, *shown) -> tuple[Fraction, str]:
     """A typed amount in the unit stock counts it in. The exact ones `shown`, in that unit, can be sent back."""
     normalized = " ".join(unit.lower().strip().rstrip(".").split())
     explicit = any(normalized.startswith(prefix) for prefix in ("us ", "metric ", "uk ", "imperial "))
+    if normalized in PIECES:
+        unit = normalized = "unit"
     token = ALIASES.get(normalized, normalized)
     if not explicit and token in (set(US) | set(METRIC) | set(UK)):
         raise HTTPException(422, "Specify the regional convention for volume units")
