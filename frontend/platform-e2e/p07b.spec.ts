@@ -167,6 +167,9 @@ test.describe("with automatic checks", () => {
     const draft = () =>
       page.getByRole("button", { name: /^Edit/ }).allTextContents();
     const before = await draft();
+    const core = check.getByText(/^Core check limits:/);
+    const attempts = /attempts 1 of \d+ /;
+    await expect(core).toHaveText(attempts);
     await check.getByRole("button", { name: "Get supplemental notes" }).click();
     const notes = check.getByRole("region", { name: "Supplemental notes" });
     await expect(notes).toContainText("Dough keeps two days.", {
@@ -187,6 +190,8 @@ test.describe("with automatic checks", () => {
       timeout: 15_000,
     });
     await expect(table).toContainText("DIFFER 2 g salt (only here)");
+    // Two requests for notes later, the core check still has its one attempt.
+    await expect(core).toHaveText(attempts);
     await page.screenshot({
       path: `shots/p07b-check-${page.viewportSize()!.width}.png`,
       fullPage: true,

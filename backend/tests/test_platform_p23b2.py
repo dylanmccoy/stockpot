@@ -1004,6 +1004,23 @@ def test_two_replays_agree(bench, tmp_path):
         assert "lines" not in source
 
 
+def test_an_invented_conversion_fails_a_verified_line(bench, tmp_path):
+    """Nobody knows how much a glug is. An answer that makes it 60 ml still reads every known part."""
+    _, line = mixed(bench)
+    _, folder = unpacked(bench, tmp_path, line)
+    path = folder / "manifest.json"
+    honest = evaluation.replay_manifest(path, baseline="platform_cards")
+    manifest = json.loads(path.read_text())
+    manifest["cases"][0]["recorded_answer"]["terms"].append(
+        {"field": "equivalent", "start": 0, "end": 7, "kind": "conversion", "value": "60 ml", "reason": None})
+    path.write_text(json.dumps(manifest))
+    invented = evaluation.replay_manifest(path, baseline="platform_cards")
+    before, after = (report["lines"]["cases"][0] for report in (honest, invented))
+    assert (before["invented_numbers"], before["critical_failures"]) == (0, [])
+    assert (after["invented_numbers"], after["critical_failures"]) == (1, ["invented_number"])
+    assert after["fields"] == before["fields"] == {"correct": 2, "total": 2}
+
+
 def test_compare_covers_the_lines(bench, tmp_path):
     _, folder = unpacked(bench, tmp_path, *mixed(bench))
     before = evaluation.replay_manifest(folder / "manifest.json", baseline="platform_cards")
