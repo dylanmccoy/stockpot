@@ -630,7 +630,7 @@ The tests are from `d9d2775b`. “Both” is phone and desktop.
 | A22 | `p25.spec.ts` “learning controls …” | Both | A reset stays after the replay. Nothing had been learned here. The backend test below resets a learned value |
 | A23, S1, S2, S24 | `isolation.spec.ts` “private drafts and conflicts clear on cancel and sign out” | Both | Register worked at the first try. The other household gets “Page not found” and 404, the old sign-in 401. The pasted words of an unsaved recipe are gone from the tab |
 | A24, S13 | `p23b2.spec.ts` “joins a copied line …” | Desktop | Only reviewed cases are in the file |
-| A24, S13 | `p23b2.spec.ts` “works on a phone by touch and by keyboard” | Phone | The file downloads by touch and by keyboard. [`evaluate.sh`](#evaluation) read what is in it |
+| A24, S13 | `p23b2.spec.ts` “works on a phone by touch and by keyboard” | Phone | The file downloads by touch and by keyboard. [`evaluate.sh`](#evaluation) checks the content of a file of its own |
 
 Two more ran by script, in the same browser:
 
