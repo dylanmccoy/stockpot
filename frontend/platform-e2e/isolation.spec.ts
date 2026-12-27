@@ -9,6 +9,7 @@ import {
   place,
   signOut,
   settings,
+  storedText,
 } from "./fixtures";
 import { pressEnter } from "./keyboard";
 import { expectRevision, fromMenu } from "./loaded";
@@ -63,8 +64,11 @@ const keepApart = async ({ page }: PlaywrightTestArgs) => {
   await page.getByRole("button", { name: "Paste ingredients" }).click();
   await page.getByLabel("One item per line").fill("Private paste");
   const privateB = page.url();
+  expect(await storedText(page)).toContain("Private paste");
   await signOut(page);
   await expect(page.getByLabel("Username")).toBeVisible();
+  // No unsaved word is left for whoever signs in next on this tab.
+  expect(await storedText(page)).toBe("{}{}");
   // The browser forgets the sign-in before the server confirms.
   await expect
     .poll(async () =>

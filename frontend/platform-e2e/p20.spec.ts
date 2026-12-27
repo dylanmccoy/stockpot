@@ -73,7 +73,7 @@ const compareLate = async ({ page }: PlaywrightTestArgs) => {
   await page.getByRole("button", { name: "Save corrections" }).click();
   const comparison = page.getByRole("region", { name: "Local AI comparison" });
   // What the page says stands beside what the cook made of it.
-  const both = async () => {
+  const comparisonBesideDraft = async () => {
     await expect(comparison).toContainText("Your draft is unchanged", {
       timeout: 15_000,
     });
@@ -84,9 +84,9 @@ const compareLate = async ({ page }: PlaywrightTestArgs) => {
       page.getByRole("button", { name: "Edit 25 g sugar" }),
     ).toBeVisible();
   };
-  await both();
+  await comparisonBesideDraft();
   await reopen(page);
-  await both();
+  await comparisonBesideDraft();
   await expect(comparison).toContainText("Toast the bread");
   await saveImport(page);
   await expect(page.getByRole("button", { name: /^25 g sugar/ })).toBeVisible();
