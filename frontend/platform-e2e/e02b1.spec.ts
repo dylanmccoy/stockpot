@@ -6,7 +6,7 @@ import {
 } from "@playwright/test";
 import { apiUrl } from "./api-url";
 import { register, test, openLibrary, tap } from "./fixtures";
-import { pressEnter } from "./keyboard";
+import { pick, pressEnter } from "./keyboard";
 import { expectCanEdit, fromMenu } from "./loaded";
 
 const MOVE = "Move Pasta water from Loosen yolks";
@@ -242,18 +242,18 @@ test("drag and keyboard move the reserve to the same links", async ({
   await open(page);
   await fromMenu(page, "Edit recipe", pressEnter);
   const source = page.getByLabel("Connection source");
+  const target = page.getByLabel("Connection target");
   await tabTo(page, source);
-  await page.keyboard.type(MOVE);
-  await expect(source.locator("option:checked")).toHaveText(MOVE);
-  await tabTo(page, page.getByLabel("Connection target"));
-  await page.keyboard.type("Finish pasta");
+  await pick(source, MOVE);
+  await tabTo(page, target);
+  await pick(target, "Finish pasta");
   await tabTo(page, page.getByRole("button", { name: "Cancel connection" }));
   await pressEnter(page.getByRole("button", { name: "Cancel connection" }));
   await expect(proposed(page)).toHaveCount(0);
   await expect(source).toBeFocused();
-  await page.keyboard.type(MOVE);
-  await tabTo(page, page.getByLabel("Connection target"));
-  await page.keyboard.type("Finish pasta");
+  await pick(source, MOVE);
+  await tabTo(page, target);
+  await pick(target, "Finish pasta");
   await tabTo(page, page.getByRole("button", { name: "Apply connection" }));
   await pressEnter(page.getByRole("button", { name: "Apply connection" }));
   await pressEnter(page.getByRole("button", { name: "Save recipe" }));

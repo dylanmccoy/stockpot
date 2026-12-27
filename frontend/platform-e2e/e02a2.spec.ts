@@ -6,7 +6,8 @@ import {
   type Page,
 } from "@playwright/test";
 import { apiUrl } from "./api-url";
-import { pressEnter } from "./keyboard";
+import { tabTo as reach } from "./dinners";
+import { expectFocusShown, pressEnter } from "./keyboard";
 import {
   deeper,
   fromMenu,
@@ -14,7 +15,7 @@ import {
   recipeLoaded,
   saveChoices,
 } from "./loaded";
-import { devMode, openLibrary, test } from "./fixtures";
+import { devMode, onEachDevice, openLibrary, tap, test } from "./fixtures";
 import { openShopping } from "./shopping";
 
 const shots = process.env.E02A2_SHOTS;
@@ -505,44 +506,6 @@ test.describe("phone", () => {
     ).toBeChecked();
   });
 
-  test("reading writes nothing and adds no shopping demand", async ({
-    page,
-    request,
-  }) => {
-    const token = await signUp(page, `e02a2_read_${randomUUID()}`);
-    const recipe = await createCarbonara(request, token, "e02a2-read");
-    await openEngineering(page);
-    await saveScale2(page);
-    const writes: string[] = [];
-    page.on("request", (req) => {
-      if (!["GET", "HEAD"].includes(req.method()))
-        writes.push(req.method() + " " + req.url());
-    });
-    await page
-      .getByRole("button", {
-        name: "Trace 50 g parmesan (ingredient 4) from Whisk sauce",
-      })
-      .tap();
-    await page.getByRole("button", { name: "[A] to Emulsify sauce" }).tap();
-    await page.getByRole("button", { name: "Vertical", exact: true }).tap();
-    await page.getByRole("button", { name: "Table", exact: true }).tap();
-    await page.getByRole("button", { name: "Sauce (2)" }).tap();
-    await expect(page.getByText(/Tracing/)).toBeVisible();
-    expect(writes).toEqual([]);
-    const after = await request.get(apiUrl + "/api/recipes/" + recipe.id, {
-      headers: { Authorization: "Bearer " + token },
-    });
-    expect((await after.json()).revision_id).toBe(recipe.revision_id);
-    await pressEnter(
-      page.getByRole("button", { name: "Add to shopping list" }),
-    );
-    await openShopping(page, pressEnter);
-    const list = page.locator("main");
-    await expect(list).toContainText("pancetta");
-    await expect(list).not.toContainText("Pasta water");
-    await expect(list).not.toContainText("Pancetta fat");
-  });
-
   test("large text keeps every row reachable without page overflow", async ({
     page,
     request,
@@ -757,4 +720,73 @@ test("rest instructions and waiting survive layout switches", async ({
       path: `${shots}/phone-rest-table.png`,
       fullPage: true,
     });
+});
+
+/** The table names the ingredient alone, and the steps also say where it goes. */
+const parmesan = (page: Page) =>
+  page
+    .getByRole("button", { name: /^Trace 50 g parmesan \(ingredient 4\)/ })
+    .filter({ visible: true })
+    .first();
+
+onEachDevice(() => {
+  test("reading by touch writes nothing and adds no shopping demand", async ({
+    page,
+    request,
+  }) => {
+    const token = await signUp(page, `e02a2_read_${randomUUID()}`);
+    const recipe = await createCarbonara(request, token, "e02a2-read");
+    await openEngineering(page);
+    await saveScale2(page);
+    const writes: string[] = [];
+    page.on("request", (req) => {
+      if (!["GET", "HEAD"].includes(req.method()))
+        writes.push(req.method() + " " + req.url());
+    });
+    await parmesan(page).tap();
+    await page.getByRole("button", { name: "[A] to Emulsify sauce" }).tap();
+    await page.getByRole("button", { name: "Vertical", exact: true }).tap();
+    await page.getByRole("button", { name: "Table", exact: true }).tap();
+    await page.getByRole("button", { name: "Sauce (2)" }).tap();
+    await expect(page.getByText(/Tracing/)).toBeVisible();
+    expect(writes).toEqual([]);
+    const after = await request.get(apiUrl + "/api/recipes/" + recipe.id, {
+      headers: { Authorization: "Bearer " + token },
+    });
+    expect((await after.json()).revision_id).toBe(recipe.revision_id);
+    await tap(page.getByRole("button", { name: "Add to shopping list" }));
+    await openShopping(page, tap);
+    const list = page.locator("main");
+    await expect(list).toContainText("pancetta");
+    await expect(list).not.toContainText("Pasta water");
+    await expect(list).not.toContainText("Pancetta fat");
+  });
+
+  test("the reserve and a trace are followed by keyboard alone", async ({
+    page,
+    request,
+  }) => {
+    const token = await signUp(page, `e02a2_keys_${randomUUID()}`);
+    await createCarbonara(request, token, "e02a2-keys");
+    await openEngineering(page);
+    await saveScale2(page);
+    // Both ends say the amount, whichever layout the width chose.
+    await expect(
+      page.getByRole("article", { name: "Boil spaghetti" }),
+    ).toContainText("Pasta water · 300 ml");
+    await expect(
+      page.getByRole("article", { name: "Emulsify sauce" }),
+    ).toContainText("Pasta water from Boil spaghetti · 300 ml");
+    await reach(page, page.getByRole("button", { name: "[A] to Emulsify" }));
+    await page.keyboard.press("Enter");
+    const other = page.getByRole("button", { name: "[A] from Boil spaghetti" });
+    await expect(other).toBeFocused();
+    await expect(other).toBeInViewport();
+    await expectFocusShown(other);
+    await reach(page, parmesan(page));
+    await page.keyboard.press("Enter");
+    await expect(page.getByText(/^Tracing 50 g parmesan/)).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByText(/Tracing/)).toHaveCount(0);
+  });
 });

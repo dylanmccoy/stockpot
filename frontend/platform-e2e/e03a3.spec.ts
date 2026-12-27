@@ -4,7 +4,7 @@ import {
   type Page,
   type TestInfo,
 } from "@playwright/test";
-import { test, openLibrary } from "./fixtures";
+import { onEachDevice, tap, test, openLibrary } from "./fixtures";
 import { pressEnter } from "./keyboard";
 import { expectRevision, fromMenu } from "./loaded";
 
@@ -29,11 +29,11 @@ async function saveRecipe(page: Page, title: string, steps: string[]) {
   await expectRevision(page, 1);
 }
 
-async function reopen(page: Page, title: string) {
+async function reopen(page: Page, title: string, act = pressEnter) {
   await page.reload();
-  await openLibrary(page, pressEnter);
-  await pressEnter(page.getByRole("button", { name: title }));
-  await fromMenu(page, "Convert to engineering", pressEnter);
+  await openLibrary(page, act);
+  await act(page.getByRole("button", { name: title }));
+  await fromMenu(page, "Convert to engineering", act);
 }
 
 const fits = (page: Page) =>
@@ -221,3 +221,36 @@ for (const input of ["keyboard", "touch"] as const) {
     });
   });
 }
+
+onEachDevice(() =>
+  test("a saved correction outlives a late answer to a cancelled request, by touch", async ({
+    signedInPage: page,
+  }) => {
+    const title = "Cancelled sauce";
+    await saveRecipe(page, title, [...STEPS.slice(0, 2), "Rest it. LATE"]);
+    await fromMenu(page, "Convert to engineering", tap);
+    await tap(page.getByRole("button", { name: "Start conversion draft" }));
+    await tap(page.getByRole("button", { name: "Add action" }));
+    await label(page, 0).fill("My own melting");
+    await tap(page.getByRole("button", { name: "Save draft" }));
+    await expect(page.getByText("Draft saved.")).toBeVisible();
+    const panel = page.getByRole("region", { name: "Local conversion" });
+    await tap(
+      panel.getByRole("button", { name: "Request a local conversion" }),
+    );
+    await expect(panel).toContainText("Running at the local queue.", SOON);
+    await tap(panel.getByRole("button", { name: "Cancel the local request" }));
+    await expect(panel).toContainText(
+      "The queue did not confirm that it stopped. Nothing from it will be used.",
+      SOON,
+    );
+    const kept = async () => {
+      await expect(page.getByLabel("label", { exact: true })).toHaveCount(1);
+      await expect(label(page, 0)).toHaveValue("My own melting");
+    };
+    await kept();
+    await reopen(page, title, tap);
+    await kept();
+    expect(await fits(page)).toBe(true);
+  }),
+);

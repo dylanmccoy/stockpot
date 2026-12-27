@@ -558,7 +558,7 @@ onEachDevice(() => {
     page,
     request,
   }) => {
-    const { title } = await setUp(page, request, graphed);
+    const { title, headers, recipe } = await setUp(page, request, graphed);
     await openRecipe(page, title);
     const paper = () =>
       page.evaluate(() => getComputedStyle(document.body).backgroundColor);
@@ -607,6 +607,9 @@ onEachDevice(() => {
       await page.evaluate(() => getComputedStyle(document.body).filter),
     ).toBe("none");
     expect(await paper()).toBe(own);
+    // Looking at it another way is no change of the recipe.
+    const after = await request.get("/api/recipes/" + recipe.id, { headers });
+    expect((await after.json()).revision_id).toBe(recipe.revision_id);
   });
 });
 
@@ -765,10 +768,13 @@ const byKeyboard = async ({ page, request }: PlaywrightTestArgs) => {
       ),
     ).toBe("solid");
   }
-  await press("Fullscreen");
-  await expect(button(page, "Exit fullscreen")).toBeVisible();
-  await page.keyboard.press("Escape");
-  await expect(button(page, "Fullscreen")).toBeVisible();
+  // An iPhone has no fullscreen for a page, and then there is no button.
+  if (await page.evaluate(() => !!document.documentElement.requestFullscreen)) {
+    await press("Fullscreen");
+    await expect(button(page, "Exit fullscreen")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(button(page, "Fullscreen")).toBeVisible();
+  } else await expect(button(page, "Fullscreen")).toHaveCount(0);
   await expect(tracing).toBeVisible();
 
   // Open quantity details close first, then the trace, and the view stays.

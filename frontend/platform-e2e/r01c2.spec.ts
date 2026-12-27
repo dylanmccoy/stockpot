@@ -1,4 +1,4 @@
-import { expect, type Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 import * as cooking from "./cooking";
 import {
   action,
@@ -12,8 +12,10 @@ import {
   seed,
   type Seeded,
   refuseWakeLock,
+  tabTo,
 } from "./dinners";
 import {
+  devMode,
   onEachDevice,
   register,
   test,
@@ -22,8 +24,10 @@ import {
   openCooks,
   openMeals,
 } from "./fixtures";
+import { pick } from "./keyboard";
 import { saveImport } from "./imports";
 import { expectRevision, fromMenu, openChoices, recipeLoaded } from "./loaded";
+import { housemate } from "./shopping";
 
 // Release journeys that cross features: a nested meal, one dinner's times, a guided cook
 // and recovery on one recipe. Each feature's own journeys are in its own file.
@@ -107,14 +111,30 @@ async function sunday(page: Page) {
   });
 }
 
-const nestedMeal = async (page: Page, other: Page) => {
+const nestedMeal = async (
+  page: Page,
+  other: Page,
+  act = tap,
+  /** Takes an option of a list. */
+  choose = async (list: Locator, label: string) => {
+    await list.selectOption({ label });
+  },
+  /** Brings the reader to a field before it is changed. */
+  reach: (field: Locator) => Promise<void> = async () => {},
+) => {
+  const write = async (field: Locator, text: string) => {
+    await reach(field);
+    await field.press("ControlOrMeta+a");
+    await field.pressSequentially(text);
+    await expect(field).toHaveValue(text);
+  };
   await sunday(page);
   const open = async (device: Page) => {
     await device.reload();
-    await openMeals(device, tap);
-    await button(device, "Sunday (3 dishes)").tap();
+    await openMeals(device, act);
+    await act(button(device, "Sunday (3 dishes)"));
     await expect(device.getByText("Ready to use.")).toBeVisible();
-    await button(device, "Show totals").tap();
+    await act(button(device, "Show totals"));
     await expect(linked(device, "dish 1: Pasta")).toBeVisible();
   };
   const factors = async (device: Page, ...values: string[]) => {
@@ -134,23 +154,20 @@ const nestedMeal = async (page: Page, other: Page) => {
       .locator("option:checked");
 
   await open(page);
-  await salt(page)
-    .getByLabel(/^Scaling for salt/)
-    .selectOption("custom");
-  await salt(page)
-    .getByLabel(/^Custom multiplier for salt/)
-    .fill("5");
-  await page
-    .getByLabel("Choice for 50 g butter or olive oil in dish 3: Greens")
-    .selectOption({ label: "olive oil" });
-  await button(page, "Update totals").tap();
+  await choose(salt(page).getByLabel(/^Scaling for salt/), "Custom multiplier");
+  await write(salt(page).getByLabel(/^Custom multiplier for salt/), "5");
+  await choose(
+    page.getByLabel("Choice for 50 g butter or olive oil in dish 3: Greens"),
+    "olive oil",
+  );
+  await act(button(page, "Update totals"));
   await expect(salt(page)).toContainText("50 g salt");
-  await button(page, "Save meal").tap();
+  await act(button(page, "Save meal"));
   await expect(page.getByText("Meal saved.")).toBeVisible();
 
   // One dish doubles. The others keep their portions, scale and food.
-  await page.getByLabel("Factor for dish 2: Pizza").fill("2");
-  await button(page, "Show totals").tap();
+  await write(page.getByLabel("Factor for dish 2: Pizza"), "2");
+  await act(button(page, "Show totals"));
   await expect(linked(page, "dish 2: Pizza")).toContainText(
     "Stored 0 g · Buy 0 g · Make 300 g",
   );
@@ -163,7 +180,7 @@ const nestedMeal = async (page: Page, other: Page) => {
   await expect(salt(page)).toContainText("50 g salt");
   await factors(page, "1", "2", "2");
 
-  await button(page, "Read the meal").tap();
+  await act(button(page, "Read the meal"));
   const greens = written(page, "dish 3: Greens");
   // The step still says butter, and the note under it says what this plan melts.
   await expect(
@@ -172,7 +189,7 @@ const nestedMeal = async (page: Page, other: Page) => {
   await fits(page);
 
   // What is only tried here never reaches the saved meal.
-  await page.getByLabel("Include dish 3: Greens").tap();
+  await act(page.getByLabel("Include dish 3: Greens"));
   await expect(page.getByText("Omitted from this meal.")).toBeVisible();
   await expect(greens).toHaveCount(0);
   await open(other);
@@ -182,9 +199,9 @@ const nestedMeal = async (page: Page, other: Page) => {
   await expect(salt(other)).toContainText("50 g salt");
   await expect(linked(other, "dish 2: Pizza")).toContainText("Make 150 g");
   await page.reload();
-  await openMeals(page, tap);
-  await button(page, "Sunday (3 dishes)").tap();
-  await button(page, "Discard changes").tap();
+  await openMeals(page, act);
+  await act(button(page, "Sunday (3 dishes)"));
+  await act(button(page, "Discard changes"));
   await expect(page.getByLabel("Include dish 3: Greens")).toBeChecked();
   await factors(page, "1", "1", "2");
 };
@@ -294,6 +311,11 @@ const guidedCook = async (page: Page, other: Page) => {
   const amount = page.getByText("Plan: 100 g butter").last();
   await expect(trace).toBeVisible();
   await expect(amount).toBeVisible();
+  // The diagram has the amount too, at the step that takes it.
+  const drawn = action(page, "Melt")
+    .getByText(/100 g butter/)
+    .first();
+  await expect(drawn).toBeVisible();
   const before = await progress();
   const task = await running.innerText();
   expect(before.timers).toHaveLength(1);
@@ -310,6 +332,7 @@ const guidedCook = async (page: Page, other: Page) => {
   await same();
   await page.getByRole("tab", { name: "Diagram" }).tap();
   await expect(trace).toBeVisible();
+  await expect(drawn).toBeVisible();
   await same();
 
   // The recipe changes while cooking is paused. The other device cooks what was started.
@@ -370,9 +393,9 @@ const guidedCook = async (page: Page, other: Page) => {
 };
 
 /** Lasagna over its own sauce, with a rest that is timed wrong. */
-async function lasagna(page: Page) {
+async function lasagna(page: Page, whose = "") {
   const sauce = await seed(page, {
-    title: "Tomato sauce",
+    title: whose + "Tomato sauce",
     ingredients: [
       line("tomatoes", "200 g tomatoes", "200", ["tomatoes", null]),
     ],
@@ -380,7 +403,7 @@ async function lasagna(page: Page) {
     outputs: [{ label: "Red sauce", yield: { amount: "400", unit: "g" } }],
   });
   const made = await seed(page, {
-    ...chain("Lasagna", [], ["Layer the pasta", "Rest the lasagna"], {
+    ...chain(whose + "Lasagna", [], ["Layer the pasta", "Rest the lasagna"], {
       uses: [
         {
           recipe: sauce,
@@ -548,9 +571,8 @@ const badAnswer = async (page: Page, stranger: Page) => {
   await expect(uses).not.toContainText("tomatoes");
 
   // An answer cannot point that use at someone else's recipe. Kept as it is, it is named.
-  const theirs = (await lasagna(stranger)).document.components as Array<
-    Record<string, string>
-  >;
+  const theirs = (await lasagna(stranger, "Secret ")).document
+    .components as Array<Record<string, string>>;
   const { recipes } = await call<{
     recipes: Array<{ id: string; title: string }>;
   }>(page, "GET", "/recipes");
@@ -578,6 +600,8 @@ const badAnswer = async (page: Page, stranger: Page) => {
   }));
   await expect(panel.getByRole("alert")).toContainText("components: Keep");
   await expect(button(page, "Open draft")).toBeDisabled();
+  // Nothing of the other household's recipe is told.
+  await expect(page.locator("body")).not.toContainText("Secret");
   await answer(page, id, (own) => own);
   const repair = page.getByRole("region", { name: "Links to repair" });
   await expect(repair).toContainText("Filling needs relinking.");
@@ -640,6 +664,33 @@ const urlConversion = async (page: Page) => {
   await expect(source).toContainText("Imported by url from " + SOUP);
 };
 
+/** One reader makes the diagram their default. The other still opens the recipe in words. */
+const formats = async (page: Page, other: Page) => {
+  const shown = (device: Page, name: string) =>
+    expect(device.getByRole("tab", { name })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+  for (const device of [page, other]) {
+    await devMode(device);
+    await openRecipe(device, "Mash");
+    await shown(device, "Recipe");
+  }
+  await fromMenu(page, "How this recipe opens", tap);
+  await page.getByRole("tab", { name: "Diagram" }).tap();
+  await button(page, "Make this my default").tap();
+  await expect(page.getByText("Your default: Diagram.")).toBeVisible();
+  await openRecipe(other, "Mash");
+  await shown(other, "Recipe");
+  await fromMenu(other, "How this recipe opens", tap);
+  await button(other, "Save for this recipe").tap();
+  await expect(other.getByText("Saved for this recipe: Recipe.")).toBeVisible();
+  await openRecipe(page, "Mash");
+  await shown(page, "Diagram");
+  await openRecipe(other, "Mash");
+  await shown(other, "Recipe");
+};
+
 onEachDevice(() => {
   test("a nested meal keeps each dish’s choices, and tried changes stay unsaved", async ({
     browser,
@@ -648,6 +699,39 @@ onEachDevice(() => {
   }) => {
     const other = await cooking.twoDevices(browser, page, contextOptions);
     await nestedMeal(page, other);
+    await other.context().close();
+  });
+
+  test("a nested meal is changed and saved by keyboard", async ({
+    browser,
+    page,
+    contextOptions,
+  }) => {
+    const other = await cooking.twoDevices(browser, page, contextOptions);
+    const reach = (control: Locator) => tabTo(control.page(), control);
+    // Space checks a box, and Enter presses the rest.
+    const act = async (control: Locator) => {
+      await reach(control);
+      const box = (await control.getAttribute("type")) === "checkbox";
+      await control.page().keyboard.press(box ? "Space" : "Enter");
+    };
+    const choose = async (list: Locator, label: string) => {
+      await reach(list);
+      await pick(list, label);
+    };
+    await nestedMeal(page, other, act, choose, reach);
+    await other.context().close();
+  });
+
+  test("two readers of one household keep their own format", async ({
+    browser,
+    page,
+    contextOptions,
+  }) => {
+    await register(page);
+    const other = await housemate(browser, page, contextOptions);
+    await cooking.make(page, cooking.mash);
+    await formats(page, other);
     await other.context().close();
   });
 

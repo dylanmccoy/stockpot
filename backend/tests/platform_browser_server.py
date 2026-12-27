@@ -110,6 +110,12 @@ def graph(question, later):
         "totals": [{"ingredient_id": ingredients[0]["id"], "quantity": "100", "unit": "g"}], "actions": actions}}
 
 
+def answer_late(queue, job):
+    """The whole answer to a conversion, although its cook has just cancelled it."""
+    if job["body"]["task"] == "graph-conversion":
+        complete(queue, job, graph(json.loads(job["body"]["payload"]["messages"][1]["content"]), False))
+
+
 ANSWERED = {}  # Graph answers given for each review.
 
 
@@ -189,6 +195,9 @@ def answer(queue, job):
         return
     if job["body"]["task"] == "graph-conversion":
         question = json.loads(job["body"]["payload"]["messages"][1]["content"])
+        if any("LATE" in step["text"] for step in question["steps"]):
+            job["status"] = "running"  # Its answer comes once a cook cancels it.
+            return
         review = job["body"]["group_id"]
         # "HOLD ONCE" holds the first request only, so a journey can cancel it and ask again.
         held = [step["text"] for step in question["steps"] if "HOLD" in step["text"]]
@@ -271,6 +280,7 @@ def main():
         database = Path(directory).resolve() / "platform.sqlite"
         queue, stop = FakeQueue(), Event()
         queue.on_submit = lambda job: answer(queue, job)
+        queue.on_cancel = lambda job: answer_late(queue, job)
         queue.health = (200, {"status": "ok", "state": "paused"})  # As the real one is before work arrives.
         # PLATFORM_TEST_PROVIDER=off serves the app as a household with no provider or worker has it.
         # PLATFORM_TEST_VERIFICATION sets the household's verification policy: always, uncertain or disabled.
