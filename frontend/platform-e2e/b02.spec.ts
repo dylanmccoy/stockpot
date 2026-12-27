@@ -1,5 +1,5 @@
 import { expect, type Page } from "@playwright/test";
-import { button, call, fits, focusShows, press } from "./cooking";
+import { button, call, fits, focusShows, press, twoDevices } from "./cooking";
 import { register, SCREENS, test, openLibrary, tap } from "./fixtures";
 import { fromMenu, recipeLoaded } from "./loaded";
 
@@ -202,6 +202,92 @@ test("a diagram, output and link that someone else saved stay with a draft of th
     ...second.other.engineering,
     complete: false,
   });
+});
+
+test("a line keeps a section when another device renames it under a kept draft", async ({
+  page,
+  browser,
+}) => {
+  const other = await twoDevices(browser, page);
+  type Sectioned = {
+    document: Record<
+      "ingredient_groups" | "instruction_groups",
+      Array<{ id: string; title: string }>
+    > &
+      Record<
+        "ingredients" | "steps",
+        Array<{ text: string; group: string | null }>
+      >;
+  };
+  const { id } = await call(page, "POST", "/recipes", {
+    document: {
+      title: "Cake",
+      ingredient_groups: [{ id: "temp:top", title: "Topping" }],
+      ingredients: [
+        { text: "200 g flour" },
+        { text: "50 g sugar", group: "temp:top" },
+      ],
+      instruction_groups: [{ id: "temp:end", title: "To finish" }],
+      steps: [{ text: "Bake." }, { text: "Dust it.", group: "temp:end" }],
+    },
+  });
+  const sections = async () => {
+    const { document } = await call<Sectioned>(page, "GET", "/recipes/" + id);
+    const { ingredient_groups, instruction_groups, ...lines } = document;
+    const groups = [...ingredient_groups, ...instruction_groups];
+    return [...lines.ingredients, ...lines.steps].map(({ text, group }) => [
+      text,
+      groups.find((each) => each.id === group)?.title ?? null,
+    ]);
+  };
+  const edit = async (device: Page) => {
+    await device.goto("/recipes/" + id);
+    await recipeLoaded(device);
+    await fromMenu(device, "Edit recipe");
+  };
+  const move = async (device: Page, line: string, section: string) => {
+    const details = button(device, "Details of " + line);
+    await details.click();
+    await device.getByLabel("Section (optional)").fill(section);
+    await details.click();
+  };
+
+  // This device changes the title, and puts two lines in sections that are about to go.
+  await edit(page);
+  await page.getByLabel("Title", { exact: true }).fill("My cake");
+  await move(page, "200 g flour", "Topping");
+  await move(page, "Bake.", "To finish");
+  await edit(other);
+  await move(other, "50 g sugar", "Glaze");
+  await move(other, "Dust it.", "To serve");
+  await button(other, "Save recipe").click();
+  await recipeLoaded(other);
+  expect(await sections()).toEqual([
+    ["200 g flour", null],
+    ["50 g sugar", "Glaze"],
+    ["Bake.", null],
+    ["Dust it.", "To serve"],
+  ]);
+
+  await button(page, "Save recipe").click();
+  await expect(
+    page.getByRole("list", { name: "If you keep your draft" }),
+  ).toContainText(
+    "Sections as in the saved recipe, for: “50 g sugar”, “Dust it.”.",
+  );
+  await button(page, "Keep my draft against this revision").click();
+  await button(page, "Save recipe").click();
+  await expect(
+    page.getByRole("heading", { name: "My cake", level: 1 }),
+  ).toBeVisible();
+  await recipeLoaded(page);
+  expect(await sections()).toEqual([
+    ["200 g flour", "Topping"],
+    ["50 g sugar", "Glaze"],
+    ["Bake.", "To finish"],
+    ["Dust it.", "To serve"],
+  ]);
+  await other.context().close();
 });
 
 test.describe("on a phone", () => {

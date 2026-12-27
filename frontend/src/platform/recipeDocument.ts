@@ -534,12 +534,80 @@ function keptParts(draft: Document, latest: Document, base?: Document) {
   };
 }
 
-/** What keeping a draft does to the diagram, outputs and linked recipes that someone else saved. */
-export const keepingWords = (
+const GROUPS = {
+  ingredients: "ingredient_groups",
+  steps: "instruction_groups",
+} as const;
+
+/**
+ * The section of each line of a kept draft. One that the draft never changed follows the latest
+ * revision. Any other stays, and comes back as a new section if the latest has none of that title.
+ */
+function keptSections(
+  field: "ingredients" | "steps",
+  draft: Document,
+  latest: Document,
+  base?: Document,
+) {
+  const theirs = latest[GROUPS[field]] ?? [];
+  const find = (doc: Document | undefined, { id }: Line) =>
+    id ? doc?.[field].find((line) => line.id === id) : undefined;
+  const titleIn = (doc: Document, line: Line) =>
+    groupTitle(doc, field, line).trim();
+  /** The lines that get another section than they have in the draft. */
+  const moved: string[] = [];
+  const sections = draft[field].map((line): Group | undefined => {
+    const title = titleIn(draft, line);
+    const was = find(base, line);
+    const now = find(latest, line);
+    if (base && was && now && title === titleIn(base, was)) {
+      if (title !== titleIn(latest, now)) moved.push(line.text);
+      return theirs.find(({ id }) => id && id === now.group);
+    }
+    if (!title || !line.group) return undefined;
+    const alike = theirs.filter((group) => group.title.trim() === title);
+    return (
+      alike.find(({ id }) => id === line.group) ??
+      alike[0] ?? {
+        id: line.group.startsWith("temp:") ? line.group : "temp:" + line.group,
+        title,
+      }
+    );
+  });
+  const at = (group?: Group) => groups.findIndex(({ id }) => id === group?.id);
+  // A section goes with its last line, as it does in the editor.
+  const groups = theirs.filter(
+    ({ id }) =>
+      sections.some((section) => section?.id === id) ||
+      !latest[field].some((line) => line.group === id),
+  );
+  sections.forEach((section, i) => {
+    if (section && at(section) < 0)
+      groups.splice(
+        Math.max(-1, ...sections.slice(0, i).map(at)) + 1,
+        0,
+        section,
+      );
+  });
+  return { groups, of: sections.map((section) => section?.id ?? null), moved };
+}
+
+/** What keeping a draft does to what someone else saved, apart from the lines themselves. */
+export function keepingWords(
   draft: Document,
   latest: Document,
   base: Document,
-): string[] => keptParts(draft, latest, base).words;
+): string[] {
+  const moved = (["ingredients", "steps"] as const).flatMap(
+    (field) => keptSections(field, draft, latest, base).moved,
+  );
+  return [
+    ...keptParts(draft, latest, base).words,
+    ...(moved.length
+      ? [`Sections as in the saved recipe, for: ${quoted(moved)}.`]
+      : []),
+  ];
+}
 
 export function reconcileDraftWithLatest(
   draft: Document,
@@ -547,33 +615,12 @@ export function reconcileDraftWithLatest(
   base?: Document,
 ): Document {
   const { graph, outputs, components } = keptParts(draft, latest, base);
-  const preserve = (
-    field: "ingredients" | "steps",
-    groupField: "ingredient_groups" | "instruction_groups",
-  ) => {
+  const preserve = (field: "ingredients" | "steps") => {
     const ids = new Set(latest[field].map((line) => line.id));
-    const latestGroupIds = new Set((latest[groupField] ?? []).map((g) => g.id));
-    const usedTempIds = new Set(
-      draft[field]
-        .map((line) => line.group)
-        .filter(
-          (g): g is string =>
-            typeof g === "string" &&
-            g.startsWith("temp:") &&
-            g.slice(5).trim().length > 0,
-        ),
-    );
-    const keptTempGroups = (draft[groupField] ?? []).filter(
-      (g) =>
-        g.id !== null && usedTempIds.has(g.id) && !latestGroupIds.has(g.id),
-    );
-    const allowedGroupIds = new Set([
-      ...latestGroupIds,
-      ...keptTempGroups.map((g) => g.id),
-    ]);
+    const { groups, of } = keptSections(field, draft, latest, base);
     return {
-      groups: [...(latest[groupField] ?? []), ...keptTempGroups],
-      lines: draft[field].map((line) => ({
+      groups,
+      lines: draft[field].map((line, i) => ({
         ...line,
         ...(field === "ingredients"
           ? {
@@ -591,13 +638,12 @@ export function reconcileDraftWithLatest(
               ? line.id
               : "temp:" + line.id
             : null,
-        group:
-          line.group && allowedGroupIds.has(line.group) ? line.group : null,
+        group: of[i],
       })),
     };
   };
-  const ingredients = preserve("ingredients", "ingredient_groups");
-  const steps = preserve("steps", "instruction_groups");
+  const ingredients = preserve("ingredients");
+  const steps = preserve("steps");
   const remap = new Map<string, string>();
   for (const [before, after] of [
     [draft.ingredients, ingredients.lines],
