@@ -238,10 +238,10 @@ onEachDevice(() =>
     await tap(
       panel.getByRole("button", { name: "Request a local conversion" }),
     );
-    await expect(panel).toContainText("Waiting in the local queue.", SOON);
+    await expect(panel).toContainText("Running at the local queue.", SOON);
     await tap(panel.getByRole("button", { name: "Cancel the local request" }));
     await expect(panel).toContainText(
-      "Request cancelled. Nothing from it was used.",
+      "The queue did not confirm that it stopped. Nothing from it will be used.",
       SOON,
     );
     const kept = async () => {
