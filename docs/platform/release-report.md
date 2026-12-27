@@ -26,7 +26,7 @@ One report for all release slices. Each one adds its own section. Only [R01D](ti
 
 ### What holds for R01B1 and R01B2
 
-Their sections below ran on `86ca75a7`. There, “candidate” means that build and “prior build” means `6ef3ab1f`. The [limitations](#limitations) were tried on it too. They were not repeated in full: from `86ca75a7` to the candidate only eight files changed, all below `frontend/src`. No backend, table, deploy or lock file did. These two ran again on the candidate:
+Their sections below, [Configuration](#configuration) and both of their handoffs belong to `86ca75a7`. There, “candidate” means that build and “prior build” means `6ef3ab1f`. The [limitations](#limitations) were tried on it too. They were not repeated in full: from `86ca75a7` to the candidate only eight files of the product changed, all below `frontend/src`. The rest are tests and docs. No table, deploy or lock file changed. These two ran again on the candidate:
 
 | Check, with `86ca75a7` as the prior build | Result |
 | --- | --- |
@@ -92,7 +92,7 @@ uv run python -c "import hashlib; from tests.test_platform_r01b1 import PAGE; pr
 
 ### Configuration
 
-Every path was unused before. All data is synthetic. Ports are on `127.0.0.1` only.
+The first table is for R01B1 and R01B2, on `86ca75a7`. [R01C1](#where-it-ran) has its own. Every path was unused before. All data is synthetic. Ports are on `127.0.0.1` only.
 
 | Installation | Port | Database, below `~/.cache/stockpot/queue/R01B-2/` |
 | --- | --- | --- |
@@ -589,12 +589,26 @@ None of these was a fault of the product. All but the last are from the earlier 
 | System | As under [Environment](#environment) |
 | Phone | 390 × 844 |
 | Desktop | 1280 × 720 |
-| Account | A new one in a new household for each test, `fixture_<random>`, so no test sees data of another |
+| Account | New for each test, in a household of its own: `fixture_<random>`. In `p20` it is `p20_done_<random>`. `isolation` has two, `alice_<random>` and `bob_<random>`, in two households |
 | AI | A stand-in in the test server. No model ran |
+
+### Where it ran
+
+Each run had a new database, on `127.0.0.1` only. The folders are below `~/.cache/stockpot/queue/R01C1/runs/`.
+
+| Run | Ports | Folder |
+| --- | --- | --- |
+| Browser journeys, test server and built page | 9261, 6401 | `c3-4` |
+| `late.py`: stand-in queue, real app | 9262, 9263 | `c3/late` |
+| `evaluate.sh`, test server and built page | 9264, 6404 | `c3/evaluate` |
+| Walks, real app. The first try is in `c3` | 9265 | `c3-2`, `c3/keep` |
+| Handoff script: candidate, prior build | 9266, 9267 | `c3-handoff` |
+| Household installation that is updated | 9268 | `c3-update` |
+| Backend tests | None | `c3-3/focused` |
 
 ### Journeys
 
-The tests are from `1c34077c`. “Both” is phone and desktop.
+The tests are from `d9d2775b`. “Both” is phone and desktop.
 
 | Criteria | Test in `frontend/platform-e2e` | Size | Expected and observed |
 | --- | --- | --- | --- |
@@ -611,19 +625,19 @@ The tests are from `1c34077c`. “Both” is phone and desktop.
 | S26, S28 | `e05c.spec.ts` “a one-off is shopped by touch at 390 px” | Phone | Shopped by touch, without a long press |
 | A17 | `e09a.spec.ts` “edit and finish a dinner by keyboard” | Both | 40 g and 30 g were reviewed, and 70 g left stock |
 | S34 | `r01c1.spec.ts` “a count, a purchase and a cook stand in one history of the food” | Both | Counted 80 g, added 500 g, removed 60 g, in one list |
-| A19, A21 | `p06.spec.ts` “history, independent variants and reversible archive” | Both | The comparison names the changed field. The variant changes alone |
-| A19–A21 | `r01c1.spec.ts` “restoring and editing recipes …” | Both | A cook that has begun keeps its step after the recipe was brought back to version 1 |
+| A19 | `p06.spec.ts` “history, independent variants and reversible archive” | Both | The comparison names the changed field. A variant is made, archived and brought back |
+| A19–A21 | `r01c1.spec.ts` “restoring and editing recipes …” | Both | A cook that has begun keeps its step after the recipe was brought back to version 1. A new step in the variant leaves the original as it was |
 | A22 | `p25.spec.ts` “learning controls …” | Both | A reset stays after the replay. Nothing had been learned here. The backend test below resets a learned value |
-| A23, S1, S2, S24 | `isolation.spec.ts` “private drafts and conflicts clear on cancel and sign out” | Both | Register worked at the first try. The other household gets “Page not found” and 404, the old sign-in 401. No unsaved words are left |
+| A23, S1, S2, S24 | `isolation.spec.ts` “private drafts and conflicts clear on cancel and sign out” | Both | Register worked at the first try. The other household gets “Page not found” and 404, the old sign-in 401. The pasted words of an unsaved recipe are gone from the tab |
 | A24, S13 | `p23b2.spec.ts` “joins a copied line …” | Desktop | Only reviewed cases are in the file |
-| A24, S13 | `p23b2.spec.ts` “works on a phone by touch and by keyboard” | Phone | The same |
+| A24, S13 | `p23b2.spec.ts` “works on a phone by touch and by keyboard” | Phone | The file downloads by touch and by keyboard. [`evaluate.sh`](#evaluation) read what is in it |
 
-Two journeys ran in the real app with `platform-worker.sh` or the evaluation commands, on the same sizes and browser:
+Two more ran by script, in the same browser:
 
-| Criteria | Script | Expected and observed |
-| --- | --- | --- |
-| A6, A7, S14 | `late.py` | The app and its 3 worker processes got SIGKILL while the queue held the request. After the restart the answer came. The draft said 25 g, the comparison 30 g, on both sizes. The queue had one job |
-| A24–A26, S11 | `evaluate.sh` | See [Evaluation](#evaluation) |
+| Criteria | Script and account | Where | Expected and observed |
+| --- | --- | --- | --- |
+| A6, A7, S14 | `late.py`, `alice` | The real app with `platform-worker.sh`, both sizes | The app and its 3 worker processes got SIGKILL while the queue held the request. After the restart the answer came. The draft said 25 g, the comparison 30 g. The queue had one job |
+| A24–A26, S11, S13 | `evaluate.sh`, `eval_<random>` | The test server with the built page, phone only. Then the commands on the file | See [Evaluation](#evaluation) |
 
 ### By test only
 
@@ -692,11 +706,11 @@ The two skipped tests are “policy skip” on both sizes. They need another pol
 | First | Then |
 | --- | --- |
 | `p07b` “check, notes and policy” failed 6 of 6 times on a new assertion: it expected the second attempt at notes to count on. A new request starts a new count | Assertion corrected, passed |
-| `r01c1` “one history” failed 14 times before it was finished. It looked for a link, and then pressed “Finish” within a second of “Cook”, which the app takes for a second press of “Cook” | The test presses again, passed 10 of 10 |
+| `r01c1` “one history” failed 14 times before it was finished. It looked for a link, and then pressed “Finish” within a second of “Cook”, which the app takes for a second press of “Cook” | The test presses again, passed 10 of 10. These counts were read on screen, and no log was kept |
 | `late.py` ended twice with “never: the late answer is in”. Its page had the step in a paragraph, so the stand-in's answer led to a second reading | Page corrected, passed |
 | `evaluate.sh` stopped at a key that the replay report has one level deeper | Script corrected, passed |
 | The walks needed several tries for their selectors and for two expected values. Four of their steps could not fail | Corrected, passed |
-| On this candidate, on the phone, both walks stopped where the script tapped twice at one place within 0.7 s: “…” of a line where a message had just been closed, and an answer just after a field was filled without a key. The [new rule](followups.md#bugs-and-gaps) takes that for a double tap | The script waits 0.8 s between taps, as a person does. Passed. Eight quick ticks in a row all counted |
+| On this candidate, on the phone, one step of each walk did nothing where the script tapped twice at one place within 0.7 s: “…” of a line where a message had just been closed, and an answer just after a field was filled without a key. The [new rule](followups.md#bugs-and-gaps) takes that for a double tap | The script waits 0.8 s between taps, as a person does. Passed. Eight quick ticks in a row all counted |
 
 None of these was a fault of the product.
 
@@ -719,11 +733,12 @@ It is [R01C1-G1](followups.md#bugs-and-gaps), and one reason for the new candida
 ### Limitations met here
 
 - **Lines nobody can read for sure** · Of 325 everyday lines, 210 are `read` and 115 `unclear`. No line has a `gap`. An unclear line waits for the cook and is not guessed.
+- **Two quick taps at one place** · Within 0.7 s the second does nothing on something that was not there at the first. So “…” of a line does not open right after a message was closed on top of it. Tap again.
 - **Reasons of the AI check** · Why a check was skipped, its limits and its time are shown only in dev mode, under Tools.
 
 ### Run it again
 
-The scripts and all output are in `~/.cache/stockpot/queue/R01C1/`. The runs on this candidate are `runs/c3` (the lost section, `late.py`, `evaluate.sh`), `runs/c3-2` (walks), `runs/c3-3` (browser and backend tests), `runs/c3-handoff` and `runs/c3-update`. `CANDIDATE=<build>` and `CHECKOUT=<tests>` choose another build and other tests. Each command needs a new folder.
+The scripts are in two comments of the pull request, [journeys](https://github.com/dylanmccoy/stockpot/pull/488#issuecomment-8122434150) and [walks](https://github.com/dylanmccoy/stockpot/pull/488#issuecomment-8122434495), and with all output in `~/.cache/stockpot/queue/R01C1/`. `CANDIDATE=<folder of a build>` and `CHECKOUT=<checkout with the tests>` choose others. Each command needs a new folder.
 
 ```sh
 bash scripts/journeys.sh <folder>
@@ -733,7 +748,7 @@ bash scripts/walk.sh <folder>
 WALK=./walk-fixes.mjs bash scripts/walk.sh <folder>
 WALK=./walk-keep.mjs bash scripts/walk.sh <folder>
 bash scripts/focused.sh <folder>
-CANDIDATE=<sha> CHECKOUT=<checkout of main> ROOT=<folder> bash scripts/handoff.sh
+CANDIDATE=<sha, not a folder> CHECKOUT=<checkout of main> ROOT=<folder> bash scripts/handoff.sh
 NEW=<sha> CHECKOUT=<checkout of main> bash scripts/update.sh <folder>
 ```
 
