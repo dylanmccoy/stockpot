@@ -117,7 +117,7 @@ def test_an_item_that_cannot_be_credited_stays(kitchen, salt):
 
 @pytest.mark.parametrize("typed, unit", [("bunches", "bunch"), ("Boxes", "box"), ("pieces", "unit"), ("piece", "unit")])
 def test_a_plural_that_a_cook_types_goes_in_stock(kitchen, typed, unit):
-    alice, [kale] = kitchen.client, kitchen.named("Kale")
+    alice, [kale] = kitchen.client, kitchen.named("Lacinato kale")
     [item] = add(alice, wanted(kale, "2", "bunch"))
     buy(alice, done(change(alice, item, amount="3", unit=typed)))
     assert on_hand(alice, kale) == {(unit, "", ""): "3"}

@@ -294,6 +294,6 @@ def test_the_food_page_reads_stock_only_as_it_is_tracked(alice, mode, left):
     if mode != "always":
         track(mode)
     food = alice.get("/api/catalog/foods/" + BUTTER).json()
-    assert food["mode"] == mode
     assert [(row["unit"], row["value"], row["stale"]) for row in food["knowledge"]["stock"]] == left
+    assert food["mode"] == mode
     assert len(food["knowledge"]["history"]) >= 2, "The history keeps every change"
