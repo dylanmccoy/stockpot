@@ -89,9 +89,7 @@ const compareLate = async ({ page }: PlaywrightTestArgs) => {
   await both();
   await expect(comparison).toContainText("Toast the bread");
   await saveImport(page);
-  await expect(
-    page.getByRole("button", { name: /^25 g sugar/ }),
-  ).toBeVisible();
+  await expect(page.getByRole("button", { name: /^25 g sugar/ })).toBeVisible();
 };
 for (const [screen, viewport] of Object.entries(SCREENS))
   test.describe(screen, () => {
