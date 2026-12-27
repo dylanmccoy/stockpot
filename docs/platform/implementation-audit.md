@@ -106,7 +106,7 @@ The counts include the screen rules at the end of each screen ticket.
 
 ## After the release checks
 
-U23 to U26 gain the nine screen rules in their Ready check. They are not in the counts.
+U23 to U27 gain the nine screen rules in their Ready check. They are not in the counts.
 
 | Ticket | Lead | Checks | Focus for the Ready check and tests |
 | --- | --- | ---: | --- |
@@ -116,6 +116,7 @@ U23 to U26 gain the nine screen rules in their Ready check. They are not in the 
 | [U25](tickets/U25.md) · Tags | Guided | 14 | Race two people on one tag and on one recipe. Tags cannot be made again from anything else. |
 | [U26](tickets/U26.md) · Read by a chat | Guided | 10 | An answer is a claim. Compare it with the original, also when the page hides an instruction. |
 | [B18](tickets/B18.md) · Cups against grams | Expert | 10 | An estimate never passes for exact, and never makes a recipe ready close to the limit. |
+| [U27](tickets/U27.md) · Words on the list | Guided | 10 | The words of a recipe are no amount to buy. Try them at another scale and with some at home. |
 
 ## Release checks
 

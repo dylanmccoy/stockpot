@@ -2,7 +2,7 @@
 
 [Planning index](../README.md) · [Dependency graph](dependency-graph.html) · [Parallel plan](parallel-plan.md) · [Implementation](../implementation.md) · [Testing](../testing.md) · [Acceptance criteria](../acceptance.md) · [Decisions and gaps](../followups.md)
 
-At `origin/main` `ad28920`, **150 of 166 tickets merged**. None is in progress, eight tickets are planned and eight are deferred. **[R01C2](R01C2.md) is ready.**
+At `origin/main` `ad28920`, **150 of 167 tickets merged**. None is in progress, nine tickets are planned and eight are deferred. **[R01C2](R01C2.md) is ready.**
 
 Merged records a landed PR or merge commit. Check the linked handoffs for unfinished acceptance, including [P07 limitations](P07.md#limitations). `E02A` merge `056b8b7` added legacy/v1 coverage only (`frontend/src/pages/` and `frontend/e2e/`); platform slices [E02A1](E02A1.md) to [E02A4](E02A4.md) have since merged. Ready means all direct prerequisites merged. Deferred rows require their individual triggers. On merge the [ticket sync](../testing.md#after-a-merge) updates the ticket header, its row, the snapshot SHA, the counts, the ready list and the [graph data](dependency-graph.html).
 
@@ -260,7 +260,7 @@ Dylan asked for these on 2026-12-23. They change how we build and test, not what
 
 ## After the release checks
 
-Dylan added these on 2026-12-26 from a review of how recipes are stored ([ADR 0002](../../adr/0002-recipe-json-is-the-source-of-truth.md)), and put all four after [R01D](R01D.md). They hold up neither the release checks nor the switch. The household switches to the candidate that R01D tested. If one of these is to ship with it, rerun the affected R01 checks first. The order is B16, U23, U24, U25. Dylan added [U26](U26.md) and [B18](B18.md) on 2026-12-27. They need none of the other four. [T10](T10.md) comes from the same review and lands before the checks.
+Dylan added these on 2026-12-26 from a review of how recipes are stored ([ADR 0002](../../adr/0002-recipe-json-is-the-source-of-truth.md)), and put all four after [R01D](R01D.md). They hold up neither the release checks nor the switch. The household switches to the candidate that R01D tested. If one of these is to ship with it, rerun the affected R01 checks first. The order is B16, U23, U24, U25. Dylan added [U26](U26.md), [B18](B18.md) and [U27](U27.md) on 2026-12-27. They need none of the other four. [T10](T10.md) comes from the same review and lands before the checks.
 
 | Ticket | Direct prerequisites | Status |
 | --- | --- | --- |
@@ -270,6 +270,7 @@ Dylan added these on 2026-12-26 from a review of how recipes are stored ([ADR 00
 | [U25 — Tags on recipes](U25.md) | U24 | Planned |
 | [U26 — Let ChatGPT or Claude read a recipe](U26.md) | R01D | Planned |
 | [B18 — Cups against grams](B18.md) | R01D | Planned |
+| [U27 — The shopping list in the words of the recipe](U27.md) | R01D | Planned |
 
 ## Deferred within this backlog
 
