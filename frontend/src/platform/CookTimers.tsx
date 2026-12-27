@@ -176,7 +176,7 @@ export function CookTimers({
   return (
     <Section title="Timers" headingRef={heading}>
       {!!rows.length && (
-        <ul className="grid w-full gap-2">
+        <ul data-rooms className="grid w-full gap-2">
           {rows.map(({ id, room }) => {
             if (room) return <EmptyRoom key={id} room={room} />;
             const timer = timers.find((each) => each.id === id)!;

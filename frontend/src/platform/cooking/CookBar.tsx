@@ -295,6 +295,7 @@ function CookRow({ cook, ringing }: { cook: Cook; ringing: boolean }) {
       )}
       {!!rows.length && (
         <ul
+          data-rooms
           aria-label={"Timers of " + name}
           className="flex max-w-full flex-wrap items-center gap-2"
         >

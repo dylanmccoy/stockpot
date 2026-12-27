@@ -51,14 +51,15 @@ const under = (page: Page, [x, y]: readonly number[]) =>
     },
     [x, y],
   );
+type Cook = {
+  id: string;
+  version: number;
+  timers: Array<{ status: string }>;
+  parts: Array<{ scope_id: string; recipe_id: string }>;
+};
 const cooks = async (page: Page) =>
-  (
-    await call<{ cook_sessions: Array<{ timers: unknown[] }> }>(
-      page,
-      "GET",
-      "/cook-sessions",
-    )
-  ).cook_sessions;
+  (await call<{ cook_sessions: Cook[] }>(page, "GET", "/cook-sessions"))
+    .cook_sessions;
 const plans = async (page: Page) => {
   const day = (n: number) =>
     new Date(Date.now() + n * 864e5).toISOString().slice(0, 10);
@@ -109,6 +110,19 @@ async function twice(
   // A tap that is meant for what is there now.
   return () => tapAt(page, 2000, at);
 }
+/** Starts one of the only cook, as another device would. */
+async function timer(page: Page, label: string, duration_seconds: number) {
+  const [{ id, version, parts }] = await cooks(page);
+  const { scope_id } = parts[0];
+  const { document } = await call<{
+    document: { steps: Array<{ id: string }> };
+  }>(page, "GET", "/recipes/" + parts[0].recipe_id);
+  await call(page, "POST", `/cook-sessions/${id}/timers`, {
+    ...{ version, label, duration_seconds },
+    step: { scope_id, step_id: document.steps[0].id },
+  });
+}
+const bar = (page: Page) => page.getByRole("region", { name: "Cooking now" });
 const finish = (page: Page) =>
   page.getByRole("article").getByRole("button", { name: "Finish" });
 
@@ -203,6 +217,48 @@ test.describe("what lies over the page", () => {
     await expect(page).toHaveURL(/\/shopping$/);
     await tapAt(page, 102_000, at);
     await expect(page).toHaveURL(/\/recipes$/);
+  });
+
+  test("beside a menu", async ({ page }) => {
+    await cooking(page);
+    await timer(page, "Rice", 600);
+    await typed(page, "salt");
+    await openShopping(page);
+    const line = page.getByRole("checkbox", { name: "Tick salt" });
+    const at = await middle(line);
+    await bar(page).getByRole("button", { name: /Rice/ }).tap();
+    await expect(page.getByRole("menu")).toBeVisible();
+    await tapAt(page, 100_000, at);
+    await expect(page.getByRole("menu")).toHaveCount(0);
+    await tapAt(page, 100_450, at);
+    await frame(page);
+    await expect(line).not.toBeChecked();
+    await tapAt(page, 102_000, at);
+    await expect(line).toBeChecked();
+  });
+
+  test("a timer that ends between two taps on Stop", async ({ page }) => {
+    await cooking(page);
+    for (const label of ["Rice", "Beans", "Pasta"]) await timer(page, label, 1);
+    // They had ended before the page saw them, so Stop counts at once.
+    await expect
+      .poll(async () => (await cooks(page))[0].timers.map((t) => t.status))
+      .toEqual(["overdue", "overdue", "overdue"]);
+    await page.goto("/stock");
+    const stops = bar(page).getByRole("button", { name: /^Stop / });
+    await expect(stops).toHaveCount(3);
+    const beans = bar(page).getByRole("button", { name: "Stop Beans" });
+    const at = await middle(beans);
+    await tapAt(page, 100_000, at);
+    await expect(beans).toHaveCount(0);
+    // It stands above the others, which move.
+    await timer(page, "Late", 1);
+    await expect.poll(() => under(page, at)).toMatch(/^Stop /);
+    await tapAt(page, 100_450, at);
+    await frame(page);
+    const [{ timers }] = await cooks(page);
+    expect(timers).toHaveLength(3);
+    await expect(stops).toHaveCount(3);
   });
 });
 

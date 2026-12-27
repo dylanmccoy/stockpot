@@ -110,6 +110,18 @@ test("another button of the same name", () => {
   expect(pressed).toEqual(["Undo"]);
 });
 
+test("Undo of a message that came in between", () => {
+  const message = (id: string) =>
+    `<div data-own="${id}">${button("Undo")}</div>`;
+  draw(message("Bread"));
+  tap(0, 0);
+  draw(message("Bread"));
+  tap(0, 200);
+  draw(message("Soup"));
+  tap(0, 400);
+  expect(pressed).toEqual(["Undo", "Undo"]);
+});
+
 test("a long first tap", () => {
   draw(button("Finish"));
   tap(0, 0, 25, 400);
@@ -144,6 +156,30 @@ test("the next row of the same list, at an even pace", () => {
   next();
   tap(0, 800);
   expect(pressed).toEqual(["Flour", "Milk", "Eggs"]);
+});
+
+test("the next row of a list that keeps its rooms", () => {
+  draw(list("Rice", "Pasta").replace("<ul>", "<ul data-rooms>"));
+  tap(0, 0);
+  document.querySelector("li")!.remove();
+  tap(0, 600);
+  expect(pressed).toEqual(["Rice"]);
+  tap(0, 700);
+  expect(pressed).toEqual(["Rice", "Pasta"]);
+});
+
+test("beside a menu, which closes before the click", () => {
+  draw("<div data-row></div>");
+  const place = { clientX: 100, clientY: 25 };
+  for (const type of ["pointerdown", "mousedown"])
+    send(type, rows()[0], 0, place);
+  draw(button("Milk"));
+  send("click", document.body, 0, place);
+  pressed = [];
+  tap(0, 400);
+  expect(pressed).toEqual([]);
+  tap(0, 800);
+  expect(pressed).toEqual(["Milk"]);
 });
 
 test("a label and its box are one control", () => {

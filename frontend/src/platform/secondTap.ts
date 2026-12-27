@@ -12,9 +12,18 @@ const INPUTS = "[type=checkbox], [type=radio], [type=file], [type=range]";
 /** What lies beside a dialog closes it. */
 const CONTROLS = `a[href], button, summary, [data-beside], [role^=menuitem], ${ROLES}, ${INPUTS}`;
 const LISTS = "ul, ol, tbody, fieldset, [role=group], [role=list]";
+/** Rows that keep their room do not follow each other under the finger, so none of them is meant. */
+const ROOMS = "[data-rooms]";
 
 type Known = { node: Element; name: string; box: DOMRect };
-type Press = { x: number; y: number; at: number; there: Known[] };
+type Press = {
+  x: number;
+  y: number;
+  at: number;
+  there: Known[];
+  /** What the finger came down on. */
+  hit: EventTarget | null;
+};
 type Made = Press & {
   on: Known;
   list: Element | null;
@@ -31,10 +40,12 @@ function controlOf(target: EventTarget | null) {
     (target.closest("label")?.control?.closest(INPUTS) || null)
   );
 }
+/** Every message has its own Undo. */
 const nameOf = (node: Element) =>
-  node.getAttribute("aria-label") ??
-  (node instanceof HTMLInputElement ? node.labels?.[0] : node)?.textContent ??
-  "";
+  (node.closest<HTMLElement>("[data-own]")?.dataset.own ?? "") +
+  (node.getAttribute("aria-label") ??
+    (node instanceof HTMLInputElement ? node.labels?.[0] : node)?.textContent ??
+    "");
 const know = (node: Element): Known => ({
   node,
   name: nameOf(node),
@@ -98,20 +109,22 @@ export function ignoreSecondTaps() {
   const onDown = (event: PointerEvent) => {
     if (!event.isPrimary) return;
     const { clientX: x, clientY: y, timeStamp: at } = event;
-    down = { x, y, at, there: around(x, y) };
+    down = { x, y, at, there: around(x, y), hit: event.target };
   };
   /** Menus open with the first, all else acts on the second. */
   const onPress = (event: MouseEvent) => {
     // One without a place is by keyboard, or what a label passes on.
     if (!down || !event.detail) return;
-    const node = controlOf(event.target);
-    if (!node) return;
+    // A menu closes when the finger comes down beside it, and then the click hits nothing.
+    const closed = event.type === "click" && event.target !== down.hit;
+    const node = controlOf(event.target) ?? (closed ? down.hit : null);
+    if (!(node instanceof Element)) return;
     if (isAstray(node, down)) {
       event.preventDefault();
       event.stopImmediatePropagation();
     } else if (event.type === "click") {
       const on = down.there.find((known) => known.node === node) ?? know(node);
-      const list = node.closest(LISTS);
+      const list = node.closest(ROOMS) ? null : node.closest(LISTS);
       last = {
         ...{ ...down, on, list, path: location.pathname },
         // A long first tap leaves as much time for the second one.
