@@ -11,4 +11,13 @@ window.addEventListener("touchstart", () => {}, { passive: true });
 
 ignoreSecondTaps();
 
+// WebKit forgets on an arrow key in radio buttons that the focus should show. See theme.css.
+for (const type of ["keydown", "pointerdown"])
+  window.addEventListener(
+    type,
+    () =>
+      document.documentElement.toggleAttribute("data-keys", type === "keydown"),
+    true,
+  );
+
 createRoot(window.document.getElementById("root")!).render(<App />);
