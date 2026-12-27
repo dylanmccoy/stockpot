@@ -445,9 +445,9 @@ By the tests. The first row is a new installation. The other two are restored co
 | --- | --- | --- |
 | `uv run pytest -n 6 --dist worksteal tests/test_platform_r01b2.py tests/test_platform_r01a.py tests/test_platform_p05.py tests/test_platform_p25.py tests/test_platform_preferences.py tests/test_platform_p18.py` | 0 | 151 passed |
 | `uv run python -m platform_app.selection_benchmark tests/fixtures/selection_p20.json` | 0 | 5 of 5 as expected |
-| All backend tests, in [CI](https://github.com/dylanmccoy/stockpot/actions/runs/52070738000) | 0 | 11,276 passed: 11,229 in the five `backend` shards and 47 in `backend-checks` |
+| All backend tests, in CI at `39b1326c` | 0 | 11,276 passed: 11,229 in the five `backend` shards of [CI](https://github.com/dylanmccoy/stockpot/actions/runs/52071738026) and 47 in `backend-checks` of [Checks](https://github.com/dylanmccoy/stockpot/actions/runs/52071738053) |
 
-The tests ran in the branch of R01B2 at `6c9121e9`, whose product code is that of the candidate. CI ran the same commit merged into `4231b910`, so with #477.
+The tests ran in the branch of R01B2 at `6c9121e9`, whose product code is that of the candidate. CI ran with `4231b910` merged in, so with #477.
 
 ### First failures
 
