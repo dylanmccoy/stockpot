@@ -153,10 +153,12 @@ test.describe("on a phone", () => {
     // Anywhere on the row, also on what the plan says beside the line.
     await page.getByText("Plan: 100 g butter").tap();
     await expect(box(page, "Ingredient 1 of Mash")).toBeChecked();
-    const row = (await page
+    const line = page
       .locator("[data-cook-line]")
-      .filter({ hasText: "Let it rest." })
-      .boundingBox())!;
+      .filter({ hasText: "Let it rest." });
+    // Clear of the menu, which would take the tap.
+    await line.evaluate((row) => row.scrollIntoView({ block: "center" }));
+    const row = (await line.boundingBox())!;
     expect(row.height).toBeGreaterThanOrEqual(44);
     await page.touchscreen.tap(row.x + row.width - 4, row.y + row.height / 2);
     await expect(box(page, rest)).toBeChecked();
@@ -428,8 +430,9 @@ test("a refused drop, then the page of a dropped cook", async ({ page }) => {
   await page.setViewportSize(SCREENS.phone);
   await register(page, { chef: true });
   const kitchen = await dinner(page);
-  await kitchen.open();
+  // Before the page opens, or a fade that began then still runs.
   await page.emulateMedia({ reducedMotion: "reduce" });
+  await kitchen.open();
   await box(page, melt).check();
   await expect(button(page, "Mash · 1 of 3 checked")).toBeVisible();
   // Nothing moves on a device that asks for that.

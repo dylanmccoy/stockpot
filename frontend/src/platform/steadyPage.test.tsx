@@ -237,6 +237,29 @@ test("parts of a pixel do not add up", async () => {
   }
 });
 
+test("a button that is pressed and a card that is raised count as they lie at rest", async () => {
+  const { draw, now } = readAtTheEnd();
+  const button = screen.getByRole("button");
+  button.setAttribute("data-opens", "");
+  // Its box is 44 px high and stands for one that a press made smaller, and that rose 4 px.
+  const looked = window.getComputedStyle.bind(window);
+  let moving = {};
+  vi.stubGlobal("getComputedStyle", (node: Element) =>
+    Object.assign(Object.create(looked(node)), node === button ? moving : {}),
+  );
+  await draw({});
+  moving = { scale: "0.88", translate: "0px -4px" };
+  // (44 / 0.88 - 44) / 2 = 3 px lower for its size, and 4 px higher.
+  await draw({ button: 699 });
+  expect(now().button).toBe(99);
+  // A reply takes 50 px above it.
+  await draw({ button: 749, tall: 1050 });
+  expect(now().button).toBe(99);
+  moving = {};
+  await draw({ button: 750 });
+  expect(now().button).toBe(100);
+});
+
 test("a scroll by the reader wins", async () => {
   const { draw, now, scroll } = readAtTheEnd();
   scroll(-150);
