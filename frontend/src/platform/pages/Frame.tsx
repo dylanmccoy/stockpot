@@ -156,7 +156,7 @@ export function Frame({ children }: { children: ReactNode }) {
   const onRoom = useCallback((room: number) => setKept({ key, room }), [key]);
   return (
     // Paper needs plain blocks to divide.
-    <div className="flex min-h-dvh flex-col print:block">
+    <div data-frame className="flex min-h-dvh flex-col print:block">
       {!kitchen && (
         <header
           data-ui

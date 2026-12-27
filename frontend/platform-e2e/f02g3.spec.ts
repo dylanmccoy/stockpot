@@ -764,3 +764,39 @@ test("nine missing foods come after the page in chef mode", async ({
       ).toBeLessThanOrEqual(1);
     });
 });
+
+test("the menu stays at the bottom of a page that gets shorter", async ({
+  page,
+}) => {
+  await start(page, 390);
+  const title = "Sifted flour";
+  await call(page, "POST", "/recipes", {
+    document: { title, ingredients: [{ text: "1 cup sifted flour" }] },
+  });
+  const link = page
+    .getByRole("navigation", { name: "Pages" })
+    .getByRole("link", { name: "Recipes" });
+  const place = async () => Math.round((await link.boundingBox())!.y);
+  const tall = () =>
+    page
+      .locator("main")
+      .evaluate((node) => node.getBoundingClientRect().height);
+  for (const how of ["a late font", "a late reply"])
+    await test.step(how, async () => {
+      // Without its cooking plan the page is longer than the screen.
+      await openDinner(page, HELD["cooking plan"], false, title);
+      await page.evaluate(() => scrollTo(0, document.body.scrollHeight));
+      await frames(page);
+      const [before, was] = [await place(), await tall()];
+      if (how === "a late font")
+        // It changes the size of words and no element, as this does.
+        await page.addStyleTag({ content: "main h1 { display: none }" });
+      else {
+        await page.evaluate(() => window.probe.let_go());
+        await recipeLoaded(page);
+      }
+      await frames(page);
+      expect(await tall()).toBeLessThan(was - 20);
+      expect(await place()).toBe(before);
+    });
+});

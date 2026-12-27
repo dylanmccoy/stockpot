@@ -64,7 +64,8 @@ body {
 
 @media print {
   /* The height that `useSteadyPage` holds is that of the screen. */
-  html {
+  html,
+  [data-frame] {
     min-height: 0 !important;
   }
 }
