@@ -57,6 +57,7 @@ type Shown = {
   unsure?: number;
   of?: number;
   minutes?: number | null;
+  cooked?: number;
 };
 /** Lists recipes that the household does not have, so each has just the foods the test wants. */
 const lists = (page: Page, recipes: Shown[], after?: Promise<void>) =>
@@ -65,7 +66,17 @@ const lists = (page: Page, recipes: Shown[], after?: Promise<void>) =>
     return route.fulfill({
       json: {
         recipes: recipes.map(
-          ({ title, missing = [], unsure = 0, of = 12, minutes = 25 }, i) => ({
+          (
+            {
+              title,
+              missing = [],
+              unsure = 0,
+              of = 12,
+              minutes = 25,
+              cooked = 3,
+            },
+            i,
+          ) => ({
             id: "made-up-" + i,
             revision_id: "r" + i,
             title,
@@ -83,7 +94,7 @@ const lists = (page: Page, recipes: Shown[], after?: Promise<void>) =>
               color: "red",
               ingredients: ["tomato"],
             },
-            cooked_count: 3,
+            cooked_count: cooked,
             last_cooked_at: null,
             last_rating: 5,
             clean_plates_count: 3,
@@ -452,10 +463,18 @@ test("a busy list moves no card", async ({ page }) => {
 });
 
 test.describe("by touch, below the cards", () => {
-  test.use({ viewport: SCREENS.phone, hasTouch: true, isMobile: true });
+  test.use({ hasTouch: true, isMobile: true });
   // Two leave the page short. Of ten, some are above the screen once the button is kept in place.
-  for (const count of [2, 10])
-    test(`${count} recipes that come just before a tap`, async ({ page }) => {
+  // On the low screen the page can scroll on a little, but not once the cards have their height.
+  for (const [count, screen] of [
+    [2, SCREENS.phone],
+    [10, SCREENS.phone],
+    [10, { width: 375, height: 667 }],
+  ] as const)
+    test(`${count} recipes that come just before a tap at ${screen.height} px`, async ({
+      page,
+    }) => {
+      await page.setViewportSize(screen);
       await register(page);
       await expect(page.getByText("No recipes yet")).toBeVisible();
       let answer = () => undefined as void;
@@ -463,11 +482,13 @@ test.describe("by touch, below the cards", () => {
       const recipes = Array.from({ length: count }, (_, i) => ({
         title: "Soup " + i,
         minutes: null,
+        cooked: 0,
       }));
       await lists(page, recipes, answered);
       await openLibrary(page, tap);
       await page.getByText("⋯ Advanced import").tap();
       const last = button(page, "Import YAML / JSON");
+      await last.scrollIntoViewIfNeeded();
       const { x, y, width, height } = (await last.boundingBox())!;
       answer();
       await expect(recipe(page, "Soup 0")).toBeVisible();
