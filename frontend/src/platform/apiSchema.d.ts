@@ -4192,6 +4192,20 @@ export interface components {
             unresolved: string[];
         };
         /**
+         * AskedAmount
+         * @description What the recipe asks of a line whose amount someone typed, in the unit they typed it in.
+         */
+        AskedAmount: {
+            /** Amount */
+            amount: string;
+            /** Line Id */
+            line_id: string;
+            /** Scope Id */
+            scope_id: string;
+            /** Unit */
+            unit: string;
+        };
+        /**
          * AskedOf
          * @description `automatic` marks a request that the app made by itself.
          */
@@ -9822,6 +9836,8 @@ export interface components {
          */
         ReadCook: {
             answers: components["schemas"]["SavedAnswers"] | null;
+            /** Asked */
+            asked: components["schemas"]["AskedAmount"][];
             /** Checks */
             checks: components["schemas"]["CookCheck"][];
             /** Checks Version */
