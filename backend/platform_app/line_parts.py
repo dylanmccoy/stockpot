@@ -3,6 +3,7 @@ from collections import Counter
 import re
 
 from platform_app.ingredient_parser import JOINED, interpret
+from platform_app.text_repair import with_plain_notes
 
 # "Salt and pepper, to taste" says it of both.
 _FOR_ALL = re.compile(r"(.*?[^\s,])((?:,\s*|\s+)(?:to\s+taste|as\s+needed))\W*", re.I)
@@ -18,7 +19,7 @@ def separate(text):
     whole = interpret(text)
     if len(whole.requirements) < 2 or whole.unresolved:
         return None
-    ways = ([lines[0], *(_begins_like(lines[0], line) for line in lines[1:])] for lines in _ways(text.strip()))
+    ways = ([lines[0], *(_begins_like(lines[0], line) for line in lines[1:])] for lines in _ways(with_plain_notes(text.strip())))
     return next((lines for lines in ways if _same(whole, text, lines)), None)
 
 

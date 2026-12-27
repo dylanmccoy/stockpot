@@ -8,9 +8,10 @@ import unicodedata
 from platform_app.catalog_values import same_but_for_number
 from platform_app.ingredient_models import Amount, Choice, Interpretation, Requirement
 from platform_app.purposes import DOING, PURPOSE
+from platform_app.text_repair import with_plain_notes
 from platform_app.units import ALIASES, unit_info
 
-VERSION = "ingredient-rules-10"
+VERSION = "ingredient-rules-11"
 # Written where a page could not be read. It may hide a number, so nothing beside it is exact.
 UNREADABLE = "[unreadable]"
 GLYPHS = {"½": "1/2", "¼": "1/4", "¾": "3/4", "⅓": "1/3", "⅔": "2/3", "⅛": "1/8"}
@@ -635,7 +636,7 @@ def _interpret(text: str) -> Interpretation:
         return Interpretation(requirements=[Requirement(choices=[food])], unresolved=[UNREADABLE])
     if THOUSANDS.search(text):
         raise ValueError("The dot may mark thousands")
-    working = text.strip()
+    working = with_plain_notes(text.strip())
     for glyph, replacement in GLYPHS.items():
         working = working.replace(glyph, " " + replacement + " ")
     working = working.strip()
