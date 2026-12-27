@@ -815,16 +815,16 @@ NEW=<sha> CHECKOUT=<checkout of main> bash scripts/update.sh <folder>
 | --- | --- |
 | Build | The candidate's own built page (`dist-platform`, all files together `5cc7a21f…`), and its backend |
 | Chromium | 151.0.7922.34 |
-| WebKit | 26.5, Playwright build 2336, for Linux. It is the engine of Safari, but not Safari and not iOS |
+| WebKit | 26.5, Playwright build 2336, for Linux. Safari and Chrome for iOS are built on this engine, but this is neither of them and not iOS |
 | Both | From Playwright 1.62.1, without a window, on the system under [Environment](#environment) |
 | Phone, tablet, desktop | 390 × 844, 768 × 1024, 1280 × 720. Touch on all three, unless a row says keyboard |
 | Account | A new one in a new household for each test. Two accounts where a row says two readers or two households |
 | AI | A stand-in in the test server, or off where a row says so. No model ran |
-| Phone in the hand | @PHONE@ |
+| Phone in the hand | Dylan's iPhone 17 Pro with iOS 27.4, in Chrome for iOS 159.0.8154.57. The household uses that browser and not Safari |
 
 ### Eight scenarios
 
-“All” is phone, tablet and desktop in Chromium. The tests are in `frontend/platform-e2e`, from `@TESTS8@`.
+“All” is phone, tablet and desktop in Chromium. The tests are in `frontend/platform-e2e`, from `0f2ef70a`.
 
 | Scenario | Criteria | Test | Size | Expected and observed |
 | --- | --- | --- | --- | --- |
@@ -866,19 +866,33 @@ NEW=<sha> CHECKOUT=<checkout of main> bash scripts/update.sh <folder>
 
 A49 to A53 use three recipes of the same shape, not one recipe from start to end.
 
+The evening on the desktop failed once first: “Show totals” did nothing. The script had pressed “Save meal” at the same place 0.3 s before, and the [rule against double taps](followups.md#bugs-and-gaps) (R01C2-G6) took the second press. A cook types a factor in between, and a key ends the rule. The script now types too. It failed 3 of 3 times without keys, and passed 3 of 3 with them and 3 of 3 after a pause.
+
 ### Served files
 
 `assets.sh` fetched each file from the running candidate and searched it (A42, A43).
 
-- None has a control or a dish of the old prototype.
+- None has a control or a dish of the old prototype. The search ignores capitals and found two words that are something else: “Your next layout save removes them.” under the settings of the diagram, and `prototype`, a word of JavaScript.
 - `parts.html` gives the app itself, which says that there is no such page.
-- `18:30` stands only in the example of a format.
+- `18:30` is in none of them.
 
 ### WebKit
 
 One worker, without CI: the tests by touch, `u18`, `u22`, `r01c2` and the scenarios (A54, A35).
 
-@WEBKIT_COUNTS@
+| Part | Files | Passed | Failed |
+| --- | --- | --- | --- |
+| Release | `r01c2`, `e01`, `e07a`, `e07b` | 47 | 0 |
+| Schedule | `e08a1b`, `e08a2`, `e08b`, `e09a`, `e09b` | 42 | 0 |
+| Back and places | `u22`, `b17` | 32 | 0 |
+| Dinner on a phone | `u18` | 24 | 0 |
+| Diagrams | `e02a1`, `e02a2`, `e02a3`, `e02b1`, `e02b2` | 47 | 0 |
+| Meals | `e05a`, `e05b`, `e05c`, `e06a`, `cook-prepared`, `u12`, `u20` | 65 | 0 |
+| Every other test “by touch” | The rest of the suite | 53 | 1, `u02` below |
+| Conversion | `p04`, `e03a1`, `e03a3`, `e03b1`, `e03b2`, `e04a1`, `e04a2`, `e04b`, `e04c` | 30 | 0 |
+| Journeys of R01C1 | The 11 files under [Journeys](#journeys), with AI off and the policy `uncertain` where it says so | 61 | 0 |
+
+Three tests cannot run in WebKit. “copy a prompt and paste an answer” of `e03a2`, by touch and by keyboard, reads the clipboard with a permission that WebKit does not know. “everything by touch at 390 px” of `u05b` pinches through the debugger of Chromium. The browser never crashed.
 
 `npm run test:e2e:webkit` alone misses `r01c2`, `e01`, `e02a1`, `e02a3` and a touch test of `e05b`, because it goes by “by touch” in the name. They ran by name.
 
@@ -886,13 +900,13 @@ One worker, without CI: the tests by touch, `u18`, `u22`, `r01c2` and the scenar
 | --- | --- | --- |
 | `e02a3` by keyboard, phone and tablet | A page has no full screen on a phone in this WebKit. The app hides the button on purpose. [Apple's forum](https://developer.apple.com/forums/thread/133248) and [WebKit bug 206854](https://bugs.webkit.org/show_bug.cgi?id=206854) say the same of iPhones | Passed. The test now asks for the button only where there is full screen |
 | `e08a2` by keyboard, all | WebKit does not go from the last radio button to the first. Its [source](https://github.com/WebKit/WebKit/blob/main/Source/WebCore/html/RadioInputType.cpp) stops at the end of the group | The test now goes through the group. It then found R01C2-G5 |
-| `e08a2` by keyboard, all | **Ours**: [R01C2-G5](#faults-found-by-r01c2) | @E08A2@ |
+| `e08a2` by keyboard, all | **Ours**: [R01C2-G5](#faults-found-by-r01c2) | Passed on this candidate, on all three |
 | `e08a1b` by keyboard, all | This WebKit takes no typed parts in a field for date and time. The same on an empty page | The rest passed. In WebKit the test fills that field without keys |
 | `e02b1` by keyboard, desktop | This WebKit chooses another option of a list by its first letters. The same on an empty page | Passed with the arrow keys |
 | `u12` “half of what the recipe asks” | A race in the test. It also failed 4 of 16 times on main in Chromium | Passed 5 of 5 in each engine after the fix of the test |
-| `u02` “parts page” | The built page has no `parts.html` on purpose | Not run on the built page |
+| `u02` “every part by touch at 390 px” | The built page has no `parts.html` on purpose | Not run on the built page |
 
-An empty page without the app was tried with the same keys (`blank.mjs`, `blank-radio.mjs`, `blank-ring.mjs`). Safari itself, on a Mac or with a keyboard on an iPhone, was not tried.
+An empty page without the app was tried with the same keys (`blank.mjs`, `blank-radio.mjs`, `blank-ring.mjs`). Neither Safari nor Chrome for iOS was tried with a keyboard.
 
 ### Faults found by R01C2
 
@@ -902,11 +916,38 @@ An empty page without the app was tried with the same keys (`blank.mjs`, `blank-
 | [R01C2-G4](followups.md#bugs-and-gaps) · a tap beside a question over a sheet pressed what lay behind it. “Save photo” replaced the saved photo for good | `1079a0bc` | Change picture, choose another photo, ×, then tap “Save photo” behind “Close without saving?” | Fixed in [#493](https://github.com/dylanmccoy/stockpot/pull/493) |
 | [R01C2-G5](followups.md#bugs-and-gaps) · the focus ring went away after an arrow key on radio buttons, in WebKit | `1079a0bc` | Tab to an answer under Tools, then ArrowUp | Fixed in [#493](https://github.com/dylanmccoy/stockpot/pull/493) |
 
+Fast and stray taps ran again on this candidate, on phone, tablet and desktop in Chromium and on the phone in WebKit:
+
+| Script | Result |
+| --- | --- |
+| `behind.mjs`, `beside.mjs` | Nothing behind any of the four questions can be pressed. A tap beside one closes only the question and sends nothing |
+| `second-tap.mjs`, `greasy.mjs` | 6 and 34 of each passed |
+| `greasy-more.mjs` | 30 of each, but for one on the phone in Chromium: two taps on “Cook” exactly 0.7 s apart, where the rule ends |
+| `quick.mjs`, `quick-more.mjs` | 12 to 15, and 70 of each. No press that a cook means was lost |
+| `term.mjs` | “Remove term” twice still takes two ([R01C2-G6](followups.md#bugs-and-gaps)) |
+
+- WebKit logs “ResizeObserver loop completed with undelivered notifications”. The page goes on, and no step failed by it.
+- Two of these scripts also ran before the merge on `ea954dc8`, the branch of #493. That was only a preview, and no result here comes from it.
+
 ### Pictures
 
 Looked at by eye at 390, 768 and 1280 px (A58). They are in `~/.cache/stockpot/queue/R01C2/shots/`.
 
-@PICTURES@
+| Picture, at each size | Result |
+| --- | --- |
+| Pancakes at 2×, recipe and diagram | Good. On the tablet the table breaks the word “Combine” ([R01C2-G10](followups.md#bugs-and-gaps)) |
+| Carbonara, diagram and open steps | Good. The table of a wide screen has no steps to open |
+| Lasagna, diagram | Good. On the phone one line says “amount unknown · 2 eggs” ([R01C2-G8](followups.md#bugs-and-gaps)). On the tablet the last step lies to the right, and the table scrolls |
+| Steak dinner, totals and reading | Good |
+| Steak dinner, plan for 18:30 | Good. The app writes times as the browser does, so “6:30 PM” here |
+| Pancakes while cooking, recipe and diagram | Good |
+| After dinner, and Meals after it | Good |
+| Cheese toast without a diagram | Good. The page says “This recipe has no diagram yet.” |
+| Kitchen view, light, dark, monochrome, and dark monochrome | Good. Chosen answers have a tick, steps a number and lines set aside are dashed, so nothing is told by color alone |
+| Lasagna and cooking on a dark device | Good |
+| Paper, both recipes, written and as a diagram | Good, and the same from each size. The method stands under each diagram. A linked recipe gives its name and amount, not its steps. A count says “Amount unresolved” under “2 eggs” |
+
+Six of them, each on the phone: `phone-1-pancakes-diagram`, `phone-2-carbonara-steps-open`, `phone-3-lasagna-diagram`, `phone-4-dinner-totals`, `phone-8-kitchen-dark-mono` and `phone-paper-Lasagna-diagram`.
 
 ### iPhone
 
@@ -922,10 +963,11 @@ R01C1 ran in Chromium on phone and desktop only. This was left, and ran here (A4
 
 | Left by R01C1 | Here |
 | --- | --- |
-| Tablet | Every row above that says “All” |
-| WebKit | [Above](#webkit), on phone, tablet and desktop |
+| Tablet | Every row above that says “All”. The journeys of R01C1 too: 34 passed. One failed first, because the copy of the test for a tablet still held the width of a phone. Passed then |
+| WebKit | [Above](#webkit), on phone, tablet and desktop, the journeys of R01C1 included |
+| The dinner shopped by keyboard on a phone, and the one-off meal shopped by touch on desktop | Passed in both engines |
 | The eight scenarios | [Above](#eight-scenarios) |
-| A real device | [iPhone](#iphone) |
+| A real device | [iPhone](#iphone), in Chrome for iOS |
 | Conflicts in the editor beside sections | `conflict.mjs`, phone and laptop, and the phone in WebKit: title, servings and time, cups, and lines that were changed, added, removed or belong to steps, each with both answers. Every result is what the page says, but for [R01C2-G9](followups.md#bugs-and-gaps) |
 
 ### Release rows
@@ -942,7 +984,7 @@ R01C1 ran in Chromium on phone and desktop only. This was left, and ran here (A4
 
 ### Not checked here
 
-- Android, Safari on a Mac, and a keyboard on an iPhone.
+- Safari itself, on an iPhone or a Mac. Android. A keyboard on an iPhone.
 - PDFs in WebKit. Only Chromium makes them in a test.
 - A screen reader.
 - **Cups and spoons that two people change at once** · The kept draft wins without a word ([R01C2-G9](followups.md#bugs-and-gaps)).
@@ -954,12 +996,13 @@ R01C1 ran in Chromium on phone and desktop only. This was left, and ran here (A4
 
 | Script | For |
 | --- | --- |
-| `first-pass.sh`, `new-tests.sh` | The scenarios in Chromium |
+| `first-pass.sh`, `new-tests.sh` | The scenarios in Chromium, and the changed tests three times |
+| `journeys.sh` | Any of the browser tests on the built page, in either engine, also with AI off |
 | `webkit-pass.sh` | The same and the touch tests in WebKit |
-| `second-look.sh` | AI off, and the backend tests that the ticket names |
 | `evening.mjs`, `scenes.mjs` | The restart, and the pictures |
 | `c4-first.sh`: `behind.mjs`, `beside.mjs`, `second-tap.mjs`, `greasy.mjs`, `quick-more.mjs`, `phone-copy.sh` | A press behind a question, double taps, quick presses that a cook means, and the steps of the iPhone check |
-| `c4-one.sh` | The whole browser suite with one worker |
+| `shop-sizes.sh` | The journeys of R01C1 on a tablet, in WebKit and at the other size |
+| `c4-one.sh`, `c4-backend.sh` | The whole browser suite with one worker, and the backend tests that the ticket names |
 | `conflict.mjs` | Two devices that change one recipe |
 | `assets.sh` | The served files |
 
@@ -974,6 +1017,7 @@ For whoever uses this release.
 - **A second tap can still act now and then** · In the recipe editor, a double tap on “Remove this food” or “Remove term” takes two. Look before you save. With several alarms, wait a moment between two taps on “Stop” ([R01C2-G6](followups.md#bugs-and-gaps)).
 - **A very quick tap can do nothing** · Within 0.7 s, on something that has just appeared at the same place. Tap again.
 - **“+” of a recipe without servings** · On a phone it moves after the first tap. Look where it is before you tap again ([R01C2-G7](followups.md#bugs-and-gaps)).
+- **Safari was not tried on a phone** · The household uses Chrome on an iPhone. Both are built on the same engine, but swipes back, the bars of the browser, the sound of a timer and the app on the Home Screen can differ. Try them once before anybody uses Safari.
 - **“amount unknown · 2 eggs”** · In the diagram of a linked recipe on a phone. The amount behind it counts ([R01C2-G8](followups.md#bugs-and-gaps)).
 
 | Gap | What the report says |
