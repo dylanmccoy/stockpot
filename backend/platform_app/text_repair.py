@@ -1,6 +1,6 @@
-"""Repair text that a site wrote wrongly into its page: codes, letters in the wrong encoding and doubled brackets.
+"""Repair text that a site wrote wrongly into its page: codes, letters in the wrong encoding and odd brackets.
 
-Each repair needs a mark that right text does not have. Never use it on text that a person typed or pasted as plain text.
+Each repair needs a mark that right text does not have. Never save it for text that a person typed or pasted as plain text.
 """
 
 import html
@@ -12,6 +12,9 @@ CODE = re.compile(r"&(?!(?:lt|gt|#0*(?:60|62)|#x0*3[ce]);)(?:[a-z][a-z0-9]{1,30}
 SECOND = "\u0080-\u00bf€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›œžŸ"
 WRONG_LETTER = re.compile(f"[ÂÃ][{SECOND}]|â[{SECOND}]{{2}}")
 DOUBLED = re.compile(r"\(\(([^()]*)\)\)")
+# A site puts its note in brackets with the comma that stood before it: "1 onion (, chopped)". A number stays as it is.
+NOTE = re.compile(r"(?<=[^\s,])[\s,]*+\(\s*+[,;]\s*+(?=[^\W\d¼-¾⅐-⅞])([^()]*+(?:\([^()]*+\)[^()]*+)*+)\)\s*+\Z")
+NOTHING = re.compile(r"(?<=\S)[^\S\n]*+\((?:[^\S\n]|,)*+\)")
 GAP = re.compile(r"[^\S\n]{9,}")
 # Not U+FEFF, which counts as a character of its line in a benchmark case.
 UNSEEN = re.compile("[\u00ad\u200b\u2060]")
@@ -43,9 +46,15 @@ def seen(text):
     return UNSEEN.sub("", text)
 
 
+def with_plain_notes(text):
+    """The text with "onion, chopped" for "onion (, chopped)". The ingredient rules read a line this way too."""
+    text = NOTHING.sub("", DOUBLED.sub(r"(\1)", text))
+    return NOTE.sub(r", \1", re.sub(r",\s*+\)", ")", text))
+
+
 def repaired(text):
     text = GAP.sub(" ", seen(text))
     # "&amp;amp;deg;" was written three times.
     for _ in range(2):
         text = CODE.sub(_code, text)
-    return DOUBLED.sub(r"(\1)", WRONG_LETTER.sub(_letter, text))
+    return with_plain_notes(WRONG_LETTER.sub(_letter, text))

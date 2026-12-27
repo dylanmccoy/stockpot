@@ -14,6 +14,7 @@ from platform_app.ingredient_benchmark import compare
 from platform_app.ingredient_backup import read_line
 from platform_app.ingredient_models import Interpretation
 from platform_app.ingredient_parser import VERSION, interpret
+from platform_app.text_repair import repaired
 from tests.platform_fixtures import food, platform, recipe
 from tests.test_platform_b03a import alice, create, diagram, envelopes, foods, now, put, reading, saved
 from tests.test_platform_b03b import card, done, opened, recipe_of, save
@@ -419,6 +420,45 @@ def test_no_unsure_line_becomes_wrong(corpus, wrong, sure):
     for reader in ("rules", "with_backup"):
         assert {case["line"] for case in cases if case[reader] == "wrong"} <= wrong
         assert sum(case[reader] == "read" for case in cases) >= sure[reader]
+
+
+# --- Notes in brackets with a comma that stands there by mistake ----------------
+
+ODD_NOTES = {  # What a site or a cook wrote, and the plain line that it is read as.
+    "1 onion (, chopped)": "1 onion, chopped", "2 cloves garlic (,minced)": "2 cloves garlic, minced",
+    "1 onion ( , chopped)": "1 onion, chopped", "1 onion (; chopped)": "1 onion, chopped", "1 onion, (, chopped)": "1 onion, chopped",
+    "1/4 cup fresh basil (, chopped (about 6 leaves))": "1/4 cup fresh basil, chopped (about 6 leaves)",
+    "red pepper flakes (, to taste)": "red pepper flakes, to taste", "rice noodles (, for serving)": "rice noodles, for serving",
+    "salt and black pepper (, to taste)": "salt and black pepper, to taste",
+    "1 onion (chopped, )": "1 onion (chopped)", "1 onion ((chopped))": "1 onion (chopped)", "2 tbsp honey ()": "2 tbsp honey"}
+
+
+@pytest.mark.parametrize("line", ODD_NOTES)
+def test_an_odd_comma_in_a_note_hides_no_food(alice, line):
+    typed, plain = (saved(alice.post("/api/ingredients/interpret", json={"text": text, "match": True})) for text in (line, ODD_NOTES[line]))
+    assert typed["source_text"] == line and without_ids({**typed, "source_text": ODD_NOTES[line]}) == without_ids(plain)
+    made = create(alice, line)
+    assert made["document"]["ingredients"][0]["text"] == line  # A typed line stays as it was typed.
+    assert foods(made) == foods(create(alice, ODD_NOTES[line], key="plain"))
+
+
+@pytest.mark.parametrize("line,way", [
+    ("2 cloves garlic, minced or pressed", "minced or pressed"), ("2 cloves garlic (, minced or pressed)", "minced or pressed"),
+    ("2 cloves garlic, pressed or minced", "pressed or minced"), ("2 cloves pressed or minced garlic", "pressed or minced")])
+def test_pressed_is_a_way_to_cut_garlic(alice, line, way):
+    made = create(alice, line)
+    assert foods(made) == [[["food:garlic"]]]
+    assert reading(made)["requirements"][0]["choices"][0]["preparation"] == [way]
+
+
+def test_pressed_tofu_reads_as_before():
+    assert said("8 oz pressed tofu") == one("pressed tofu", "8", "oz")
+    assert said("pressed or silken tofu") == ([[("pressed", None, None), ("silken tofu", None, None)]], [])
+
+
+@pytest.mark.parametrize("line", ["flour (1,5 kg)", "milk (,5 l)", "milk (, 5 l)", "milk (, ½ l)", "2 cups milk (warm)", "(, chopped)", "Bake.\n( ) Cool."])
+def test_other_brackets_stay(line):
+    assert repaired(line) == line
 
 
 # --- Recipes from before, and the other readers -------------------------------

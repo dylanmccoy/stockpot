@@ -8,9 +8,10 @@ import unicodedata
 from platform_app.catalog_values import same_but_for_number
 from platform_app.ingredient_models import Amount, Choice, Interpretation, Requirement
 from platform_app.purposes import DOING, PURPOSE
+from platform_app.text_repair import with_plain_notes
 from platform_app.units import ALIASES, unit_info
 
-VERSION = "ingredient-rules-10"
+VERSION = "ingredient-rules-11"
 # Written where a page could not be read. It may hide a number, so nothing beside it is exact.
 UNREADABLE = "[unreadable]"
 GLYPHS = {"½": "1/2", "¼": "1/4", "¾": "3/4", "⅓": "1/3", "⅔": "2/3", "⅛": "1/8"}
@@ -148,7 +149,7 @@ WHAT_FOR = re.compile(rf"(?P<food>.*?[^\s,])\s+(?P<purpose>(?:(?:and|plus|with)\
 # How full the cup is. It leaves the food as it is, and so does the warmth of butter.
 PACKED = re.compile(r"((?:(?:firmly|gently|lightly|loosely|tightly|well)[\s-]+)?packed|melted|softened)\s+(?=\S)", re.I)
 # Two ways to cut one food, as in "shredded or julienned carrots", or two sizes of it. "Dried or fresh" may be two foods.
-_WAY = rf"(?:(?:{'|'.join(HOW)})\s+)?(?:chopped|crumbled|cubed|diced|grated|halved|julienned|minced|quartered|shaved|shredded|sliced|slivered|torn)"
+_WAY = rf"(?:(?:{'|'.join(HOW)})\s+)?(?:chopped|crumbled|cubed|diced|grated|halved|julienned|minced|pressed|quartered|shaved|shredded|sliced|slivered|torn)"
 _SIZE = r"(?:small|medium|large|extra[\s-]large|jumbo)"
 EITHER_WAY = re.compile(rf"(?<!\S)(?:{_WAY}\s+or\s+{_WAY}|(?P<size>{_SIZE}\s+or\s+{_SIZE}))(?=\s+[^\W\d])(?!\s+or\b)", re.I)
 EITHER_WAY_AFTER = re.compile(rf"(?<=,)\s*{_WAY}\s+or\s+{_WAY}\s*(?=,|$)", re.I)
@@ -635,7 +636,7 @@ def _interpret(text: str) -> Interpretation:
         return Interpretation(requirements=[Requirement(choices=[food])], unresolved=[UNREADABLE])
     if THOUSANDS.search(text):
         raise ValueError("The dot may mark thousands")
-    working = text.strip()
+    working = with_plain_notes(text.strip())
     for glyph, replacement in GLYPHS.items():
         working = working.replace(glyph, " " + replacement + " ")
     working = working.strip()

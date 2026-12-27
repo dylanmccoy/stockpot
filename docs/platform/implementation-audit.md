@@ -106,7 +106,7 @@ The counts include the screen rules at the end of each screen ticket.
 
 ## After the release checks
 
-U23 to U25 gain the nine screen rules in their Ready check. They are not in the counts.
+U23 to U26 gain the nine screen rules in their Ready check. They are not in the counts.
 
 | Ticket | Lead | Checks | Focus for the Ready check and tests |
 | --- | --- | ---: | --- |
@@ -114,6 +114,7 @@ U23 to U25 gain the nine screen rules in their Ready check. They are not in the 
 | [U23](tickets/U23.md) · Find by food | Guided | 13 | Show that migration and app write the same rows, also after a merge and its undo. |
 | [U24](tickets/U24.md) · Search | Expert | 15 | The schema check refuses a full-text table today. Solve that first, and leave no removed words behind. |
 | [U25](tickets/U25.md) · Tags | Guided | 14 | Race two people on one tag and on one recipe. Tags cannot be made again from anything else. |
+| [U26](tickets/U26.md) · Read by a chat | Guided | 10 | An answer is a claim. Compare it with the original, also when the page hides an instruction. |
 
 ## Release checks
 

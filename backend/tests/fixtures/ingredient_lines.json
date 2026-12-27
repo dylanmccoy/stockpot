@@ -325,6 +325,7 @@
     {"line": "can of chickpeas", "needs": [{"food": "chickpeas", "amount": "1 can"}], "result": "unclear"},
     {"line": "tin of tomatoes", "needs": [{"food": "tomato", "amount": "1 can"}], "result": "unclear"},
     {"line": "pat of butter", "needs": [{"food": "butter", "amount": "1 pat"}], "result": "unclear"},
-    {"line": "salt or soy sauce", "needs": [{"food": "salt", "amount": "unstated", "or": [{"food": "soy sauce", "amount": "unstated"}]}], "result": "read"}
+    {"line": "salt or soy sauce", "needs": [{"food": "salt", "amount": "unstated", "or": [{"food": "soy sauce", "amount": "unstated"}]}], "result": "read"},
+    {"line": "3 cloves garlic (, minced)", "needs": [{"food": "garlic", "amount": "3 clove"}], "result": "read"}
   ]
 }

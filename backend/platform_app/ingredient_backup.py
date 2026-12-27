@@ -23,6 +23,7 @@ from platform_app.catalog_seed import FOODS, NAMES
 from platform_app.ingredient_models import Amount, Choice, Evidence, Interpretation
 from platform_app.ingredient_parser import (COUNTED, DESCRIPTIONS, INFORMAL, NUMBER, NUMBER_WORDS, PREPS, SAYS_AMOUNT, UNITS, VERSION,
                                             interpret, names_food, unreadable)
+from platform_app.text_repair import with_plain_notes
 from platform_app.units import unit_info
 
 logger = logging.getLogger(__name__)
@@ -351,6 +352,6 @@ def read_line(text: str) -> Interpretation:
     if not left_unread(rules):
         return rules
     try:
-        return _checked(text, rules.model_copy(deep=True)) or rules
+        return _checked(with_plain_notes(text), rules.model_copy(deep=True)) or rules
     except ValueError:  # The two readings together make no valid one.
         return rules
