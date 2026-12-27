@@ -1,6 +1,6 @@
-import { expect, test } from "@playwright/test";
+import { expect } from "@playwright/test";
 import { pressEnter } from "./keyboard";
-import { devMode, openLibrary } from "./fixtures";
+import { devMode, openLibrary, test } from "./fixtures";
 import { correctLine, openNewest, openTools, saveImport } from "./imports";
 
 test("capture, correct, resume and approve inert pasted HTML", async ({

@@ -8,6 +8,7 @@ import { focusInPlace } from "../steadyPage";
 import { errorText } from "../usePanelRequest";
 import { useOnline } from "../pages/useOnline";
 import { useFocusLost } from "../useFocusLost";
+import { EmptyRoom, useLeaves, useRooms } from "../useRooms";
 import { useTurned } from "../useTurned";
 import {
   finishOf,
@@ -49,7 +50,15 @@ const leaving = (bar: HTMLElement | null) => () => {
 };
 
 /** One timer: how long it still takes, or that it is done until someone stops it. */
-function TimerChip({ cook, timer }: { cook: Cook; timer: CookTimer }) {
+function TimerChip({
+  cook,
+  timer,
+  leave,
+}: {
+  cook: Cook;
+  timer: CookTimer;
+  leave: ReturnType<typeof useRooms>["leave"];
+}) {
   const { now, changeTimer } = useCooking();
   const { label, duration_seconds } = timer;
   const ended = hasEnded(timer, now());
@@ -74,6 +83,7 @@ function TimerChip({ cook, timer }: { cook: Cook; timer: CookTimer }) {
 
   // Its button goes with it, and the next key should not start at the top of the page.
   const row = useFocusLost<HTMLLIElement>(keepFocus);
+  useLeaves(timer.id, row, leave);
   useLayoutEffect(() => {
     // Only the bar scrolls. The page stays where the cook reads.
     const chip = row.current;
@@ -93,6 +103,8 @@ function TimerChip({ cook, timer }: { cook: Cook; timer: CookTimer }) {
     return () => resized.disconnect();
   }, [ended, row]);
 
+  // As wide as either of the two, unless large text leaves too little room.
+  const beside = "text-xs @min-[17rem]:min-w-28";
   return (
     <li
       ref={row}
@@ -115,7 +127,14 @@ function TimerChip({ cook, timer }: { cook: Cook; timer: CookTimer }) {
             <p role="alert" className="leading-snug font-bold">
               {label} is done
             </p>
-            <p className="text-xs">{agoInWords(-left)}</p>
+            {/* In one place, so that no other button moves while the press is on its way. */}
+            {waiting ? (
+              <p role="status" className={beside + " font-semibold"}>
+                {NOT_YET[waiting]}
+              </p>
+            ) : (
+              <p className={beside}>{agoInWords(-left)}</p>
+            )}
           </div>
           <button
             type="button"
@@ -164,7 +183,7 @@ function TimerChip({ cook, timer }: { cook: Cook; timer: CookTimer }) {
           </MenuItem>
         </Menu>
       )}
-      {waiting && (
+      {!ended && waiting && (
         <p role="status" className="order-2 basis-full text-xs font-semibold">
           {NOT_YET[waiting]}
         </p>
@@ -248,7 +267,11 @@ function Forgotten({ cook, name }: { cook: Cook; name: string }) {
   );
 }
 
-function CookRow({ cook }: { cook: Cook }) {
+function CookRow({ cook, ringing }: { cook: Cook; ringing: boolean }) {
+  const { rows, leave } = useRooms(
+    cook.timers.map(({ id }) => id),
+    ringing,
+  );
   const name = dinnerName(cook.meal_name, cook.dish_titles);
   const dishes = cook.parts.filter((part) => !part.batch_id);
   const to =
@@ -270,14 +293,24 @@ function CookRow({ cook }: { cook: Cook }) {
           </span>
         </Link>
       )}
-      {!!cook.timers.length && (
+      {!!rows.length && (
         <ul
+          data-rooms
           aria-label={"Timers of " + name}
           className="flex max-w-full flex-wrap items-center gap-2"
         >
-          {cook.timers.map((timer) => (
-            <TimerChip key={timer.id} cook={cook} timer={timer} />
-          ))}
+          {rows.map(({ id, room }) =>
+            room ? (
+              <EmptyRoom key={id} room={room} />
+            ) : (
+              <TimerChip
+                key={id}
+                cook={cook}
+                timer={cook.timers.find((timer) => timer.id === id)!}
+                leave={leave}
+              />
+            ),
+          )}
         </ul>
       )}
     </li>
@@ -289,10 +322,14 @@ function CookRow({ cook }: { cook: Cook }) {
  * would take more than half of the screen. It is a list of its own and not a `Bar`, which has one row.
  */
 export function CookBar() {
-  const { cooks, old, sound } = useCooking();
+  const { cooks, old, sound, now } = useCooking();
   const online = useOnline();
   useSeconds(!!cooks?.some((cook) => cook.timers.length));
   if (!cooks?.length) return null;
+  // The bar ends at the bottom of the screen, so what goes from one row moves all that is above it.
+  const ringing = cooks.some((cook) =>
+    cook.timers.some((timer) => hasEnded(timer, now())),
+  );
   return (
     <section
       ref={leaving}
@@ -322,7 +359,7 @@ export function CookBar() {
       )}
       <ul className="divide-y divide-on-bar/20">
         {cooks.map((cook) => (
-          <CookRow key={cook.id} cook={cook} />
+          <CookRow key={cook.id} cook={cook} ringing={ringing} />
         ))}
       </ul>
     </section>

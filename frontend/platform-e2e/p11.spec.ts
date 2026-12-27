@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
-import { expect, test } from "@playwright/test";
+import { expect } from "@playwright/test";
 import { pressEnter } from "./keyboard";
-import { devMode, openLibrary, openRarer } from "./fixtures";
+import { devMode, openLibrary, openRarer, test } from "./fixtures";
 import { deeper, expectRevision, openLine, openUnits } from "./loaded";
 
 test("regional display and scaling preserve the saved recipe", async ({

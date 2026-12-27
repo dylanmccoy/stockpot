@@ -1,6 +1,6 @@
-import { expect, test } from "@playwright/test";
+import { expect } from "@playwright/test";
 import { pressEnter } from "./keyboard";
-import { devMode, openLibrary, place } from "./fixtures";
+import { devMode, openLibrary, place, test } from "./fixtures";
 import { correctLine, saveImport } from "./imports";
 
 test("public URL review, duplicate choices and reload without AI", async ({

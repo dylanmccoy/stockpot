@@ -101,6 +101,31 @@ test("an ended timer stays until someone stops it", async () => {
   expect(bar()).not.toHaveTextContent("Cook onion");
 });
 
+test("a stopped timer leaves its room for a moment", async () => {
+  const eggs = { ...done, id: "t2", label: "Eggs" };
+  const without = (...timers: Array<typeof done>) => ({
+    "POST /cook-sessions/c1/timers/t2/acknowledge": () => {
+      world.cooks = [listedCook({ version: 2, timers })];
+      return { ...world.cooks[0], checks_version: 1 };
+    },
+  });
+  const { world } = household({
+    cooks: [listedCook({ timers: [done, eggs] })],
+    routes: without(done),
+  });
+  await open();
+  const rooms = () => bar()!.querySelectorAll("li[aria-hidden]").length;
+  press("Stop Eggs");
+  await pass(0.1);
+  // The other alarm still rings, and its Stop has to stay where it is.
+  await pass(4);
+  expect(rooms()).toBe(1);
+  // But not for as long as nobody stops it.
+  await pass(2);
+  expect(rooms()).toBe(0);
+  expect(bar()).toHaveTextContent("Cook onion is done");
+});
+
 test("a Stop without an answer is quiet here and can be pressed again", async () => {
   const audio = fakeAudio();
   let reply: unknown = lost;

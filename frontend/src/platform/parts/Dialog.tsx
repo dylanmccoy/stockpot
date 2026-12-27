@@ -57,7 +57,10 @@ function Popup({
     <BaseDialog.Root open={shown} onOpenChange={(next) => change(next)}>
       {trigger && <BaseDialog.Trigger render={trigger} />}
       <BaseDialog.Portal>
-        <BaseDialog.Backdrop className="fixed inset-0 z-50 bg-backdrop motion-safe:transition motion-safe:data-ending-style:opacity-0 motion-safe:data-starting-style:opacity-0" />
+        <BaseDialog.Backdrop
+          data-beside
+          className="fixed inset-0 z-50 bg-backdrop motion-safe:transition motion-safe:data-ending-style:opacity-0 motion-safe:data-starting-style:opacity-0"
+        />
         <BaseDialog.Popup
           data-ui
           className={popup({ side })}

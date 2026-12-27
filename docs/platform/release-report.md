@@ -6,20 +6,39 @@ One report for all release slices. Each one adds its own section. Only [R01D](ti
 
 | Slice | Result |
 | --- | --- |
-| [R01B1](tickets/R01B1.md) · installation, restart, recovery | Every check passed on 2026-12-27, one after a [correction of the guide](#startup). No product fault found |
-| [R01B2](tickets/R01B2.md) · busy queue, staged restore, replay, isolation | Every check passed on 2026-12-27. One [product fault](#a-worker-started-by-hand) found, fixed after this candidate |
+| [R01B1](tickets/R01B1.md) · installation, restart, recovery | Every check passed on 2026-12-27. No product fault found |
+| [R01B2](tickets/R01B2.md) · busy queue, staged restore, replay, isolation | Every check passed on 2026-12-27. No product fault found |
 | [R01C1](tickets/R01C1.md), [R01C2](tickets/R01C2.md), [R01D](tickets/R01D.md) | Open |
 
 ## Candidate
 
 | | Commit | Location |
 | --- | --- | --- |
-| **Candidate** | `6ef3ab1f8583e95b70f98a37fd2173d4b075914b` | `~/.cache/stockpot/queue/R01B1/candidate` |
-| **Prior build** | `cd7d0fe47581b57d263dcc443a216a791a86a6b3`, the last commit before [#474](https://github.com/dylanmccoy/stockpot/pull/474) | `~/.cache/stockpot/queue/R01B1/prior` |
+| **Candidate** | `86ca75a713b9f47bf28cdf8249c65d063c7077ea` | `~/.cache/stockpot/queue/R01B-2/candidate`, with the built page |
+| **Prior build** | `6ef3ab1f8583e95b70f98a37fd2173d4b075914b`, the [earlier candidate](#earlier-candidate) | `~/.cache/stockpot/queue/R01B-2/prior` |
 
-- Both are detached worktrees. The last change of product code before the candidate is `a74de44a` (#474).
-- The gap sweep was done at `013cb976` on 2026-12-26. Since then only U18 and B17 merged.
+- Both are detached worktrees. The candidate is [#487](https://github.com/dylanmccoy/stockpot/pull/487), which changed product code itself.
+- The prior build is the earlier candidate and not the commit before the last ticket, because that build has evidence of its own.
+- The gap sweep was done at `013cb976` on 2026-12-26. Since then U18, B17 and the fixes [below](#earlier-candidate) merged.
 - Both builds have database version 1, with the identity `fbf061440672fca93164161ed04cb3383f5e48945155bb7dba084a9fc958097f`. Each opened a file that the other had written to.
+- **CI of the candidate on main** · Passed: [CI](https://github.com/dylanmccoy/stockpot/actions/runs/52093048863), [Checks](https://github.com/dylanmccoy/stockpot/actions/runs/52093048786).
+
+### Earlier candidate
+
+`6ef3ab1f8583e95b70f98a37fd2173d4b075914b` was the first candidate. All checks of R01B1 ([#475](https://github.com/dylanmccoy/stockpot/pull/475)) and R01B2 ([#476](https://github.com/dylanmccoy/stockpot/pull/476)) passed on it. It was replaced because these fixes change product code, and the [rules](tickets/R01.md#candidate-rules) then ask for a new candidate. No table changed.
+
+| Fault found after it | Fixed in |
+| --- | --- |
+| A worker started by hand sent requests while local AI was off | [#477](https://github.com/dylanmccoy/stockpot/pull/477) |
+| Two presses did nothing | [#478](https://github.com/dylanmccoy/stockpot/pull/478) |
+| A full disk took the app down, and a failed update kept its room | [#479](https://github.com/dylanmccoy/stockpot/pull/479) |
+| Purchase sizes in cans, can sizes under Foods, names merged into a draft food | [#480](https://github.com/dylanmccoy/stockpot/pull/480) |
+| After an Undo, a typed amount could double | [#481](https://github.com/dylanmccoy/stockpot/pull/481) |
+| Drafts, order of steps and saving in the recipe editor | [#482](https://github.com/dylanmccoy/stockpot/pull/482), [#487](https://github.com/dylanmccoy/stockpot/pull/487) |
+| Imports that stopped at half an emoji, a long line or a redirect | [#483](https://github.com/dylanmccoy/stockpot/pull/483) |
+| Replies that are not from the app, and two faults in dev mode | [#484](https://github.com/dylanmccoy/stockpot/pull/484) |
+| Two balances for one food, and four more faults in stock | [#485](https://github.com/dylanmccoy/stockpot/pull/485) |
+| The menu moved from under a tap | [#486](https://github.com/dylanmccoy/stockpot/pull/486) |
 
 ### Environment
 
@@ -33,18 +52,18 @@ The lock files name every other package. From the root of the candidate:
 
 ```sh
 sha256sum backend/uv.lock frontend/package-lock.json backend/tests/fixtures/selection_p20.json
-git rev-parse 6ef3ab1f:backend/tests/fixtures
+git rev-parse 86ca75a7:backend/tests/fixtures
 ```
 
 | Input | Digest |
 | --- | --- |
 | `backend/uv.lock` | `c899d7a4833e1eaaa2acb4005b34f3a9db855f52b898081815b765b89972149e` |
 | `frontend/package-lock.json` | `c9e7e96b41f24501b410a6e80a6ca4670fbe99f8f96922ee9c6a3cce0ee029c6` |
-| Datasets, all of `backend/tests/fixtures` | Git tree `ed77f632504c657e237dcba316ef18854f1aea29` |
+| Datasets, all of `backend/tests/fixtures` | Git tree `9a476622d9343268e3d7cc3bea0035b4cb3252be` |
 | `selection_p20.json`, the dataset that this slice ran | `e5b75274323feb827eb7c3ee4b3d763e30b34b80bb7d1db1f7b7bad496368312` |
 | The page of the first import | `d422d8e4ff9f94e509d8e3afaa2329d63cd8a7decfff825141a8252f4e0b6395` |
 
-The page is `PAGE` in [`test_platform_r01b1.py`](../../backend/tests/test_platform_r01b1.py). It is invented: two recipes with a story and a comment line around them. The candidate does not have that test yet, so run this from `backend/` of main:
+The page is `PAGE` in [`test_platform_r01b1.py`](../../backend/tests/test_platform_r01b1.py). It is invented: two recipes with a story and a comment line around them. From `backend/` of the candidate:
 
 ```sh
 uv run python -c "import hashlib; from tests.test_platform_r01b1 import PAGE; print(hashlib.sha256(PAGE.encode()).hexdigest())"
@@ -54,27 +73,30 @@ uv run python -c "import hashlib; from tests.test_platform_r01b1 import PAGE; pr
 
 Every path was unused before. All data is synthetic. Ports are on `127.0.0.1` only.
 
-| Installation | Port | Database, below `~/.cache/stockpot/queue/R01B1/run1/` |
+| Installation | Port | Database, below `~/.cache/stockpot/queue/R01B-2/` |
 | --- | --- | --- |
-| Candidate, with the built page | 9199 | `live/platform.sqlite` |
-| Development page of the candidate | 6379, with `PLATFORM_API_TARGET` on 9199 | None |
-| Candidate on the staged copy | 9200 | `staged/platform.sqlite` |
-| Prior build on its own copy | 9201 | `prior/platform.sqlite` |
-| Candidate as a [household installation](operations.md) | 9202 | `household/data/` |
-| Refused files | 9203, never opened | `refused-version/`, `refused-table/` |
-| Handoff script: candidate, prior build | 9210, 9211 | `../handoff/live/`, `../handoff/prior-copy/` |
+| Candidate, with the built page | 9240 | `run1/live/platform.sqlite` |
+| Development page of the candidate | 6390, with `PLATFORM_API_TARGET` on 9240 | None |
+| Candidate on the staged copy | 9241 | `run1/staged/platform.sqlite` |
+| Prior build on its own copy | 9242 | `run1/prior-rerun/platform.sqlite` |
+| Candidate as a [household installation](operations.md) | 9243 | `run1/household/data/` |
+| Refused files | 9244, never opened | `run1/refused-version/`, `run1/refused-table/` |
+| Handoff script: candidate, prior build | 9245, 9246 | `handoff/live/`, `handoff/prior-copy/` |
+| Household installation that is updated | 9247 | `update2/household/data/` |
+| Household installation on a full disk | 9248 | On a disk in memory, gone since |
+| R01B2: stand-in queue, apps, household installation | 9250; 9251, 9253, 9254 and 9256; 9255 | `run2/`, `house/`, `off/` |
 
 | Setting | Value |
 | --- | --- |
 | `STOCKPOT_PLATFORM_DB` | The path above |
 | `STOCKPOT_PLATFORM_REGISTRATION_CODE` | A throwaway code. Not set for the household installation |
-| `STOCKPOT_PLATFORM_FRONTEND` | `frontend/dist-platform` of the build, on 9199 and 9201 |
-| `STOCKPOT_PLATFORM_INFERENCE_URL` and the other inference settings | Not set anywhere |
+| `STOCKPOT_PLATFORM_FRONTEND` | `frontend/dist-platform` of the build, on 9240 and 9245 |
+| `STOCKPOT_PLATFORM_INFERENCE_URL` and the other inference settings | Not set for R01B1. The stand-in queue for R01B2 |
 | `STOCKPOT_TAILSCALE` | `/bin/false`, so that nothing could reach the real one |
 
 ## Installation, restart and recovery
 
-[R01B1](tickets/R01B1.md), run on 2026-12-27 from 04:57 UTC. “Fixture” is `uv run python -m tests.test_platform_r01b1`, with the arguments under [Handoff](#handoff-to-r01b2). The [transcripts](https://github.com/dylanmccoy/stockpot/pull/475) are in comments of the pull request, without lists of packages. The backup of [Recovery](#recovery) was made after the restart and before the second cook.
+[R01B1](tickets/R01B1.md), run on 2026-12-27 from 10:12 UTC. “Fixture” is `uv run python -m tests.test_platform_r01b1`, with the arguments under [Handoff](#handoff-to-r01b2). The [transcripts and scripts](https://github.com/dylanmccoy/stockpot/pull/489) are in comments of the pull request, without lists of packages. The backup of [Recovery](#recovery) was made after the restart and before the second cook.
 
 | Check | Result |
 | --- | --- |
@@ -85,6 +107,8 @@ Every path was unused before. All data is synthetic. Ports are on `127.0.0.1` on
 | [Prior build](#prior-build) | Passed |
 | [Refused files](#refused-files) | Passed |
 | [Scheduled backup](#scheduled-backup) | Passed |
+| [Update of a household installation, and back](#update-and-back) | Passed |
+| [Full disk and failed updates](#full-disk-and-failed-updates) | Passed |
 | [Tests](#tests) | 126 passed |
 
 ### Startup
@@ -95,15 +119,15 @@ The [installation guide](install.md) on an unused path.
 | --- | --- | --- |
 | `uv sync --frozen` | 0 | 85 packages |
 | `npm ci`, then `npx vite build --config vite.platform.config.ts` | 0 | `dist-platform/platform.html` |
-| `uv run uvicorn platform_app.main:from_environment --factory --host 127.0.0.1 --port 9199` | Runs | “Application startup complete” |
-| `curl /api/health` | 0 | 200, `"build":"6ef3ab1f…"` |
+| `uv run uvicorn platform_app.main:from_environment --factory --host 127.0.0.1 --port 9240` | Runs | “Application startup complete” |
+| `curl /api/health` | 0 | 200, `"build":"86ca75a7…"` |
 | `curl /` and each file that it names | 0 | 200 |
 | `curl /api/recipes`, signed out | 0 | 401 |
-| `npx vite --config vite.platform.config.ts --port 6379` | Runs | The page answers and reaches the API |
+| `npx vite --config vite.platform.config.ts --port 6390` | Runs | The page answers and reaches the API |
 
-Chromium signed in at phone width on 9199 and 6379 and showed the recipe. It sent nothing to another address, and the page had no error.
+Chromium signed in at phone width on 9240 and 6390 and showed the recipe. It sent nothing to another address, and the page had no error.
 
-**First failure** · In a fresh checkout `npx vite build --config vite.platform.config.ts` exits 1: “Cannot find package `@tailwindcss/vite`”. The guide did not say to run `npm ci` first. It does now. With `npm ci` the same command exits 0.
+**First failure, on the earlier candidate** · Without `npm ci`, `npx vite build --config vite.platform.config.ts` exits 1: “Cannot find package `@tailwindcss/vite`”. The guide did not say to run it first. It does now, and the steps above follow it.
 
 ### Disabled AI
 
@@ -126,7 +150,7 @@ Chromium signed in at phone width on 9199 and 6379 and showed the recipe. It sen
 | Command | Exit | Result |
 | --- | --- | --- |
 | Fixture `inventory`, before the stop | 0 | The counts below |
-| `kill -TERM` of the app | 0 | “Application shutdown complete”, and the port is free |
+| `kill -TERM` of the app | 0 | “Application shutdown complete”, and nothing answers on the port |
 | The same start command | Runs | Another process on the same file |
 | Fixture `compare`, before anyone signed in | 0 | `different: nothing`, for every row of every table |
 | Fixture `read`, after a new sign-in | 0 | Every page is as it was saved |
@@ -142,7 +166,7 @@ Chromium signed in at phone width on 9199 and 6379 and showed the recipe. It sen
 | Observations | 13 | 13 | 18 |
 | Saved replies | 9 | 9 | 13 |
 | Foods, other names of foods | 379, 500 | 379, 500 | 379, 500 |
-| Users, sessions | 1, 1 | 1, 1 | 1, 4 |
+| Users, sessions | 1, 1 | 1, 1 | 1, 3 |
 
 - `read` opens the purchase, stock with its history, the recipe, the import with its page, and the first cook. IDs, items and amounts are the same.
 - `cook-again` first changes the recipe to 100 g butter and a new title. The new cook shows that. The first cook still shows its own revision, with 200 g butter.
@@ -150,42 +174,44 @@ Chromium signed in at phone width on 9199 and 6379 and showed the recipe. It sen
 
 ### Recovery
 
-With the app on 9199 running. Commands are `uv run python -m platform_app.admin <command>`, from `backend/` of the candidate.
+With the app on 9240 running. Commands are `uv run python -m platform_app.admin <command>`, from `backend/` of the candidate.
 
 | Command | Exit | Result |
 | --- | --- | --- |
-| `sha256sum` of the running file | 0 | `fb1b2c22…` |
-| `backup` | 0 | `version: 1`, `build: 6ef3ab1f…` |
+| `sha256sum` of the running file | 0 | `7a920773…` |
+| `backup`, made before the second cook | 0 | `version: 1`, `build: 86ca75a7…` |
 | `status --max-age-hours 30` | 0 | `age_hours: 0.00` |
 | `verify` | 0 | The same archive |
 | `restore --to <unused path>` | 0 | `sessions_ended: 2` |
-| Candidate on the copy, 9200, then fixture `read` and `cook-again` | 0 | Every page is as it was saved. The copy takes a new cook |
-| `sha256sum` of the running file, after this and the [prior build](#prior-build) | 0 | `fb1b2c22…`, and no other file beside it |
+| Candidate on the copy, 9241, then fixture `read` and `cook-again` | 0 | Every page is as it was saved. The copy takes a new cook |
+| `sha256sum` of the running file, after this and the [prior build](#prior-build) | 0 | `7a920773…`, and no other file beside it |
 | `reset-password` and `migrate` on the copy | 0 | `sessions_ended: 2`, `version: 1` |
 
 **Operator gap** · No page of the app makes, shows or restores a backup. Whoever runs the installation uses the [commands](install.md#operator-commands).
 
 ### Prior build
 
-As in [Go back to an earlier build](install.md#go-back-to-an-earlier-build), from `backend/` of the prior build.
+As in [Go back to an earlier build](install.md#go-back-to-an-earlier-build), from `backend/` of the prior build. The fixture ran from the branch of this report, because `--one-build-only` is new there, and the last `restore` from the candidate.
 
 | Command | Exit | Result |
 | --- | --- | --- |
-| `git worktree add --detach <folder> cd7d0fe4`, `uv sync --frozen` | 0 | The build |
+| `git worktree add --detach <folder> 6ef3ab1f`, `uv sync --frozen` | 0 | The build |
 | `verify` of the candidate's archive | 0 | `version: 1` |
 | `restore --to <unused path>` | 0 | Its own copy |
-| Start on 9201, then `curl /api/health` | 0 | `"build":"cd7d0fe4…"` |
-| Fixture `read` and `cook-again` | 0 | Every page is as it was saved. The copy takes a new cook |
-| And back: `backup` of that copy, `restore` with the candidate, start on 9200 | 0 | It lists both cooks |
+| Start on 9242, then `curl /api/health` | 0 | `"build":"6ef3ab1f…"` |
+| Fixture `read` and `cook-again`, with `--one-build-only asked` | 0 | Every page is as it was saved, apart from `asked`. The copy takes a new cook |
+| And back: `backup` of that copy, `restore` with the candidate, start on 9241 | 0 | It lists both cooks |
+
+**First failure** · Without that option `read` exits 1 at the page of the cook session. Since [#481](https://github.com/dylanmccoy/stockpot/pull/481) that page has the field `asked`, which the prior build does not know. A comparison of all ten pages found no other difference. It is no fault: `asked` is worked out for each reply and not stored. The step of the test now takes the name of a field that only one build has.
 
 ### Refused files
 
 Both builds share a database version, so these files are synthetic. Each is a copy of the backup with one change.
 
-| Change | Start on 9203 | The file afterwards |
+| Change | Start on 9244 | The file afterwards |
 | --- | --- | --- |
-| Another version name | Exit 1: “Refusing an unrecognized or incompatible database”, with the path. Nothing listens | `9f5c1b8b…` before and after. No other file beside it |
-| One table more | The same, with “unexpected table another” | `58ead440…` before and after. No other file beside it |
+| Another version name | Exit 1: “Refusing an unrecognized or incompatible database”, with the path. Nothing listens | `d18f6140…` before and after. No other file beside it |
+| One table more | The same, with “unexpected table another” | `5d404a1a…` before and after. No other file beside it |
 
 ### Scheduled backup
 
@@ -193,25 +219,70 @@ The app keeps this schedule itself: `run` of [`deploy/platform.sh`](operations.m
 
 | Command, as in [Household operation](operations.md) | Exit | Result |
 | --- | --- | --- |
-| `install --checkout <candidate> --commit 6ef3ab1f…` | 0 | `state: stopped` |
+| `install --checkout <candidate> --commit 86ca75a7…` | 0 | `state: stopped` |
 | `restore --archive <the backup from Recovery>` | 0 | A database with the records of the first cook |
-| `run`, with `STOCKPOT_BACKUP_TIME=00:34` | Runs | `keeping … running` |
-| `start` | 0 | `state: running` at 23:58:53, and one backup at once, because the restored database had none yet. That one does not count |
-| `status`, after 00:34 | 0 | `backup: …/platform-20261227T053400493146Z.manifest.json` |
-| `cat run/backup.json` | 0 | `"tried"` and `"good"` at `2026-12-27T00:34:00-05:00`, `"problem": null` |
-| `verify` of that backup | 0 | `version: 1`, `build: 6ef3ab1f…`. It has the recipe, both bought items and the cook |
+| `run`, with `STOCKPOT_BACKUP_TIME=05:52` | Runs | `keeping … running` |
+| `start` | 0 | `state: running` at 05:15:25, and one backup at once, because the restored database had none yet. That one does not count |
+| `status`, after 05:52 | 0 | `backup: …/platform-20261227T105200312460Z.manifest.json` |
+| `cat run/backup.json` | 0 | `"tried"` and `"good"` at `2026-12-27T05:52:00-05:00`, `"problem": null` |
+| `verify` of that backup | 0 | `version: 1`, `build: 86ca75a7…`. It has the recipe, both bought items and the cook |
 | `stop --all` | 0 | Nothing runs any more |
 
 A backup that is due within half an hour of the last one waits until that time is over.
+
+### Update and back
+
+A household installation of the prior build, on 9247 with throwaway paths. Its records are the backup in `~/.cache/stockpot/queue/R01B1/handoff/archives/`, which the prior build made after its first cook. Commands are those of [Household operation](operations.md). One session was opened before the update and used after each step.
+
+| Command | Exit | Result |
+| --- | --- | --- |
+| `install --commit 6ef3ab1f…`, `run`, `restore`, `start` | 0 | It runs the prior build. Every page is as it was saved |
+| `update --commit 86ca75a7…` | 0 | The app names `86ca75a7…`, on the same database file, after one more backup. The session still opens it |
+| Fixture `read` and `cook-again`, with `--one-build-only asked` | 0 | Every page is as it was saved. One new cook |
+| `rollback` | 0 | The app names `6ef3ab1f…`. The session still opens it, and it lists both cooks |
+| `update` to `86ca75a7…` again | 0 | “is built already”. The session and both cooks are there |
+
+**`run` stays the old one** · `update` changes the app and what supervises it. `run` itself, which Windows starts, stays until it ends:
+
+| Moment | `run` | Supervisor | App |
+| --- | --- | --- | --- |
+| After the update | `6ef3ab1f` | `86ca75a7` | `86ca75a7` |
+| After `stop --all`, `run` and `start` | `86ca75a7` | `86ca75a7` | `86ca75a7` |
+
+So an installation made with the earlier candidate gets all of [#479](https://github.com/dylanmccoy/stockpot/pull/479) only after `stop --all` or a restart of Linux.
+
+**First failure** · The first run listed no processes, because the script did not find them. Everything else passed. These tables are the rerun, on a new installation.
+
+### Full disk and failed updates
+
+**Full disk** · A household installation on a disk of 2.5 GB in memory, with the same backup. The disk was then filled up. The last block of each log was filled too. `kill -9` hit the app, and later its supervisor. Each look came 25 s after that.
+
+| Moment | Prior build `6ef3ab1f` | Candidate |
+| --- | --- | --- |
+| The disk is full | Saved records can be read. A save gets 500 | The same. The 500 now says “Something went wrong on the server.” |
+| `backup` | Exit 1, “database or disk is full” | The same |
+| `kill -9` of the app | **`run`, the supervisor and the app are gone** | The app is back. Records can be read, and a save gets 500 |
+| `kill -9` of the supervisor | Already gone | Both are back. `status` still shows the old start time of the app, until there is room |
+| Room again | Nothing runs | A save and a `backup` succeed without a restart by hand |
+
+**Failed updates** · On the candidate, with `run` of the candidate.
+
+| `update` | Exit | Result |
+| --- | --- | --- |
+| To a commit whose page cannot be built | 1 | `releases` holds what it held before, and the size of the installation is unchanged. The app goes on, and so does the session |
+| With 150 MB left, to a release that needs more | 1 | “No space left on device”. 150 MB are free again, nothing of the release is left, and a save succeeds |
+
+**First failure** · In the first run on a full disk the prior build stayed up as well, so that run proved nothing. The last block of each log still had room for a few lines. The table is the rerun, which fills those blocks too.
 
 ### Tests
 
 | Command, from `backend/` | Exit | Result |
 | --- | --- | --- |
-| `uv run pytest -n 6 --dist worksteal tests/test_platform_r01b1.py tests/test_platform_f03.py tests/test_platform_persistence_contract.py tests/test_platform_p05.py tests/test_platform_p18.py tests/test_platform_p19.py` | 0 | 126 passed |
+| `uv run pytest -n 6 --dist worksteal -rf -o addopts= tests/test_platform_r01b1.py tests/test_platform_f03.py tests/test_platform_persistence_contract.py tests/test_platform_p05.py tests/test_platform_p18.py tests/test_platform_p19.py` | 0 | 126 passed |
+| `uv run pytest -n 6 --dist worksteal -rf -o addopts= tests/test_platform_h03.py`, the household deployment | 0 | 98 passed |
 | `uv run python -m platform_app.selection_benchmark tests/fixtures/selection_p20.json` | 0 | 5 of 5 as expected |
 
-The tests ran in the branch of R01B1. Its product code is that of the candidate: `git diff --stat 6ef3ab1f HEAD -- backend frontend deploy` names only the new test file.
+The tests ran in the branch of this report, and the benchmark on the candidate. The product code of the branch is that of the candidate: `git diff --stat 86ca75a7 HEAD -- backend frontend deploy` names only `test_platform_r01b1.py`.
 
 ### Not checked here
 
@@ -220,26 +291,26 @@ The tests ran in the branch of R01B1. Its product code is that of the candidate:
 | Busy or interrupted queue, damaged backups, repeated requests, separate households | [R01B2](tickets/R01B2.md) |
 | Whole journeys in a browser, evaluation | [R01C1](tickets/R01C1.md) |
 | Cooking, tablets, WebKit, accessibility | [R01C2](tickets/R01C2.md) |
-| The Windows task, the private address, a start with nobody signed in, the way back to v1 | The [switch from v1](operations.md#switch-from-v1) |
+| The Windows task, the private address, a start with nobody signed in | The [switch from v1](operations.md#switch-from-v1) |
 
 ### Handoff to R01B2
 
-- **Ready to use** · `~/.cache/stockpot/queue/R01B1/handoff/` is what the script below left. No app runs on it.
+- **Ready to use** · `~/.cache/stockpot/queue/R01B-2/handoff/` is what the script below left. No app runs on it.
   - `live/platform.sqlite` · The candidate's database, after the first cook. It matches `saved.json`, apart from sessions.
   - `archives/` · Its backup.
   - `prior-copy/platform.sqlite` · The same records in the prior build, with a second cook.
   - `candidate/`, `prior/` · Both builds.
-- **A new one** · Save this as `handoff.sh`. Run `ROOT=<new folder> CHECKOUT=<checkout of main> bash handoff.sh`, both as absolute paths. It ended with exit 0. `PORT` and `PRIOR_PORT` choose other ports.
+- **A new one** · Save this as `handoff.sh`. Run `ROOT=<new folder> CHECKOUT=<checkout of main> bash handoff.sh`, both as absolute paths. The candidate's own copy of the test lacks `--one-build-only`. It ended with exit 0. `PORT` and `PRIOR_PORT` choose other ports.
 - **Account** · `alice`, with the password in the test file. The steps `read`, `compare` and `cook-again` need the records as `fill` left them.
 
 ```sh
 #!/usr/bin/env bash
 set -eu
-CANDIDATE=6ef3ab1f8583e95b70f98a37fd2173d4b075914b
-PRIOR=cd7d0fe47581b57d263dcc443a216a791a86a6b3
+CANDIDATE=86ca75a713b9f47bf28cdf8249c65d063c7077ea
+PRIOR=6ef3ab1f8583e95b70f98a37fd2173d4b075914b
 : "${ROOT:?a folder that does not exist yet}" "${CHECKOUT:?a checkout with backend/tests/test_platform_r01b1.py}"
 [[ $ROOT == /* && $CHECKOUT == /* && ! -e $ROOT ]] || { echo "Use absolute paths, and a new ROOT" >&2; exit 2; }
-PORT=${PORT:-9210} PRIOR_PORT=${PRIOR_PORT:-9211}
+PORT=${PORT:-9245} PRIOR_PORT=${PRIOR_PORT:-9246}
 trap 'kill ${APP:-} ${OLD:-} 2> /dev/null || true' EXIT
 for name in $(compgen -e STOCKPOT_ || true); do unset "$name"; done
 export STOCKPOT_PLATFORM_REGISTRATION_CODE=fixture-code
@@ -278,19 +349,19 @@ ready "$PORT" "$APP"
 step compare --database "$ROOT/live/platform.sqlite"
 step read --address "http://127.0.0.1:$PORT"
 
-# A copy for the prior build, while the candidate runs
+# A copy for the prior build, while the candidate runs. It does not know the field `asked` of a cook session
 admin candidate backup --database "$ROOT/live/platform.sqlite" --archives "$ROOT/archives"
 unset STOCKPOT_PLATFORM_FRONTEND
 admin prior restore --archive "$(ls "$ROOT"/archives/*.manifest.json)" --to "$ROOT/prior-copy/platform.sqlite"
 serve prior "$ROOT/prior-copy/platform.sqlite" "$PRIOR_PORT" & OLD=$!
 ready "$PRIOR_PORT" "$OLD"
-step read --address "http://127.0.0.1:$PRIOR_PORT"
-step cook-again --address "http://127.0.0.1:$PRIOR_PORT"
+step read --address "http://127.0.0.1:$PRIOR_PORT" --one-build-only asked
+step cook-again --address "http://127.0.0.1:$PRIOR_PORT" --one-build-only asked
 ```
 
 ## Busy queue, staged restore, replay and isolation
 
-[R01B2](tickets/R01B2.md), run on 2026-12-27 from 06:40 UTC on `6ef3ab1f`, with real processes. “Step” is `uv run python -m tests.test_platform_r01b2`, from `backend/`. The [transcripts and scripts](https://github.com/dylanmccoy/stockpot/pull/476) are in comments of the pull request. The queue is a stand-in of the test on port 9230. No request went to the real one.
+[R01B2](tickets/R01B2.md), run on 2026-12-27 from 10:17 UTC, with real processes. “Step” is `uv run python -m tests.test_platform_r01b2`, from `backend/`. The [transcripts and scripts](https://github.com/dylanmccoy/stockpot/pull/489) are in comments of the pull request. The queue is a stand-in of the test on port 9250. No request went to the real one.
 
 | Evidence | Result |
 | --- | --- |
@@ -300,7 +371,7 @@ step cook-again --address "http://127.0.0.1:$PRIOR_PORT"
 | [Staged restore](#staged-restore) | Passed |
 | [Replay in the copy](#replay-in-the-copy) | Passed |
 | [Isolation in the copy](#isolation-in-the-copy) | Passed |
-| [AI off, and deleted imports](#ai-off-and-deleted-imports) | Passed with `platform-worker.sh`. [Fault](#a-worker-started-by-hand) in the worker started by hand |
+| [AI off, and deleted imports](#ai-off-and-deleted-imports) | Passed, also with a [worker started by hand](#a-worker-started-by-hand) |
 | [A backup from before sending](#a-backup-from-before-sending) | The risk is real. The guide now has the steps |
 | [Learned preferences](#learned-preferences) | Passed |
 | [Tests](#tests-of-this-slice) | 151 passed |
@@ -317,7 +388,7 @@ step cook-again --address "http://127.0.0.1:$PRIOR_PORT"
 
 ### Prior build on its copy
 
-`verify` and `restore` with `cd7d0fe4` on the backup of the [handoff](#handoff-to-r01b2) exit 0. It starts on 9236, `/api/health` names `cd7d0fe4…`, and after a new sign-in every page is as it was saved.
+`verify` and `restore` with `6ef3ab1f` on the backup of the [handoff](#handoff-to-r01b2) exit 0. It starts on 9256, `/api/health` names `6ef3ab1f…`, and after a new sign-in every page is as it was saved, apart from the field [`asked`](#prior-build).
 
 ### Purchase while the queue is held
 
@@ -352,7 +423,7 @@ step cook-again --address "http://127.0.0.1:$PRIOR_PORT"
 | Backup 2 | 0 | `sessions_ended: 13` |
 | Backup 1 | 0 | `sessions_ended: 3` |
 
-- The digest of the running file was `a3732005…` before and after all of them.
+- The digest of the running file was `cd1a31ba…` before and after all of them.
 - **Compared with the running file** · Only the sessions of the copy of backup 2 differ. Recipes, revisions, purchase, stock, the open meal, requests and references are the same.
 - **Observations** · 16, as the backup's manifest says.
 - **Shared page** · Both imports still refer to the one stored page, and it can be read.
@@ -361,7 +432,7 @@ step cook-again --address "http://127.0.0.1:$PRIOR_PORT"
 
 ### Replay in the copy
 
-In the copy of backup 2 on 9233, with local AI off.
+In the copy of backup 2 on 9253, with local AI off.
 
 | Command | Exit | Result |
 | --- | --- | --- |
@@ -414,20 +485,20 @@ Backup 1 was made while all 3 requests waited. The queue has had them since.
 | **Not compared**: the worker starts at once | 6. Jobs 4 to 6 have the keys of jobs 1 to 3 |
 
 - **Risk** · The queue may do the same work twice. A queue that recognizes a repeated key makes no second job (`test_a_copy_from_before_sending_can_send_twice`). Whether the real one does was not checked.
-- **Household installation** · The same on 9235: `restore` and `start` sent 3 requests at once. With AI off in the operator file nothing was sent, all 3 were cancelled in the app, and nothing followed after AI was on again.
+- **Household installation** · The same on 9255: `restore` and `start` sent 3 requests at once. With AI off in the operator file nothing was sent, all 3 were cancelled in the app, and nothing followed after AI was on again.
 - **Guide** · It said to start the worker straight away. It now says to [compare the requests](install.md#compare-the-ai-requests-of-a-backup) first.
 
 ### A worker started by hand
 
-**Product fault** · [R01B2-G1](followups.md#bugs-and-gaps). With AI off, `uv run python -m platform_app.worker` sent what waited. [#477](https://github.com/dylanmccoy/stockpot/pull/477) fixes it, after this candidate.
+On the earlier candidate it sent what waited, although AI was off: [R01B2-G1](followups.md#bugs-and-gaps), fixed in [#477](https://github.com/dylanmccoy/stockpot/pull/477). On this candidate it sends nothing.
 
-Three requests wait, and AI is off unless the row says otherwise.
+Three requests wait. Each row follows the one before.
 
-| Command | `6ef3ab1f` | `4231b910`, with #477 |
+| Command | Result | Jobs at the queue |
 | --- | --- | --- |
-| `platform-worker.sh start` | `inference disabled; no worker started`, 0 jobs | The same |
-| `python -m platform_app.worker` | Ran until it was stopped after 10 s. **3 jobs** | `inference disabled; no worker started`, exit 0, **0 jobs** |
-| `platform-worker.sh start`, AI on | Runs. Still 3 jobs | Runs. 3 jobs |
+| `platform-worker.sh start`, AI off | `inference disabled; no worker started`, exit 0 | 0 |
+| `uv run python -m platform_app.worker`, AI off | `inference disabled; no worker started`, exit 0 | 0. On the earlier candidate 3 |
+| `platform-worker.sh start`, AI on | Runs | 3 |
 
 ### Learned preferences
 
@@ -443,29 +514,31 @@ By the tests. The first row is a new installation. The other two are restored co
 
 | Command, from `backend/` | Exit | Result |
 | --- | --- | --- |
-| `uv run pytest -n 6 --dist worksteal tests/test_platform_r01b2.py tests/test_platform_r01a.py tests/test_platform_p05.py tests/test_platform_p25.py tests/test_platform_preferences.py tests/test_platform_p18.py` | 0 | 151 passed |
+| `uv run pytest -n 6 --dist worksteal -rf -o addopts= tests/test_platform_r01b2.py tests/test_platform_r01a.py tests/test_platform_p05.py tests/test_platform_p25.py tests/test_platform_preferences.py tests/test_platform_p18.py` | 0 | 151 passed |
 | `uv run python -m platform_app.selection_benchmark tests/fixtures/selection_p20.json` | 0 | 5 of 5 as expected |
-| All backend tests, in CI at `39b1326c` | 0 | 11,276 passed: 11,229 in the five `backend` shards of [CI](https://github.com/dylanmccoy/stockpot/actions/runs/52071738026) and 47 in `backend-checks` of [Checks](https://github.com/dylanmccoy/stockpot/actions/runs/52071738053) |
+| All backend tests, in CI on the candidate | 0 | 11,422 passed: 11,375 in the five `backend` shards of [CI](https://github.com/dylanmccoy/stockpot/actions/runs/52093048863) and 47 in `backend-checks` of [Checks](https://github.com/dylanmccoy/stockpot/actions/runs/52093048786) |
 
-The first two ran in the branch of R01B2 at `629faf9e`, whose product code is that of the candidate. CI ran with `4231b910` merged in, so with #477.
+The tests ran in the branch of this report, like [those of R01B1](#tests). The benchmark is the run named there. CI ran on main at the candidate itself.
 
 ### First failures
 
-None of these was a fault of the product.
+None of these was a fault of the product. All but the last are from the earlier candidate, and their corrections were in the scripts from the start this time.
 
 | First | Then |
 | --- | --- |
-| The first rehearsal passed each check but did not end, because its stand-in queue waited for itself. It had no diagram | Script corrected. The rerun is the evidence above |
-| The first comparison of the two workers stopped at `4231b910`: the app of `6ef3ab1f` still had the port | The script waits for it. The rerun is the table above |
+| The first rehearsal passed each check but did not end, because its stand-in queue waited for itself. It had no diagram | Script corrected |
+| The first comparison of two builds of the worker stopped, because the app of the first still had the port | The script waits for it |
+| On this candidate: the prior build lacks the field `asked` | See [Prior build](#prior-build). The rehearsal ran once, after that correction |
 
 ### Handoff to R01C1
 
-- **Candidate** · `6ef3ab1f8583e95b70f98a37fd2173d4b075914b`, as under [Candidate](#candidate). A new one is pinned once the open fixes are merged. #477 changes only how the worker by hand starts, and [both workers](#a-worker-started-by-hand) ran with it, so nothing here needs a rerun for #477.
-- **Same candidate** · The [command](tickets/R01.md#candidate-rules) from `6ef3ab1f` to `4231b910` names two files, both from #477: `backend/platform_app/worker.py` and `worker_supervisor.py`. So use the detached `candidate/` below, or the new candidate.
-- **Ready to use** · In `~/.cache/stockpot/queue/R01B2/run2/`. No app runs on it. Copy a file before you use it.
+- **Candidate** · `86ca75a713b9f47bf28cdf8249c65d063c7077ea`, as under [Candidate](#candidate). Its built checkout is `~/.cache/stockpot/queue/R01B-2/candidate`. Use it read-only.
+- **Same candidate** · The [command](tickets/R01.md#candidate-rules) from `86ca75a7` to `origin/main` named no file on 2026-12-27. If it names one, use the detached checkout.
+- **Ready to use** · In `~/.cache/stockpot/queue/R01B-2/run2/`. No app runs on it. Copy a file before you use it.
   - `live/platform.sqlite` · 200 g butter, the open meal, and the 3 requests `complete`.
   - `archives-before/`, `archives-after/` · Backups 1 and 2.
-  - `candidate/`, `prior/` · Both builds.
+  - `candidate/`, `prior/` · Both builds, without a built page.
+  - A simpler database, with one cook and no request, is in [`handoff/`](#handoff-to-r01b2).
 - **Accounts** · `alice`, `carol` and `bob`, with the password in the test file of [R01B1](../../backend/tests/test_platform_r01b1.py).
 - **Late answers** · `queue --port <port>` is the stand-in queue. It reads `hold`, `release` and `show` from its input.
 - **A new one** · From `backend/`:
@@ -515,6 +588,6 @@ Tried on the candidate, and still true:
 - A pasted page with a password field is refused, and its text alone, pasted as plain text, is not. Text that itself holds a password is refused too. The 13% was not measured again.
 - Pictures are off without a setting.
 
-**First failure** · The first run of these checks stopped before any of them, because the script registered with the wrong code. The rerun is what the list says.
+**First failure, on the earlier candidate** · The first run stopped before any of these checks, because the script registered with the wrong code. On this candidate they ran once.
 
 The rest is taken from the register.
