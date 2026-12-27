@@ -4,8 +4,8 @@ The same steps run by hand against real processes, from `backend/`:
 
     uv run python -m tests.test_platform_r01b2 <step> --address <url> --saved <file>
 
-The steps are `fill`, `buy`, `cook`, `read`, `repeat`, `finish` and `apart`. `jobs --database <file>` lists the checks in
-a file, and `queue --port <port>` is a stand-in for the local queue. docs/platform/release-report.md shows their use.
+The steps are `fill`, `buy`, `cook`, `read`, `repeat`, `finish`, `apart`, `cancel` and `delete`. `jobs --database <file>`
+lists the checks in a file, and `queue --port <port>` is a stand-in for the local queue. docs/platform/release-report.md shows their use.
 """
 import argparse
 from contextlib import closing, contextmanager
@@ -219,6 +219,24 @@ def check_apart(people, saved):
                                                 "/api/cook-sessions", "/api/cook-records/meals")}
     assert {url: found[name] for url, found in listed.items() for name in found if isinstance(found[name], list) and found[name]} == {}
     assert ok(bob.get("/api/stock/history/" + BUTTER))["changes"] == []
+
+
+def cancel_waiting(people, saved):
+    """Cancel every check that this file has not sent."""
+    alice = people[ALICE]
+    for each in saved["imports"]:
+        check = check_of(alice, each)["check"]
+        if check["state"] == "queued":
+            ok(alice.post(f"/api/imports/{each}/check/cancel", json={"job_id": check["job_id"]}))
+
+
+def delete_first(people, saved):
+    """Delete the first import and show all that the app says about it. The page stays for the other one."""
+    alice, (first, second) = people[ALICE], saved["imports"]
+    print("reply:", json.dumps(ok(alice.request("DELETE", f"/api/imports/{first}", json={"operation_id": "delete"}))))
+    print("its check:", alice.get(f"/api/imports/{first}/check").status_code)
+    assert alice.get(f"/api/imports/{second}/source").content == PAGE
+    saved["imports"] = [second]
 
 
 def stock(client):
@@ -735,7 +753,7 @@ def stand_in(port):
 def main():
     parser = argparse.ArgumentParser(description="One step of the recovery rehearsal, against an isolated installation.")
     steps = {"buy": buy, "cook": cook_sauce, "read": check_shown, "repeat": repeat, "finish": finish_pasta,
-             "apart": check_apart}
+             "apart": check_apart, "cancel": cancel_waiting, "delete": delete_first}
     parser.add_argument("step", choices=["queue", "fill", "jobs", *steps])
     parser.add_argument("--address", help="of the app")
     parser.add_argument("--saved", type=Path, help="where the steps keep what they saved")
@@ -764,8 +782,9 @@ def main():
         asked.saved.write_text(json.dumps(saved, indent=1))
         print(f"{asked.step}: done. In stock:", json.dumps(stock(people[ALICE])))
         for number, each in enumerate(saved["imports"], 1):
-            check = check_of(people[ALICE], each)["check"]
-            print(f"import {number}:", check and f"{check['state']}, job {check['external_id']}")
+            view = check_of(people[ALICE], each)
+            print(f"import {number}: {view['check']['state']}, job {view['check']['external_id']},",
+                  "AI on" if view["configured"] else "AI off")
     return 0
 
 
