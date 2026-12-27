@@ -32,7 +32,7 @@ from tests.test_platform_p25 import historical_choice, onion_recipe
 from tests.test_platform_p26 import choose_size, draft, flour_recipe, set_tracking, tracking
 from tests.test_platform_persistence_contract import dump
 from tests.test_platform_r01a import DISABLED, installations, until
-from tests.test_platform_r01b1 import CODE, ORIGIN, PASSWORD, answer, digest, of_another_version, ok
+from tests.test_platform_r01b1 import CODE, ORIGIN, PASSWORD, answer, digest, of_another_version, ok, stock
 
 # Alice and Carol share a household. Bob has his own.
 ALICE, CAROL, BOB = "alice", "carol", "bob"
@@ -185,14 +185,14 @@ def refuse_changed(people, saved):
     """The same keys with another request."""
     changed = {
         "import": {**saved["requests"]["import"]["sent"], "content": PAGE.decode() + "<p>More.</p>"},
-        "purchase": _with(saved, "purchase", items=[
+        "purchase": changed_body(saved, "purchase", items=[
             {**each, "amount": "1", "unit": "g"} for each in saved["requests"]["purchase"]["sent"]["json"]["items"]]),
-        "part": _with(saved, "part", deduct=False)}
+        "part": changed_body(saved, "part", deduct=False)}
     for name, sent in changed.items():
         assert send(people[ALICE], {**saved["requests"][name], "sent": sent}).status_code == 409, name
 
 
-def _with(saved, name, **fields):
+def changed_body(saved, name, **fields):
     return {"json": {**saved["requests"][name]["sent"]["json"], **fields}}
 
 
@@ -250,10 +250,6 @@ def delete_first(people, saved):
     print("its check:", alice.get(f"/api/imports/{first}/check").status_code)
     assert alice.get(f"/api/imports/{second}/source").content == PAGE
     saved["imports"] = [second]
-
-
-def stock(client):
-    return {food["id"]: food["balances"][0]["value"] for food in ok(client.get("/api/stock"))["foods"]}
 
 
 def asked_of_ai(client, saved):

@@ -96,7 +96,7 @@ queue got it after the backup. The queue may then do the same work twice. Nothin
 
    Each line has the key, the task, the state, the job at the queue and what became of a cancellation.
 3. A `queued` line without a job (`None`) was not sent when the backup was made. Look for its key, `idempotency_key`, in the queue.
-4. If the queue has it, cancel it in the app, in the tools of dev mode for that import or diagram. A line with a job goes on with that job.
+4. If the queue has it, cancel it in the app, in the tools of dev mode where it was asked for: the import, picture, diagram, food or evaluation run. A line with a job goes on with that job.
 5. Remove the setting, or set it back, and start the app and the worker again.
 
 ### Reset a forgotten password

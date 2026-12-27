@@ -386,12 +386,12 @@ Step `apart` exits 0 as Bob. It stops at the first answer that is not 404. The o
 
 ### AI off, and deleted imports
 
-`STOCKPOT_PLATFORM_INFERENCE_VERIFICATION=disabled`, in the copy of backup 2.
+`STOCKPOT_PLATFORM_INFERENCE_VERIFICATION=disabled`, in the copy of backup 2. The waiting requests are those in the copy of backup 1.
 
 | What | What the app says |
 | --- | --- |
 | `platform-worker.sh start` | `inference disabled; no worker started` |
-| A request that waits or was sent | Its state, on the import or diagram, and that AI is off. It can still be cancelled |
+| A request that waits or was sent | Its state, on the import or diagram, and that AI is off. One that waits can still be cancelled |
 | Delete one import of the page | `source_deleted: true`, `blob_deleted: false`, `remaining_blob_references: 1`. Nothing about the queue. Its check answers 404 |
 | Delete the second import | The page is removed (`test_a_deleted_import_claims_no_cancellation`) |
 
@@ -431,7 +431,7 @@ Three requests wait, and AI is off unless the row says otherwise.
 
 ### Learned preferences
 
-By the tests, on restored copies.
+By the tests. The first row is a new installation. The other two are restored copies.
 
 | Check | Result |
 | --- | --- |
@@ -457,11 +457,10 @@ None of these was a fault of the product.
 | --- | --- |
 | The first rehearsal passed each check but did not end, because its stand-in queue waited for itself. It had no diagram | Script corrected. The rerun is the evidence above |
 | The first comparison of the two workers stopped at `4231b910`: the app of `6ef3ab1f` still had the port | The script waits for it. The rerun is the table above |
-| Tests passed without a diagram request, and with checks of labels and of Carol's observations that could not fail | Found by the attack pass. All three are real checks now |
 
 ### Handoff to R01C1
 
-- **Candidate** · `6ef3ab1f8583e95b70f98a37fd2173d4b075914b`, as under [Candidate](#candidate). A new one is pinned once the open fixes are merged.
+- **Candidate** · `6ef3ab1f8583e95b70f98a37fd2173d4b075914b`, as under [Candidate](#candidate). A new one is pinned once the open fixes are merged. #477 changes only how the worker by hand starts, and [both workers](#a-worker-started-by-hand) ran with it, so nothing here needs a rerun for #477.
 - **Same candidate** · The [command](tickets/R01.md#candidate-rules) from `6ef3ab1f` to `4231b910` names two files, both from #477: `backend/platform_app/worker.py` and `worker_supervisor.py`. So use the detached `candidate/` below, or the new candidate.
 - **Ready to use** · In `~/.cache/stockpot/queue/R01B2/run2/`. No app runs on it. Copy a file before you use it.
   - `live/platform.sqlite` · 200 g butter, the open meal, and the 3 requests `complete`.
