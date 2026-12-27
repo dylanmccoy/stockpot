@@ -43,8 +43,9 @@ const moving = (page: Page, endless = true) =>
         ).length,
     endless,
   );
-/** The page in light and dark. It leaves the device light. */
+/** The page in light and dark, to look at on the machine that made it. It leaves the device light. */
 const looks = async (page: Page, name: string) => {
+  if (process.env.CI) return;
   for (const colorScheme of ["dark", "light"] as const) {
     await page.emulateMedia({ colorScheme });
     // Colors fade to their new value.
@@ -216,9 +217,9 @@ async function journey(page: Page, act: (control: Locator) => Promise<void>) {
       await act(button(page, "Show 1 more with plenty left"));
       for (const row of ["Rice 300 g", "Butter Out", /^Onion.* Out$/])
         await expect(button(page, row)).toBeVisible();
-      await looks(page, "9-stock");
       if (!again) await page.reload();
     }
+    await looks(page, "9-stock");
     expect(await amounts(page)).toEqual([["300"], ["0"], ["0"]]);
   });
 }
@@ -230,8 +231,9 @@ test.describe(() => {
 });
 test.describe(() => {
   test.use({ viewport: SCREENS.desktop });
-  test("the whole journey at 1280 px, by keyboard", ({ page }) =>
-    journey(page, async (control) => {
+  test("the whole journey at 1280 px, by keyboard", ({ page }) => {
+    test.slow(); // About 300 presses of Tab, each with a look at the focus, take over 20 s in CI.
+    return journey(page, async (control) => {
       await control.first().waitFor();
       const tag = await control.evaluate(({ tagName }) => tagName);
       if (tag !== "SUMMARY") {
@@ -246,7 +248,8 @@ test.describe(() => {
       }).toPass();
       await expectFocusShown(control);
       await page.keyboard.press("Enter");
-    }));
+    });
+  });
 });
 
 // --- Every page -----------------------------------------------------------------------------------
