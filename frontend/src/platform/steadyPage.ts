@@ -357,8 +357,8 @@ export function drawInPlace(change: () => void, room: HTMLElement | null) {
     window.scrollY + away() + root.clientHeight - root.scrollHeight;
   /** How much the page can grow before the screen is full. */
   const unfilled = (page: HTMLElement) => {
-    const around = page.parentElement!.getBoundingClientRect();
-    return Math.max(0, around.bottom - page.getBoundingClientRect().bottom);
+    const around = page.parentElement?.getBoundingClientRect().bottom ?? 0;
+    return Math.max(0, around - page.getBoundingClientRect().bottom);
   };
   const keep = () => {
     if (page && away() >= 1 && missing() > 0)
