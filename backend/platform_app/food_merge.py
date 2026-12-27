@@ -384,8 +384,8 @@ class Merge:
                    for place, amounts in groups.items()]
         spelled = {(bucket["unit"], bucket["state"], bucket["basis"]) for bucket in buckets
                    if bucket["unit"] != "presence" and Fraction(bucket["total"])}
-        holding = [stock.place_of(dict(zip(("unit", "state", "basis"), place))) for place in spelled]
-        return [{**bucket, "needs_count": bucket["needs_count"] or holding.count(stock.place_of(bucket)) > 1} for bucket in buckets]
+        holding = [stock.typed_as(dict(zip(("unit", "state", "basis"), place))) for place in spelled]
+        return [{**bucket, "needs_count": bucket["needs_count"] or holding.count(stock.typed_as(bucket)) > 1} for bucket in buckets]
 
 
 def _reads(mode, unit):

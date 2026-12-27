@@ -1,4 +1,5 @@
 import { useEffect, useId, useState } from "react";
+import { stateWords } from "../foodState";
 import type { Reply } from "../api";
 import { partName } from "../cooking/cooks";
 import { useLoad } from "../pages/useLoad";
@@ -26,7 +27,7 @@ type Balance = Reply<"UnusedStock">;
 
 /** The form and package that tell one balance of a food from another. */
 const kindOf = (balance: { state: string; basis: string }) =>
-  [balance.state, balance.basis]
+  [stateWords(balance.state), balance.basis]
     .filter(Boolean)
     .map((detail) => ` (${detail})`)
     .join("");

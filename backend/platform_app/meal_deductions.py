@@ -15,7 +15,7 @@ from functools import partial
 import hashlib
 import json
 
-from platform_app import catalog, component_batches, draw_down, food_redirects, split_answers, stock, stock_check
+from platform_app import catalog, component_batches, draw_down, food_redirects, split_answers, stock, stock_check, stocked_food
 from platform_app.database import one
 from platform_app.food_uses import Pick, use_line
 from platform_app.ingredient_models import requirements
@@ -302,7 +302,7 @@ def _raw(connection, actor, snapshot, prepared, chosen_scopes):
     reserved = defaultdict(Fraction)
     for line in prepared:
         for source in line.row["deduction_resources"] if line.row else ():
-            key = draw_down.BalanceKey(*source["key"])
+            key = draw_down.balance_of(source)
             reserved[key._replace(food_id=food_redirects.resolve(redirects, key.food_id))] += Fraction(line.row["requested"]) / Fraction(source["factor"])
     _, checked = stock_check.check_parts(connection, actor, parts, reserved)
     conventions = {part.scope["scope_id"]: part.document.get("convention") or "us_customary" for part in parts}
@@ -447,7 +447,7 @@ def _on_hand(connection, actor, row):
     """The counted balances this line can use, each with how much of the line one unit covers."""
     held = []
     for source in row["deduction_resources"]:
-        key = draw_down.BalanceKey(*source["key"])
+        key = draw_down.balance_of(source)
         balance = stock.balance(connection, actor["household_id"], *key)
         if balance and not balance["stale"] and Fraction(balance["value"]):
             held.append((_shown(balance, "unit", "state", "basis", "value", "estimated"), Fraction(source["factor"])))
@@ -456,7 +456,7 @@ def _on_hand(connection, actor, row):
 
 def _unused(connection, actor, row):
     """Counted stock of the same food that this line cannot use: another form or unit, or waiting for a new count."""
-    usable = {(source["key"][1], source["key"][2], source["key"][3]) for source in row["deduction_resources"]}
+    usable = {draw_down.balance_of(source)[1:] for source in row["deduction_resources"]}
     return [_shown(balance, "unit", "state", "basis", "value", "estimated", "stale")
             for balance in stock.balances(connection, actor["household_id"], row["food_id"])
             if balance["unit"] != "presence" and Fraction(balance["value"])
@@ -474,5 +474,5 @@ def _change(connection, actor, change):
     """
     kept = one(connection, "SELECT food_id, state, basis FROM stock_changes WHERE id=:id", id=change["id"])
     food_id = food_redirects.resolve(food_redirects.saved(connection, actor["household_id"]), kept["food_id"])
-    return {**{name: change[name] for name in ("id", "unit", "before", "after", "amount", "estimated")}, **kept,
-            "food_id": food_id}
+    return {**{name: change[name] for name in ("id", "unit", "before", "after", "amount", "estimated")},
+            "food_id": food_id, **stocked_food.place(change["unit"], kept["state"], kept["basis"])._asdict()}

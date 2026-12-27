@@ -1,4 +1,5 @@
 import { useId } from "react";
+import { stateWords } from "./foodState";
 import { Button } from "./parts/Button";
 import { Checkbox } from "./parts/Checkbox";
 import { AmountInput, Select } from "./parts/Field";
@@ -134,7 +135,8 @@ export function UseSupply({
       </p>
       {unused.map((row, i) => (
         <p key={i}>
-          Not counted: {recorded(row.value, row.unit)} {row.state} {row.basis}
+          Not counted: {recorded(row.value, row.unit)} {stateWords(row.state)}{" "}
+          {row.basis}
           {!!row.stale && " · Count required"}
         </p>
       ))}

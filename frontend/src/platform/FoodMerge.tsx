@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { stateWords } from "./foodState";
 import { changeWord, FoodPicker, foodTitle, type Food } from "./Catalog";
 import { RecordRow } from "./foods/Records";
 import { Button } from "./parts/Button";
@@ -491,7 +492,7 @@ function StockAmounts({
             ? "Without an amount"
             : "Counted in " + (bucket.unit === "unit" ? "units" : bucket.unit),
           bucket.form,
-          bucket.state,
+          stateWords(bucket.state),
           bucket.basis,
         ]
           .filter(Boolean)

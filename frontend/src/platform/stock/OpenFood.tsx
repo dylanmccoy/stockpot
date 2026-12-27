@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState, type FocusEvent } from "react";
+import { stateWords } from "../foodState";
 import { Link } from "react-router-dom";
 import { Button } from "../parts/Button";
 import { Tick } from "../parts/Checkbox";
@@ -369,7 +370,7 @@ function Amount({
   const unread = !!entry && !!unit && kept?.refused === seenAs(place, current);
   const others = food.balances.length > 1 || (choosesUnit && !!balance);
   // Two balances of one food would have the same names.
-  const which = [state, basis].filter(Boolean).join(", ");
+  const which = [stateWords(state), basis].filter(Boolean).join(", ");
   const about = others ? which || unitName(unit) : "";
   const edit = (next: Partial<Typed>) =>
     corrections.edit(food.id, food.name, {

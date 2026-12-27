@@ -25,7 +25,7 @@ from typing import Annotated, Literal, Self, TypedDict, get_args
 from fastapi import Depends, HTTPException
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
-from platform_app import food_redirects, groceries, line_remarks, operations
+from platform_app import food_redirects, groceries, line_remarks, operations, stocked_food
 from platform_app.catalog import visible
 from platform_app.catalog_values import key, same_but_for_number
 from platform_app.database import one, read_transaction
@@ -137,12 +137,15 @@ def _show(c, household, rows):
         c, """SELECT f.id,f.name,f.category_id,k.name AS category FROM foods f LEFT JOIN food_categories k ON k.id=f.category_id
             WHERE f.id IN (SELECT value FROM json_each(:ids))""", ids=encode(sorted({*live.values()}))).mappings()}
     return [{
-        "id": row["id"], "version": row["version"], "name": row["name"], "food": foods[live[row["food_id"]]] if row["food_id"] else None,
-        **{name: row[name] for name in ("amount", "unit", "state", "basis", "package_size", "packages")},
+        "id": row["id"], "version": row["version"], "name": row["name"], "food": food,
+        "amount": row["amount"], **place._asdict(), "state": stocked_food.beside_name(place.state, place.unit, food["name"] if food else ""),
+        **{name: row[name] for name in ("package_size", "packages")},
         **{name: bool(row[name]) for name in ("amount_edited", "food_edited", "uncertain", "optional")},
         "recipe": {"id": row["recipe_id"], "revision_id": row["revision_id"], "title": row["title"]} if row["recipe_id"] else None,
         **{name: row[name] for name in ("added_from", "added_by", "added_at", "ticked_by", "ticked_at", "received_purchase_id",
-                                        "received_by", "received_at", "received_amount", "received_unit")}} for row in rows]
+                                        "received_by", "received_at", "received_amount", "received_unit")}} for row in rows
+        for food in (foods[live[row["food_id"]]] if row["food_id"] else None,)
+        for place in (stocked_food.place(row["unit"], row["state"], row["basis"]),)]
 
 
 def _rows(c, household, narrowed, **values):

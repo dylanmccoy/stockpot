@@ -7,6 +7,7 @@ import {
   withVersion,
 } from "../../batchChoices";
 import { FLAGS, yieldText } from "../../ComponentLinks";
+import { stateWords } from "../../foodState";
 import { Button } from "../../parts/Button";
 import { Checkbox } from "../../parts/Checkbox";
 import { AmountInput, Input } from "../../parts/Field";
@@ -128,8 +129,8 @@ function Supply({
           {unused.map((row, i) => (
             <span key={i}>
               {" "}
-              Not counted: {recorded(row.value, row.unit)} {row.state}{" "}
-              {row.basis}
+              Not counted: {recorded(row.value, row.unit)}{" "}
+              {stateWords(row.state)} {row.basis}
               {!!row.stale && ", which needs a count"}.
             </span>
           ))}
