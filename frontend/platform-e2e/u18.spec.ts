@@ -1,8 +1,8 @@
 import { mkdirSync, readFileSync } from "node:fs";
 import { expect, type Locator, type Page } from "@playwright/test";
-import { addresses, GROUPS, heading, type Address } from "./addresses";
+import { addresses, GROUPS, heading, sources, type Address } from "./addresses";
 import { press as byKeys } from "./cooking";
-import { button, call, seed } from "./dinners";
+import { button, butter, call, chain, dish, seed } from "./dinners";
 import { devMode, place, register, SCREENS, tap, test } from "./fixtures";
 import { expectFocusShown } from "./keyboard";
 import {
@@ -26,23 +26,32 @@ const recipe = (page: Page, name: string) =>
     .getByRole("link", { name, exact: true });
 const shot = async (page: Page, name: string) => {
   mkdirSync("shots/u18", { recursive: true });
-  await page.screenshot({ path: `shots/u18/${name}.png` });
+  // A panel can be longer than the screen.
+  const fullPage = name.includes("panel");
+  await page.screenshot({ path: `shots/u18/${name}.png`, fullPage });
 };
+/** How many things move on the page now. Those that never end can be left out. */
+const moving = (page: Page, endless = true) =>
+  page.evaluate(
+    (endless) =>
+      document
+        .getAnimations()
+        .filter(
+          ({ playState, effect }) =>
+            playState === "running" &&
+            (endless || effect!.getComputedTiming().endTime !== Infinity),
+        ).length,
+    endless,
+  );
 /** The page in light and dark. It leaves the device light. */
 const looks = async (page: Page, name: string) => {
   for (const colorScheme of ["dark", "light"] as const) {
     await page.emulateMedia({ colorScheme });
+    // Colors fade to their new value.
+    await expect.poll(() => moving(page, false)).toBe(0);
     await shot(page, `${name}-${page.viewportSize()!.width}-${colorScheme}`);
   }
 };
-/** How many things move on the page now. */
-const moving = (page: Page) =>
-  page.evaluate(
-    () =>
-      document
-        .getAnimations()
-        .filter(({ playState }) => playState === "running").length,
-  );
 
 /** Pastes into the box as a cook does. The clipboard needs a permission that WebKit does not know. */
 const paste = (page: Page, words: string) =>
@@ -255,7 +264,12 @@ async function filled(page: Page) {
     );
   });
   const [soup, meal] = pages.linked.map((path) => path.split("/")[2]);
-  const dinner = await supper(page, "Green curry", { minutes: 25 });
+  const dinner = await supper(page, "Green curry", {
+    minutes: 25,
+    needs: [["food:onion", "onion", "100"]],
+    lines: ["2 sprigs of a herb nobody knows"],
+  });
+  await counted(page, "food:onion", "300");
   await plan(page, 0, { recipe_id: soup });
   await plan(page, 1, { recipe_id: dinner.id });
   await plan(page, 2, { meal_id: meal });
@@ -266,6 +280,17 @@ async function filled(page: Page) {
     await call(page, "POST", "/evaluation-runs", {
       ...{ manifest_id: "p09", baseline },
     });
+  // Cancelled at once, so it waits for no queue.
+  const { run_id } = await call<{ run_id: string }>(
+    page,
+    "POST",
+    "/evaluation-runs/live",
+    {
+      ...{ manifest_id: "p09", workflow: "structured-generation" },
+      ...{ repetitions: 10, uncached: true, model_policy: "exact", model: "m" },
+    },
+  );
+  await call(page, "POST", `/evaluation-runs/${run_id}/cancel`, {});
   return pages;
 }
 const words = async (page: Page) => page.locator("body").innerText();
@@ -323,9 +348,13 @@ for (const [device, viewport] of Object.entries(SCREENS))
           await page.goto(address);
           await expect(shown(page).first(), address).toBeVisible();
           await expect(page.getByText(/^(Loading|Looking)/)).toHaveCount(0);
+          if (address === "/preferences")
+            await page
+              .getByLabel("Kind of choice")
+              .selectOption("display.personal_units");
           await check(
             page,
-            address.replace(/[0-9a-f-]{36}/, "x") + how,
+            address.replace(/[0-9a-f-]{36}/g, "x") + how,
             viewport.width,
           );
           if (device === "desktop") await reach(page, address);
@@ -399,6 +428,128 @@ test("every route is in the list", async ({ signedInPage: page }) => {
   expect(listed).toHaveLength(35);
 });
 
+/** A dinner with 120 g of a sauce that stock can hold, and its meal. */
+async function sauced(page: Page) {
+  const food = await call<{ id: string }>(page, "POST", "/catalog/foods", {
+    ...{ name: "Red sauce", form: "" },
+  });
+  await counted(page, food.id, "250");
+  const sauce = await seed(page, {
+    title: "Sauce",
+    ingredients: [{ text: "Tomatoes" }],
+    outputs: [
+      {
+        ...{ label: "Sauce", food_id: food.id },
+        yield: { amount: "400", unit: "g" },
+      },
+    ],
+  });
+  const pasta = await seed(page, {
+    title: "Pasta",
+    ingredients: [{ text: "200 g rice" }],
+    components: [
+      {
+        ...{ label: "Sauce", recipe_id: sauce.id, amount: "120", unit: "g" },
+        revision_id: sauce.revision_id,
+        output_id: sauce.document.outputs![0].id,
+      },
+    ],
+  });
+  const meal = await call<{ id: string }>(page, "POST", "/meals", {
+    ...{ name: "Sunday", multiplier: "1", dishes: [dish(pasta)] },
+  });
+  return { meal, pasta };
+}
+
+test("the rebuilt panels", async ({ page }) => {
+  test.slow();
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await register(page);
+  const { meal } = await sauced(page);
+  const { source } = await sources(page);
+  const steak = await seed(
+    page,
+    chain("Steak", [butter("10")], ["Sear the steak", "Baste it"]),
+  );
+  const writes: string[] = [];
+  page.on("request", (request) => {
+    const { pathname } = new URL(request.url());
+    if (
+      request.method() !== "GET" &&
+      !/(preview|review|measurements)$/.test(pathname)
+    )
+      writes.push(request.method() + " " + pathname);
+  });
+  const checked = async (part: Locator, name: string) => {
+    for (const viewport of Object.values(SCREENS)) {
+      await page.setViewportSize(viewport);
+      await check(page, "/panel/" + name, viewport.width);
+    }
+    for (const control of await part
+      .locator("button, input, select, summary, a[href]")
+      .filter({ visible: true })
+      .all())
+      await expect(control).toHaveAccessibleName(/\S/);
+  };
+
+  await page.goto("/meals/" + meal.id);
+  await button(page, "Show totals").click();
+  const linked = page.getByRole("region", {
+    name: "Linked recipes in dish 1: Pasta",
+  });
+  const from = linked.getByLabel(/^From stock for/);
+  const extra = linked.getByLabel(/^Extra to make for/);
+  const keep = linked.getByRole("checkbox", { name: /^Plan to keep/ });
+  await expect(keep).toBeDisabled();
+  await expect(keep).toHaveAccessibleDescription(
+    "First say how much extra to make.",
+  );
+  await expect(
+    page.getByRole("region", { name: "Prepared stock" }),
+  ).toContainText("250 g recorded · 120 g planned here · 130 g left");
+  await from.fill("100");
+  await extra.fill("50");
+  await expect(keep).toBeEnabled();
+  await keep.check();
+  // Without an answer everything typed stays.
+  await page.route("**/api/meals/preview", (route) => route.abort());
+  await button(page, "Update totals").click();
+  await expect(main(page).getByRole("alert")).toBeVisible();
+  await page.unroute("**/api/meals/preview");
+  await button(page, "Update totals").click();
+  await expect(main(page).getByRole("alert")).toHaveCount(0);
+  await expect(linked).toContainText("Stored 100 g");
+  await expect(from).toHaveValue("100");
+  await expect(extra).toHaveValue("50");
+  await checked(main(page), "meal");
+
+  await page.goto("/imports/" + source.id);
+  for (const title of ["Tools", "First reading"])
+    await page.locator("summary").filter({ hasText: title }).click();
+  const local = page.getByRole("region", { name: "Local AI check" });
+  await expect(local.getByRole("status").first()).toContainText(/Waiting|Run/);
+  await button(page, "Edit Salt").click();
+  await checked(main(page), "import");
+
+  await page.goto("/recipes/" + steak.id);
+  await page.getByRole("tab", { name: "Diagram" }).click();
+  // A change of the width closes it.
+  for (const viewport of Object.values(SCREENS)) {
+    await page.setViewportSize(viewport);
+    await button(page, /Convert quantity for/)
+      .first()
+      .click();
+    const units = page.getByLabel("Quick display units");
+    await expect(units).toBeFocused();
+    await units.selectOption("metric");
+    await check(page, "/panel/diagram", viewport.width);
+    await expect(units).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(units).toHaveCount(0);
+  }
+  expect(writes).toEqual([]);
+});
+
 // --- Small touches --------------------------------------------------------------------------------
 
 const boxOf = async (control: Locator) => (await control.boundingBox())!;
@@ -454,7 +605,7 @@ test.describe("under a mouse", () => {
     expect(await style(drawing, "rotate")).toBe("6deg");
     expect(await lasts(drawing, "rotate")).toBe(260);
     expect(await places(others)).toEqual(before);
-    await shot(page, "touch-card");
+    await looks(page, "touch-card");
     await page.mouse.move(1, 1);
     await expect.poll(() => style(card, "translate")).toMatch(/^(none|0px)$/);
     await expect.poll(() => style(drawing, "rotate")).toMatch(/^(none|0deg)$/);
@@ -466,7 +617,7 @@ test.describe("under a mouse", () => {
     await page.mouse.down();
     await expect.poll(() => style(more, "scale")).toBe("0.95");
     await expect.poll(() => moving(page)).toBe(0);
-    await shot(page, "touch-press");
+    await looks(page, "touch-press");
     await page.mouse.up();
     await expect(page).toHaveURL("/recipes/new");
     // A click while a card is still on its way up.
@@ -477,14 +628,16 @@ test.describe("under a mouse", () => {
     await page.goto("/meals");
     const plans = page.getByRole("list", { name: "Planned today" });
     const dish = plans.locator(".turns");
+    // They stand above the week, and come after it.
+    const ideas = page.getByRole("region", { name: "Ideas for tonight" });
+    await expect(ideas).toBeVisible();
     await plans.getByText("Bread").hover();
     await expect.poll(() => style(dish, "rotate")).toBe("6deg");
-    const ideas = page.getByRole("region", { name: "Ideas for tonight" });
     await ideas.getByRole("heading", { level: 2 }).first().hover();
     await expect
       .poll(() => style(ideas.locator(".turns").first(), "rotate"))
       .toBe("6deg");
-    await shot(page, "touch-idea");
+    await looks(page, "touch-idea");
     const small = page
       .getByRole("list", { name: "All ideas" })
       .getByRole("button")
@@ -568,11 +721,13 @@ test("the pot of an import", async ({ page }) => {
   const card = page.getByRole("region", { name: "Imports" });
   await expect(card).toContainText("Sending");
   await expect(pot).toHaveAttribute("data-pot", "simmer");
-  expect(await moving(page)).toBe(1);
+  await expect.poll(() => moving(page)).toBe(1);
   await expect(pot).toHaveAttribute("aria-hidden", "true");
   expect(
     await pot.evaluate((node) => getComputedStyle(node).pointerEvents),
   ).toBe("none");
+  await looks(page, "touch-simmer");
+  await page.setViewportSize(SCREENS.phone);
   await looks(page, "touch-simmer");
   answer();
   await expect(card).toContainText(/Waiting to read|Reading/);
@@ -605,6 +760,10 @@ test("the pot of a timer", async ({ page }) => {
       if (event.animationName !== "pop") return;
       const { effect } = (event.target as Element).getAnimations()[0];
       popped.push(Number(effect!.getComputedTiming().endTime));
+      if (!sessionStorage.getItem("hold")) return;
+      const [pop] = (event.target as Element).getAnimations();
+      pop.pause();
+      pop.currentTime = 300;
     });
   });
   const popped = () =>
@@ -623,7 +782,6 @@ test("the pot of a timer", async ({ page }) => {
 
   const pot = bar(page).locator("[data-pot]");
   await expect(bar(page)).toContainText("Eggs is done", { timeout: 15_000 });
-  await shot(page, "touch-pop");
   await expect.poll(popped).toEqual([600]);
   await expect(pot).toHaveAttribute("data-pot", "still");
   await expect(pot).toHaveAttribute("aria-hidden", "true");
@@ -640,6 +798,24 @@ test("the pot of a timer", async ({ page }) => {
   await expect.poll(() => style(stop, "scale")).toBe("0.95");
   await page.mouse.move(1, 1);
   await page.mouse.up();
+
+  // Held in its middle for the pictures.
+  await page.evaluate(() => sessionStorage.setItem("hold", "yes"));
+  const { version } = await call<{ version: number }>(
+    page,
+    "GET",
+    "/cook-sessions/" + cook.id,
+  );
+  await call(page, "POST", `/cook-sessions/${cook.id}/timers`, {
+    ...{ version, label: "Rice", duration_seconds: 5, step: null },
+  });
+  await page.reload();
+  await expect(bar(page)).toContainText("Rice is done", { timeout: 15_000 });
+  await expect.poll(popped).toEqual([600]);
+  for (const viewport of Object.values(SCREENS)) {
+    await page.setViewportSize(viewport);
+    await looks(page, "touch-pop");
+  }
 });
 
 test.describe("by touch", () => {
