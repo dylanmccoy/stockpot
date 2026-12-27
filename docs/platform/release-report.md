@@ -951,11 +951,41 @@ Six of them, each on the phone: `phone-1-pancakes-diagram`, `phone-2-carbonara-s
 
 ### iPhone
 
-@IPHONE@
+Dylan went through these steps on 2026-12-27, on the [phone above](#where-these-ran), over HTTPS in the private network, with a database of invented recipes. The build was `33a31aa7`. This candidate changes only how the server reads an ingredient line, and of these steps only the pasted link reaches that. @LINK@
+
+The answer to the first eight steps, word for word: “All good”.
+
+| Step | What it asks | Step of [U18](tickets/U18.md#check-on-a-real-iphone) |
+| --- | --- | --- |
+| 1 | Sign in and type in the search box: no zoom. “+” five times fast: 4 becomes 9 servings | 2 |
+| 2 | Cheese toast, scroll to the end, reload, tap “Recipes” at once: Recipes opens | |
+| 3 | Meals, “Add to today”: the page behind stays. Reload and swipe back: only the sheet closes | 6, 7 |
+| 4 | As an app from the Home Screen: nothing under the clock or the bottom line. “Change picture” with a new photo, drag and pinch it, swipe back twice: it asks, and the photo stays | 3, 5, 7 |
+| 5 | Diagram and kitchen view in dark, “Diagram options” can be read | 14 |
+| 6 | Low Power Mode and music on, a timer of 1 minute: a step at the right end of its row is ticked, Stock stays closed, the screen stays on, it rings, the music comes back. “Stop” tapped twice does no more | 10, 11 |
+| 7 | The phone locked for 2 minutes: on return the page says that the timer ended | 12 |
+| 8 | Print, cancel, print the other format: only the recipe is in the preview | 15 |
+
+| Second part | What was asked | Answer | Step of U18 |
+| --- | --- | --- | --- |
+| Typed words | Edit a recipe, type, swipe back | “swipe didnt save but no prompt”, “It didn't overwrite but didn't ask”. That is as built: the recipe stays, and the words wait [as a draft](tickets/U07.md) under “Edit recipe”. The step had wrongly said that it asks | 7 |
+| A pasted link | Import a recipe of a real site | It was saved, “but the list has some issues (salt and pepper on one line)”. This found [R01C2-G11](followups.md#bugs-and-gaps), fixed since. “Salt and pepper” stays one line until the cook splits it, which the review offers | 4 |
+| “Recipe from an image” | Take or choose a photo and upload it: it shows | “All good” | 5 |
+| Ideas | Swipe them on Meals, starting on “Cook”: nothing starts to cook | “All good” | 8 |
+| “We eat at” | Change it, save, reload: it stays | “All good” | 9 |
+| Another app | Open one while a timer of 1 minute runs. No sound, and on return the page says that it ended | “All good” | 12 |
+| Two devices | Pause a timer on the phone, cancel it on the PC: the page on the phone does not jump | “All good” | 13 |
+
+With the [nine rows of U18](tickets/U18.md#what-the-iphone-has-shown), every step has an answer. Whether “Tap to turn on sound” showed: not answered.
 
 ### With one worker and with several
 
-@A56@
+| Run of the whole suite | Workers | Result |
+| --- | --- | --- |
+| `c4-one.sh`, development bundle, in five parts | 1 | @ONE@ |
+| [CI of the candidate](#candidate) | 4 | @CI@ |
+
+No page froze in either, so [F02-G2](followups.md#bugs-and-gaps) has no new case. The skipped tests are “policy skip” of `p07b`. They need the policy `uncertain`, and ran apart. “Cook counts again” after a refusal ([U18-G1](followups.md#bugs-and-gaps)) held in both.
 
 ### Compared with R01C1
 
@@ -984,11 +1014,10 @@ R01C1 ran in Chromium on phone and desktop only. This was left, and ran here (A4
 
 ### Not checked here
 
-- Safari itself, on an iPhone or a Mac. Android. A keyboard on an iPhone.
+- Safari itself, on an iPhone or a Mac. Android. A keyboard on an iPhone, and VoiceOver.
 - PDFs in WebKit. Only Chromium makes them in a test.
 - A screen reader.
 - **Cups and spoons that two people change at once** · The kept draft wins without a word ([R01C2-G9](followups.md#bugs-and-gaps)).
-- @OPEN@
 
 ### Run it again
 
@@ -1030,7 +1059,7 @@ For whoever uses this release.
 | [T04-G1](followups.md#bugs-and-gaps) | An imported page can lack steps, ingredients or section names, or have lines that are no part of the recipe. Most such imports wait for a check, but [some losses go unnoticed](tickets/B03B.md#what-no-rule-sees). Compare a new recipe with its page before you cook it. |
 | [T05-G1](followups.md#bugs-and-gaps) | Unusual wording can be read wrong: “2 bowls strawberries” becomes 2 of “bowls strawberries”, and “1 and 1/2 onions” becomes 1. Open the ingredient and correct its amount and food. |
 | [Credentials](import.md) | A page that is pasted or uploaded is refused when it seems to hold a password or key, as about 13% of public pages do. Import its link, or paste only its text. |
-| [U22-G1](followups.md#bugs-and-gaps) | Two very quick swipes back can leave a page without the question about an unsaved photo. On an iPhone, a swipe back can leave the page when a sheet has opened by itself. After a sheet is closed, Forward does nothing once, or no longer goes where it went before. Save a photo before you go back. |
+| [U22-G1](followups.md#bugs-and-gaps) | Two very quick swipes back can leave a page without the question about an unsaved photo. After a sheet is closed, Forward does nothing once, or no longer goes where it went before. Save a photo before you go back. |
 | [F02-G2](followups.md#bugs-and-gaps) | Now and then a page froze in an automated test. The cause is unknown, and nobody has seen it on a device. Reload the page. |
 | [H03-G1](followups.md#bugs-and-gaps) | Three things wait for the switch from v1: the real private address, the start by Windows and a start with nobody signed in. Keep v1 installed until they pass. Nobody has tried the way back to v1. |
 
