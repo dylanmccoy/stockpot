@@ -13,7 +13,7 @@ import {
   tabTo,
   type Seeded,
 } from "./dinners";
-import { place, register, SCREENS, tap, test } from "./fixtures";
+import { onEachDevice, place, register, SCREENS, tap, test } from "./fixtures";
 import { fromMenu, recipeLoaded } from "./loaded";
 import { expectNoSideways, expectReadable, expectTouchable } from "./looks";
 import { housemate, inStockNow, listed, said, typed } from "./shopping";
@@ -213,6 +213,20 @@ test("without lowering stock", async ({ page }) => {
     page.getByText("Stock of Garlic went from 500 g to 0 g"),
   ).toBeVisible();
 });
+
+onEachDevice(() =>
+  test("finished without lowering stock, by touch", async ({ page }) => {
+    const { cook } = await kitchen(page);
+    await page.goto(finishAt(cook.id));
+    await stock(page).tap();
+    await page.getByLabel("Lower stock by what was used").tap();
+    await expect(stock(page)).toContainText("This cook does not lower stock");
+    await done(page).tap();
+    await expect(said(page, /^Saved/)).toBeVisible();
+    await expect.poll(async () => (await records(page)).length).toBe(1);
+    for (const [, id] of FOODS) expect(await balance(page, id)).toBe("500");
+  }),
+);
 
 test("every Finish opens the page, and Back does not", async ({ page }) => {
   const { made, cook } = await kitchen(page);
@@ -541,7 +555,8 @@ test("half of what the recipe asks stays half after an Undo and a bag bought by 
   const alert = page.getByRole("alert");
   await expect(alert).toContainText(/your 150 ml became 76(\.\d+)? g/);
   await done(page).click();
-  await expect(said(page, /^Saved/)).toBeVisible();
+  // The message of the first Done can still be there.
+  await expect.poll(async () => (await records(page)).length).toBe(1);
   const [record] = await records(page);
   const { scopes } = await call<{
     scopes: Array<{ lines: Array<{ unit: string; actual: string }> }>;

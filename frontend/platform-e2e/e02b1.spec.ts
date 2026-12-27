@@ -157,6 +157,14 @@ async function tabTo(page: Page, control: Locator) {
   throw new Error("Tab never reached the control");
 }
 
+/** Goes down a list to an option. WebKit chooses another one by its first letters. */
+async function pick(select: Locator, name: string) {
+  const chosen = select.locator("option:checked");
+  for (let i = await select.locator("option").count(); i > 0; i--)
+    if ((await chosen.textContent()) !== name) await select.press("ArrowDown");
+  await expect(chosen).toHaveText(name);
+}
+
 test("drag and keyboard move the reserve to the same links", async ({
   page,
   request,
@@ -242,18 +250,18 @@ test("drag and keyboard move the reserve to the same links", async ({
   await open(page);
   await fromMenu(page, "Edit recipe", pressEnter);
   const source = page.getByLabel("Connection source");
+  const target = page.getByLabel("Connection target");
   await tabTo(page, source);
-  await page.keyboard.type(MOVE);
-  await expect(source.locator("option:checked")).toHaveText(MOVE);
-  await tabTo(page, page.getByLabel("Connection target"));
-  await page.keyboard.type("Finish pasta");
+  await pick(source, MOVE);
+  await tabTo(page, target);
+  await pick(target, "Finish pasta");
   await tabTo(page, page.getByRole("button", { name: "Cancel connection" }));
   await pressEnter(page.getByRole("button", { name: "Cancel connection" }));
   await expect(proposed(page)).toHaveCount(0);
   await expect(source).toBeFocused();
-  await page.keyboard.type(MOVE);
-  await tabTo(page, page.getByLabel("Connection target"));
-  await page.keyboard.type("Finish pasta");
+  await pick(source, MOVE);
+  await tabTo(page, target);
+  await pick(target, "Finish pasta");
   await tabTo(page, page.getByRole("button", { name: "Apply connection" }));
   await pressEnter(page.getByRole("button", { name: "Apply connection" }));
   await pressEnter(page.getByRole("button", { name: "Save recipe" }));

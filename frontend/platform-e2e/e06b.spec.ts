@@ -195,6 +195,15 @@ test("formats and kitchen view keep the reading state", async ({
   await expectReading(page);
 });
 
+/** What the dinner tells to do. The greens are left out of it. */
+const STEAK_STEPS = [
+  "Sear the steak.",
+  "Baste it.",
+  "Boil the potatoes.",
+  "Mash in the butter.",
+  "Whisk the sauce.",
+];
+
 const largeText = async ({ signedInPage: page }: { signedInPage: Page }) => {
   await steakDinner(page);
   await openMeal(page, DINNER);
@@ -215,6 +224,16 @@ const largeText = async ({ signedInPage: page }: { signedInPage: Page }) => {
     const text = view(page).locator("details[open] p").first();
     await text.scrollIntoViewIfNeeded();
     await expect(text).toBeInViewport();
+    // Every instruction of the dinner can be opened and read.
+    for (const each of (await step.all()).slice(1)) await act(each);
+    await expect(
+      view(page).locator("details[open] summary", { hasText: "Full step" }),
+    ).toHaveCount(await step.count());
+    for (const words of STEAK_STEPS) {
+      const each = view(page).getByText(words).filter({ visible: true });
+      await each.first().scrollIntoViewIfNeeded();
+      await expect(each.first()).toBeInViewport();
+    }
     await act(page.getByRole("button", { name: /^Trace 10 g butter/ }).first());
     await expect(page.getByText(/^Tracing 10 g butter/)).toBeVisible();
     await expect(view(page).getByText("40 g butter").first()).toBeVisible();

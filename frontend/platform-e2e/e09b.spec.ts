@@ -298,5 +298,28 @@ onEachDevice(() => {
     expect(await held(page, "Wheat flour")).toBe("300");
     expect(await held(page, "Spare dough")).toBe("550");
     await fits(page);
+
+    // The pizza is not made after all. Dropping it takes and gives nothing more.
+    await openCooks(page, tap);
+    await button(page, /^Resume Pizza/).tap();
+    await button(page, "Drop this cook").tap();
+    await page
+      .getByRole("dialog")
+      .getByRole("button", { name: "Yes, drop it" })
+      .tap();
+    await expect
+      .poll(
+        async () =>
+          (
+            await call<{ cook_sessions: object[] }>(
+              page,
+              "GET",
+              "/cook-sessions",
+            )
+          ).cook_sessions,
+      )
+      .toEqual([]);
+    expect(await held(page, "Wheat flour")).toBe("300");
+    expect(await held(page, "Spare dough")).toBe("550");
   });
 });

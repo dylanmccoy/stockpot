@@ -1,5 +1,10 @@
 import { randomUUID } from "node:crypto";
-import { expect, type Browser, type Page } from "@playwright/test";
+import {
+  expect,
+  type Browser,
+  type BrowserContextOptions,
+  type Page,
+} from "@playwright/test";
 import { button, call } from "./dinners";
 import { place } from "./fixtures";
 
@@ -54,10 +59,14 @@ export async function openShopping(
 }
 
 /** Someone else of this household, on a device of their own. */
-export async function housemate(browser: Browser, page: Page) {
+export async function housemate(
+  browser: Browser,
+  page: Page,
+  options?: BrowserContextOptions,
+) {
   const code = randomUUID().replaceAll("-", "").slice(0, 16).toUpperCase();
   await call(page, "POST", "/join-codes", { code });
-  const other = await (await browser.newContext()).newPage();
+  const other = await (await browser.newContext(options)).newPage();
   await other.goto("/");
   await other.getByLabel("Username").fill("bob_" + randomUUID());
   await other.getByLabel("Password").fill("password123");

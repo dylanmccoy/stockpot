@@ -145,7 +145,7 @@ test("a time that comes twice keeps its hour", async ({ page }) => {
   );
 });
 
-const byKeyboard = async ({ page }: PlaywrightTestArgs) => {
+const byKeyboard = async ({ page, browserName }: PlaywrightTestArgs) => {
   await register(page);
   await cook(page, [...four, salad]);
   await open(page, "Potatoes");
@@ -159,9 +159,14 @@ const byKeyboard = async ({ page }: PlaywrightTestArgs) => {
   await expect(page.getByLabel("Be ready by a time")).toBeChecked();
   await page.keyboard.press("Tab");
   await expect(page.getByLabel(/^Ready by/)).toBeFocused();
-  for (const keys of ["01", "02", "2099"]) await page.keyboard.type(keys);
-  await page.keyboard.press("ArrowRight");
-  for (const keys of ["06", "30", "PM"]) await page.keyboard.type(keys);
+  // WebKit takes no typed parts here. An iPhone opens its own wheel of times.
+  if (browserName === "webkit")
+    await page.getByLabel(/^Ready by/).fill("2099-01-02T18:30");
+  else {
+    for (const keys of ["01", "02", "2099"]) await page.keyboard.type(keys);
+    await page.keyboard.press("ArrowRight");
+    for (const keys of ["06", "30", "PM"]) await page.keyboard.type(keys);
+  }
   await expect(page.getByLabel(/^Ready by/)).toHaveValue("2099-01-02T18:30");
   while (
     !(await page
@@ -233,5 +238,31 @@ onEachDevice(() => {
     });
     await button(page, "Open the recipe for Dress for Salad").tap();
     await expect(page.getByRole("heading", { name: "Salad" })).toBeVisible();
+  });
+
+  test("a recipe without a diagram never gets a finish, by touch", async ({
+    page,
+  }) => {
+    await register(page);
+    await cook(page, [
+      ...four.slice(1, 2),
+      { title: "Toast", steps: [{ text: "Toast it for 5 minutes." }] },
+    ]);
+    await openCooks(page, tap);
+    await button(page, /^Resume Asparagus/).tap();
+    const none = async () => {
+      await expect(plan(page)).toContainText("No finish can be given");
+      await expect(plan(page)).toContainText("Toast");
+      await expect(plan(page)).not.toContainText("to be ready at");
+    };
+    await button(page, "Save plan").tap();
+    await none();
+    await plan(page).getByText("Change the plan").tap();
+    await page.getByLabel("Be ready by a time").tap();
+    await page.getByLabel(/^Ready by/).fill("2099-01-02T18:30");
+    await button(page, "Save a new plan").tap();
+    await expect(page.getByText("The plan is saved.")).toBeVisible();
+    await none();
+    await fits(page);
   });
 });

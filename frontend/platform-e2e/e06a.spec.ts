@@ -491,6 +491,14 @@ test("reading writes nothing", async ({ signedInPage: page }) => {
 });
 
 onEachDevice(() => {
+  test("linked lasagna by keyboard", async ({ signedInPage: page }) => {
+    const { whole } = await lasagna(page);
+    await twice(page, whole);
+    const act = (target: Locator) => press(page, target);
+    await openRecipe(page, "Lasagna", act);
+    await readLasagna(page, act);
+  });
+
   test("linked lasagna by touch", async ({ signedInPage: page }) => {
     const { whole } = await lasagna(page);
     await twice(page, whole);

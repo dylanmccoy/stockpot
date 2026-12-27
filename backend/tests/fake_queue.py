@@ -21,6 +21,7 @@ class FakeQueue:
         self.health = None               # (HTTP status, body) for GET /health. None is a queue without one
         self.location = None             # where a redirecting health report points
         self.on_submit = None            # called with each accepted body
+        self.on_cancel = None            # called with a running job that is asked to stop
         self.gate = None                 # threading.Event that holds submit and poll
         self.entered = Event()
         self._lock = Lock()
@@ -82,6 +83,8 @@ class FakeQueue:
                 if job and job["status"] == "queued":
                     job["status"] = "cancelled"
                     return self.reply(200, {"cancelled": True, "job_id": job["id"]})
+                if queue.on_cancel and job and job["status"] == "running":
+                    queue.on_cancel(job)
                 if queue.dedup and job:
                     return self.reply(200, {"cancelled": False, "status": job["status"], "job_id": job["id"]})
                 return self.reply(404, {"cancelled": False})

@@ -66,9 +66,12 @@ const byKeyboard = async ({ page }: PlaywrightTestArgs) => {
   await page.keyboard.press("Space");
   await expect(button(page, "Pie · 1 of 1 checked")).toBeVisible();
 
+  // The arrows go through the list. Not every browser goes round at its end.
   await option(page, "No answer").focus();
-  await page.keyboard.press("ArrowDown");
-  await expect(option(page, "One at a time")).toBeChecked();
+  for (const name of ["Room for all at once", "One at a time"]) {
+    await page.keyboard.press("ArrowUp");
+    await expect(option(page, name)).toBeChecked();
+  }
   expect(await focusShows(page)).toBe(true);
   await press(page, save(page));
   await expect(plan(page)).toContainText(/Start at 5:50\sPM to be ready at/);
@@ -82,8 +85,10 @@ const byKeyboard = async ({ page }: PlaywrightTestArgs) => {
 
   // Back to no answer, which is how one is removed.
   await option(page, "One at a time").focus();
-  await page.keyboard.press("ArrowUp");
-  await expect(option(page, "No answer")).toBeChecked();
+  for (const name of ["Room for all at once", "No answer"]) {
+    await page.keyboard.press("ArrowDown");
+    await expect(option(page, name)).toBeChecked();
+  }
   await press(page, save(page));
   await expect(plan(page)).toContainText(/Start at 6:10\sPM to be ready at/);
   await expect(shared(page)).toContainText("No answer is saved.");
@@ -128,6 +133,11 @@ onEachDevice(() => {
     await button(page, /^Resume Pie/).tap();
     await readyBy(page);
     await expect(shared(page)).toContainText("not every temperature is clear");
+    for (const task of [
+      "Bake · Pie · “Oven” · “180 °C”",
+      "Bake · Bread · “Oven” · “hot”",
+    ])
+      await expect(shared(page)).toContainText(task);
     await option(page, "Room for all at once").tap();
     await page.getByLabel(/^Temperature where/).fill("hot");
     await save(page).tap();
