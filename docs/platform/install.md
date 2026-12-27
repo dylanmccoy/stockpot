@@ -138,6 +138,7 @@ uv run python -m platform_app.worker
 ```
 
 - One worker per database. A second one exits.
+- It exits at once while `STOCKPOT_PLATFORM_INFERENCE_VERIFICATION` is `disabled`.
 - It exits when the database has another schema. The log names the file, which stays unchanged.
 - It restarts its own child after a crash, with a delay that doubles to 60 s.
 - It touches `<database>.worker` as a heartbeat. The import review says when it is missing.

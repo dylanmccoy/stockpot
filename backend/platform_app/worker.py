@@ -21,6 +21,7 @@ RESTART_CAP = 60
 HEARTBEAT_STALE_SECONDS = 60
 ALREADY_RUNNING = 3
 INCOMPATIBLE = 4
+NOT_SENDING = "inference disabled; no worker started"
 
 
 def _heartbeat(database: Path):
@@ -101,6 +102,10 @@ def main(argv=None):
     path, url = os.environ.get("STOCKPOT_PLATFORM_DB"), os.environ.get("STOCKPOT_PLATFORM_INFERENCE_URL")
     if not path or not url:
         raise SystemExit("Set STOCKPOT_PLATFORM_DB and STOCKPOT_PLATFORM_INFERENCE_URL")
+    if os.environ.get("STOCKPOT_PLATFORM_INFERENCE_VERIFICATION") == "disabled":
+        # What is queued waits unchanged until it is enabled again.
+        print(NOT_SENDING)
+        return 0
     stop = Stop()
     signal.signal(signal.SIGTERM, stop.set)
     signal.signal(signal.SIGINT, stop.set)
