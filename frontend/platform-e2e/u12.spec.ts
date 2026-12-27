@@ -455,6 +455,103 @@ test("a lost Done that had arrived is found after a reload", async ({
   expect(await inStockNow(page, BUTTER[1]!)).toBe("450");
 });
 
+test("half of what the recipe asks stays half after an Undo and a bag bought by weight", async ({
+  page,
+}) => {
+  const FLOUR = "food:flour";
+  await register(page, { chef: true });
+  await count(page, FLOUR, "1000", "ml");
+  await call(page, "POST", "/measurements/evidence", {
+    ...{ food: "wheat flour", food_id: FLOUR, context: "level" },
+    from_amount: { value: "1", unit: "cup" },
+    to_amount: { value: "120", unit: "g" },
+    ...{ convention: "us_customary", source: "kitchen scale" },
+    ...{ certainty: "exact", provenance: "measured" },
+  });
+  const choices = [
+    {
+      ...{ food: "wheat flour", food_id: FLOUR },
+      amount: { value: "300", unit: "ml" },
+    },
+  ];
+  const made = await seed(page, {
+    title: "Flatbread",
+    ingredients: [
+      {
+        ...{ id: "temp:flour", text: "300 ml flour" },
+        interpretation: { requirements: [{ choices }] },
+      },
+    ],
+    steps: [{ text: "Bake." }],
+  });
+  // A cup only has a weight for a cook that says how it is filled.
+  const { document } = await call<{
+    document: {
+      ingredients: Array<{
+        interpretation: {
+          requirements: Array<{ id: string; choices: Array<{ id: string }> }>;
+        };
+      }>;
+    };
+  }>(page, "GET", "/recipes/" + made.id);
+  const [asked] = document.ingredients[0].interpretation.requirements;
+  const level = {
+    choice_id: asked.choices[0].id,
+    measurement_context: "level",
+  };
+  const body = {
+    multiplier: "1",
+    dishes: [
+      {
+        ...{ ...dish(made), id: "dish", included: true, component_choices: [] },
+        selections: { [asked.id]: level },
+      },
+    ],
+  };
+  const { preview_digest } = await call<{ preview_digest: string }>(
+    page,
+    "POST",
+    "/meals/preview",
+    body,
+  );
+  const cook = await call<{ id: string }>(page, "POST", "/cook-sessions", {
+    ...{ ...body, preview_digest },
+  });
+  await open(page, cook.id);
+  await stock(page).click();
+  await page.locator("summary").filter({ hasText: "Wheat flour" }).click();
+  const amount = page.getByLabel(/^Amount used \(ml\) of Wheat flour/);
+  await expect(amount).toHaveValue("300");
+  await amount.fill("150");
+  await done(page).click();
+  await expect(said(page, /^Saved/)).toBeVisible();
+  const { foods } = await call<{
+    foods: Array<{ id: string; balances: Array<Record<string, unknown>> }>;
+  }>(page, "GET", "/stock?view=all");
+  expect(foods.find(({ id }) => id === FLOUR)!.balances).toMatchObject([
+    { unit: "ml", value: "850" },
+  ]);
+  await call(page, "POST", "/stock/change", {
+    ...{ food_id: FLOUR, action: "add", version: 0, amount: "1000" },
+    ...{ unit: "g", reason: "Bought" },
+  });
+  await said(page, /^Saved/)
+    .getByRole("button", { name: "Undo" })
+    .click();
+  const alert = page.getByRole("alert");
+  await expect(alert).toContainText(/your 150 ml became 76(\.\d+)? g/);
+  await done(page).click();
+  await expect(said(page, /^Saved/)).toBeVisible();
+  const [record] = await records(page);
+  const { scopes } = await call<{
+    scopes: Array<{ lines: Array<{ unit: string; actual: string }> }>;
+  }>(page, "GET", "/cook-records/meals/" + record.id);
+  const [{ unit, actual }] = scopes[0].lines;
+  expect(unit).toBe("g");
+  const [top, bottom = "1"] = actual.split("/");
+  expect(Number(top) / Number(bottom)).toBeCloseTo(76.08, 1);
+});
+
 test("Undo from another page", async ({ page }) => {
   const { cook } = await kitchen(page);
   await open(page, cook.id);

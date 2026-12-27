@@ -1143,21 +1143,26 @@ test("signing out clears the answers", async () => {
   expect(kept()).toEqual([]);
 });
 
-test("answers of a cook that was taken back come with their units", async () => {
+type Edit = { amount?: string; skip?: boolean; note?: string };
+/**
+ * A copy that an Undo opened. Butter was counted in ml then, and the recipe asked 100 ml. As the server
+ * does, the record has what someone typed as `requested`. Now butter is counted in `unit`.
+ */
+const afterUndo = (
+  edit: Edit,
+  { asked = true, unit = "g", now = "91", more = {} } = {},
+) => {
   const record = finishing().record("alice", ["curry"]);
-  const { dones } = finishing({
-    lines: { curry: [lineOf("Butter", "91")] },
+  const line = { scope_id: "curry", line_id: "butter" };
+  return finishing({
+    lines: { curry: [lineOf("Butter", now, { unit })] },
     over: {
       answers: {
-        ...{ deduct: true, outputs: [], ran_out: ["basil"], leftovers: [] },
-        dishes: [{ scope_id: "curry", rating: 3, note: "Less salt" }],
-        edits: [
-          {
-            ...{ scope_id: "curry", line_id: "butter", amount: "200" },
-            ...{ skip: false, accept_estimate: null, note: "" },
-          },
-        ],
+        ...{ deduct: true, outputs: [], ran_out: [], leftovers: [] },
+        ...{ dishes: [], edits: [{ ...line, ...edit }], ...more },
       },
+      asked:
+        asked && edit.amount ? [{ ...line, unit: "ml", amount: "100" }] : [],
       snapshot: { undone_record_id: "rec0" },
     } as never,
     routes: {
@@ -1168,13 +1173,28 @@ test("answers of a cook that was taken back come with their units", async () => 
           {
             ...record.scopes[0],
             lines: [
-              { ...record.scopes[0].lines[4], unit: "ml", requested: "100" },
+              {
+                ...record.scopes[0].lines[4],
+                ...{ unit: "ml", requested: edit.amount ?? "100" },
+              },
             ],
           },
         ],
       },
     },
   });
+};
+
+test("answers of a cook that was taken back come with their units", async () => {
+  const { dones } = afterUndo(
+    { amount: "200", skip: false, note: "" },
+    {
+      more: {
+        ran_out: ["basil"],
+        dishes: [{ scope_id: "curry", rating: 3, note: "Less salt" }],
+      },
+    },
+  );
   await open();
   expect(main()).toContain("This cook was taken back");
   expect(button("It was fine for Weeknight chicken curry")).toHaveAttribute(
@@ -1189,6 +1209,47 @@ test("answers of a cook that was taken back come with their units", async () => 
     dishes: [{ rating: 3, note: "Less salt" }],
   });
 });
+
+test("half of what the recipe asks stays half after an Undo", async () => {
+  const { dones } = afterUndo({ amount: "50" });
+  await open();
+  expect(said()).toContain("your 50 ml became 45.5 g");
+  await press("Done");
+  expect(dones()[0].edits).toMatchObject([{ amount: "45.5" }]);
+});
+
+test("an amount from before an Undo that nobody can convert is asked again", async () => {
+  const { dones } = afterUndo({ amount: "50" }, { asked: false });
+  await open();
+  expect(said()).toContain(
+    "Butter is measured in g now, so enter your amount again",
+  );
+  await press("Done");
+  expect(dones()[0].edits).toEqual([]);
+});
+
+test("an amount in the same unit stays as it was typed after an Undo", async () => {
+  // Even when nothing tells what the recipe asked then.
+  const { dones } = afterUndo(
+    { amount: "50" },
+    { asked: false, unit: "ml", now: "100" },
+  );
+  await open();
+  expect(said()).toBe("");
+  await press("Done");
+  expect(dones()[0].edits).toMatchObject([{ amount: "50" }]);
+});
+
+test.each([{ skip: true }, { note: "Salted" }])(
+  "a line without a typed amount needs no conversion after an Undo: %o",
+  async (edit) => {
+    const { dones } = afterUndo(edit);
+    await open();
+    expect(said()).toBe("");
+    await press("Done");
+    expect(dones()[0].edits).toMatchObject([{ ...edit, amount: null }]);
+  },
+);
 
 /** A copy that an Undo opened, with a face and a note from before. */
 const broughtBack = () => {

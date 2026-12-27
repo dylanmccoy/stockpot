@@ -7,9 +7,11 @@ The snapshot keeps the food IDs it was frozen with, and a line's ID is hashed fr
 takes comes from the food that its own food stands for now.
 """
 from collections import defaultdict
+from collections.abc import Callable
 from contextlib import contextmanager
 from dataclasses import dataclass
 from fractions import Fraction
+from functools import partial
 import hashlib
 import json
 
@@ -42,6 +44,8 @@ class Line:
     untaken: str = ""
     # The food that is used up, also when stock has no amount of it. None when it is left out, made here or nobody knows.
     food_id: str | None = None
+    # What the recipe asks of it in a unit, or None when nothing tells that. Only for an ingredient that stock counts.
+    asked_in: Callable[[str], str | None] | None = None
 
     @property
     def key(self):
@@ -308,18 +312,24 @@ def _raw(connection, actor, snapshot, prepared, chosen_scopes):
         key = row["scope_id"], row["requirement_id"]
         line, before = planned[key], frozen[key]
         taken = not row["default_skip"]
+        choice = food_redirects.live_choice(redirects, line["choice"])
+        # Another food that satisfies the line is not measured with the evidence of this one, as in `stock_check`.
+        facts = evidence if row["food_id"] == choice.get("food_id") else []
         unit, requested, estimated = row["unit"], row["requested"], row["estimated"]
         if not taken:
             # Still an input of the dish or batch, such as tap water.
             unit, needed, estimated = stock_check.planned_amount(
-                food_redirects.live_choice(redirects, line["choice"]), conventions[row["scope_id"]], evidence, line["selection"]["measurement_context"]
+                choice, conventions[row["scope_id"]], evidence, line["selection"]["measurement_context"]
             ) if line["included"] else (None, None, False)
             unit, requested = (unit, str(needed[1])) if needed else (None, None)
         found.append(Line(
             row["scope_id"],
             _view(line["id"], "raw", line["original"], row["food"] if taken else line["food"], unit=unit,
                   requested=requested, optional=line["optional"], estimated=bool(estimated)),
-            row=row if taken else None, explicit=bool(line["explicit"]), suggestion=_default_food(line, before),
+            row=row if taken else None,
+            asked_in=partial(stock_check.asked_in, choice, conventions[row["scope_id"]], facts, line["selection"]["measurement_context"])
+            if taken else None,
+            explicit=bool(line["explicit"]), suggestion=_default_food(line, before),
             alternatives=stock_check.available(row, "food_id") if stock_check.availability_known(row) else None,
             food_id=(row["food_id"] or before["food_id"]) if line["included"] and not line["selection"]["substitute"] else None,
             reason="" if taken else _why_not(connection, actor, line, before, row)))
