@@ -115,6 +115,7 @@ U23 to U26 gain the nine screen rules in their Ready check. They are not in the 
 | [U24](tickets/U24.md) · Search | Expert | 15 | The schema check refuses a full-text table today. Solve that first, and leave no removed words behind. |
 | [U25](tickets/U25.md) · Tags | Guided | 14 | Race two people on one tag and on one recipe. Tags cannot be made again from anything else. |
 | [U26](tickets/U26.md) · Read by a chat | Guided | 10 | An answer is a claim. Compare it with the original, also when the page hides an instruction. |
+| [B18](tickets/B18.md) · Cups against grams | Expert | 10 | An estimate never passes for exact, and never makes a recipe ready close to the limit. |
 
 ## Release checks
 
