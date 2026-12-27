@@ -239,3 +239,22 @@ test("a partly ticked line says what is open", () => {
   ]);
   expect(openText(line)).toBe("1 dozen not ticked yet");
 });
+
+test("what is not ticked yet says a cut in words", () => {
+  const cups = { amount: "250", unit: "ml", state: "chop before measuring" };
+  const [line] = linesOf([
+    item("Onion", { ...cups, ticked: true }),
+    item("Onion", cups),
+  ]);
+  expect(openText(line)).toBe("250 ml chopped not ticked yet");
+});
+
+test("a name that has the cut says it once", () => {
+  const some = item("Canned diced tomatoes", {
+    ...{ amount: "250", unit: "ml", state: "dice before measuring" },
+  });
+  expect(titleOf([some])).toBe("250 ml canned diced tomatoes");
+  expect(titleOf([{ ...some, state: "drained" }])).toBe(
+    "250 ml drained canned diced tomatoes",
+  );
+});

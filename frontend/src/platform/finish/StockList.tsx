@@ -142,7 +142,7 @@ function Line({
     >
       <p className="text-sm text-quiet">
         The recipe says: {original}
-        {optional && " (optional)"}
+        {optional && !/\boptional\b/i.test(original) && " (optional)"}
         {available !== null &&
           requested !== null &&
           `. It asks for ${measured(requested, unit)}, and ${estimated ? "about " : ""}${measured(available, unit)} can be used.`}

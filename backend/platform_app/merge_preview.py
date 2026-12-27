@@ -21,6 +21,7 @@ from platform_app import (
 from platform_app.food_uses import EDITABLE, IMMUTABLE
 from platform_app.persistence import encode, execute
 from platform_app.preference_subjects import split_subject, unit_of
+from platform_app.stocked_food import in_words
 
 LIMIT = 50
 # In the order they are shown. Every table that can hold a food ID has a kind, apart from `NOT_LISTED`.
@@ -238,9 +239,9 @@ class Names:
             case "setting":
                 return (food if record["scope"] == "food" else self.categories)[record["target"]]
             case "balance" | "default":
-                return _joined(food[record["food_id"]], record["unit"], record["state"], record["basis"])
+                return _joined(food[record["food_id"]], record["unit"], in_words(record["state"]), record["basis"])
             case "accounting_unit":
-                return _joined(food[row["binding"]], record["state"], record["basis"])
+                return _joined(food[row["binding"]], in_words(record["state"]), record["basis"])
             case "evidence":
                 return _joined(food[row["binding"]], record["source"])
         about, rest = split_subject(record["capability"], record["subject"])

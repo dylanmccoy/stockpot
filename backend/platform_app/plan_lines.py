@@ -13,6 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from platform_app.engineering import allocated, resolved_inputs, share_factor
 from platform_app.ingredient_models import requirements
 from platform_app.measurements import convert_amount, scale_factor
+from platform_app.stocked_food import in_words, state_of
 from platform_app.units import unit_info
 
 
@@ -138,8 +139,9 @@ def scale_choice(choice, multiplier):
 
 def choice_label(choice):
     food = choice["food"]
-    state = (choice.get("state") or "").strip()
-    if state and not food.casefold().startswith(state.casefold() + " "):
+    amount = choice["amount"]["sum"][0] if choice["amount"].get("sum") else choice["amount"]
+    state = in_words(state_of(choice, amount.get("unit"), food)).strip()
+    if state and state.casefold() not in food.casefold().split() and not food.casefold().startswith(state.casefold() + " "):
         return state + " " + food
     return food
 
@@ -317,7 +319,7 @@ def resolve_plan(document, scale="1", selections=None, *, allow_inherited=False,
                     equivalent.get("certainty")) + " · " + (equivalent.get("source") or "author"))
             if choice.get("yield"):
                 y = choice["yield"]
-                details.append("Usable " + y["state"] + ": " + amount_label(scale_amount(y["amount"], effective), convention,
+                details.append("Usable " + in_words(y["state"]) + ": " + amount_label(scale_amount(y["amount"], effective), convention,
                     y.get("certainty")) + " · " + (y.get("source") or "author"))
             for additional in choice.get("additional") or []:
                 details.append("Additional " + amount_label(scale_amount(additional, effective), convention) + " for " + additional["purpose"])

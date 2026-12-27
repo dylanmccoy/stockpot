@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { stateWords } from "./foodState";
+import { StateInput } from "./StateInput";
 import { AmountFields } from "./editor/ReadingFields";
 import type { Amount } from "./IngredientReview";
 import { FoodPicker } from "./Catalog";
@@ -106,7 +108,7 @@ function FoodEvidence() {
 
   const text = (
     label: string,
-    name: "state" | "form" | "context" | "source",
+    name: "form" | "context" | "source",
     required = false,
   ) => (
     <Input
@@ -168,7 +170,12 @@ function FoodEvidence() {
                 }}
               />
             </More>
-            {text("State", "state")}
+            <StateInput
+              label="State"
+              disabled={busy}
+              value={form.state}
+              onChange={(state) => setForm({ ...form, state })}
+            />
             {text("Required form", "form")}
             <Select
               label="Convention"
@@ -297,7 +304,7 @@ function FoodEvidence() {
               <li key={c.id}>
                 {[
                   c.food,
-                  c.state,
+                  stateWords(c.state),
                   `${said(c.from_amount)} = ${said(c.to_amount)}`,
                   c.form,
                   c.evidence_state,
@@ -335,7 +342,7 @@ function FoodEvidence() {
               <p>
                 {[
                   row.food,
-                  row.state,
+                  stateWords(row.state),
                   `${amountWords(row.from_amount)} = ${amountWords(row.to_amount)}`,
                   row.certainty,
                   row.source,
@@ -433,10 +440,10 @@ function AccountingUnit() {
             }}
           />
         </More>
-        <Input
+        <StateInput
           label="Accounting state"
           value={state}
-          onChange={(e) => setState(e.target.value)}
+          onChange={setState}
         />
         <Select
           label="Accounting basis"

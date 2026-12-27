@@ -1,4 +1,5 @@
 import { recorded } from "../../stockLevels";
+import { stateWords } from "../../foodState";
 import { Part } from "./Part";
 import type { LineChoice } from "./useLineFood";
 
@@ -7,7 +8,7 @@ type Held = NonNullable<LineChoice["stock"]>;
 const balance = (held: Held["stock"][number]) =>
   [
     (held.estimated ? "about " : "") + recorded(held.value, held.unit),
-    held.state,
+    stateWords(held.state),
     held.stale && "needs a count",
   ]
     .filter(Boolean)

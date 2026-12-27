@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { stateWords } from "./foodState";
 import { Button } from "./parts/Button";
 import { Card } from "./parts/Card";
 import { Input, Select } from "./parts/Field";
@@ -90,7 +91,7 @@ export const stockLine = (s: Knowledge["stock"][number]) =>
     // A 0 that waits for a count says nothing about what is there.
     !(s.stale && s.value === "0") &&
       `${s.estimated ? "Approximately " : ""}${recorded(s.value, s.unit)}`,
-    s.state,
+    stateWords(s.state),
     s.basis,
     !!s.stale && NEEDS_COUNT,
   );
@@ -144,7 +145,11 @@ export function FoodKnowledge({ knowledge }: { knowledge?: Knowledge }) {
       <ul className="grid gap-1 empty:hidden">
         {accounting.map((a, i) => (
           <li key={"a" + i}>
-            {joined("Counted in " + a.unit, a.state, BASES[a.basis] ?? a.basis)}
+            {joined(
+              "Counted in " + a.unit,
+              stateWords(a.state),
+              BASES[a.basis] ?? a.basis,
+            )}
           </li>
         ))}
         {purchase_defaults.map((p, i) => (
@@ -152,7 +157,7 @@ export function FoodKnowledge({ knowledge }: { knowledge?: Knowledge }) {
             {joined(
               "Package",
               readable(p.size, p.unit) + " " + p.unit,
-              p.state,
+              stateWords(p.state),
               p.basis,
             )}
           </li>

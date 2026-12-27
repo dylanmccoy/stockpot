@@ -11,7 +11,7 @@ from typing import Annotated, Literal, NotRequired, TypedDict
 from fastapi import Depends, HTTPException
 from pydantic import Field, model_validator
 
-from platform_app import component_batches, food_redirects, meal_plan, meals, operations, shopping
+from platform_app import component_batches, food_redirects, meal_plan, meals, operations, shopping, stocked_food
 from platform_app.catalog_values import key
 from platform_app.cook_plan import ComponentChoice
 from platform_app.persistence import encode, execute
@@ -87,7 +87,8 @@ def _plan(c, actor, asked, heads, keeping):
 
 
 def _kind(food, unit, state, basis):
-    return food, unit, key(state), key(basis)
+    place = stocked_food.place(unit, state, basis)
+    return food, unit, key(place.state), key(place.basis)
 
 
 def _things(food, unit, state, basis, covers):

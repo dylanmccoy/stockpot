@@ -514,6 +514,24 @@ test("the list says what each line takes and why it is less", async () => {
   expect(stock()).toContain("1 amount leaves stock");
 });
 
+test("an optional line says so once", async () => {
+  finishing({
+    lines: {
+      curry: [
+        lineOf("Basil", "5", { optional: true }),
+        lineOf("Lime", "6", {
+          optional: true,
+          original: "6 g lime (optional)",
+        }),
+      ],
+    },
+  });
+  await open();
+  expect(main()).toContain("The recipe says: 5 g basil (optional)");
+  expect(main()).toContain("The recipe says: 6 g lime (optional)");
+  expect(main()).not.toContain("(optional) (optional)");
+});
+
 test("a wrong amount stops Done and says why", async () => {
   const { dones } = finishing();
   await open();

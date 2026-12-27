@@ -1,4 +1,5 @@
 import type { Reply } from "../api";
+import { stateWords } from "../foodState";
 import { isMeasure, unitFor, unitNamed } from "../recipe/amountWords";
 import {
   exact,
@@ -212,6 +213,10 @@ function saysOnly(words: string[], amount: string[]) {
   );
 }
 
+/** Whether the name says the state already, as in “2 cups canned diced tomatoes”. */
+const twice = (state: string, name: string) =>
+  name.toLowerCase().split(" ").includes(state.toLowerCase());
+
 /**
  * What a line asks for, such as “3 lemons” or “500 g dry rice + 200 g cooked”. Without an amount
  * it is a name, which `headingOf` starts with a capital.
@@ -225,17 +230,23 @@ export function titleOf(items: Item[]): string {
   const { parts, some } = partsOf(items);
   if (!parts.length)
     return spaced(
-      items.every((item) => item.state === first.state) && first.state,
+      items.every((item) => item.state === first.state) &&
+        stateWords(first.state),
       name,
     );
   const words = parts.map(({ value, unit, state }, i) => {
     const amount = packed ? itemAmount(first) : amountText(value, unit);
-    if (i) return spaced(amount, state);
+    if (i) return spaced(amount, stateWords(state));
+    const said = stateWords(state);
     const counted = unit === "unit" || unit === "dozen";
     // Of packages, what one of them holds.
     const each = packed ? exact(first.package_size!) : value;
     const many = counted && (unit === "dozen" || isMore(each));
-    return spaced(amount, state, many ? plural(name) : name);
+    return spaced(
+      amount,
+      !twice(said, name) && said,
+      many ? plural(name) : name,
+    );
   });
   return [...words, some && "some"].filter(Boolean).join(" + ");
 }
@@ -250,7 +261,7 @@ export function openText(line: Line): string {
   const { parts, some } = partsOf(open);
   const words = [
     ...parts.map(({ value, unit, state }) =>
-      spaced(amountText(value, unit), state),
+      spaced(amountText(value, unit), stateWords(state)),
     ),
     some && parts.length > 0 && "some",
   ].filter(Boolean);

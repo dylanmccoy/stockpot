@@ -663,6 +663,25 @@ test.each(["drained ", "Drained"])(
   },
 );
 
+test("a size or a cut that is typed is more of the same stock", async () => {
+  const eggs = food("Eggs", [balance("12", { unit: "unit", version: 3 })]);
+  const { user, calls } = openStock(kitchen(eggs));
+  await user.click(await row("Eggs"));
+  await user.click(screen.getByText("Exact change"));
+  await user.type(
+    screen.getByLabelText("Food state"),
+    "beaten after measuring",
+  );
+  await user.type(screen.getByLabelText("Package"), "large");
+  await user.type(screen.getByLabelText("Amount"), "6");
+  await user.click(button("Save change"));
+  await waitFor(() => expect(sent(calls, CHANGE)).toHaveLength(1));
+  expect(sent(calls, CHANGE)[0].body).toMatchObject({
+    ...{ version: 3, unit: "unit", amount: "6" },
+    ...{ state: "beat after measuring", basis: "large" },
+  });
+});
+
 test("the package on offer is the one spelled like the stock", async () => {
   const beans = food("Beans", [balance("500", { basis: "can" })], {
     package_sizes: [

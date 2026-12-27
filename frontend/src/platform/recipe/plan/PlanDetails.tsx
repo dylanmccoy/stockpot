@@ -1,4 +1,5 @@
 import type { Recipe } from "../../api";
+import { stateWords } from "../../foodState";
 import { NOT_WORKED_OUT, resultScale, sharesResult } from "../../planAmounts";
 import { More } from "../../parts/More";
 import {
@@ -60,8 +61,8 @@ export function StockDetails({
       <ul>
         {row?.stock_detail.map((balance, i) => (
           <li key={i}>
-            Recorded {recorded(balance.value, balance.unit)} {balance.state}{" "}
-            {balance.basis}
+            Recorded {recorded(balance.value, balance.unit)}{" "}
+            {stateWords(balance.state)} {balance.basis}
             {balance.stale
               ? " · needs a count"
               : balance.estimated

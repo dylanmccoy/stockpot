@@ -268,7 +268,7 @@ class _Needed:
         self._of(row["food_id"]).ask(plan, row["unit"], wanted, row["approximate"])
         for source in row["deduction_resources"]:
             covers = F(source["factor"])
-            wanted -= self._take(plan, draw_down.BalanceKey(*source["key"]), wanted / covers) * covers
+            wanted -= self._take(plan, draw_down.balance_of(source), wanted / covers) * covers
 
     def _prepared(self, plan, worked_out):
         """What linked uses take from prepared stock."""
