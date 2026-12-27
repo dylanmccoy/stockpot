@@ -88,6 +88,17 @@ export const sourceOf = (id: string) =>
 /** The ID of a line that is a text of the original, with the place of that text. */
 export const fromOriginal = (locator: number) =>
   `temp:span:${locator}:${crypto.randomUUID()}`;
+/** The most characters that the server takes in one line. */
+const LONGEST = 4000;
+/** A text as one line, or as several when it is too long for one. No word is lost. */
+export function fitting(text: string): string[] {
+  if (text.length <= LONGEST) return [text];
+  const space = text.lastIndexOf(" ", LONGEST);
+  // Without a space, not between the two halves of an emoji.
+  const half = /[\uD800-\uDBFF]/.test(text[LONGEST - 1]) ? 1 : 0;
+  const at = space > 0 ? space : LONGEST - half;
+  return [text.slice(0, at), ...fitting(text.slice(at).trimStart())];
+}
 /** The place of the text of the original that a line was taken from, if it was. */
 export const takenFrom = (id: string) => {
   const [, locator] = /^temp:span:(\d+):/.exec(sourceOf(id)) ?? [];
@@ -436,7 +447,10 @@ export function answered(
       const [first] = mine;
       const rest = mine.slice(1).map((line) => line.id!);
       return done(
-        without(replaced(doc, field, first.id!, [reworded(first, text)]), rest),
+        without(
+          replaced(doc, field, first.id!, intoLines(first, fitting(text))),
+          rest,
+        ),
       );
     }
   }

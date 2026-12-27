@@ -8,6 +8,7 @@ import {
   canTakeBack,
   closeBox,
   divided,
+  fitting,
   fromOriginal,
   inStep,
   marked,
@@ -93,6 +94,31 @@ test("one text takes the place of two lines, unless they already say it", () => 
   expect(page.steps[1].id).toBe("s2");
   const data = answered(untouched(item), asked, "data", item).document;
   expect(texts(data, "steps")).toEqual(doc.steps.map(({ text }) => text));
+});
+
+test("a text that is too long for one line becomes several", () => {
+  expect(fitting("x".repeat(4000))).toHaveLength(1);
+  const long = "Fold it over and let it rest. ".repeat(300).trim();
+  const parts = fitting(long);
+  expect(parts).toHaveLength(3);
+  expect(Math.max(...parts.map((part) => part.length))).toBeLessThan(4001);
+  expect(parts.join(" ")).toBe(long);
+  const cakes = "x" + "🍰".repeat(3000);
+  expect(fitting(cakes).join("")).toBe(cakes);
+  expect(fitting(cakes).every((part) => !/^[\uDC00-\uDFFF]/.test(part))).toBe(
+    true,
+  );
+
+  // The page can word one step in several lines.
+  const asked = { ...HEAT, page_text: long };
+  const item = imported({ doubts: [asked] });
+  const before = untouched(item);
+  const after = answered(before, asked, "page", item);
+  expect(texts(after.document, "steps")).toEqual([
+    "Rinse the lentils.",
+    ...parts,
+  ]);
+  expect(takenBack(after, before, after).document).toEqual(before.document);
 });
 
 test("two lines that lack at one place keep the order of the page", () => {
