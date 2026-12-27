@@ -468,7 +468,9 @@ def test_a_full_disk_leaves_the_app_up(household):
     noted.write_text(json.dumps({**json.loads(noted.read_text()), "good": yesterday, "tried": yesterday}))
     until(lambda: household.pids("backup"), message="the daily backup")
     until(lambda: not household.pids("backup"), message="the backup to fail")
-    time.sleep(3)
+    for _ in range(60):
+        assert not household.pids("backup"), "the next try is after half an hour"
+        time.sleep(0.1)
     assert process.poll() is None and household.pids("app") == [app]
     assert household.titles(token) == ["Soup"]
     assert household.call("POST", "/api/recipes", {"operation_id": "b", "document": {"title": "Bread"}}, token)[0] == 500
@@ -554,6 +556,58 @@ def test_a_backup_is_due_once_a_day(household):
     (household.home / "run/backup.json").write_text(json.dumps(
         {**found, "tried": (moment - timedelta(minutes=31)).isoformat()}))
     assert backup.is_due("another file")
+
+
+def test_a_failed_backup_waits_half_an_hour_without_a_note(household, monkeypatch):
+    """The disk is full, so only the supervisor knows of the try. It counts as if it was in the file."""
+    household.set(STOCKPOT_BACKUP_TIME="00:00")
+    installation = Installation(operator.load(str(household.file)))
+    noted = household.home / "run/backup.json"
+    moment = datetime.now().astimezone()
+    yesterday = (moment - timedelta(days=1, minutes=1)).isoformat()
+    in_file = json.dumps({"database": "x", "good": yesterday, "tried": yesterday, "problem": None})
+    noted.write_text(in_file)
+    full, write = [True], keeper.write
+
+    def writes(path, text):
+        if full[0]:
+            raise OSError(28, "No space left on device")
+        write(path, text)
+    monkeypatch.setattr(keeper, "write", writes)
+
+    def ended(code, ago=0, backup=None):
+        """A supervisor whose backup ended so many minutes ago."""
+        backup = backup or keeper.Backup(installation)
+        backup.process, backup.database = SimpleNamespace(poll=lambda: code), "x"
+        with monkeypatch.context() as clock:
+            clock.setattr(keeper, "now", lambda: (moment - timedelta(minutes=ago)).isoformat())
+            backup.turn(False, None)
+        assert noted.read_text() == in_file
+        return backup
+    assert not ended(FAILED, 29).is_due("x")
+    assert ended(FAILED, 31).is_due("x")
+    assert ended(FAILED, -60).is_due("x")  # The clock was set back since.
+    assert ended(FAILED).is_due("another file")
+    assert keeper.Backup(installation).is_due("x")  # After a restart, as after any other one.
+    good = ended(0)
+    assert not good.is_due("x")
+    assert ended(FAILED, backup=good).noted()["good"] == moment.isoformat()
+
+    # A backup by hand is newer than what the supervisor still has to write.
+    failed = ended(FAILED)
+    full[0] = False
+    keeper.note_backup(installation, "x", 0)
+    by_hand = noted.read_text()
+    failed.turn(False, None)
+    assert noted.read_text() == by_hand and not failed.is_due("x")
+    # With room again it is noted, and `status` can show it.
+    noted.write_text(in_file)
+    full[0] = True
+    failed = ended(FAILED, 5)
+    full[0] = False
+    failed.turn(False, None)
+    found = json.loads(noted.read_text())
+    assert found["problem"] and found["good"] == yesterday and not failed.is_due("x")
 
 
 def test_a_second_run_starts_nothing(household):
