@@ -1,11 +1,14 @@
 """What is done to a food at home, and its size, never make it another food in stock or on a shopping list (R01C1-G3, R01C1-G4)."""
 import json
+from pathlib import Path
 
 import pytest
 
-from platform_app import groceries
+from platform_app import groceries, preferences
 from platform_app.database import write_transaction
-from platform_app.stocked_food import in_words, place
+from platform_app.ingredient_parser import interpret
+from platform_app.preference_subjects import subject_key
+from platform_app.stocked_food import CUTS, in_words, place
 from tests.platform_fixtures import cook_session, dish_of, platform, recipe
 from tests.test_platform_b10b import undone
 from tests.test_platform_e04c import count
@@ -63,39 +66,30 @@ def cooked(client, made):
 # The rule
 
 
-@pytest.mark.parametrize("unit, state, basis, kept", [
-    ("unit", AFTER, "", ("", "")),
-    ("unit", BEFORE, "", ("", "")),
-    ("clove", "mince before measuring", "", ("", "")),
-    ("g", BEFORE, "", ("", "")),
-    ("cup", AFTER, "", ("", "")),
-    ("cup", BEFORE, "", (BEFORE, "")),
-    ("ml", BEFORE + "; drain after measuring", "", (BEFORE, "")),
-    ("unit", "peeled and diced before measuring", "", ("", "")),
-    ("unit", "cooked; " + BEFORE, "", ("cooked", "")),
-    ("unit", "chopped", "", ("chopped", "")),
-    (None, BEFORE, "", ("", "")),
-    ("unit", "", "large", ("", "")),
-    ("unit", "", "Extra-Large or jumbo", ("", "")),
-    ("unit", "", "medium-sized", ("", "")),
-    ("clove", "", "small", ("", "")),
-    ("jar", "", "large", ("", "large")),
-    ("can", AFTER, "400 g", ("", "400 g")),
-    ("unit", "", "500 g", ("", "500 g")),
-    ("unit", "", "large pack", ("", "large pack")),
-])
-def test_only_what_names_another_thing_to_have_is_kept(unit, state, basis, kept):
+CASES = json.loads((Path(__file__).parent / "fixtures" / "stocked_food.json").read_text())  # The pages read them too.
+
+
+@pytest.mark.parametrize("unit, state, basis, kept_state, kept_basis", [
+    *CASES["places"], ("cup", AFTER, "", "", ""), ("cup", BEFORE, "", BEFORE, ""), (None, BEFORE, "", "", "")])
+def test_only_what_names_another_thing_to_have_is_kept(unit, state, basis, kept_state, kept_basis):
     found = place(unit, state, basis)
-    assert found == (unit, *kept)
+    assert found == (unit, kept_state, kept_basis)
     assert place(*found) == found
 
 
-@pytest.mark.parametrize("state, words", [
-    ("", ""), ("cooked", "cooked"), (BEFORE, "chopped"), (AFTER, "chopped after measuring"),
-    ("cooked; finely chopped before measuring", "cooked; finely chopped"),
-])
+@pytest.mark.parametrize("state, words", CASES["words"])
 def test_a_state_in_words(state, words):
     assert in_words(state) == words
+
+
+def test_the_pages_know_every_word_of_a_cut():
+    assert CASES["cuts"] == sorted(CUTS)
+
+
+def test_every_cut_that_the_reader_writes_is_known():
+    for text in ("1 onion, chopped", "2 cups peeled and diced carrots", "2 cups thinly sliced leeks", "3 eggs, beaten"):
+        [state] = {choice.state for need in interpret(text).requirements for choice in need.choices}
+        assert "measuring" in state and place("unit", state, "").state == "", text
 
 
 # Readiness
@@ -188,7 +182,28 @@ def test_a_measured_onion_is_found_by_weight(client, text):
     assert in_plan(client, made) == ("g", "150", "0")
 
 
-@pytest.mark.parametrize("state", ["cooked", "frozen", "chopped"])
+def test_a_usable_amount_is_not_of_the_plain_food(client):
+    made = recipe(client, "Dip", {"title": "Dip", "ingredients": [
+        line("200 g drained carrots", choice("carrot", CARROT, "200", basis="usable", state="drain before measuring"))]})
+    count(client, CARROT, "1000", "g")
+    assert status(client, made) == "unsure"
+    [item] = add(client, made)
+    assert (item["amount"], item["unit"], item["state"]) == ("200", "g", "drained")
+    buy(client, done(tick(client, item)))
+    assert on_hand(client, CARROT) == {("g", "", ""): "1000", ("g", "drained", ""): "200"}
+    assert status(client, made) == "ready"
+
+
+@pytest.mark.parametrize("other, told", [("1 egg, beaten", "13/12"), ("1 egg", None)])
+def test_a_need_is_told_in_the_unit_that_was_saved_for_that_cut(client, other, told):
+    done(client.post("/api/measurements/accounting", json={
+        "operation_id": "dozens", "food": "egg", "food_id": EGG, "state": "beat after measuring", "basis": "consumption", "unit": "dozen"}))
+    [found] = plan(client, [dish_of(written(client, text)) for text in ("12 eggs, beaten", other)])["needs"]
+    assert (found["unit"], found["needed"], found["state"]) == ("unit", ["13", "13"], "")
+    assert (found["accounting"] and found["accounting"]["needed"][0]) == told
+
+
+@pytest.mark.parametrize("state", ["cooked", "frozen", "chopped", "cooked before measuring"])
 def test_a_state_that_names_another_thing_stays_apart(client, state):
     count(client, CARROT, "5", "unit", state=state)
     assert (told(client, "2 carrots"), told(client, "2 carrots, chopped")) == ("unsure", "unsure")
@@ -247,6 +262,27 @@ def test_what_was_bought_beside_the_plain_food_adds_up(platform, client):
     assert told(client, "6 onions") == "ready"
     cooked(client, written(client, "5 onions, chopped"))
     assert on_hand(client, ONION) == {PLAIN: "1"}
+
+
+def test_a_count_of_two_older_amounts_fills_the_bar(platform, client):
+    count(client, ONION, "1", "unit")
+    saved_apart(platform, "3", ONION, unit="unit", state=AFTER)
+    done(change(client, amount="4", version=2, food=ONION, unit="unit"))
+    [food] = [each for each in done(client.get("/api/stock", params={"view": "all"}))["foods"] if each["id"] == ONION]
+    assert [(row["value"], row["level"]) for row in food["balances"]] == [("4", 1)]
+
+
+def test_a_size_that_someone_saved_wins_over_a_learned_one(monkeypatch):
+    class Sizes:
+        def known(self):
+            return {subject_key("purchase", ONION, "g", state, ""): {"value": size, "reason": "", "origin": origin}
+                    for state, size, origin in ((AFTER, "400", "explicit_household"), ("", "500", "learned"))}
+
+        def saved_version(self, subject):
+            return 1
+
+    monkeypatch.setattr(preferences, "read", lambda *_: Sizes())
+    assert preferences.purchase_sizes(None, {})[ONION, "g", "", ""]["size"] == "400"
 
 
 def test_a_change_of_an_older_balance_can_be_undone(platform, client):

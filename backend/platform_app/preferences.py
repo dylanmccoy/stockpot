@@ -398,10 +398,12 @@ def purchase_sizes(connection, actor):
     """Package sizes to shop by, as {(food, unit, state, basis): {size, version, origin, reason}}."""
     sizes = read(connection, actor, "purchase.size")
     known = [(parse_subject(subject, "purchase", 4), subject, entry) for subject, entry in sizes.known().items()]
+    known = stocked_food.plain_last(known, lambda each: tuple(each[0][1:]))
+    known.sort(key=lambda each: each[2]["origin"].startswith("explicit_"))  # A size that someone saved wins over a learned one.
     return {(food, *stocked_food.place(*where)): {
                 "size": entry["value"], "version": sizes.saved_version(subject), "reason": entry["reason"],
                 "origin": entry["origin"].removeprefix("explicit_")}
-            for (food, *where), subject, entry in stocked_food.plain_last(known, lambda each: tuple(each[0][1:]))}
+            for (food, *where), subject, entry in known}
 
 
 def accounting_units(connection, actor):

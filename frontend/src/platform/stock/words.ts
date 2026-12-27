@@ -1,5 +1,6 @@
 import type { Reply } from "../api";
 import { measured, toNumber } from "../readableAmount";
+import { stateWords, stockedAs } from "../foodState";
 import { LEVELS } from "../stockLevels";
 
 export type StockedFood = Reply<"StockedFood">;
@@ -34,8 +35,10 @@ export const unitName = (unit: string) => (unit === "unit" ? "pieces" : unit);
 const plain = (words: string) =>
   words.normalize("NFKC").toLowerCase().split(/\s+/).filter(Boolean).join(" ");
 /** What tells one balance of a food from its others. */
-export const placeOf = ({ unit, state, basis }: Place) =>
-  JSON.stringify([unit, plain(state), plain(basis)]);
+export const placeOf = (place: Place) => {
+  const { unit, state, basis } = stockedAs(place);
+  return JSON.stringify([unit, plain(state), plain(basis)]);
+};
 
 export const isTracked = ({ mode }: Pick<StockedFood, "mode">) =>
   mode === "quantity" || mode === "presence";
@@ -59,7 +62,11 @@ export function balanceWords({
   estimated: number | boolean;
 }) {
   if (unit === "presence") return LEVELS[value] ?? value;
-  const words = [measured(value, unit), state, basis && `(${basis})`]
+  const words = [
+    measured(value, unit),
+    stateWords(state),
+    basis && `(${basis})`,
+  ]
     .filter(Boolean)
     .join(" ");
   return estimated ? "About " + words : words;

@@ -12,15 +12,17 @@ import re
 from typing import Any, NamedTuple
 
 from platform_app.catalog_values import key
-from platform_app.ingredient_parser import PREPS
+from platform_app.ingredient_parser import ALSO_DONE, HOW, PREPS
 from platform_app.units import unit_info
 
 BEFORE, AFTER = " before measuring", " after measuring"
+# The words of a cut. A person can type another state in the same way, such as "cooked before measuring".
+CUTS = frozenset({*PREPS, *PREPS.values(), *HOW, *ALSO_DONE, "and"})
 _DONE: dict[str, str] = {action: word for word, action in PREPS.items()}
-_SIZE = r"(?:extra |x)?(?:small|medium|large|big|jumbo)(?: sized?)?"
-SIZES = re.compile(rf"{_SIZE}(?: (?:or|to) {_SIZE})*")
+_SIZE = r"(?:(?:extra|x) ?)?(?:small|medium|med|large|big|jumbo|xl)(?: sized?)?"
+SIZES = re.compile(rf"{_SIZE}(?: ?(?:or|to|/) ?{_SIZE})*")
 # A large jar holds more than another, unlike a large onion, which is one onion.
-CONTAINERS = frozenset("bag bottle box can jar package".split())
+CONTAINERS = frozenset("bag bottle box can carton container envelope jar pack package packet punnet sachet tin tub".split())
 
 
 class Place(NamedTuple):
@@ -31,21 +33,30 @@ class Place(NamedTuple):
     basis: str
 
 
-def place(unit: Any, state: str | None, basis: str | None) -> Place:
-    return Place(unit, in_stock(state, unit), basis_in_stock(basis, unit))
+def place(unit: Any, state: str | None, basis: str | None, *, usable: bool = False) -> Place:
+    return Place(unit, in_stock(state, unit, usable=usable), basis_in_stock(basis, unit))
 
 
-def in_stock(state: str | None, unit: str | None) -> str:
+def in_stock(state: str | None, unit: str | None, *, usable: bool = False) -> str:
     """The state that a food measured in this unit has in stock and on a shopping list.
 
     Whatever is done at home goes. Only a volume keeps what was done before it was measured: nobody knows how much of
     the plain food a cup of chopped onion is without its weight. A number, a weight or no unit at all is of the plain food.
+
+    A `usable` amount never is: 200 g of drained beans is not 200 g from the can. Its state then names another thing.
     """
     info = unit_info(unit, "us_customary")
     volume = info is not None and info[1] == "volume"
     stages = (state or "").split("; ")
-    kept = [each for each in stages if not each.endswith(AFTER) and (volume or not each.endswith(BEFORE))]
+    kept = [each for each in stages if not _is_cut(each, AFTER) and (volume or usable or not _is_cut(each, BEFORE))]
+    if usable:
+        return in_words("; ".join(kept))
     return state or "" if len(kept) == len(stages) else "; ".join(kept)
+
+
+def _is_cut(stage: str, when: str) -> bool:
+    words = key(stage)
+    return words.endswith(when) and CUTS.issuperset(words.removesuffix(when).split())
 
 
 def basis_in_stock(basis: str | None, unit: str | None) -> str:

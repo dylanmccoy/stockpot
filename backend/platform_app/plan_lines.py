@@ -140,7 +140,7 @@ def scale_choice(choice, multiplier):
 def choice_label(choice):
     food = choice["food"]
     amount = choice["amount"]["sum"][0] if choice["amount"].get("sum") else choice["amount"]
-    state = in_words(in_stock(choice.get("state"), amount.get("unit"))).strip()
+    state = in_words(in_stock(choice.get("state"), amount.get("unit"), usable=choice.get("basis") == "usable")).strip()
     if state and not food.casefold().startswith(state.casefold() + " "):
         return state + " " + food
     return food

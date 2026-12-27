@@ -1033,6 +1033,10 @@ class _Replay:
             elif entry["action"] == "recalibrate" and food not in self.counted:
                 self.counted.add(food)
                 self.highest[food] = max(self.package(food), self._most(food))
+            if entry["action"] != "recalibrate":
+                self.highest[food] = max(self.now[food], self._most(food))
+        for food in {entry["food_id"] for entry in change if entry["action"] == "recalibrate" and not traceless}:
+            # A count can move an amount between the rows of one balance, so only what is there after all of it counts.
             self.highest[food] = max(self.now[food], self._most(food))
         for entry in change:
             food = entry["food_id"]

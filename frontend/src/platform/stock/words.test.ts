@@ -82,6 +82,16 @@ test.each([
     food("a", "quantity", balance("2", { unit: "can", basis: "400 g" })),
   ],
   [
+    // Without its weight, nobody knows how much onion this is.
+    "473 ml chopped",
+    0.4,
+    food(
+      "a",
+      "quantity",
+      balance("473", { unit: "ml", state: "chop before measuring" }),
+    ),
+  ],
+  [
     // Nobody knows whether the rest is there.
     "Needs a count",
     null,

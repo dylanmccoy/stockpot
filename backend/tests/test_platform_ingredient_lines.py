@@ -49,13 +49,13 @@ def scaled(amount, scale):
 
 
 def to_buy(need, scale):
-    """The unit and amount an empty kitchen lacks."""
+    """The unit and amount an empty kitchen lacks. A cut food with a weight is `bought` whole, by that weight."""
     if "holds" in need:
         (count, _, _), = parts(need["amount"])
         (size, _, inner), = parts(need["holds"])
         unit, grams = SIZES[inner]
         return unit, count * size * Fraction(grams) * scale
-    found = [(SIZES.get(unit, (unit, "1")), high) for _, high, unit in scaled(need["amount"], scale)]
+    found = [(SIZES.get(unit, (unit, "1")), high) for _, high, unit in scaled(need.get("bought", need["amount"]), scale)]
     return found[0][0][0], sum(high * Fraction(size) for (_, size), high in found)
 
 

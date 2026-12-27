@@ -1,5 +1,5 @@
 import { Button } from "../parts/Button";
-import { stateField, typedState } from "../foodState";
+import { StateInput } from "../StateInput";
 import { Checkbox } from "../parts/Checkbox";
 import { AmountInput, Input, Select } from "../parts/Field";
 import { exact as exactly, readable } from "../readableAmount";
@@ -224,14 +224,14 @@ export function ExactChange(fix: Fix) {
               ))}
             </Select>
           </div>
-          <Input
+          <StateInput
             label="Food state"
             placeholder="Such as drained"
             autoComplete="off"
             maxLength={100}
             disabled={held}
-            value={stateField(state)}
-            onChange={(e) => edit({ state: typedState(e.target.value) })}
+            value={state}
+            onChange={(next) => edit({ state: next })}
           />
           <Input
             label="Package"

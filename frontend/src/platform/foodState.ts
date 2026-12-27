@@ -38,3 +38,47 @@ export const typedState = (typed: string) =>
         `${VERBS[did] ?? did} ${when} measuring`,
     ),
   );
+
+/** The words of a cut that is made at home, as `stocked_food.py` has them. */
+export const CUTS = new Set([
+  ...Object.entries(DONE).flat(),
+  ...["very", "finely", "coarsely", "roughly", "thinly", "thickly", "lightly"],
+  ...["freshly", "peeled", "seeded", "deseeded", "cored", "pitted", "stemmed"],
+  ...["trimmed", "shelled", "washed", "rinsed", "halved", "quartered"],
+  ...["cubed", "and"],
+]);
+const SIZE =
+  "(?:(?:extra|x) ?)?(?:small|medium|med|large|big|jumbo|xl)(?: sized?)?";
+const SIZES = new RegExp(`^${SIZE}(?: ?(?:or|to|/) ?${SIZE})*$`);
+const CONTAINERS =
+  "bag bottle box can carton container envelope jar pack package packet punnet sachet tin tub".split(
+    " ",
+  );
+const wordsOf = (text: string) =>
+  text.normalize("NFKC").toLowerCase().split(/\s+/).filter(Boolean).join(" ");
+
+/**
+ * Where the server keeps what was typed: a cut that is made at home and a size are no part of which
+ * balance it is. `stocked_food.py` owns this rule, and both read the same cases in their tests.
+ */
+export function stockedAs<
+  Typed extends { unit: string; state: string; basis: string },
+>(typed: Typed): Typed {
+  const { unit, state, basis } = typed;
+  const stays = (stage: string) => {
+    const [, did, when] = STAGE.exec(wordsOf(stage)) ?? [];
+    return (
+      !did ||
+      !did.split(" ").every((word) => CUTS.has(word)) ||
+      (when === "before" && unit === "ml")
+    );
+  };
+  const sized =
+    !CONTAINERS.includes(unit) &&
+    SIZES.test(wordsOf(basis.replace(/-/g, " ")));
+  return {
+    ...typed,
+    state: state.split("; ").filter(stays).join("; "),
+    basis: sized ? "" : basis,
+  };
+}

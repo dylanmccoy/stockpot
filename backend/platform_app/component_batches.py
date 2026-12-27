@@ -23,7 +23,6 @@ from platform_app.measurements import unit_info
 from platform_app.persistence import encode, execute
 from platform_app.plan_lines import Selection, factor, held_by_steps, held_scale, recipe_inputs, resolve_plan
 from platform_app.stale import stale_edit
-from platform_app.stocked_food import in_stock, plain_last
 
 MAX_PATHS = 1000
 MAX_DEPTH = 20
@@ -132,9 +131,8 @@ class Household:
     @cached_property
     def counted_in(self):
         """The unit this household counts each food in, by the food and its state."""
-        saved = [entry for entry in preferences.accounting_units(self.connection, self.actor) if entry["basis"] == "consumption"]
-        return {(entry["food_key"], catalog_key(in_stock(entry["state"], entry["unit"]))): entry["unit"]
-                for entry in plain_last(saved, lambda each: (each["unit"], each["state"], ""))}
+        return {(entry["food_key"], catalog_key(entry["state"])): entry["unit"]
+                for entry in preferences.accounting_units(self.connection, self.actor) if entry["basis"] == "consumption"}
 
     @cached_property
     def records(self):

@@ -282,6 +282,7 @@ class _Share:
     state: str
     basis: str
     usable: bool
+    asked_state: str  # As the line says it, which conversions need.
     needed: tuple | None
     allocated: Fraction | None
     # The part that is certainly missing, and all that might be. None when nobody can tell.
@@ -317,10 +318,11 @@ class _Counted:
                 unit, needed, estimated = stock_check.planned_amount(line["choice"], convention, self.evidence,
                                                                      line["selection"]["measurement_context"])
             least, most = _missing(row, needed)
+            usable = asked.get("basis") == "usable"
             self._add(_Share(
                 {**group.source, "requirement_id": line["id"], "original": line["original"], "optional": line["optional"]},
-                asked.get("food_id"), asked["food"], *stocked_food.place(unit, asked.get("state"), asked.get("size")),
-                asked.get("basis") == "usable", needed,
+                asked.get("food_id"), asked["food"],
+                *stocked_food.place(unit, asked.get("state"), asked.get("size"), usable=usable), usable, asked.get("state") or "", needed,
                 None if row["allocated"] is None else Fraction(row["allocated"]),
                 least, most, row["status"], estimated, row, convention))
 
@@ -336,7 +338,7 @@ class _Counted:
             self._add(_Share(
                 {"dish_id": dish.asked.id, "batch_id": None, "paths": [use["path"]], "recipe_id": use["recipe_id"],
                  "revision_id": use["revision_id"], "requirement_id": None, "original": use["label"], "optional": False},
-                supply["food"]["id"], supply["food"]["name"], supply["unit"], "", "", False, (amount, amount), None,
+                supply["food"]["id"], supply["food"]["name"], supply["unit"], "", "", False, "", (amount, amount), None,
                 amount if row["status"] == "short" else Fraction(), amount, row["status"], row["estimated"], row,
                 _convention(dish.document)))
 
@@ -381,7 +383,11 @@ class _Counted:
     def _accounting(self, shares, needed, taken, least, most):
         """The same totals in the unit this household counts the food in, when that can be worked out."""
         share = shares[0]
-        unit = self.units.get((food_scope({"food": share.food, "food_id": share.food_id}), key(share.state)))
+        food = food_scope({"food": share.food, "food_id": share.food_id})
+        # Lines that agree on what is done at home are counted as they say it, and others as the plain food.
+        alike = len({key(each.asked_state) for each in shares}) == 1
+        state = share.asked_state if alike and (food, key(share.asked_state)) in self.units else share.state
+        unit = self.units.get((food, key(state)))
         # A cup is not one size everywhere, so recipes that disagree on it have no common total in cups.
         sizes = {unit_info(unit, each.convention) for each in shares} if unit else ()
         if needed is None or len(sizes) != 1:
@@ -389,7 +395,7 @@ class _Counted:
 
         def told(low, high):
             amount = {"unit": share.unit, **({"value": str(low)} if low == high else {"min": str(low), "max": str(high)})}
-            result = choice_conversion({"food": share.food, "food_id": share.food_id, "state": share.state,
+            result = choice_conversion({"food": share.food, "food_id": share.food_id, "state": state,
                                         "basis": "usable" if share.usable else None, "amount": amount},
                                        unit, share.convention, self.evidence)
             values = stock_check.bounds(result["amount"]) if result["status"] in ("exact", "estimated") else None
