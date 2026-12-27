@@ -474,8 +474,8 @@ test("Undo puts a step that went to another section back in its place", () => {
     "Mix.",
     "Rest.",
     "Bake.",
-    "Glaze: Knead.",
     "Glaze: Whisk.",
+    "Glaze: Knead.",
   ]);
   expect(takenBack(after, from, after).document).toEqual(document);
   // What was done to other lines since stays: new words, another order, a line more and one less.
