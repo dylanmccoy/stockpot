@@ -388,7 +388,9 @@ onEachDevice(() => {
     await expect(stop(list, "Eggs")).toHaveCount(0);
     // The second tap, once the first has taken its button away.
     await page.touchscreen.tap(...at);
-    expect(await middle(stop(list, "Pasta"))).toEqual(next);
+    // WebKit draws some rows a part of a pixel higher.
+    const [x, y] = await middle(stop(list, "Pasta"));
+    expect(Math.hypot(x - next[0], y - next[1])).toBeLessThan(1);
     expect(await left()).toEqual(["Rice", "Pasta"]);
     // One that is meant counts at once.
     await page.touchscreen.tap(...next);
