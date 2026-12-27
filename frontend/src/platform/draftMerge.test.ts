@@ -1,4 +1,4 @@
-import { expect, test } from "vitest";
+import { describe, expect, test } from "vitest";
 import { mergeValue, mergeChecks } from "./draftMerge";
 import type { Document } from "./api";
 import { carbonara } from "./connections.fixture";
@@ -563,4 +563,238 @@ test("lines that come back beside a new link are named, as they may be in it twi
     "Linked recipes as in the saved recipe: “Sauce”.",
     "Your draft puts back “200 g spaghetti”. Check that “Sauce” does not bring the same.",
   ]);
+});
+
+type Row = [line: string, section?: string];
+/**
+ * A cake with these lines, as a list or as steps. A section is “id:Title”, or a title that is its own
+ * ID. `empty` names sections without lines.
+ */
+const cake = (
+  field: "ingredients" | "steps",
+  rows: Row[],
+  empty: string[] = [],
+): Document => {
+  const named = (section: string) => {
+    const [id, title = id] = section.split(/:(?=[A-Z])/);
+    return { id, title };
+  };
+  const groups = [...empty, ...rows.flatMap(([, section]) => section ?? [])];
+  return {
+    ...{ version: 1, title: "Cake", ingredients: [], steps: [] },
+    [field === "ingredients" ? "ingredient_groups" : "instruction_groups"]: [
+      ...new Set(groups),
+    ].map(named),
+    [field]: rows.map(([line, section]) => ({
+      ...{ id: line, text: line },
+      group: section ? named(section).id : null,
+    })),
+  };
+};
+const FLOUR: Row = ["flour"];
+
+describe.each([
+  ["ingredients", "ingredient_groups"],
+  ["steps", "instruction_groups"],
+] as const)("the sections of a kept draft · %s", (field, groupField) => {
+  /** Each line with its section, the sections in their order, and the lines that the page names. */
+  const kept = (
+    draft: Row[],
+    latest: Row[] | Document,
+    base: Row[] | undefined,
+  ) => {
+    const of = (rows: Row[]) => cake(field, rows);
+    const theirs = Array.isArray(latest) ? of(latest) : latest;
+    const mine = of(draft);
+    const before = JSON.stringify([mine, theirs]);
+    const doc = reconcileDraftWithLatest(mine, theirs, base && of(base));
+    expect(JSON.stringify([mine, theirs])).toBe(before);
+    const groups = doc[groupField]!;
+    const held = new Set(theirs[groupField]!.map(({ id }) => id));
+    // The server refuses a name that is neither its own nor a new one, and one that is there twice.
+    expect(
+      groups.filter(({ id }) => !held.has(id) && !/^temp:./.test(id!)),
+    ).toEqual([]);
+    expect(new Set(groups.map(({ id }) => id)).size).toBe(groups.length);
+    return {
+      lines: doc[field].map(({ text, group }) => {
+        const section = groups.find(({ id }) => id === group);
+        expect(section?.id ?? null).toBe(group ?? null);
+        return section ? `${text} · ${section.title}` : text;
+      }),
+      groups: groups.map(({ title }) => title),
+      words: base ? keepingWords(mine, theirs, of(base)) : [],
+    };
+  };
+  const says = (...lines: string[]) =>
+    `Sections as in the saved recipe, for: ${lines.map((line) => `“${line}”`).join(", ")}.`;
+
+  const TOPPING: Row[] = [FLOUR, ["sugar", "Topping"]];
+  test.each<
+    [string, Row[], Row[], Row[], { lines: string[]; groups: string[] }, Row[]]
+  >([
+    [
+      "a section that they gave another name follows them",
+      TOPPING,
+      TOPPING,
+      [FLOUR, ["sugar", "Glaze"]],
+      { lines: ["flour", "sugar · Glaze"], groups: ["Glaze"] },
+      [["sugar"]],
+    ],
+    [
+      "a section that they renamed in place follows them",
+      TOPPING,
+      TOPPING,
+      [FLOUR, ["sugar", "Topping:Glaze"]],
+      { lines: ["flour", "sugar · Glaze"], groups: ["Glaze"] },
+      [["sugar"]],
+    ],
+    [
+      "a section that they took away, with its line kept, goes",
+      TOPPING,
+      TOPPING,
+      [FLOUR, ["sugar"]],
+      { lines: ["flour", "sugar"], groups: [] },
+      [["sugar"]],
+    ],
+    [
+      "a section that they gave a line without one is taken",
+      [FLOUR],
+      [FLOUR],
+      [["flour", "Dough"]],
+      { lines: ["flour · Dough"], groups: ["Dough"] },
+      [["flour"]],
+    ],
+    [
+      "a line that I moved into a section that is gone brings it back",
+      [["flour", "Topping"], TOPPING[1]],
+      TOPPING,
+      [FLOUR, ["sugar", "Glaze"]],
+      {
+        lines: ["flour · Topping", "sugar · Glaze"],
+        groups: ["Topping", "Glaze"],
+      },
+      [["sugar"]],
+    ],
+    [
+      "a line that I moved into a section that they renamed in place brings it back",
+      [["flour", "Topping"], TOPPING[1]],
+      TOPPING,
+      [FLOUR, ["sugar", "Topping:Glaze"]],
+      {
+        lines: ["flour · Topping", "sugar · Glaze"],
+        groups: ["Topping", "Glaze"],
+      },
+      [["sugar"]],
+    ],
+    [
+      "a line that they removed comes back with its section",
+      TOPPING,
+      TOPPING,
+      [FLOUR],
+      { lines: ["flour", "sugar · Topping"], groups: ["Topping"] },
+      [],
+    ],
+    [
+      "a line that I added stays in its section",
+      [...TOPPING, ["temp:cream", "Topping"]],
+      TOPPING,
+      [FLOUR, ["sugar", "Glaze"]],
+      {
+        lines: ["flour", "sugar · Glaze", "temp:cream · Topping"],
+        groups: ["Glaze", "Topping"],
+      },
+      [["sugar"]],
+    ],
+    [
+      "a line that I took out of its section stays out",
+      [FLOUR, ["sugar"]],
+      TOPPING,
+      [FLOUR, ["sugar", "Glaze"]],
+      { lines: ["flour", "sugar"], groups: [] },
+      [],
+    ],
+    [
+      "a section that I renamed keeps my name when they add a line to it",
+      [FLOUR, ["sugar", "temp:1:Glaze"]],
+      TOPPING,
+      [...TOPPING, ["cream", "Topping"]],
+      { lines: ["flour", "sugar · Glaze"], groups: ["Glaze"] },
+      [],
+    ],
+    [
+      "both gave it the same name, so it is there once",
+      [FLOUR, ["sugar", "temp:1:Glaze"]],
+      TOPPING,
+      [FLOUR, ["sugar", "g2:Glaze"]],
+      { lines: ["flour", "sugar · Glaze"], groups: ["Glaze"] },
+      [],
+    ],
+    [
+      "a section that comes back is there once if they have one of that name",
+      [["flour", "Topping"], TOPPING[1]],
+      TOPPING,
+      [FLOUR, ["sugar", "g2:Topping"]],
+      { lines: ["flour · Topping", "sugar · Topping"], groups: ["Topping"] },
+      [],
+    ],
+    [
+      "sections that come back stand where my lines have them",
+      [
+        ["flour", "Dough"],
+        ["sugar", "Topping"],
+        ["jam", "Filling"],
+      ],
+      [
+        ["flour", "Dough"],
+        ["sugar", "Topping"],
+        ["jam", "Filling"],
+      ],
+      [
+        ["flour", "Dough"],
+        ["jam", "Filling"],
+      ],
+      {
+        lines: ["flour · Dough", "sugar · Topping", "jam · Filling"],
+        groups: ["Dough", "Topping", "Filling"],
+      },
+      [],
+    ],
+  ])("%s", (_, draft, base, latest, wanted, named) => {
+    expect(kept(draft, latest, base)).toEqual({
+      ...wanted,
+      words: named.length ? [says(...named.map(([line]) => line))] : [],
+    });
+  });
+
+  test("without a base the draft keeps its sections", () => {
+    expect(
+      kept(TOPPING, [FLOUR, ["sugar", "Topping:Glaze"]], undefined),
+    ).toMatchObject({
+      lines: ["flour", "sugar · Topping"],
+      groups: ["Topping"],
+    });
+  });
+
+  test("sections that come back one after the other stay apart", () => {
+    const first = cake(field, TOPPING);
+    const cream: Row = ["temp:cream", "Topping"];
+    // They rename the section, and take its line away once this draft was kept.
+    const second = cake(field, [FLOUR, ["sugar", "Topping:Glaze"]]);
+    const once = reconcileDraftWithLatest(
+      cake(field, [...TOPPING, cream]),
+      second,
+      first,
+    );
+    const twice = reconcileDraftWithLatest(once, cake(field, [FLOUR]), second);
+    const titles = twice[field].map(({ group }) =>
+      twice[groupField]!.filter(({ id }) => id === group).map((g) => g.title),
+    );
+    expect(titles).toEqual([[], ["Glaze"], ["Topping"]]);
+  });
+
+  test("a saved section without lines stays", () => {
+    const latest = cake(field, TOPPING, ["Later"]);
+    expect(kept(TOPPING, latest, TOPPING).groups).toEqual(["Later", "Topping"]);
+  });
 });
