@@ -137,8 +137,8 @@ def test_half_an_emoji_in_page_data_stops_no_second_look(world):
     remote.body = metadata("Bread \ud83c", "2 cups flour \ud83c", step="Bake for 40 minutes.").encode()
     proposal = refresh(client, alice, recipe)
     assert (proposal.status_code, proposal.json()["outcome"]) == (200, "proposed")
-    [step] = proposal.json()["import"]["document"]["steps"]
-    assert step["text"] == "Bake for 40 minutes."
+    incoming = {field["field"]: field["incoming"] for field in proposal.json()["preview"]["fields"] if field["status"] != "unchanged"}
+    assert list(incoming) == ["steps"] and "Bake for 40 minutes." in str(incoming)
 
 
 def test_household_edit_survives_upstream_time_change(world):

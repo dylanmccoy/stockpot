@@ -16,7 +16,7 @@ GAP = re.compile(r"[^\S\n]{9,}")
 # Not U+FEFF, which counts as a character of its line in a benchmark case.
 UNSEEN = re.compile("[\u00ad\u200b\u2060]")
 # An emoji in JSON is two codes, as in "\ud83c\udf70". The first group is backslashes that stand for themselves.
-EMOJI_CODES = re.compile(r"(?<!\\)((?:\\\\)*)(?:(\\u[dD][89abAB][\da-fA-F]{2}\\u[dD][c-fC-F][\da-fA-F]{2})|\\u[dD][89a-fA-F][\da-fA-F]{2})")
+EMOJI_CODES = re.compile(r"(?<!\\)((?:\\\\)*+)(?:(\\u[dD][89abAB][\da-fA-F]{2}\\u[dD][c-fC-F][\da-fA-F]{2})|\\u[dD][89a-fA-F][\da-fA-F]{2})")
 
 
 def _letter(found):

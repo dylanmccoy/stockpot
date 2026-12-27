@@ -456,6 +456,58 @@ test("where a line stands in the original", () => {
   ).toBe(3);
 });
 
+test("Undo puts a step that went to another section back in its place", () => {
+  const steps = ["Mix.", "Knead.", "Rest.", "Bake."];
+  const document = {
+    ...dal,
+    instruction_groups: [{ id: "g", title: "Glaze" }],
+    steps: lines("s", ...steps, ["Whisk.", "g"]),
+  };
+  const knead = { ...HEAT, page_text: null, answers: ["keep", "remove"] };
+  const item = imported({ document, doubts: [knead as typeof HEAT] });
+  const from = {
+    ...untouched(item),
+    box: { at: "s2", text: "Knead.", section: "Glaze" },
+  };
+  const after = answered(from, knead as typeof HEAT, "keep", item);
+  expect(texts(after.document, "steps")).toEqual([
+    "Mix.",
+    "Rest.",
+    "Bake.",
+    "Glaze: Knead.",
+    "Glaze: Whisk.",
+  ]);
+  expect(takenBack(after, from, after).document).toEqual(document);
+  // What was done to other lines since stays: new words, another order, a line more and one less.
+  const doc = moved(box(after, "s3", "Rest it.").document, "s4", -1);
+  const later = box({ ...after, document: doc }, "new:steps", "Eat.");
+  expect(texts(takenBack(later, from, after).document, "steps")).toEqual([
+    "Mix.",
+    "Knead.",
+    "Bake.",
+    "Rest it.",
+    "Glaze: Whisk.",
+    "Eat.",
+  ]);
+  const less = { ...after, document: without(after.document, ["s1"]) };
+  expect(texts(takenBack(less, from, after).document, "steps")[0]).toBe(
+    "Knead.",
+  );
+  // A change that moved nothing leaves a later order alone.
+  const only = { ...document, steps: lines("s", "Mix.", "Knead.", "Bake.") };
+  const start2 = {
+    ...untouched(imported({ document: only })),
+    box: { at: "s3", text: "Bake.", section: "Oven" },
+  };
+  const named = closeBox(start2);
+  const swapped = { ...named, document: moved(named.document, "s1", 1) };
+  expect(texts(takenBack(swapped, start2, named).document, "steps")).toEqual([
+    "Knead.",
+    "Mix.",
+    "Bake.",
+  ]);
+});
+
 test("Undo opens no box over a later edit", () => {
   const before = {
     ...start,

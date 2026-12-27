@@ -156,10 +156,16 @@ def _differing(original, candidate):
         field = conflict["field"]
         lines = original[field]
         texts, places = card_lines.differences(conflict["structured"], conflict["visible"], steps=field == "steps")
-        at = _aligned(texts, [line["text"] for line in lines])
+        # The draft has a text that is too long for one line as several.
+        parts = [(n, part) for n, text in enumerate(texts) for part in card_lines.fitting(text)]
+        found_at = _aligned([part for _, part in parts], [line["text"] for line in lines])
+        at = {}
+        for place, (n, _) in enumerate(parts):
+            if place in found_at:
+                at.setdefault(n, []).append(found_at[place])
         for each in places:
-            ids = tuple(lines[at[n]]["id"] for n in each.places if n in at)
-            before = next((lines[at[n]]["id"] for n in range(each.after - 1, -1, -1) if n in at), None)
+            ids = tuple(lines[own]["id"] for n in each.places for own in at.get(n, ()))
+            before = next((lines[at[n][-1]]["id"] for n in range(each.after - 1, -1, -1) if n in at), None)
             if not ids:
                 found += _missing("texts_differ", field, before, each.page, each.data)
                 continue
@@ -444,8 +450,10 @@ def with_open_doubts(document, original, draft, open_doubts, added):
         if doubt.field == "ingredients":
             for line in own:
                 line["unresolved"] = True
-        elif doubt.page and sorted(line["text"] for line in own) != sorted(doubt.page):
-            shown_lines = [{**own[0], "id": uid() if n else own[0]["id"], "text": text} for n, text in enumerate(doubt.page)]
+            continue
+        page = [part for text in doubt.page or () for part in card_lines.fitting(text)]
+        if page and sorted(line["text"] for line in own) != sorted(page):
+            shown_lines = [{**own[0], "id": uid() if n else own[0]["id"], "text": text} for n, text in enumerate(page)]
             result[doubt.field] = [new for line in lines for new in (
                 shown_lines if line is own[0] else [] if line["id"] in doubt.lines else [line])]
     return result

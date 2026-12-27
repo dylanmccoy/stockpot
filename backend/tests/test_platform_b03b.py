@@ -857,6 +857,28 @@ def test_a_line_that_only_the_page_shows_can_be_too_long():
     assert words(import_doubts.with_open_doubts(draft, draft, draft, found, []), "steps") == ["Mix it.", *parts, "Bake it."]
 
 
+@pytest.mark.parametrize("ten", [False, True])
+def test_a_step_with_a_button_that_is_too_long_for_one_line(platform, ten):
+    """The page and its data word it differently, and the recipe gets the words of the page once."""
+    alice = platform.register()
+    at = LONG.index(" ", len(LONG) // 2)
+    whole = f"{LONG[:at]} or a clean towel{LONG[at:]} Bake at 350 degrees."
+    if ten:  # The data has it as ten steps, with two words that the page lacks.
+        said = whole.split()
+        size = len(said) // 9
+        data = [" ".join(said[n:n + size]) for n in range(0, len(said), size)]
+        data[0] += " Sprinkle generously."
+    else:
+        data = [whole.replace("350", "375")]
+    raw = card(["2 cups flour"], ["Mix the flour.", "HERE", "Serve it."], data=(["2 cups flour"], ["Mix the flour.", *data, "Serve it."]))
+    draft = opened(alice, raw.replace(b"HERE", whole.replace("or a clean towel", "<button>or a clean towel</button>").encode()))
+    assert any(doubt["rule"] == "texts_differ" for doubt in draft["doubts"])
+    steps = words(recipe_of(alice, done(save(alice, draft)))["document"], "steps")
+    parts = card_lines.fitting(whole)
+    assert len(parts) == 2 and [steps.count(part) for part in parts] == [1, 1]
+    assert steps[:3] == ["Mix the flour.", *parts] and steps[-1] == "Serve it."
+
+
 def test_more_than_500_lines_are_refused(platform):
     alice = platform.register()
     lines = [f"{n} g of thing {n}" for n in range(1, 500)]
