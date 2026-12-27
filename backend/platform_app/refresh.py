@@ -249,7 +249,7 @@ def upstream_changed(baseline, incoming):
 
 def _refuse_diagram(why, taken, fields):
     """The refusal of a merge that a diagram does not survive. `fields` of the taken ones have to stay as they are."""
-    keep = " and ".join({"convention": "measurements"}.get(field, field) for field in fields if field in taken)
+    keep = " and ".join("measurements" if field == "convention" else field for field in fields if field in taken)
     advice = "Keep your diagram." if "engineering" in taken else f"Keep your {keep}, or change the diagram first."
     return refuse(422, "diagram_does_not_fit", f"{why} Nothing was saved. {advice}")
 
