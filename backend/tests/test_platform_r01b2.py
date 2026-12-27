@@ -5,7 +5,7 @@ The same steps run by hand against real processes, from `backend/`:
     uv run python -m tests.test_platform_r01b2 <step> --address <url> --saved <file>
 
 The steps are `fill`, `buy`, `cook`, `read`, `repeat`, `finish`, `apart`, `cancel` and `delete`. `jobs --database <file>`
-lists the checks in a file, and `queue --port <port>` is a stand-in for the local queue. docs/platform/release-report.md shows their use.
+lists what a file sends to the queue, and `queue --port <port>` is a stand-in for the local queue. docs/platform/release-report.md shows their use.
 """
 import argparse
 from contextlib import closing, contextmanager
@@ -39,6 +39,8 @@ ALICE, CAROL, BOB = "alice", "carol", "bob"
 JOIN_CODE = "0123456789ABCDEF"
 BUTTER = "food:butter"
 PERSONAL_UNITS, FOOD_CHOICE, PURCHASE_SIZE = "display.personal_units", "food.choice", "purchase.size"
+# The model's word for "I cannot tell", which is a whole answer to a request for a diagram.
+UNKNOWN = {"decision": "unknown"}
 FLOUR_SIZE = 'purchase:["food:flour","g","",""]'
 ONIONS = ["food:yellow-onion", "food:red-onion"]
 
@@ -74,7 +76,7 @@ def first_time(client, saved, name, url, **sent):
 
 
 def fill(people):
-    """Two recipes, one of them with an earlier version, and one page that is imported twice."""
+    """Two recipes, one page that is imported twice, and a diagram that Alice asks the local AI for."""
     alice, saved = people[ALICE], {"requests": {}}
     saved["sauce_food"] = prepared_food(alice, "Butter sauce")
     sauce = cook(alice, "Butter sauce", butter("400"), steps=[{"text": "Melt."}], outputs=[
@@ -87,6 +89,12 @@ def fill(people):
     second = ok(alice.post("/api/imports", content=imported["content"],
                            headers={**imported["headers"], "X-Operation-Key": "import-2"}))
     saved["imports"] = [first["id"], second["id"]]
+    review = ok(alice.post(f"/api/recipes/{sauce['id']}/engineering-conversions", json={
+        "operation_id": "diagram", "base_revision": sauce["revision_id"], "document": sauce["document"]}))
+    ok(alice.post(f"/api/engineering-conversions/{review['id']}/generate", json={
+        "operation_id": "draw", "version": review["version"]}))
+    saved["diagram"] = review["id"]
+    saved["jobs"] = list(asked_of_ai(alice, saved))
     assert stock(alice) == {}
     return saved
 
@@ -192,13 +200,16 @@ def foreign_requests(saved):
     """Reads and writes that name records of Alice's household."""
     imports, recipe = f"/api/imports/{saved['imports'][0]}", f"/api/recipes/{saved['pasta']['id']}"
     session, pasta = f"/api/cook-sessions/{saved['session']}", saved["pasta"]
+    diagram = f"/api/engineering-conversions/{saved['diagram']}"
     item = saved["requests"]["purchase"]["sent"]["json"]["items"][0]
     draft_id = saved["requests"]["import"]["reply"]["draft_id"]
-    reads = [imports, imports + "/source", imports + "/check", recipe, recipe + "/history", session,
+    reads = [imports, imports + "/source", imports + "/check", recipe, recipe + "/history", session, diagram,
              f"/api/cook-records/meals/{saved['record']}"]
     return [*(("GET", url, None) for url in reads),
             ("DELETE", imports, {"operation_id": "x"}),
             ("POST", imports + "/approve", {"operation_id": "x", "draft_id": draft_id}),
+            ("POST", imports + "/check/cancel", {"job_id": saved["jobs"][0]}),
+            ("POST", diagram + "/generate/cancel", {"operation_id": "x", "job_id": saved["jobs"][-1]}),
             ("PUT", recipe, {"operation_id": "x", "base_revision": pasta["revision_id"], "document": pasta["document"]}),
             ("POST", "/api/shopping-list/receive", {"operation_id": "x", "items": [item]}),
             ("POST", session + "/cook-reviews", {"operation_id": "x", "version": 2}),
@@ -222,12 +233,14 @@ def check_apart(people, saved):
 
 
 def cancel_waiting(people, saved):
-    """Cancel every check that this file has not sent."""
-    alice = people[ALICE]
-    for each in saved["imports"]:
-        check = check_of(alice, each)["check"]
-        if check["state"] == "queued":
-            ok(alice.post(f"/api/imports/{each}/check/cancel", json={"job_id": check["job_id"]}))
+    """Cancel everything that this file has not sent."""
+    for job_id, job in asked_of_ai(people[ALICE], saved).items():
+        if job["state"] == "queued":
+            cancel(people[ALICE], job, job_id)
+
+
+def cancel(client, job, job_id):
+    ok(client.post(job["cancel"], json={"job_id": job_id, **({"operation_id": "cancel"} if job["diagram"] else {})}))
 
 
 def delete_first(people, saved):
@@ -243,16 +256,28 @@ def stock(client):
     return {food["id"]: food["balances"][0]["value"] for food in ok(client.get("/api/stock"))["foods"]}
 
 
-def check_of(client, import_id):
-    return ok(client.get(f"/api/imports/{import_id}/check"))
+def asked_of_ai(client, saved):
+    """What the app says about everything that was asked of the local AI, by job: both checks, then the diagram."""
+    found = {}
+    for each in saved["imports"]:
+        view = ok(client.get(f"/api/imports/{each}/check"))
+        found[view["check"]["job_id"]] = {"state": view["check"]["state"], "on": view["configured"], "diagram": False,
+                                          "cancel": f"/api/imports/{each}/check/cancel"}
+    url = f"/api/engineering-conversions/{saved['diagram']}"
+    view = ok(client.get(url))
+    found[view["generation"]["job_id"]] = {"state": view["generation"]["state"], "on": view["local"]["configured"],
+                                           "diagram": True, "cancel": url + "/generate/cancel"}
+    return found
 
 
 def jobs(path):
-    """What the file knows about each check, also of an import that is gone. Read-only."""
+    """What a file knows of everything that it sends to the queue, also for an import that is gone. Read-only."""
     with closing(sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True)) as db:
         db.row_factory = sqlite3.Row
-        return [dict(row) for row in db.execute(
-            "SELECT id, import_id, client_key, external_id, state, remote_cancel FROM import_stages ORDER BY rowid")]
+        return [dict(row) for row in db.execute("""
+            SELECT * FROM (SELECT id, task, client_key, external_id, state, remote_cancel FROM import_stages ORDER BY rowid)
+            UNION ALL SELECT id, task, id, remote_id, state, iif(cancel_requested, 'requested', NULL) FROM owned_jobs
+            WHERE owner_kind <> 'import_link'""")]
 
 
 # --- The tests ------------------------------------------------------------------
@@ -269,13 +294,14 @@ class House:
         for name, client in self.people.items():
             enter(client, name)
 
-    def work(self, ticks=2):
+    def work(self, ticks=3):
+        """Each tick asks the queue one thing, for the checks and for the diagram in turn."""
         for _ in range(ticks):
             self._clock.advance(120)
             self.worker.tick()
 
-    def checks(self):
-        return [check_of(self.alice, each["import_id"])["check"] for each in jobs(self.path)]
+    def states(self, saved):
+        return [job["state"] for job in asked_of_ai(self.alice, saved).values()]
 
 
 @pytest.fixture
@@ -296,7 +322,7 @@ def path(tmp_path):
 
 @pytest.fixture
 def filled(opened, path):
-    """Two checks that wait to be sent, and no butter."""
+    """Two checks and a diagram that wait to be sent, and no butter."""
     with opened(path) as house:
         register(house.people)
         yield house, fill(house.people)
@@ -304,7 +330,7 @@ def filled(opened, path):
 
 @pytest.fixture
 def busy(filled, queue):
-    """The queue holds both jobs. Meanwhile the butter was bought, and the sauce cooked and recorded."""
+    """The queue holds all three jobs. Meanwhile the butter was bought, and the sauce cooked and recorded."""
     house, saved = filled
     house.work()
     hold(queue)
@@ -319,8 +345,12 @@ def hold(queue):
 
 
 def release(queue):
-    for number in range(len(queue.jobs)):
-        queue.complete(ANSWER, number)
+    for number, job in enumerate(list(queue.jobs.values())):
+        queue.complete(ANSWER if job["body"]["task"] == "source-selection" else UNKNOWN, number)
+
+
+def keys_in(queue):
+    return [body["idempotency_key"] for body in queue.submissions]
 
 
 def archive(path):
@@ -352,105 +382,106 @@ def test_buying_does_not_wait_for_the_model(filled, queue):
     buy(house.people, saved)
     cook_sauce(house.people, saved)
     assert asking.is_alive()
-    assert [job["status"] for job in queue.jobs.values()] == ["running", "running"]
-    assert [check["state"] for check in house.checks()] == ["submitted", "submitted"]
+    assert [job["status"] for job in queue.jobs.values()] == ["running"] * 3
+    assert house.states(saved) == ["submitted"] * 3
     queue.gate.set()
     asking.join()
     release(queue)
-    house.work(4)
-    assert [check["state"] for check in house.checks()] == ["complete", "complete"]
+    house.work(6)
+    assert house.states(saved) == ["complete"] * 3
     assert stock(house.alice) == {BUTTER: "200", saved["sauce_food"]: "600"}
 
 
-def test_a_restart_goes_on_with_the_same_job(filled, opened, queue):
-    house, saved = filled
-    house.work()
-    hold(queue)
-    buy(house.people, saved)
-    cook_sauce(house.people, saved)
+def test_a_restart_goes_on_with_the_same_job(busy, opened, queue):
+    house, saved = busy
     before, known = dump(house.path), jobs(house.path)
-    assert [each["external_id"] for each in known] == ["job-1", "job-2"]
+    assert {each["external_id"]: each["client_key"] for each in known} == {
+        name: job["body"]["idempotency_key"] for name, job in queue.jobs.items()}
     with opened(house.path) as again:
         assert dump(house.path) == before
         again.sign_in()
         check_shown(again.people, saved)
         again.work()
-        assert [check["state"] for check in again.checks()] == ["submitted", "submitted"]
+        assert again.states(saved) == ["submitted"] * 3
         release(queue)
         again.work()
-        assert [(check["job_id"], check["external_id"], check["state"]) for check in again.checks()] == [
-            (each["id"], each["external_id"], "complete") for each in known]
-    assert [body["idempotency_key"] for body in queue.submissions] == [each["client_key"] for each in known]
+        assert again.states(saved) == ["complete"] * 3
+    assert jobs(house.path) == [{**each, "state": "complete"} for each in known]
+    assert sorted(keys_in(queue)) == sorted(each["client_key"] for each in known)
 
 
 def test_waiting_work_can_be_told_apart_with_ai_off(filled, opened, queue):
     house, saved = filled
     house.work(1)
-    sent, waiting = saved["imports"]
     asked = list(queue.requests)
     with opened(house.path, verification="disabled") as off:
         off.sign_in()
-        views = {each: check_of(off.alice, each) for each in saved["imports"]}
-        assert {(view["configured"], view["verification"]) for view in views.values()} == {(False, "disabled")}
-        assert {each: (view["check"]["state"], view["check"]["external_id"]) for each, view in views.items()} == {
-            sent: ("submitted", "job-1"), waiting: ("queued", None)}
-        assert [view["check"]["job_id"] for view in views.values()] == [each["id"] for each in jobs(house.path)]
+        shown = asked_of_ai(off.alice, saved)
+        assert {job["on"] for job in shown.values()} == {False}
+        assert [job["state"] for job in shown.values()] == ["submitted", "queued", "queued"]
+        assert [(each["id"], each["external_id"]) for each in jobs(house.path)] == list(
+            zip(shown, ["job-1", None, None], strict=True))
         # A new import is saved without a check, so nothing joins them.
         added = ok(off.alice.post("/api/imports", content=PAGE, headers={
             "X-Operation-Key": "ai-off", "Content-Type": "text/html"}))
-        assert check_of(off.alice, added["id"])["check"] is None
-    assert len(jobs(house.path)) == 2
+        assert ok(off.alice.get(f"/api/imports/{added['id']}/check"))["check"] is None
+    assert len(jobs(house.path)) == 3
     assert queue.requests == asked
+
+
+def delete(client, import_id):
+    return ok(client.request("DELETE", f"/api/imports/{import_id}", json={"operation_id": "delete-" + import_id}))
 
 
 def test_a_deleted_import_claims_no_cancellation(busy, opened, queue):
     house, saved = busy
     first, second = saved["imports"]
+    sent = [each["external_id"] for each in jobs(house.path)]
+
+    def cancelled():
+        return [(each["state"], each["remote_cancel"], each["external_id"]) for each in jobs(house.path)]
+
     with opened(house.path, verification="disabled") as off:
         off.sign_in()
-
-        def delete(import_id, key):
-            return off.alice.request("DELETE", f"/api/imports/{import_id}", json={"operation_id": key})
-
         # The reply is about this app's own records. It says nothing about the queue.
-        assert ok(delete(first, "delete-1")) == {
+        assert delete(off.alice, first) == {
             "deleted_import_id": first, "source_deleted": True, "blob_deleted": False, "remaining_blob_references": 1}
         assert off.alice.get(f"/api/imports/{first}/check").status_code == 404
-        gone, kept = jobs(house.path)
-        assert (gone["state"], gone["remote_cancel"], gone["external_id"]) == ("cancelled", "requested", "job-1")
-        assert (kept["state"], kept["remote_cancel"], kept["external_id"]) == ("submitted", None, "job-2")
+        # What was here is gone, and what the queue was sent can still be told by its job.
+        assert cancelled() == [("cancelled", "requested", sent[0]), ("submitted", None, sent[1]), ("submitted", None, sent[2])]
         assert off.alice.get(f"/api/imports/{second}/source").content == PAGE
         # Deleting the last import of the page removes the page.
-        assert ok(delete(second, "delete-2"))["blob_deleted"] is True
+        assert delete(off.alice, second)["blob_deleted"] is True
         assert dump(house.path)["source_blobs"] == []
     # With AI on again the worker asks. The queue does not stop a job that runs, so nobody claims that it did.
-    house.work()
-    assert [(each["remote_cancel"], each["external_id"]) for each in jobs(house.path)] == [
-        ("unconfirmed", "job-1"), ("unconfirmed", "job-2")]
-    assert [(name, job["status"]) for name, job in queue.jobs.items()] == [("job-1", "running"), ("job-2", "running")]
+    house.work(4)
+    assert cancelled() == [("cancelled", "unconfirmed", sent[0]), ("cancelled", "unconfirmed", sent[1]),
+                           ("submitted", None, sent[2])]
+    assert {job["status"] for job in queue.jobs.values()} == {"running"}
 
 
 def test_a_cancellation_that_the_queue_confirms_reads_differently(filled, queue):
     house, saved = filled
     house.work()
-    first, second = saved["imports"]
-    queue.job(1)["status"] = "running"
-    for each in (first, second):
-        ok(house.alice.request("DELETE", f"/api/imports/{each}", json={"operation_id": "delete-" + each}))
-    house.work()
-    assert [each["remote_cancel"] for each in jobs(house.path)] == ["confirmed", "unconfirmed"]
+    waiting, running, _ = jobs(house.path)
+    queue.jobs[running["external_id"]]["status"] = "running"
+    for each in saved["imports"]:
+        delete(house.alice, each)
+    house.work(4)
+    assert [each["remote_cancel"] for each in jobs(house.path)] == ["confirmed", "unconfirmed", None]
+    assert queue.jobs[waiting["external_id"]]["status"] == "cancelled"
 
 
-@pytest.mark.parametrize("dedup, made", [(False, 4), (True, 2)])
+@pytest.mark.parametrize("dedup, made", [(False, 6), (True, 3)])
 def test_a_copy_from_before_sending_can_send_twice(filled, opened, queue, tmp_path, dedup, made):
     house, _ = filled
     queue.dedup = dedup
     target, _ = restored(archive(house.path), tmp_path)
     house.work()
-    keys = [body["idempotency_key"] for body in queue.submissions]
-    assert (len(queue.jobs), len(set(keys))) == (2, 2)
+    keys = keys_in(queue)
+    assert (len(queue.jobs), len(set(keys))) == (3, 3)
     with opened(target) as copy:
-        assert [each["state"] for each in jobs(target)] == ["queued", "queued"]
+        assert [each["state"] for each in jobs(target)] == ["queued"] * 3
         copy.work()
     # The copy sends the same keys. A queue that ignores them does the work twice.
     assert len(queue.jobs) == made
@@ -460,29 +491,34 @@ def test_a_copy_from_before_sending_can_send_twice(filled, opened, queue, tmp_pa
 def test_a_copy_sends_nothing_before_it_is_compared(filled, opened, queue, installations):
     house, saved = filled
     manifest = archive(house.path)
-    house.work(1)  # After the backup, the first check was sent.
+    house.work(2)  # After the backup, the first check and the diagram were sent.
     one = installations(queue.url)
     stage_restore(manifest, one.database)
     one.env["STOCKPOT_PLATFORM_INFERENCE_VERIFICATION"] = "disabled"
     asked = list(queue.requests)
     assert one.start().stdout.strip() == DISABLED
     assert one.gone() and queue.requests == asked
+    first, second, diagram = jobs(one.database)
+    assert [(each["state"], each["external_id"]) for each in (first, second, diagram)] == [("queued", None)] * 3
+    # The queue already has two of them. The app cancels those with AI off.
+    known = {each["id"] for each in (first, second, diagram) if each["client_key"] in keys_in(queue)}
+    assert known == {first["id"], diagram["id"]}
     with opened(one.database, verification="disabled") as copy:
         copy.sign_in()
-        in_queue = {job["body"]["idempotency_key"] for job in queue.jobs.values()}
-        known, unknown = jobs(one.database)
-        assert (known["state"], known["external_id"], known["client_key"] in in_queue) == ("queued", None, True)
-        assert (unknown["state"], unknown["client_key"] in in_queue) == ("queued", False)
-        url = f"/api/imports/{known['import_id']}/check/cancel"
-        ok(copy.alice.post(url, json={"job_id": known["id"]}))
+        for job_id, job in asked_of_ai(copy.alice, saved).items():
+            if job_id in known:
+                cancel(copy.alice, job, job_id)
     assert queue.requests == asked
-    # Only now the worker may start. It sends what the queue has never seen.
+    # Only now the worker may start. It sends the one that the queue has never seen.
     del one.env["STOCKPOT_PLATFORM_INFERENCE_VERIFICATION"]
     one.start()
     until(lambda: jobs(one.database)[1]["state"] == "submitted", message="the second check")
+    mark = one.beat()
+    one.beats_after(mark)  # It looked for more.
+    one.beats_after(one.beat())
     one.stop()
-    assert [body["idempotency_key"] for body in queue.submissions] == [known["client_key"], unknown["client_key"]]
-    assert [each["state"] for each in jobs(one.database)] == ["cancelled", "submitted"]
+    assert keys_in(queue) == [each["client_key"] for each in (first, diagram, second)]
+    assert [each["state"] for each in jobs(one.database)] == ["cancelled", "submitted", "cancelled"]
 
 
 # Staged recovery
@@ -498,7 +534,7 @@ def test_a_copy_has_every_record_and_the_open_work(busy, opened, queue, tmp_path
     assert staged["table_counts"] == {name: len(rows) for name, rows in dump(house.path).items()}
     # Both imports share one stored page.
     assert (len(dump(target)["import_sources"]), len(dump(target)["source_blobs"])) == (2, 1)
-    # Each open check still names its job.
+    # Whatever is open still names its job.
     assert {each["external_id"]: each["client_key"] for each in jobs(target)} == {
         name: job["body"]["idempotency_key"] for name, job in queue.jobs.items()}
     with opened(target) as copy:
@@ -508,7 +544,7 @@ def test_a_copy_has_every_record_and_the_open_work(busy, opened, queue, tmp_path
         sent = len(queue.submissions)
         release(queue)
         copy.work()
-        assert [check["state"] for check in copy.checks()] == ["complete", "complete"]
+        assert copy.states(saved) == ["complete"] * 3
         assert len(queue.submissions) == sent
     assert digest(house.path) == before
     check_shown(house.people, saved)
@@ -647,13 +683,14 @@ def test_changed_rules_keep_choices_resets_and_families(family, opened, tmp_path
         historical_choice(family.path, ALICE, onion, ONIONS[0], ONIONS)
     assert explain(alice, FOOD_CHOICE, "food:onion", ONIONS)["value"] == ONIONS[0]
     learning(alice, "reset", capability=FOOD_CHOICE, subject="food:onion")
-    # Two publishers wrote down what a cup weighs.
-    for publisher in ("Publisher A", "Publisher B"):
-        cook(alice, "Bread of " + publisher, {"text": "1 cup flour", "interpretation": {"requirements": [{"choices": [{
-            "food": "Flour", "amount": {"value": "1", "unit": "cup"},
-            "equivalents": [{"value": "120", "unit": "g", "source_family": publisher}]}]}]}})
+    # Two publishers wrote down what a cup weighs. Only the label tells them apart.
+    for number, publisher in enumerate(("Publisher A", "Publisher B")):
+        ok(alice.post("/api/recipes", json={"operation_id": f"bread-{number}", "document": {"title": "Bread", "ingredients": [
+            {"text": "1 cup flour", "interpretation": {"requirements": [{"choices": [{
+                "food": "Flour", "amount": {"value": "1", "unit": "cup"},
+                "equivalents": [{"value": "120", "unit": "g", "source_family": publisher}]}]}]}}]}}))
     families = ok(alice.get("/api/measurements/candidates"))["candidates"]
-    assert all(publisher in json.dumps(families) for publisher in ("Publisher A", "Publisher B"))
+    assert sorted(each["family"] for each in families) == ["family:publisher a", "family:publisher b"]
 
     target, _ = restored(archive(family.path), tmp_path)
     with opened(target, verification="disabled") as copy:
@@ -705,6 +742,7 @@ def test_people_and_households_stay_apart_in_the_copy(busy, opened, tmp_path):
     house, saved = busy
     learning(house.alice, "override", capability=PERSONAL_UNITS, subject="personal.units", value="metric")
     learning(house.alice, "override", capability=FOOD_CHOICE, subject="food:onion", value=ONIONS[1])
+    historical_choice(house.path, ALICE, onion_recipe(house.alice, {}), ONIONS[1], ONIONS)
     target, _ = restored(archive(house.path), tmp_path)
     with opened(target) as copy:
         copy.sign_in()
@@ -714,7 +752,7 @@ def test_people_and_households_stay_apart_in_the_copy(busy, opened, tmp_path):
                     explain(client, FOOD_CHOICE, "food:onion", ONIONS)["value"],
                     len(ok(client.get("/api/learning/export", params={"capability": FOOD_CHOICE}))["observations"]))
 
-        assert defaults(copy.alice)[:2] == ("metric", ONIONS[1])
+        assert defaults(copy.alice) == ("metric", ONIONS[1], 1)
         # Carol shares the kitchen, but not what Alice likes. Her own choice leaves Alice's alone.
         assert ok(copy.carol.get("/api/stock"))["foods"] == ok(copy.alice.get("/api/stock"))["foods"]
         assert defaults(copy.carol) == defaults(copy.bob) == ("original", None, 0)
@@ -768,7 +806,7 @@ def main():
         return 0
     if asked.step == "jobs":
         for each in jobs(asked.database):
-            print(each["client_key"], each["state"], each["external_id"], each["remote_cancel"])
+            print(each["client_key"], each["task"], each["state"], each["external_id"], each["remote_cancel"])
         return 0
     with at(asked.address) as people:
         if asked.step == "fill":
@@ -781,10 +819,8 @@ def main():
             steps[asked.step](people, saved)
         asked.saved.write_text(json.dumps(saved, indent=1))
         print(f"{asked.step}: done. In stock:", json.dumps(stock(people[ALICE])))
-        for number, each in enumerate(saved["imports"], 1):
-            view = check_of(people[ALICE], each)
-            print(f"import {number}: {view['check']['state']}, job {view['check']['external_id']},",
-                  "AI on" if view["configured"] else "AI off")
+        for job in asked_of_ai(people[ALICE], saved).values():
+            print("diagram:" if job["diagram"] else "import check:", job["state"] + ",", "AI on" if job["on"] else "AI off")
     return 0
 
 
