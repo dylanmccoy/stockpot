@@ -35,6 +35,7 @@ export type Done = Omit<
 export type LineAnswer = {
   food: string;
   unit: string | null;
+  /** What the recipe asked in that unit, or null when nobody knows. */
   requested: string | null;
   /** As typed. */
   amount?: string;
@@ -463,11 +464,18 @@ export const withoutKept = (
   ),
 });
 
-/** The answers of a cook that was taken back. Its record knows the names and the units. */
+/**
+ * The answers of a cook that was taken back. Its record knows the names and the units. Where someone
+ * typed an amount, `requested` of the record is that amount, so `asked` has what the recipe asks.
+ */
 export function answersOf(
   saved: Reply<"SavedAnswers">,
+  asked: Array<Reply<"AskedAmount">>,
   record: Reply<"MealCookRecord"> | null,
 ): Answers {
+  const recipe = new Map(
+    asked.map((each) => [keyOf(each.scope_id, each.line_id), each.amount]),
+  );
   const lines = new Map(
     record?.scopes.flatMap(({ scope_id, lines }) =>
       lines.map((line) => [keyOf(scope_id, line.line_id), line] as const),
@@ -516,11 +524,12 @@ export function answersOf(
       saved.edits,
       (edit) => keyOf(edit.scope_id, edit.line_id),
       ({ scope_id, line_id, amount, skip, accept_estimate, note }) => {
-        const line = lines.get(keyOf(scope_id, line_id));
+        const key = keyOf(scope_id, line_id);
+        const line = lines.get(key);
         const answer: LineAnswer = {
           food: line?.food ?? "A food",
           unit: line?.unit ?? null,
-          requested: line?.requested ?? null,
+          requested: recipe.get(key) ?? null,
           ...(amount && { amount }),
           ...(skip && { skip }),
           ...(accept_estimate === false && { decline: true }),

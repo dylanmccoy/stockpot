@@ -1,4 +1,5 @@
 """B10B: one undo returns stock, plans and the list to before Done, and the cook can be finished again."""
+from fractions import Fraction
 import json
 import sqlite3
 
@@ -689,6 +690,90 @@ def test_two_batches_kept_as_one_new_food_name_it(platform):
     assert grams(client, food)[0] == "0"
     again(client, copy)
     assert grams(client, food)[0] == "200" and len(rows(platform, "SELECT id FROM foods WHERE name = 'Spare dough'")) == 1
+
+
+def flatbread(client, factor="1", *others, key="cook"):
+    """A cook of 300 ml flour that is counted in ml. A cup of it is 120 g."""
+    count(client, FLOUR, "2000", "ml")
+    measurement(client, {"id": FLOUR, "name": "wheat flour"}, "cup", convention="us_customary")
+    made = cook(client, "Flatbread", flour("300"), *others)
+    asked = made["document"]["ingredients"][0]["interpretation"]["requirements"][0]
+    return cook_session(client, [dish_of(made, factor, id="dish", selections={asked["id"]: {
+        "choice_id": asked["choices"][0]["id"], "measurement_context": "level"}})], key)
+
+
+def line_for(shown, food):
+    found, = [each for scope in shown["scopes"] for each in scope["lines"] if each["food"].lower() == food.lower()]
+    return found
+
+
+def typed(line, **changes):
+    return {"scope_id": "dish", "line_id": line["line_id"], **changes}
+
+
+def asks(line, unit, amount):
+    return {"scope_id": "dish", "line_id": line["line_id"], "unit": unit, "amount": amount}
+
+
+@pytest.mark.parametrize("factor", ["1", "2"])
+def test_the_copy_says_what_the_recipe_asks_beside_a_typed_amount(platform, factor):
+    client = platform.register()
+    session = flatbread(client, factor)
+    before = line_for(review(client, session), "wheat flour")
+    assert (before["unit"], before["requested"]) == ("ml", str(300 * int(factor)))
+    record = finished(client, session, review(client, session, operation="shown"), edits=[typed(before, amount="150")])
+    assert line_for(record, "wheat flour")["requested"] == "150"
+    copy = undone(client, record)
+    assert opened(client, copy["id"])["asked"] == [asks(before, "ml", before["requested"])]
+
+    # A bag that was bought by weight, so the next Done counts in grams.
+    adjust(client, FLOUR, "add", "1000", key="bag")
+    now = line_for(review(client, copy, operation="in grams"), "wheat flour")
+    told = opened(client, copy["id"])
+    assert now["unit"] == "g" and told["asked"] == [asks(before, "ml", before["requested"])]
+    assert "asked" not in copy["answers"] and told["answers"] == copy["answers"]
+    grams_now = f"{Fraction(150) / Fraction(before['requested']) * Fraction(now['requested']):.4f}"
+    assert float(grams_now) == pytest.approx(76.0815, abs=0.001)
+    second = again(client, copy, edits=[typed(before, amount=grams_now)])
+    assert Fraction(line_for(second, "wheat flour")["actual"]) == Fraction(grams_now)
+    assert Fraction(grams(client, FLOUR)[0]) == 1000 - Fraction(grams_now)
+
+    # Taken back once more, the amount is in grams and so is what the recipe asks.
+    last = undone(client, second, "undo again")
+    assert opened(client, last["id"])["asked"] == [asks(before, "g", now["requested"])]
+
+
+def test_only_a_typed_amount_needs_what_the_recipe_asks(platform):
+    client = platform.register()
+    count(client, BUTTER, "100")
+    quantity_mode(client, OIL)
+    count(client, OIL, "100")
+    session = flatbread(client, "1", butter("50"), line("20 g oil", choice("olive oil", OIL, "20")))
+    shown = review(client, session)
+    record = finished(client, session, shown, edits=[
+        typed(line_for(shown, "wheat flour"), note="Sifted"), typed(line_for(shown, "butter"), skip=True),
+        typed(line_for(shown, "olive oil"), amount="25")])
+    copy = undone(client, record)
+    assert opened(client, copy["id"])["asked"] == [asks(line_for(shown, "olive oil"), "g", "20")]
+    again(client, copy)
+    assert opened(client, copy["id"])["asked"] == [] == opened(client, session["id"])["asked"]
+
+
+def test_an_amount_that_no_longer_converts_is_not_told(platform):
+    client = platform.register()
+    session = flatbread(client)
+    adjust(client, FLOUR, "add", "1000", key="bag")
+    shown = line_for(review(client, session), "wheat flour")
+    record = finished(client, session, review(client, session, operation="shown"), edits=[typed(shown, amount="76")])
+    copy = undone(client, record)
+    known, = opened(client, copy["id"])["asked"]
+    assert (known["unit"], known["amount"]) == ("g", shown["requested"])
+    # A second measurement that disagrees, so no amount goes from ml to g any more.
+    measurement(client, {"id": FLOUR, "name": "wheat flour"}, "other cup", convention="us_customary",
+                to_amount={"value": "150", "unit": "g"})
+    assert line_for(review(client, copy, operation="in ml"), "wheat flour")["unit"] == "ml"
+    told = opened(client, copy["id"])
+    assert (told["answers"]["edits"][0]["amount"], told["asked"]) == ("76", [])
 
 
 def test_answers_name_the_food_in_use(splitting):

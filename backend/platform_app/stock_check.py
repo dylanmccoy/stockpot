@@ -126,6 +126,12 @@ def planned_amount(choice, convention, evidence, context=""):
     return key(amount.get("unit") or "") or unit, bounds(amount), bool(amount.get("approximate"))
 
 
+def asked_in(choice, convention, evidence, context, unit):
+    """The most that a scaled choice asks for in this unit, or None when nothing tells that."""
+    need, _, _ = converted(in_stock_units(choice), unit, convention, evidence, context)
+    return str(need[1]) if need else None
+
+
 def snapshot(c, household, redirects):
     """Each food by every ID it has, the foods that satisfy it, and its balances as a cook reads them.
 

@@ -56,7 +56,8 @@ The only place that settings come from. `.env` files and exported variables chan
 
 - Results are `name: value` lines on stdout. Progress and problems are on stderr.
 - One command at a time. `status`, `backup` and `address` work at any time. While an update, rollback, restore or migration runs, nothing else starts the app.
-- Nothing is ever deleted from `releases`, `data` and `archives`. The logs in `run` start over at 10 MB and keep one older file.
+- Nothing finished is ever deleted from `releases`, `data` and `archives`. A build that fails or is stopped leaves nothing. If the command itself was killed, the next `start`, `stop`, `update`, `rollback`, `restore` or `migrate` removes what is left.
+- The logs in `run` start over at 10 MB and keep one older file.
 
 ## Exit codes
 
@@ -68,7 +69,7 @@ The only place that settings come from. `.env` files and exported variables chan
 | 3 | In use: another command runs, `run` runs already, or `restore` and `migrate` need `stop` first |
 | 4 | The database belongs to another version |
 | 5 | `status` only: the app and worker run, but the newest good backup is too old |
-| 6 | The change failed and so did the way back. See [Read the status](#read-the-status) |
+| 6 | The change failed and so did the way back, or a full disk left the change unconfirmed. See [Read the status](#read-the-status) |
 
 ## First install
 
@@ -155,6 +156,7 @@ Tailscale gives the devices of the household one HTTPS address. The app itself l
 | `note` | Why the last change was undone, and which newer database file was kept |
 
 - The logs are in `$HOUSEHOLD/run`: `keeper.log`, `app.log`, `worker.log` and `backup.log`.
+- On a full disk the app stays up and shows what is saved, but saves fail. Logs stop, and `status` can show an old state. Free some room, and the rest goes on by itself.
 - `another program has port` · End that program, or choose another `STOCKPOT_PORT`.
 - After exit 6, read `status` and the logs, then run `stop` and `start`. If the app stays down, [restore a backup](#restore-a-backup).
 

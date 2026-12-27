@@ -87,6 +87,7 @@ type Done = {
   operation_id: string;
   review_id: string;
   deduct: boolean;
+  edits: Array<Reply<"SavedLineAnswer">>;
   dishes: Array<Reply<"SavedDishAnswer">>;
   ran_out: string[];
   leftovers: Array<Reply<"SavedLeftovers">>;

@@ -3,11 +3,11 @@
 Everything is prepared on a copy, while the pair in use stays as it is. One write of `current.json` then switches.
 """
 from contextlib import contextmanager, suppress
+import errno
 import json
 import os
 from pathlib import Path
 import shutil
-import signal
 import sqlite3
 import tempfile
 import time
@@ -17,10 +17,11 @@ from platform_deploy.installation import Installation, holder, new_name, now, pr
 from platform_deploy.keeper import BACKUP_SECONDS
 from platform_deploy.leftover import describe, recorded_since
 from platform_deploy.problems import DONE, FAILED, IN_USE, NO_WAY_BACK, OTHER_VERSION, UNUSABLE, Problem
-from platform_deploy.releases import BACKUPS, admin, build, commit_of, python, say, task
+from platform_deploy.releases import BACKUPS, admin, build, commit_of, ignore_signals, python, say, task
 
 ANSWER_SECONDS = 120
 HOPELESS = 4  # Starts that failed in a row.
+NO_ROOM = {errno.ENOSPC, errno.EDQUOT, errno.EFBIG}
 
 
 # --- Commands -----------------------------------------------------------------------
@@ -302,11 +303,6 @@ class _Settled(Problem):
     """The change was undone after the switch, or could not be."""
 
 
-def _ignore_signals():
-    for signum in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
-        signal.signal(signum, lambda *_: None)  # Not SIG_IGN, which the programs it starts would inherit.
-
-
 @contextmanager
 def _way_back(installation, hold):
     """After a failure, start the pair from before again and see that it answers."""
@@ -316,7 +312,7 @@ def _way_back(installation, hold):
     except _Settled:
         raise
     except BaseException as exc:
-        _ignore_signals()
+        ignore_signals()
         reason = str(exc) or type(exc).__name__
         if installation.record() != before:
             _settle(installation, hold, reason)
@@ -334,7 +330,7 @@ def _way_back(installation, hold):
 
 
 def _switch(installation, hold, before, record):
-    _ignore_signals()  # From here it is either confirmed or undone.
+    ignore_signals()  # From here it is either confirmed or undone.
     say("switching")
     (installation.run / "supervisor.json").unlink(missing_ok=True)  # It can tell of an earlier try.
     installation.save({**record, "before": before})
@@ -346,7 +342,7 @@ def _switch(installation, hold, before, record):
 
 def _settle(installation, hold, problem=None):
     """Confirm the pair in use once it answers. Go back while it does not, or at once from a known problem."""
-    _ignore_signals()
+    ignore_signals()
     undone = []
     try:
         while "before" in (record := installation.record()):
@@ -392,6 +388,9 @@ def _confirm(installation, hold, record):
         _launch_from(installation, pair["release"])
         installation.save({"pairs": record["pairs"]})
     except (OSError, RuntimeError) as exc:
+        if isinstance(exc, OSError) and exc.errno in NO_ROOM:  # Going back needs room too, and stops an app that answers.
+            raise _Settled(f"release {pair['release']} answers, but the disk has no room to confirm it: {exc}. It stays "
+                           "in use, and `run` tries again each minute", NO_WAY_BACK) from exc
         return str(exc)
     return None
 
