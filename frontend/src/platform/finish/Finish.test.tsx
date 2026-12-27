@@ -305,7 +305,7 @@ test("the focus goes to the row about stock when what had it leaves", async () =
   expect(about().closest("summary")).toHaveFocus();
 });
 
-test("a field of the stock list keeps the focus when a review fails", async () => {
+test("a field of the stock list keeps the focus when a review is lost", async () => {
   const { world, dones } = finishing({ cook: dinner() });
   await open();
   fireEvent.click(screen.getByText(/leaves? stock/, { selector: "summary *" }));
