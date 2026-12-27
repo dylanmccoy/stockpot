@@ -4,8 +4,8 @@ import { devMode, SCREENS, test, openLibrary } from "./fixtures";
 import { correctLine, openNewest, openTools, saveImport } from "./imports";
 import { pressEnter } from "./keyboard";
 
-const source = (title: string, last: string) =>
-  `<h1>${title}</h1><h2>Ingredients</h2><ul><li>Salt</li></ul><h2>Steps</h2><ol><li>${last}</li></ol>`;
+const source = (title: string, last: string, ingredient = "Salt") =>
+  `<h1>${title}</h1><h2>Ingredients</h2><ul><li>${ingredient}</li></ul><h2>Steps</h2><ol><li>${last}</li></ol>`;
 
 async function register(page: Page, name: string) {
   await page.goto("/platform.html");
@@ -68,21 +68,30 @@ test("edits and reloads while queued, then cancels by keyboard on a phone", asyn
 
 const compareLate = async ({ page }: PlaywrightTestArgs) => {
   await register(page, "p20_done_");
-  await capture(page, source("Toast", "Toast the bread"));
-  await correctLine(page, /^Edit Salt/, "Flaky salt");
+  await capture(page, source("Toast", "Toast the bread", "30 g sugar"));
+  await correctLine(page, /^Edit 30 g sugar/, "25 g sugar");
   await page.getByRole("button", { name: "Save corrections" }).click();
   const comparison = page.getByRole("region", { name: "Local AI comparison" });
-  await expect(comparison).toContainText("Your draft is unchanged", {
-    timeout: 15_000,
-  });
-  await expect(comparison).toContainText("earlier version");
-  await expect(comparison).toContainText("Salt");
-  await expect(
-    page.getByRole("button", { name: "Edit Flaky salt" }),
-  ).toBeVisible();
+  // What the page says stands beside what the cook made of it.
+  const both = async () => {
+    await expect(comparison).toContainText("Your draft is unchanged", {
+      timeout: 15_000,
+    });
+    await expect(comparison).toContainText("earlier version");
+    await expect(comparison).toContainText("30 g sugar");
+    await expect(comparison).not.toContainText("25 g sugar");
+    await expect(
+      page.getByRole("button", { name: "Edit 25 g sugar" }),
+    ).toBeVisible();
+  };
+  await both();
   await reopen(page);
+  await both();
   await expect(comparison).toContainText("Toast the bread");
   await saveImport(page);
+  await expect(
+    page.getByRole("button", { name: /^25 g sugar/ }),
+  ).toBeVisible();
 };
 for (const [screen, viewport] of Object.entries(SCREENS))
   test.describe(screen, () => {

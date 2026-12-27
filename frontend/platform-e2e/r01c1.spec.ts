@@ -109,6 +109,7 @@ for (const [screen, viewport] of Object.entries(SCREENS))
       await expect(
         page.getByText("This is not saved yet. It is sent again by itself."),
       ).toBeVisible();
+      await expect(said(page, /^Bought/)).toHaveCount(0);
       expect(await balances()).toEqual(["160", "0"]);
       await recount(2, "90");
       answers = true;
