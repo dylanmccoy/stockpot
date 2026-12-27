@@ -5,6 +5,10 @@ import json
 import pytest
 
 from platform_app.cards import extract_cards
+from tests import test_platform_p07 as p07
+from tests.test_platform_p07 import CAKE, LONGER, METRIC, SOUP, URL, card, checked, merge, refresh, saved_card
+
+world = p07.world
 
 
 def page_data(*lines, step="Bake", shown=""):
@@ -47,3 +51,38 @@ def test_a_number_in_one_table_cell_is_no_part_of_the_fraction_in_the_next():
     cells = f"<td>4</td> <td>{HALF} cup milk</td>"
     document, _ = extract_cards(page_data(cells), "text/html")
     assert [line["text"] for line in document["ingredients"]] == ["4 1 / 2 cup milk"]
+
+
+def current(client, auth, recipe):
+    return client.get("/api/recipes/" + recipe["id"], headers=auth).json()
+
+
+def chosen_card(client, auth, imported, index, key):
+    reply = client.post(f"/api/imports/{imported['id']}/candidate", headers=auth, json={
+        "operation_id": key, "draft_id": imported["draft_id"], "index": index})
+    assert reply.status_code == 200, reply.text
+    return reply.json()
+
+
+def test_another_recipe_of_the_page_is_no_new_version(world):
+    client, _, remote, people = world
+    alice = people["alice"]
+    recipe = saved_card(client, alice, remote, 0, CAKE, SOUP)
+    check, _ = checked(client, alice, remote, recipe, LONGER, SOUP)
+    soup = chosen_card(client, alice, check["import"], 1, "soup")
+    assert soup["document"]["title"] == "Soup" and "refresh_of" not in soup["evidence"]
+    # Nothing changed on Cake's page, and Soup cannot be applied to it.
+    assert client.get(f"/api/recipes/{recipe['id']}/refresh", headers=alice).json()["proposal"] == {
+        "import": check["import"], "preview": check["preview"]}
+    refused = merge(client, alice, {"import": soup, "preview": check["preview"]}, key="soup-over-cake")
+    assert (refused.status_code, refused.json()["detail"]["code"]) == (409, "already_closed")
+    assert current(client, alice, recipe) == recipe
+
+    # Cake is still in that import, and choosing it goes on with the check.
+    assert chosen_card(client, alice, soup, 0, "cake")["id"] == check["import"]["id"]
+    saved = client.post(f"/api/imports/{soup['id']}/approve", headers=alice, json={
+        "operation_id": "save-soup", "draft_id": soup["draft_id"]}).json()
+    assert saved["recipe_id"] != recipe["id"]
+    assert current(client, alice, {"id": saved["recipe_id"]})["document"]["title"] == "Soup"
+    assert current(client, alice, recipe) == recipe
+    assert merge(client, alice, check).json()["recipe"]["document"]["steps"][0]["text"] == "Bake for 40 minutes"

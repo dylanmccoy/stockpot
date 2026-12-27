@@ -580,8 +580,8 @@ def select_candidate(engine, actor, import_id, payload, *, inference=None):
             source=source["source_id"], household=actor["household_id"], selected=payload.index)
         if existing:
             return read_import(connection, actor, existing["id"])
-        # A different card of a regeneration is an ordinary import with none of its links.
-        dropped = ("regeneration", "refresh_of") if "regeneration" in evidence else ()
+        # Another card is an ordinary import and no version of the recipe that this one is about.
+        dropped = ("regeneration", "refresh_of")
         selected = {**{k: v for k, v in evidence.items() if k not in dropped}, "selected": payload.index}
         document = normalized_candidate(candidates[payload.index])
         new_id, _, _ = add_import(connection, actor, source["source_id"], document, selected)
