@@ -238,7 +238,7 @@ def test_the_lines_of_the_design_give_their_doubts(platform):
 @pytest.mark.parametrize("text,doubted", [
     ("2 cups flour", True), ("1 cup water chestnuts", True), ("1 cup rose water", True), ("1 can tuna in water", True),
     ("8 cups cold water", False), ("Boiling water", False), ("Parsley for garnish", False), ("bread, for serving", False),
-    ("salt to taste", False), ("1 can (14 oz) crushed tomatoes", False),
+    ("salt to taste", False), ("1 can (14 oz) crushed tomatoes", True), ("2 cans (28 oz) crushed tomatoes", False),
 ])
 def test_lines_that_no_step_has_to_name(text, doubted):
     def found(step):

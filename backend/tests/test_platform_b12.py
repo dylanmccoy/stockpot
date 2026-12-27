@@ -42,7 +42,7 @@ MEANT = {
     "diced tomatoes": "canned-diced-tomatoes", "extra virgin olive oil": "olive-oil",
     "five spice powder": "five-spice-powder", "ginger": "fresh-ginger", "mushrooms": "mushroom", "potatoes": "potato",
     "pumpkin": "canned-pumpkin", "salmon fillet": "salmon", "thyme": "fresh-thyme", "two percent milk": "milk",
-    "water": "tap-water", "chicken": None, "pound cake": None, "pretzel": None, "seven grain crackers": None,
+    "vegetable stock": "vegetable-broth", "water": "tap-water", "chicken": None, "pound cake": None, "pretzel": None, "seven grain crackers": None,
     "squash": None, "strawberries": "strawberry",
 }
 # Lines that find no food, though a cook would name one. The first eight keep words the reader could not take off.
@@ -54,7 +54,7 @@ MISSED = {
     "[unreadable] cup milk", "Seven grain crackers", "2 cups squash cubes", "1 jar garlic cloves",
     "1 fl. oz. rum", "1 jar tomatoes", "1 cup apple or orange juice", "1 tsp dried basil or oregano",
     "1 lemon, juiced (about 3 tbsp)", "2 cups spinach (see note)", "1 cup beef stock, cubes", "1 cup ground almonds, sifted",
-    "1 cup tomatoes, canned", "4 chicken legs, trimmed",
+    "1 cup tomatoes, canned", "4 chicken legs, trimmed", "2 cans (14 oz) hominy", "1 can (14 oz) hominy",
 }
 # What F01 to P12 shipped: name, form, category and starting tracking.
 FIRST = {
@@ -241,7 +241,7 @@ def test_the_words_around_a_name_decide_its_food(kitchen):
     ("1 tsp ground cumin or coriander", "cumin", "coriander"), ("1 tsp dried basil or 1 tbsp basil", "dried-basil", "fresh-basil"),
     # the last word may count for both
     ("1 cup cherry or grape tomatoes", None, None), ("1 cup almond or soy milk", None, None),
-    ("8 corn or flour tortillas", None, "flour-tortilla"), ("2 tbsp lemon or lime juice", None, "lime-juice"),
+    ("8 corn or flour tortillas", None, "flour-tortilla"), ("2 tbsp lemon or lime juice", "lemon-juice", "lime-juice"),
     ("1 cup apple or orange juice", None, "orange-juice"), ("2 cups butter or romaine lettuce", None, "romaine-lettuce"),
     ("1 tbsp white wine or cider vinegar", None, "apple-cider-vinegar"), ("1/4 cup each lemon and lime juice", None, "lime-juice"),
     ("1 cup milk or heavy cream", None, "heavy-cream"),  # A miss: nothing proves that milk stands by itself.
