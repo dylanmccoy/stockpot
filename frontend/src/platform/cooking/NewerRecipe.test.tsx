@@ -126,6 +126,7 @@ test("the recipe comes before the amounts, and the servings stay", async () => {
     "GET /recipe-summaries/r1?scale=1": slow.route,
   });
   await press("Cook");
+  await pass(0.5);
   await arrive();
   await slow.answer(summaryOf({ scale: "2", revision_id: "rev1" }));
   await pass(1);
