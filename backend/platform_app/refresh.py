@@ -9,12 +9,13 @@ household head decide what is automatic and what needs a choice.
 import hashlib
 import json
 import re
+import textwrap
 from typing import Any, Literal, NotRequired, TypedDict
 
 from fastapi import HTTPException
 from pydantic import Field
 
-from platform_app import automatic_foods, import_decisions, operations
+from platform_app import automatic_foods, import_decisions, kept_lines, operations
 from platform_app.cards import fingerprint
 from platform_app.contracts import StrictModel
 from platform_app.database import one, read_transaction, write_transaction
@@ -247,12 +248,25 @@ def upstream_changed(baseline, incoming):
     return any(canonical(baseline, field) != canonical(incoming, field) for field in FIELDS)
 
 
+def _does_not_fit(why, advice):
+    return refuse(422, "diagram_does_not_fit", f"{why} Nothing was saved. {advice}")
+
+
 def apply_fields(household, incoming, taken):
-    """Household document with the taken fields replaced from the incoming proposal."""
-    merged = json.loads(encode(household))
+    """Household document with the taken fields replaced from the incoming proposal. A diagram loses no line by it."""
+    merged, incoming = json.loads(encode(household)), json.loads(encode(incoming))
+    kept_lines.keep(household, incoming)
     for field in taken:
         for key in FIELDS[field]:
             merged[key] = incoming.get(key, [] if key in LIST_KEYS else None)
+    lost = kept_lines.lost(incoming if "engineering" in taken else household, merged)
+    if lost:
+        lines = [f"“{textwrap.shorten(line, 80, placeholder='…')}”" for gone in lost.values() for line in gone]
+        more = f" and {len(lines) - 5} more" if len(lines) > 5 else ""
+        whose, advice = (("The new diagram", "Keep your diagram.") if "engineering" in taken else
+                         ("Your diagram", f"Keep your {' and '.join(lost)}, or change the diagram first."))
+        raise _does_not_fit(f"{whose} uses {', '.join(lines[:5])}{more}, "
+                            "and it is not clear which line that is after these changes.", advice)
     return merged
 
 
@@ -475,9 +489,17 @@ def merge(engine, actor, import_id, payload):
         taken = [field for field in FIELDS
                  if (payload.choices.get(field) or statuses[field]["default"]) == "incoming"]
         document = Document.model_validate(apply_fields(recipe["document"], fresh_copy(proposal["document"]), taken))
-        saved = write_recipe(connection, actor, Save(operation_id=payload.operation_id, document=document,
-                                                     base_revision=payload.base_revision,
-                                                     reason="Applied source refresh"), recipe_id, read=read)
+        try:
+            saved = write_recipe(connection, actor, Save(operation_id=payload.operation_id, document=document,
+                                                         base_revision=payload.base_revision,
+                                                         reason="Applied source refresh"), recipe_id, read=read)
+        except HTTPException as exc:
+            if not isinstance(exc.detail, dict) or exc.detail.get("code") != "diagram_does_not_fit":
+                raise
+            # Its own words are for whoever edits the diagram.
+            raise _does_not_fit(
+                "The finished diagram does not fit the order of the steps or the amounts after these changes.",
+                "Keep your ingredients and steps, or change the diagram first.") from exc
         execute(connection, "UPDATE imports SET state = 'approved', recipe_id = :recipe WHERE id = :id",
                 recipe=recipe_id, id=import_id)
         changed = saved["revision_id"] != recipe["revision_id"]

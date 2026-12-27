@@ -7,7 +7,8 @@ from sqlalchemy import text
 
 from platform_app.cards import extract_cards
 from tests import test_platform_p07 as p07
-from tests.test_platform_p07 import CAKE, LONGER, METRIC, SOUP, URL, card, checked, merge, refresh, saved_card
+from tests.test_platform_p07 import (CAKE, LONGER, METRIC, SOUP, URL, card, checked, household_edit, merge, observations,
+                                     refresh, saved_card)
 
 world = p07.world
 
@@ -157,3 +158,261 @@ def test_the_protection_survives_an_applied_check(world, monkeypatch):
     recipe = current(client, alice, recipe)
     assert refused_as_unsure(client, alice, remote, recipe, SOUP)
     assert current(client, alice, recipe) == recipe
+
+
+def draws(*, complete=True, totals=()):
+    """A diagram that puts every ingredient into the first step and ends with the last one."""
+    def draw(document):
+        ingredients, steps = document["ingredients"], document["steps"]
+        actions = [{"id": f"do-{n}", "step_id": step["id"], "label": f"Do {n}",
+                    "inputs": [{"source": "ingredient", "source_id": line["id"]} for line in ingredients] if n == 0 else
+                    [{"source": "output", "source_id": f"made-{n - 1}"}],
+                    "outputs": [{"id": f"made-{n}", "label": f"Made {n}"}]} for n, step in enumerate(steps)]
+        document["engineering"] = {"complete": complete, "actions": actions, "totals": [
+            {"ingredient_id": ingredients[place]["id"], "quantity": amount, "unit": unit} for place, amount, unit in totals]}
+    return draw
+
+
+def linked(document):
+    """The words of the ingredients and steps that the diagram names, and None for one that is gone."""
+    words = {line["id"]: line["text"] for line in document["ingredients"] + document["steps"]}
+    graph = document["engineering"]
+    return ([words.get(total["ingredient_id"]) for total in graph["totals"]]
+            + [words.get(item["source_id"]) for action in graph["actions"] for item in action["inputs"]
+               if item["source"] == "ingredient"] + [words.get(action["step_id"]) for action in graph["actions"]])
+
+
+def method(*lines, steps):
+    items, does = ("".join(f"<li>{each}</li>" for each in part) for part in (lines, steps))
+    return f"<h1>Cake</h1><h2>Ingredients</h2><ul>{items}</ul><h2>Steps</h2><ol>{does}</ol>"
+
+
+def by_words(document, field="ingredients"):
+    return {line["text"]: line for line in document[field]}
+
+
+def foods(document):
+    return {line["text"]: line["interpretation"] for line in document["ingredients"] if line.get("interpretation")}
+
+
+WORDS = ("200 g sugar", "2 eggs", "100 g butter")
+STEPS = ("Beat it", "Bake for 30 minutes")
+
+
+@pytest.mark.parametrize("complete", [True, False])
+def test_a_diagram_keeps_the_lines_with_the_same_words(world, complete):
+    """New lines from the page, in another order, beside the ones that the diagram uses."""
+    client, app, remote, people = world
+    alice = people["alice"]
+    recipe = saved_card(client, alice, remote, 0, method(*WORDS, steps=STEPS))
+    recipe = household_edit(client, alice, recipe, draws(complete=complete, totals=[(0, "200", "g")]))
+    before = recipe["document"]
+    check, _ = checked(client, alice, remote, recipe, method(
+        "1 tsp salt", *reversed(WORDS), steps=("Heat the oven", *STEPS, "Let it cool")))
+    applied = merge(client, alice, check)
+    assert applied.status_code == 200, applied.text
+    after = applied.json()["recipe"]["document"]
+    assert [line["text"] for line in after["ingredients"]] == ["1 tsp salt", *reversed(WORDS)]
+    assert [line["text"] for line in after["steps"]] == ["Heat the oven", *STEPS, "Let it cool"]
+    assert after["engineering"] == before["engineering"]
+    assert linked(after) == ["200 g sugar", *WORDS, *STEPS]
+    assert observations(app, "recipe.refresh_merged") == 1
+    # The same press again after a lost reply.
+    again = merge(client, alice, check)
+    assert (again.status_code, again.json()) == (200, applied.json())
+    now = current(client, alice, recipe)
+    assert now["revision_id"] == applied.json()["recipe"]["revision_id"] and now["document"] == after
+
+
+@pytest.mark.parametrize("taken", ["ingredients", "steps"])
+def test_a_diagram_keeps_its_lines_when_one_side_is_taken(world, taken):
+    client, _, remote, people = world
+    alice = people["alice"]
+    recipe = saved_card(client, alice, remote, 0, method(*WORDS, steps=STEPS))
+    recipe = household_edit(client, alice, recipe, draws())
+    check, _ = checked(client, alice, remote, recipe, method("1 tsp salt", *WORDS, steps=(*STEPS, "Let it cool")))
+    kept, = {"ingredients", "steps"} - {taken}
+    applied = merge(client, alice, check, {taken: "incoming", kept: "household"})
+    after = applied.json()["recipe"]["document"]
+    assert (len(after["ingredients"]), len(after["steps"])) == ((4, 2) if taken == "ingredients" else (3, 3))
+    assert linked(after) == [*WORDS, *STEPS]
+
+
+def test_a_kept_line_keeps_its_food(world):
+    client, app, remote, people = world
+    alice = people["alice"]
+    recipe = saved_card(client, alice, remote, 0, method(*WORDS, "1 tsp salt", steps=STEPS))
+    before = foods(recipe["document"])
+    assert set(before) == {*WORDS, "1 tsp salt"}
+    check, _ = checked(client, alice, remote, recipe, method(*WORDS, "2 tsp salt", steps=STEPS))
+    done = merge(client, alice, check).json()
+    after = foods(done["recipe"]["document"])
+    assert {words: after[words] for words in WORDS} == {words: before[words] for words in WORDS}
+    food, = (choice["food_id"] for need in after["2 tsp salt"]["requirements"] for choice in need["choices"])
+    assert food == before["1 tsp salt"]["requirements"][0]["choices"][0]["food_id"]
+    assert done["unmatched_food_count"] == 0
+    with app.state.engine.connect() as connection:
+        assert connection.execute(text("SELECT count(*) FROM observations WHERE event_key LIKE 'food.%'")).scalar_one() == 0
+
+
+def test_a_food_that_the_cook_chose_goes_only_where_the_comparison_says_so(world):
+    client, _, remote, people = world
+    alice = people["alice"]
+    recipe = saved_card(client, alice, remote, 0, method(*WORDS, steps=STEPS))
+
+    def choose(document):
+        document["ingredients"][0]["interpretation"].pop("automatic")
+    recipe = household_edit(client, alice, recipe, choose)
+    check, _ = checked(client, alice, remote, recipe, method(*WORDS, "1 tsp salt", steps=STEPS))
+    sides = next(field for field in check["preview"]["fields"] if field["field"] == "ingredients")
+    assert sides["status"] == "conflict" and "200 g sugar (no food chosen)" in sides["incoming"]
+    after = merge(client, alice, check, {"ingredients": "incoming"}).json()["recipe"]["document"]
+    assert "interpretation" not in by_words(after)["200 g sugar"]
+    assert foods(after)["2 eggs"] == foods(recipe["document"])["2 eggs"]
+
+
+def two_parts(dough, filling, names=("Dough", "Filling")):
+    parts = "".join(f"<h3>{name}</h3><ul>{''.join(f'<li>{line}</li>' for line in lines)}</ul>"
+                    for name, lines in zip(names, (dough, filling), strict=True) if lines)
+    return f"<h1>Cake</h1><h2>Ingredients</h2>{parts}<h2>Steps</h2><ol><li>Bake</li></ol>"
+
+
+def headed(document):
+    titles = {group["id"]: group["title"] for group in document["ingredient_groups"]}
+    return {line["id"]: (titles.get(line["group"]), line["text"]) for line in document["ingredients"]}
+
+
+SALT = "1 tsp salt"
+
+
+def test_lines_with_the_same_words_never_cross(world):
+    """The page now has Filling first, and one more line in each part."""
+    client, _, remote, people = world
+    alice = people["alice"]
+    recipe = saved_card(client, alice, remote, 0, two_parts([SALT, "2 eggs", SALT], [SALT, "100 g butter"]))
+    recipe = household_edit(client, alice, recipe, draws())
+    before = headed(recipe["document"])
+    check, _ = checked(client, alice, remote, recipe, two_parts(
+        [SALT, "100 g butter", "10 g sugar"], [SALT, "10 g yeast", "2 eggs", SALT], names=("Filling", "Dough")))
+    after = merge(client, alice, check).json()["recipe"]["document"]
+    assert {line: words for line, words in headed(after).items() if line in before} == before
+    assert after["engineering"] == recipe["document"]["engineering"]
+    salts = [line for line, words in headed(after).items() if words == ("Dough", SALT)]
+    assert salts == [line for line, words in before.items() if words == ("Dough", SALT)]
+
+
+@pytest.mark.parametrize("before, after", [
+    (method(SALT, SALT, "2 eggs", steps=STEPS), method(SALT, "2 eggs", steps=STEPS)),
+    (method(SALT, "2 eggs", steps=STEPS), method(SALT, SALT, "2 eggs", steps=STEPS)),
+    (two_parts([SALT], [SALT, "2 eggs"]), two_parts([SALT], [SALT, "2 eggs"], names=("Base", "Top"))),
+])
+@pytest.mark.parametrize("complete", [True, False])
+def test_equal_lines_that_nobody_can_tell_apart_are_lost(world, before, after, complete):
+    client, _, remote, people = world
+    alice = people["alice"]
+    recipe = saved_card(client, alice, remote, 0, before)
+    recipe = household_edit(client, alice, recipe, draws(complete=complete))
+    check, _ = checked(client, alice, remote, recipe, after)
+    refused = merge(client, alice, check)
+    assert (refused.status_code, refused.json()["detail"]["code"]) == (422, "diagram_does_not_fit")
+    assert f"“{SALT}”" in refused.json()["detail"]["message"]
+    assert current(client, alice, recipe) == recipe
+
+
+def everything(app):
+    """Each table that a person's press can change."""
+    with app.state.engine.connect() as connection:
+        names = connection.execute(text("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")).scalars().all()
+        return {name: connection.execute(text(f'SELECT count(*) FROM "{name}"')).scalar_one() for name in names}
+
+
+REST = ("150 g flour", "5 g yeast", "1 dl milk", "1 tsp salt")
+
+
+@pytest.mark.parametrize("complete", [True, False])
+@pytest.mark.parametrize("after, said", [
+    (method("250 g sugar", *WORDS[1:], *REST, steps=STEPS),
+     "Your diagram uses “200 g sugar”, and it is not clear which line that is after these changes. "
+     "Nothing was saved. Keep your ingredients, or change the diagram first."),
+    (method(*WORDS, *REST, steps=("Beat it", "Bake for 40 minutes")),
+     "Your diagram uses “Bake for 30 minutes”, and it is not clear which line that is after these changes. "
+     "Nothing was saved. Keep your steps, or change the diagram first."),
+    (method("250 g sugar", "3 eggs", WORDS[2], *REST, steps=("Beat it", "Bake for 40 minutes")),
+     "Your diagram uses “200 g sugar”, “2 eggs”, “Bake for 30 minutes”, and it is not clear which line that is after "
+     "these changes. Nothing was saved. Keep your ingredients and steps, or change the diagram first."),
+])
+def test_a_lost_link_saves_nothing(world, complete, after, said):
+    client, app, remote, people = world
+    alice = people["alice"]
+    recipe = saved_card(client, alice, remote, 0, method(*WORDS, *REST, steps=STEPS))
+    recipe = household_edit(client, alice, recipe, draws(complete=complete))
+    check, _ = checked(client, alice, remote, recipe, after.replace("<h1>Cake</h1>", "<h1>Better cake</h1>"))
+    rows = everything(app)
+    refused = merge(client, alice, check)
+    assert (refused.status_code, refused.json()["detail"]) == (422, {"code": "diagram_does_not_fit", "message": said})
+    assert everything(app) == rows and current(client, alice, recipe) == recipe
+    # The check is still open, and the title can be taken without the rest.
+    assert client.get(f"/api/recipes/{recipe['id']}/refresh", headers=alice).json()["proposal"]["import"] == check["import"]
+    choices = {field["field"]: "household" for field in check["preview"]["fields"]} | {"title": "incoming"}
+    document = merge(client, alice, check, choices, key="title").json()["recipe"]["document"]
+    assert document == {**recipe["document"], "title": "Better cake"}
+
+
+def read_as_200_g(document):
+    """What the cook made of “a bag of sugar”, and a diagram that rests on it."""
+    document["ingredients"][0]["interpretation"] = {"requirements": [{"choices": [{
+        "food": "sugar", "amount": {"kind": "measured", "value": "200", "unit": "g"}}]}]}
+    draws(totals=[(0, "200", "g")])(document)
+
+
+@pytest.mark.parametrize("first, draw, after", [
+    ("200 g sugar", draws(), method(*WORDS, steps=reversed(STEPS))),
+    ("a bag of sugar", read_as_200_g, method("a bag of sugar", *WORDS[1:], SALT, steps=STEPS)),
+])
+def test_a_finished_diagram_that_no_longer_fits_says_so_in_plain_words(world, first, draw, after):
+    """Every line is still there. But the steps stand in another order, or the amount that the cook read is gone."""
+    client, _, remote, people = world
+    alice = people["alice"]
+    recipe = saved_card(client, alice, remote, 0, method(first, *WORDS[1:], steps=STEPS))
+    recipe = household_edit(client, alice, recipe, draw)
+    check, _ = checked(client, alice, remote, recipe, after)
+    refused = merge(client, alice, check, {field: "incoming" for field in check["preview"]["conflicts"]})
+    assert (refused.status_code, refused.json()["detail"]) == (422, {"code": "diagram_does_not_fit", "message": (
+        "The finished diagram does not fit the order of the steps or the amounts after these changes. "
+        "Nothing was saved. Keep your ingredients and steps, or change the diagram first.")})
+    assert current(client, alice, recipe) == recipe
+
+
+def test_a_link_lost_before_does_not_block(world):
+    client, _, remote, people = world
+    alice = people["alice"]
+    recipe = saved_card(client, alice, remote, 0, method(*WORDS, steps=STEPS))
+    recipe = household_edit(client, alice, recipe, draws(complete=False))
+
+    def remove(document):
+        document["ingredients"].pop(0)
+    recipe = household_edit(client, alice, recipe, remove, key="remove")
+    assert linked(recipe["document"]) == [None, *WORDS[1:], *STEPS]
+    check, _ = checked(client, alice, remote, recipe, method(*WORDS, SALT, steps=STEPS))
+    after = merge(client, alice, check, {"ingredients": "incoming"}).json()["recipe"]["document"]
+    assert linked(after) == [None, *WORDS[1:], *STEPS]
+
+
+def test_a_new_diagram_whose_lines_are_not_taken_saves_nothing(world):
+    """The diagram of an import that somebody corrected, with the ingredients of the household."""
+    client, _, remote, people = world
+    alice = people["alice"]
+    recipe = saved_card(client, alice, remote, 0, method(*WORDS, steps=STEPS))
+    check, _ = checked(client, alice, remote, recipe, method("250 g sugar", *WORDS[1:], steps=STEPS))
+    imported = client.get(f"/api/imports/{check['import']['id']}", headers=alice).json()
+    draws(complete=False)(imported["document"])
+    corrected = client.put(f"/api/imports/{imported['id']}", headers=alice, json={
+        "operation_id": "draw", "draft_id": imported["draft_id"], "document": imported["document"]})
+    assert corrected.status_code == 200, corrected.text
+    check = client.get(f"/api/recipes/{recipe['id']}/refresh", headers=alice).json()["proposal"]
+    refused = merge(client, alice, check, {"ingredients": "household"})
+    assert (refused.status_code, refused.json()["detail"]["message"]) == (422, (
+        "The new diagram uses “250 g sugar”, and it is not clear which line that is after these changes. "
+        "Nothing was saved. Keep your diagram."))
+    after = merge(client, alice, check, key="both").json()["recipe"]["document"]
+    assert linked(after) == ["250 g sugar", *WORDS[1:], *STEPS]
