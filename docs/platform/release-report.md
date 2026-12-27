@@ -7,7 +7,8 @@ One report for all release slices. Each one adds its own section. Only [R01D](ti
 | Slice | Result |
 | --- | --- |
 | [R01B1](tickets/R01B1.md) · installation, restart, recovery | Every check passed on 2026-12-27, one after a [correction of the guide](#startup). No product fault found |
-| [R01B2](tickets/R01B2.md), [R01C1](tickets/R01C1.md), [R01C2](tickets/R01C2.md), [R01D](tickets/R01D.md) | Open |
+| [R01B2](tickets/R01B2.md) · busy queue, staged restore, replay, isolation | Every check passed on 2026-12-27. One [product fault](#a-worker-started-by-hand) found, fixed after this candidate |
+| [R01C1](tickets/R01C1.md), [R01C2](tickets/R01C2.md), [R01D](tickets/R01D.md) | Open |
 
 ## Candidate
 
@@ -287,6 +288,202 @@ step read --address "http://127.0.0.1:$PRIOR_PORT"
 step cook-again --address "http://127.0.0.1:$PRIOR_PORT"
 ```
 
+## Busy queue, staged restore, replay and isolation
+
+[R01B2](tickets/R01B2.md), run on 2026-12-27 from 06:40 UTC on `6ef3ab1f`, with real processes. “Step” is `uv run python -m tests.test_platform_r01b2`, from `backend/`. The [transcripts and scripts](https://github.com/dylanmccoy/stockpot/pull/476) are in comments of the pull request. The queue is a stand-in of the test on port 9230. No request went to the real one.
+
+| Evidence | Result |
+| --- | --- |
+| [Prior build](#prior-build-on-its-copy) | Passed |
+| [Purchase and cook while the queue is held](#purchase-while-the-queue-is-held) | Passed |
+| [Crash and restart](#crash-and-restart) | Passed |
+| [Staged restore](#staged-restore) | Passed |
+| [Replay in the copy](#replay-in-the-copy) | Passed |
+| [Isolation in the copy](#isolation-in-the-copy) | Passed |
+| [AI off, and deleted imports](#ai-off-and-deleted-imports) | Passed with `platform-worker.sh`. [Fault](#a-worker-started-by-hand) in the worker started by hand |
+| [A backup from before sending](#a-backup-from-before-sending) | The risk is real. The guide now has the steps |
+| [Learned preferences](#learned-preferences) | Passed |
+| [Tests](#tests-of-this-slice) | 151 passed |
+
+**Records** · Alice and Carol share a household. Bob has his own. One page is imported twice and a diagram is asked for, so three requests wait: two import checks and one diagram. The handoff's database already had butter and no request, so this one is new.
+
+| Moment | Butter | Requests |
+| --- | --- | --- |
+| Imports and diagram saved. **Backup 1** | None | 3 waiting |
+| Worker sends, queue holds them | None | 3 `submitted` |
+| Two packs of 500 g bought | 1,000 g | Still running |
+| Sauce batch cooked. It takes 800 g and saves 600 g of sauce. **Backup 2** | 200 g | Still running |
+| In the copy of backup 2, the pasta is cooked too | 50 g | Unchanged |
+
+### Prior build on its copy
+
+`verify` and `restore` with `cd7d0fe4` on the backup of the [handoff](#handoff-to-r01b2) exit 0. It starts on 9236, `/api/health` names `cd7d0fe4…`, and after a new sign-in every page is as it was saved.
+
+### Purchase while the queue is held
+
+| Command | Exit | Result |
+| --- | --- | --- |
+| Step `fill`, then `platform-worker.sh start` | 0 | The queue has 3 jobs, all held as `running` |
+| Step `buy` | 0 | 1,000 g butter. All 3 requests still `submitted` |
+| Step `cook` | 0 | 200 g butter and 600 g sauce. All 3 still `submitted` |
+
+### Crash and restart
+
+`kill -9` of the app, the supervisor, the worker and its child.
+
+| Command | Exit | Result |
+| --- | --- | --- |
+| `platform-worker.sh status` | 3 | Stopped |
+| Start of the app, then the comparison of every table, before anyone signed in | 0 | `different: nothing` |
+| `platform-worker.sh start`, then step `read` | 0 | 200 g butter, and 3 requests `submitted` |
+| Jobs at the queue | 0 | The same 3, by ID and key |
+| At the end, once the queue let them go | 0 | All 3 `complete`, and still 3 jobs |
+
+### Staged restore
+
+`uv run python -m platform_app.admin restore`, with the app running and each `--to` a path that did not exist.
+
+| Backup | Exit | Result |
+| --- | --- | --- |
+| One byte changed | 1 | “Snapshot digest/size mismatch”. The folder was not created |
+| Cut short | 1 | The same |
+| A stored page damaged | 1 | “Corrupt compressed blob”. The folder was not created |
+| Another version name | 4 | “Incompatible platform schema … Use the build that created it.” The folder was not created |
+| Backup 2 | 0 | `sessions_ended: 13` |
+| Backup 1 | 0 | `sessions_ended: 3` |
+
+- The digest of the running file was `a3732005…` before and after all of them.
+- **Compared with the running file** · Only the sessions of the copy of backup 2 differ. Recipes, revisions, purchase, stock, the open meal, requests and references are the same.
+- **Observations** · 16, as the backup's manifest says.
+- **Shared page** · Both imports still refer to the one stored page, and it can be read.
+- **Open meal** · The sauce is recorded and the pasta is still to do.
+- **Requests** · All 3 name the same job and key as before.
+
+### Replay in the copy
+
+In the copy of backup 2 on 9233, with local AI off.
+
+| Command | Exit | Result |
+| --- | --- | --- |
+| An old session on the running app, then on the copy | 0 | 200, then 401 |
+| Step `read`, after a new sign-in | 0 | 200 g butter and 600 g sauce |
+| Step `repeat`: import, purchase and sauce batch with their saved keys | 0 | The first replies again. Still 200 g and 600 g |
+| Comparison of every table | 1, as expected | `different: sessions`, from signing in. No import, purchase, credit or observation was added |
+| Step `finish` | 0 | The pasta takes 150 g. 50 g left |
+| Step `repeat` again | 0 | The first replies. Still 50 g |
+
+The same keys with another request get 409 (`test_repeated_requests_change_nothing_in_the_copy`).
+
+### Isolation in the copy
+
+Step `apart` exits 0 as Bob. It stops at the first answer that is not 404. The other two rows are `test_only_a_new_sign_in_opens_the_copy` and `test_people_and_households_stay_apart_in_the_copy`.
+
+| Who | Gets |
+| --- | --- |
+| Nobody signed in | 401 for the import, the purchase and the meal |
+| Bob, from another household, with Alice's IDs | 404 for the import, its page, its check, the recipe, the diagram, the cook and its record. The same for his writes and cancellations. His own lists are empty |
+| Carol, from the same household | The shared records, without Alice's personal choices |
+
+### AI off, and deleted imports
+
+`STOCKPOT_PLATFORM_INFERENCE_VERIFICATION=disabled`, in the copy of backup 2. The waiting requests are those in the copy of backup 1.
+
+| What | What the app says |
+| --- | --- |
+| `platform-worker.sh start` | `inference disabled; no worker started` |
+| A request that waits or was sent | Its state, on the import or diagram, and that AI is off. One that waits can still be cancelled |
+| Delete one import of the page | `source_deleted: true`, `blob_deleted: false`, `remaining_blob_references: 1`. Nothing about the queue. Its check answers 404 |
+| Delete the second import | The page is removed (`test_a_deleted_import_claims_no_cancellation`) |
+
+**What can still be told** · Only the database keeps the job of a deleted import. Step `jobs` reads it.
+
+| Moment | State here | Job | Cancellation |
+| --- | --- | --- | --- |
+| Deleted with AI off | `cancelled` | `job-1`, still running at the queue | `requested` |
+| Worker on again | `cancelled` | `job-1`, still running at the queue | `unconfirmed` |
+| Queue stopped the job before it ran | `cancelled` | Stopped | `confirmed`, only in the test |
+
+### A backup from before sending
+
+Backup 1 was made while all 3 requests waited. The queue has had them since.
+
+| Copy of backup 1 | Jobs at the queue |
+| --- | --- |
+| AI off: `platform-worker.sh start` starts nothing | 3 |
+| Compared: the 3 waiting keys are at the queue already, so all are cancelled in the app. Then the worker starts | 3 |
+| **Not compared**: the worker starts at once | 6. Jobs 4 to 6 have the keys of jobs 1 to 3 |
+
+- **Risk** · The queue may do the same work twice. A queue that recognizes a repeated key makes no second job (`test_a_copy_from_before_sending_can_send_twice`). Whether the real one does was not checked.
+- **Household installation** · The same on 9235: `restore` and `start` sent 3 requests at once. With AI off in the operator file nothing was sent, all 3 were cancelled in the app, and nothing followed after AI was on again.
+- **Guide** · It said to start the worker straight away. It now says to [compare the requests](install.md#compare-the-ai-requests-of-a-backup) first.
+
+### A worker started by hand
+
+**Product fault** · [R01B2-G1](followups.md#bugs-and-gaps). With AI off, `uv run python -m platform_app.worker` sent what waited. [#477](https://github.com/dylanmccoy/stockpot/pull/477) fixes it, after this candidate.
+
+Three requests wait, and AI is off unless the row says otherwise.
+
+| Command | `6ef3ab1f` | `4231b910`, with #477 |
+| --- | --- | --- |
+| `platform-worker.sh start` | `inference disabled; no worker started`, 0 jobs | The same |
+| `python -m platform_app.worker` | Ran until it was stopped after 10 s. **3 jobs** | `inference disabled; no worker started`, exit 0, **0 jobs** |
+| `platform-worker.sh start`, AI on | Runs. Still 3 jobs | Runs. 3 jobs |
+
+### Learned preferences
+
+By the tests. The first row is a new installation. The other two are restored copies.
+
+| Check | Result |
+| --- | --- |
+| No evidence | Nothing is suggested |
+| Rebuild with changed rules | A choice made by hand stays. What was reset does not come back. Both publishers of a cup weight keep their label |
+| Stock that was not tracked for a while | The app asks for a count |
+
+### Tests of this slice
+
+| Command, from `backend/` | Exit | Result |
+| --- | --- | --- |
+| `uv run pytest -n 6 --dist worksteal tests/test_platform_r01b2.py tests/test_platform_r01a.py tests/test_platform_p05.py tests/test_platform_p25.py tests/test_platform_preferences.py tests/test_platform_p18.py` | 0 | 151 passed |
+| `uv run python -m platform_app.selection_benchmark tests/fixtures/selection_p20.json` | 0 | 5 of 5 as expected |
+| All backend tests, in CI at `39b1326c` | 0 | 11,276 passed: 11,229 in the five `backend` shards of [CI](https://github.com/dylanmccoy/stockpot/actions/runs/52071738026) and 47 in `backend-checks` of [Checks](https://github.com/dylanmccoy/stockpot/actions/runs/52071738053) |
+
+The first two ran in the branch of R01B2 at `629faf9e`, whose product code is that of the candidate. CI ran with `4231b910` merged in, so with #477.
+
+### First failures
+
+None of these was a fault of the product.
+
+| First | Then |
+| --- | --- |
+| The first rehearsal passed each check but did not end, because its stand-in queue waited for itself. It had no diagram | Script corrected. The rerun is the evidence above |
+| The first comparison of the two workers stopped at `4231b910`: the app of `6ef3ab1f` still had the port | The script waits for it. The rerun is the table above |
+
+### Handoff to R01C1
+
+- **Candidate** · `6ef3ab1f8583e95b70f98a37fd2173d4b075914b`, as under [Candidate](#candidate). A new one is pinned once the open fixes are merged. #477 changes only how the worker by hand starts, and [both workers](#a-worker-started-by-hand) ran with it, so nothing here needs a rerun for #477.
+- **Same candidate** · The [command](tickets/R01.md#candidate-rules) from `6ef3ab1f` to `4231b910` names two files, both from #477: `backend/platform_app/worker.py` and `worker_supervisor.py`. So use the detached `candidate/` below, or the new candidate.
+- **Ready to use** · In `~/.cache/stockpot/queue/R01B2/run2/`. No app runs on it. Copy a file before you use it.
+  - `live/platform.sqlite` · 200 g butter, the open meal, and the 3 requests `complete`.
+  - `archives-before/`, `archives-after/` · Backups 1 and 2.
+  - `candidate/`, `prior/` · Both builds.
+- **Accounts** · `alice`, `carol` and `bob`, with the password in the test file of [R01B1](../../backend/tests/test_platform_r01b1.py).
+- **Late answers** · `queue --port <port>` is the stand-in queue. It reads `hold`, `release` and `show` from its input.
+- **A new one** · From `backend/`:
+
+  ```sh
+  uv run python -m tests.test_platform_r01b2 queue --port <queue port>
+  uv run python -m tests.test_platform_r01b2 fill --address http://127.0.0.1:<port> --saved <file>
+  ```
+
+  The app needs `STOCKPOT_PLATFORM_REGISTRATION_CODE=fixture-code` and `STOCKPOT_PLATFORM_INFERENCE_URL` on the queue's port. `buy` and `cook` follow with the same arguments.
+
+| Still open | Where |
+| --- | --- |
+| A late AI answer after an edit, whole journeys in a browser, evaluation | [R01C1](tickets/R01C1.md) |
+| Cooking, tablets, WebKit, accessibility | [R01C2](tickets/R01C2.md) |
+| The independent repeat and the verdict | [R01D](tickets/R01D.md) |
+| Whether the real queue recognizes a repeated key | Not planned. Nobody may use it here |
+
 ## Limitations
 
 For whoever uses this release.
@@ -294,6 +491,7 @@ For whoever uses this release.
 - **It starts empty** · Recipes from v1 are not moved.
 - **Recovery needs a terminal** · No page of the app makes or restores a backup.
 - **Backups are on the same disk as the data** · A copy on another machine is not included.
+- **A restored backup can ask the local AI for the same work twice** · [Compare its requests](install.md#compare-the-ai-requests-of-a-backup) before you turn local AI on. No record is doubled.
 
 | Gap | What the report says |
 | --- | --- |

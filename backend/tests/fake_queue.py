@@ -1,7 +1,7 @@
 """A loopback stand-in for the local queue. It speaks the original broker contract.
 
 `dedup=True` adds the upgraded broker's idempotency keys and cancel replies.
-`health` adds its health report.
+`health` adds its health report. `port` fixes the port, for a queue that other processes share.
 """
 
 import json
@@ -10,7 +10,7 @@ from threading import Event, Lock, Thread
 
 
 class FakeQueue:
-    def __init__(self, dedup=False):
+    def __init__(self, dedup=False, port=0):
         self.dedup = dedup
         self.jobs = {}
         self.submissions = []
@@ -86,7 +86,7 @@ class FakeQueue:
                     return self.reply(200, {"cancelled": False, "status": job["status"], "job_id": job["id"]})
                 return self.reply(404, {"cancelled": False})
 
-        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
         self.url = f"http://127.0.0.1:{self.server.server_address[1]}"
         # shutdown() waits for the next poll, so the default 0.5 s would slow every test's teardown.
         Thread(target=self.server.serve_forever, args=(0.01,), daemon=True).start()

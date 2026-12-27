@@ -75,11 +75,29 @@ uv run python -m platform_app.admin status --archives "$STOCKPOT_TRY/archives" -
 1. Run `verify` on the archive.
 2. Run `restore` with an unused path. It never writes over a file.
 3. Stop the app and its worker. Move the damaged database away, together with any `-journal` or `-wal` file beside it.
-4. Start the app and worker on the restored file.
+4. With local AI, [compare its requests](#compare-the-ai-requests-of-a-backup) first.
+5. Start the app and worker on the restored file.
 
 - Everyone is signed out, and open join codes are cancelled.
 - The passwords are those of the day of the backup. Reset one again if it was reset since.
 - If the archive has an older version, run `migrate` on the restored file, or use [the earlier build](#go-back-to-an-earlier-build).
+
+### Compare the AI requests of a backup
+
+A backup keeps the requests to the local AI as they were. One that still waited to be sent is **sent again**, even if the
+queue got it after the backup. The queue may then do the same work twice. Nothing in the app is recorded twice.
+
+1. Set `STOCKPOT_PLATFORM_INFERENCE_VERIFICATION=disabled` for the app and the worker. Nothing is sent now.
+2. Start the app on the restored file and list the requests. From `backend/` of a checkout:
+
+   ```sh
+   uv run python -m tests.test_platform_r01b2 jobs --database /absolute/restored/platform.sqlite
+   ```
+
+   Each line has the key, the task, the state, the job at the queue and what became of a cancellation.
+3. A `queued` line without a job (`None`) was not sent when the backup was made. Look for its key, `idempotency_key`, in the queue.
+4. If the queue has it, cancel it in the app, in the tools of dev mode where it was asked for: the import, picture, diagram, food or evaluation run. A line with a job goes on with that job.
+5. Remove the setting, or set it back, and start the app and the worker again.
 
 ### Reset a forgotten password
 
