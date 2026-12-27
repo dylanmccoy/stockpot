@@ -8,26 +8,47 @@ One report for all release slices. Each one adds its own section. Only [R01D](ti
 | --- | --- |
 | [R01B1](tickets/R01B1.md) · installation, restart, recovery | Every check passed on 2026-12-27. No product fault found |
 | [R01B2](tickets/R01B2.md) · busy queue, staged restore, replay, isolation | Every check passed on 2026-12-27. No product fault found |
-| [R01C1](tickets/R01C1.md), [R01C2](tickets/R01C2.md), [R01D](tickets/R01D.md) | Open |
+| [R01C1](tickets/R01C1.md) · import, shopping, evaluation | Every check passed on 2026-12-27. One product fault found, fixed in this candidate |
+| [R01C2](tickets/R01C2.md), [R01D](tickets/R01D.md) | Open |
 
 ## Candidate
 
 | | Commit | Location |
 | --- | --- | --- |
-| **Candidate** | `86ca75a713b9f47bf28cdf8249c65d063c7077ea` | `~/.cache/stockpot/queue/R01B-2/candidate`, with the built page |
-| **Prior build** | `6ef3ab1f8583e95b70f98a37fd2173d4b075914b`, the [earlier candidate](#earlier-candidate) | `~/.cache/stockpot/queue/R01B-2/prior` |
+| **Candidate** | `1079a0bc09b8085f83a7e888a06af7de5f605a37` | `~/.cache/stockpot/queue/candidate-3`, with the built page |
+| **Prior build** | `86ca75a713b9f47bf28cdf8249c65d063c7077ea`, the [candidate before it](#earlier-candidates) | `~/.cache/stockpot/queue/R01B-2/candidate`, with the built page |
 
-- Both are detached worktrees. The candidate is [#487](https://github.com/dylanmccoy/stockpot/pull/487), which changed product code itself.
+- Both are detached worktrees. The candidate is [#491](https://github.com/dylanmccoy/stockpot/pull/491), which changed product code itself.
 - The prior build is the earlier candidate and not the commit before the last ticket, because that build has evidence of its own.
-- The gap sweep was done at `013cb976` on 2026-12-26. Since then U18, B17 and the fixes [below](#earlier-candidate) merged.
+- The gap sweep was done at `013cb976` on 2026-12-26. Since then U18, B17 and the fixes [below](#earlier-candidates) merged.
 - Both builds have database version 1, with the identity `fbf061440672fca93164161ed04cb3383f5e48945155bb7dba084a9fc958097f`. Each opened a file that the other had written to.
-- **CI of the candidate on main** · Passed: [CI](https://github.com/dylanmccoy/stockpot/actions/runs/52093048863), [Checks](https://github.com/dylanmccoy/stockpot/actions/runs/52093048786).
+- **CI of the candidate on main** · Passed: [CI](https://github.com/dylanmccoy/stockpot/actions/runs/52118765108), [Checks](https://github.com/dylanmccoy/stockpot/actions/runs/52118765159).
 
-### Earlier candidate
+### What holds for R01B1 and R01B2
 
-`6ef3ab1f8583e95b70f98a37fd2173d4b075914b` was the first candidate. All checks of R01B1 ([#475](https://github.com/dylanmccoy/stockpot/pull/475)) and R01B2 ([#476](https://github.com/dylanmccoy/stockpot/pull/476)) passed on it. It was replaced because these fixes change product code, and the [rules](tickets/R01.md#candidate-rules) then ask for a new candidate. No table changed.
+Their sections below, [Configuration](#configuration) and both of their handoffs belong to `86ca75a7`. There, “candidate” means that build and “prior build” means `6ef3ab1f`. The [limitations](#limitations) were tried on it too. They were not repeated in full: from `86ca75a7` to the candidate only eight files of the product changed, all below `frontend/src`. The rest are tests and docs. No table, deploy or lock file changed. These two ran again on the candidate:
 
-| Fault found after it | Fixed in |
+| Check, with `86ca75a7` as the prior build | Result |
+| --- | --- |
+| The [handoff script](#handoff-to-r01b2): clean start with the built page, first import, purchase, cook, restart, comparison of every table, backup, and the prior build on a copy | Exit 0. No table differed after the restart. The prior build showed every page as it was saved, and recorded a second cook |
+| [Update of a household installation](#update-and-back) to the candidate, back, and again | Every command exit 0. The app names the right build each time, on one database file. The session from before opens it throughout, and both cooks are there. `run` stays the old one until `stop --all`, as before |
+
+Neither needed `--one-build-only asked`, because both builds write that field.
+
+### Earlier candidates
+
+**`86ca75a713b9f47bf28cdf8249c65d063c7077ea`** was the second. All checks of R01B1 and R01B2 ([#489](https://github.com/dylanmccoy/stockpot/pull/489)) and of R01C1 passed on it. Two faults were found beside them:
+
+| Fault found on it | Fixed in |
+| --- | --- |
+| [R01C1-G1](followups.md#bugs-and-gaps) · “Keep my draft” [lost a section](#a-lost-section) | [#490](https://github.com/dylanmccoy/stockpot/pull/490) |
+| [R01C2-G3](followups.md#bugs-and-gaps) · The second tap of a double tap acted on what had come under the finger | [#491](https://github.com/dylanmccoy/stockpot/pull/491) |
+
+**`6ef3ab1f8583e95b70f98a37fd2173d4b075914b`** was the first. All checks of R01B1 ([#475](https://github.com/dylanmccoy/stockpot/pull/475)) and R01B2 ([#476](https://github.com/dylanmccoy/stockpot/pull/476)) passed on it.
+
+Each was replaced because its fixes change product code, and the [rules](tickets/R01.md#candidate-rules) then ask for a new candidate. No table changed.
+
+| Fault found after `6ef3ab1f` | Fixed in |
 | --- | --- |
 | A worker started by hand sent requests while local AI was off | [#477](https://github.com/dylanmccoy/stockpot/pull/477) |
 | Two presses did nothing | [#478](https://github.com/dylanmccoy/stockpot/pull/478) |
@@ -52,7 +73,7 @@ The lock files name every other package. From the root of the candidate:
 
 ```sh
 sha256sum backend/uv.lock frontend/package-lock.json backend/tests/fixtures/selection_p20.json
-git rev-parse 86ca75a7:backend/tests/fixtures
+git rev-parse 1079a0bc:backend/tests/fixtures
 ```
 
 | Input | Digest |
@@ -71,7 +92,7 @@ uv run python -c "import hashlib; from tests.test_platform_r01b1 import PAGE; pr
 
 ### Configuration
 
-Every path was unused before. All data is synthetic. Ports are on `127.0.0.1` only.
+The first table is for R01B1 and R01B2, on `86ca75a7`. [R01C1](#where-it-ran) has its own. Every path was unused before. All data is synthetic. Ports are on `127.0.0.1` only.
 
 | Installation | Port | Database, below `~/.cache/stockpot/queue/R01B-2/` |
 | --- | --- | --- |
@@ -556,6 +577,194 @@ None of these was a fault of the product. All but the last are from the earlier 
 | Cooking, tablets, WebKit, accessibility | [R01C2](tickets/R01C2.md) |
 | The independent repeat and the verdict | [R01D](tickets/R01D.md) |
 | Whether the real queue recognizes a repeated key | Not planned. Nobody may use it here |
+
+## Import, shopping and evaluation
+
+[R01C1](tickets/R01C1.md), on 2026-12-27, on the [candidate](#candidate) `1079a0bc09b8085f83a7e888a06af7de5f605a37`. Every criterion passed. One [product fault](#a-lost-section) was found on the candidate before it, and is fixed in this one.
+
+| Same for every journey | |
+| --- | --- |
+| Build | The candidate's own built page (`dist-platform`, all files together `7e7bc6e3…`), and its backend |
+| Browser | Chromium 151.0.7922.34, from Playwright, without a window |
+| System | As under [Environment](#environment) |
+| Phone | 390 × 844 |
+| Desktop | 1280 × 720 |
+| Account | New for each test, in a household of its own: `fixture_<random>`. In `p20` it is `p20_done_<random>`. `isolation` has two, `alice_<random>` and `bob_<random>`, in two households |
+| AI | A stand-in in the test server. No model ran |
+
+### Where it ran
+
+Each run had a new database, on `127.0.0.1` only. The folders are below `~/.cache/stockpot/queue/R01C1/runs/`.
+
+| Run | Ports | Folder |
+| --- | --- | --- |
+| Browser journeys, test server and built page | 9261, 6401 | `c3-4` |
+| `late.py`: stand-in queue, real app | 9262, 9263 | `c3/late` |
+| `evaluate.sh`, test server and built page | 9264, 6404 | `c3/evaluate` |
+| Walks, real app. The first try is in `c3` | 9265 | `c3-2`, `c3/keep` |
+| Handoff script: candidate, prior build | 9266, 9267 | `c3-handoff` |
+| Household installation that is updated | 9268 | `c3-update` |
+| Backend tests | None | `c3-3/focused` |
+
+### Journeys
+
+The tests are from `d9d2775b`. “Both” is phone and desktop.
+
+| Criteria | Test in `frontend/platform-e2e` | Size | Expected and observed |
+| --- | --- | --- | --- |
+| A1–A5, S12, S15 | `p03.spec.ts` “one corrected card of a noisy page …”, with AI off | Both | “Local AI is not configured.” Two candidates. One corrected card gives one recipe, which reopens with its origin, groups and steps in order. “First reading” still shows 2 onions after the correction to 3 |
+| A6, A7, S14 | `p20.spec.ts` “shows a late comparison beside an unchanged draft” | Both | The cook wrote 25 g sugar and the page says 30 g. The draft keeps 25 g, also after a reload. The comparison shows 30 g |
+| A7, S10 | `p07b.spec.ts` “regenerate and merge” | Both | “Apply regenerated fields” waits for a choice for Ingredients |
+| A8, S27 | `p07b.spec.ts` “policy skip”, with the policy `uncertain` | Both | “No check was queued: the policy checks only uncertain drafts, and this one is complete.” |
+| A9, A11 | `p07b.spec.ts` “check, notes and policy” | Both | Notes stand apart from the method. The core attempts stay 1 after two requests for notes |
+| A13 | `p07b.spec.ts` “by touch at 390 px” | Phone | A used-up limit goes on only after the cook says so |
+| A13 | `p07b.spec.ts` “by keyboard”, “extend after reload” | Desktop | The same |
+| A14, A15, A18, S5, S30 | `r01c1.spec.ts` “a chosen alternative is bought once …” | Both | 60 g and the chosen 100 g are one line of 160 g butter. The garnish that was left out is absent. A lost reply is sent again with the same key, and the later count of 90 g stays |
+| A16, S28 | `p18.spec.ts` “checked purchases are received once …” | Both | Each package counts once, also after a reload |
+| A16, S25, S28 | `e05c.spec.ts` “the steak dinner is shopped by keyboard on desktop” | Desktop | Shopped with the keyboard alone, with a visible focus |
+| S26, S28 | `e05c.spec.ts` “a one-off is shopped by touch at 390 px” | Phone | Shopped by touch, without a long press |
+| A17 | `e09a.spec.ts` “edit and finish a dinner by keyboard” | Both | 40 g and 30 g were reviewed, and 70 g left stock |
+| S34 | `r01c1.spec.ts` “a count, a purchase and a cook stand in one history of the food” | Both | Counted 80 g, added 500 g, removed 60 g, in one list |
+| A19 | `p06.spec.ts` “history, independent variants and reversible archive” | Both | The comparison names the changed field. A variant is made, archived and brought back |
+| A19–A21 | `r01c1.spec.ts` “restoring and editing recipes …” | Both | A cook that has begun keeps its step after the recipe was brought back to version 1. A new step in the variant leaves the original as it was |
+| A22 | `p25.spec.ts` “learning controls …” | Both | A reset stays after the replay. Nothing had been learned here. The backend test below resets a learned value |
+| A23, S1, S2, S24 | `isolation.spec.ts` “private drafts and conflicts clear on cancel and sign out” | Both | Register worked at the first try. The other household gets “Page not found” and 404, the old sign-in 401. The pasted words of an unsaved recipe are gone from the tab |
+| A24, S13 | `p23b2.spec.ts` “joins a copied line …” | Desktop | Only reviewed cases are in the file |
+| A24, S13 | `p23b2.spec.ts` “works on a phone by touch and by keyboard” | Phone | The file downloads by touch and by keyboard. [`evaluate.sh`](#evaluation) checks the content of a file of its own |
+
+Two more ran by script, in the same browser:
+
+| Criteria | Script and account | Where | Expected and observed |
+| --- | --- | --- | --- |
+| A6, A7, S14 | `late.py`, `alice` | The real app with `platform-worker.sh`, both sizes | The app and its 3 worker processes got SIGKILL while the queue held the request. After the restart the answer came. The draft said 25 g, the comparison 30 g. The queue had one job |
+| A24–A26, S11, S13 | `evaluate.sh`, `eval_<random>` | The test server with the built page, phone only. Then the commands on the file | See [Evaluation](#evaluation) |
+
+### By test only
+
+No page shows these fully. The names are in the [ticket](tickets/R01C1.md#verification).
+
+| Criteria | Result |
+| --- | --- |
+| A10 | Only the bad decision was sent again |
+| A12, S27, S29 | An unknown active time is said to be unknown, and a reached limit says why nothing runs |
+| A22 | A learned value that was reset does not come back |
+| S17 | A replay changes no recipe and no learned preference |
+
+### Evaluation
+
+One page and one line were reviewed and exported on a phone. The file held no username, token or record ID.
+
+| Check | Result |
+| --- | --- |
+| Two offline replays | The same scores for each case, `"deterministic": true` |
+| Named in each report | Dataset `stockpot-challenges-1`, manifest `002acb74…`, baseline `recipe-cards/6`, code `1079a0bc`, offline |
+| `2 glugs milk` as reviewed | 0 invented numbers, no critical failure |
+| The same with “2 glugs = 60 ml” | 1 invented number, `invented_number` as critical failure |
+
+`replay` ends with 0 also when a case fails. Read `critical_failures` and `passed` in its report.
+
+The [P09](tickets/P09.md) comparison accounts for all 9 cases for each baseline: 5 scored and 4 excluded. The totals are those that P09 recorded.
+
+| Baseline | Representative | Challenge | Regression |
+| --- | --- | --- | --- |
+| `platform_cards` | 2/2 | 2/2 | 1/1 |
+| `library_recipe_scrapers` 15.14.0 | 1/2 | 0/2 | 0/1 |
+| `existing_website_import` | 1/2 | 0/2 | 0/1 |
+
+Excluded: `excl_unreviewed`, `excl_accepted_not_verified`, `excl_household_pref`, `sealed_pasta`.
+
+### Walks of a cook
+
+Not a criterion. The faults fixed before this candidate were near these journeys, so a script went through them on both sizes, in the app as installed. No page error, no request to another address and no 5xx.
+
+| Walk | Steps | What it checked |
+| --- | --- | --- |
+| A dinner from page to leftovers of stock | 27 | Two recipes on a page, a corrected line, shopping, usual package sizes, stock with three spellings of a state, cook, Undo and Done again, history, versions, a variant, sign-out |
+| Faults fixed in #480 to #485 | 9 | Half an emoji, Undo of an answer, order of steps, a long reason, a can under Needs attention, a first count, tracking, merging into a draft food |
+
+### Tests
+
+Typecheck, Vitest and the browser suite are jobs of the [CI run of the candidate](https://github.com/dylanmccoy/stockpot/actions/runs/52118765108) on main. The pull request of this slice adds only tests and docs, and its own run is there.
+
+| Outcome | Job | Result |
+| --- | --- | --- |
+| Typecheck, `tsc -b` | `frontend-checks` | Passed |
+| Vitest | `frontend` | 3,934 passed in 189 files |
+| Full platform browser suite | `platform-browser`, 5 shards | 1,204 passed, 2 skipped |
+
+The two skipped tests are “policy skip” on both sizes. They need another policy and ran [above](#journeys).
+
+| Run here | Exit | Result |
+| --- | --- | --- |
+| Browser, AI off | 0 | 2 passed |
+| Browser, policy `uncertain` | 0 | 2 passed |
+| Browser, AI on, 23 files | 0 | 122 passed, 2 skipped as above |
+| Backend, 14 files | 0 | 1,164 passed |
+
+### First failures
+
+| First | Then |
+| --- | --- |
+| `p07b` “check, notes and policy” failed 6 of 6 times on a new assertion: it expected the second attempt at notes to count on. A new request starts a new count | Assertion corrected, passed |
+| `r01c1` “one history” failed 14 times before it was finished. It looked for a link, and then pressed “Finish” within a second of “Cook”, which the app takes for a second press of “Cook” | The test presses again, passed 10 of 10. These counts were read on screen, and no log was kept |
+| `late.py` ended twice with “never: the late answer is in”. Its page had the step in a paragraph, so the stand-in's answer led to a second reading | Page corrected, passed |
+| `evaluate.sh` stopped at a key that the replay report has one level deeper | Script corrected, passed |
+| The walks needed several tries for their selectors and for two expected values. Four of their steps could not fail | Corrected, passed |
+| On this candidate, on the phone, one step of each walk did nothing where the script tapped twice at one place within 0.7 s: “…” of a line where a message had just been closed, and an answer just after a field was filled without a key. The [new rule](followups.md#bugs-and-gaps) takes that for a double tap | The script waits 0.8 s between taps, as a person does. Passed. Eight quick ticks in a row all counted |
+
+None of these was a fault of the product.
+
+### A lost section
+
+On the earlier candidate `86ca75a7`, with a phone and a second device:
+
+1. A recipe has “200 g flour”, “50 g sugar” in the section “Topping”, and the step “Bake.”
+2. The phone opens Edit recipe and changes only the title.
+3. The other device renames “Topping” to “Glaze”, gives the flour the section “Crust” and the step the section “Oven”, and saves.
+4. The phone saves, presses “Keep my draft against this revision” and saves.
+
+| Build | Then |
+| --- | --- |
+| `86ca75a7` | No line has a section, and the page does not say so |
+| `1079a0bc`, with [#490](https://github.com/dylanmccoy/stockpot/pull/490) | Each line has its new section on both sizes, and the page names the lines |
+
+It is [R01C1-G1](followups.md#bugs-and-gaps), and one reason for the new candidate.
+
+### Limitations met here
+
+- **Lines nobody can read for sure** · Of 325 everyday lines, 210 are `read` and 115 `unclear`. No line has a `gap`. An unclear line waits for the cook and is not guessed.
+- **Two quick taps at one place** · Within 0.7 s the second does nothing on something that was not there at the first. So “…” of a line does not open right after a message was closed on top of it. Tap again.
+- **Reasons of the AI check** · Why a check was skipped, its limits and its time are shown only in dev mode, under Tools.
+
+### Run it again
+
+The scripts are in two comments of the pull request, [journeys](https://github.com/dylanmccoy/stockpot/pull/488#issuecomment-8122434150) and [walks](https://github.com/dylanmccoy/stockpot/pull/488#issuecomment-8122434495), and with all output in `~/.cache/stockpot/queue/R01C1/`. `CANDIDATE=<folder of a build>` and `CHECKOUT=<checkout with the tests>` choose others. Each command needs a new folder.
+
+```sh
+bash scripts/journeys.sh <folder>
+python3 scripts/late.py <folder>
+bash scripts/evaluate.sh <folder>
+bash scripts/walk.sh <folder>
+WALK=./walk-fixes.mjs bash scripts/walk.sh <folder>
+WALK=./walk-keep.mjs bash scripts/walk.sh <folder>
+bash scripts/focused.sh <folder>
+CANDIDATE=<sha, not a folder> CHECKOUT=<checkout of main> ROOT=<folder> bash scripts/handoff.sh
+NEW=<sha> CHECKOUT=<checkout of main> bash scripts/update.sh <folder>
+```
+
+### Handoff to R01C2
+
+- **Candidate** · Unchanged, `1079a0bc09b8085f83a7e888a06af7de5f605a37`, in `~/.cache/stockpot/queue/candidate-3`. Use it read-only.
+- **Same candidate** · The [command](tickets/R01.md#candidate-rules) from `1079a0bc` to `origin/main` and to this branch named no file on 2026-12-27.
+- **Engineering scenarios** · All eight are pending. None ran here.
+
+| Not run here | Note |
+| --- | --- |
+| WebKit, on every size | iPhones use it, so it matters most |
+| Tablet, for every journey above but `e09a` | `e09a` passed on it |
+| Phone, for the dinner shopped by keyboard. Desktop, for the one-off meal shopped by touch | One size each |
+| Real devices and accessibility tools | Also U22-G1 |
+| Recovery from a conflict in the editor | Only [this one](#a-lost-section) ran |
 
 ## Limitations
 
