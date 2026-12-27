@@ -556,6 +556,8 @@ function keptSections(
     groupTitle(doc, field, line).trim();
   /** The lines that get another section than they have in the draft. */
   const moved: string[] = [];
+  /** The sections that come back, one for each title. */
+  const back: Group[] = [];
   const sections = draft[field].map((line): Group | undefined => {
     const title = titleIn(draft, line);
     const was = find(base, line);
@@ -565,14 +567,17 @@ function keptSections(
       return theirs.find(({ id }) => id && id === now.group);
     }
     if (!title || !line.group) return undefined;
-    const alike = theirs.filter((group) => group.title.trim() === title);
-    return (
-      alike.find(({ id }) => id === line.group) ??
-      alike[0] ?? {
-        id: line.group.startsWith("temp:") ? line.group : "temp:" + line.group,
-        title,
-      }
+    const alike = [...theirs, ...back].filter(
+      (group) => group.title.trim() === title,
     );
+    const held = alike.find(({ id }) => id === line.group) ?? alike[0];
+    if (held) return held;
+    const id = line.group.startsWith("temp:")
+      ? line.group
+      : `temp:${crypto.randomUUID()}`;
+    const again = { id, title };
+    back.push(again);
+    return again;
   });
   const at = (group?: Group) => groups.findIndex(({ id }) => id === group?.id);
   // A section goes with its last line, as it does in the editor.

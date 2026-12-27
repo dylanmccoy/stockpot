@@ -776,6 +776,23 @@ describe.each([
     });
   });
 
+  test("sections that come back one after the other stay apart", () => {
+    const first = cake(field, TOPPING);
+    const cream: Row = ["temp:cream", "Topping"];
+    // They rename the section, and take its line away once this draft was kept.
+    const second = cake(field, [FLOUR, ["sugar", "Topping:Glaze"]]);
+    const once = reconcileDraftWithLatest(
+      cake(field, [...TOPPING, cream]),
+      second,
+      first,
+    );
+    const twice = reconcileDraftWithLatest(once, cake(field, [FLOUR]), second);
+    const titles = twice[field].map(({ group }) =>
+      twice[groupField]!.filter(({ id }) => id === group).map((g) => g.title),
+    );
+    expect(titles).toEqual([[], ["Glaze"], ["Topping"]]);
+  });
+
   test("a saved section without lines stays", () => {
     const latest = cake(field, TOPPING, ["Later"]);
     expect(kept(TOPPING, latest, TOPPING).groups).toEqual(["Later", "Topping"]);
