@@ -1,6 +1,6 @@
-import { expect, test } from "@playwright/test";
+import { expect } from "@playwright/test";
 import { pressEnter } from "./keyboard";
-import { openLibrary, place } from "./fixtures";
+import { openLibrary, place, test } from "./fixtures";
 import {
   fillExact,
   historyLine,

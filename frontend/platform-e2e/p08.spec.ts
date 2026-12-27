@@ -1,6 +1,6 @@
-import { expect, test } from "@playwright/test";
+import { expect } from "@playwright/test";
 import { pressEnter } from "./keyboard";
-import { openLibrary, devMode } from "./fixtures";
+import { openLibrary, devMode, test } from "./fixtures";
 import { saveImport } from "./imports";
 import { expectRevision, fromMenu, recipeLoaded } from "./loaded";
 

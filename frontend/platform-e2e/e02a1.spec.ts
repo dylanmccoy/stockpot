@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 import { apiUrl } from "./api-url";
 import { pressEnter } from "./keyboard";
 import {
@@ -9,7 +9,7 @@ import {
   recipeLoaded,
   saveChoices,
 } from "./loaded";
-import { openLibrary, devMode } from "./fixtures";
+import { openLibrary, devMode, test } from "./fixtures";
 
 const shots = process.env.E02A1_SHOTS;
 

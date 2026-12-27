@@ -1,6 +1,6 @@
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 import { pressEnter } from "./keyboard";
-import { openLibrary, devMode, signOut } from "./fixtures";
+import { openLibrary, devMode, signOut, test } from "./fixtures";
 import { expectRevision, fromMenu } from "./loaded";
 
 async function register(page: Page) {

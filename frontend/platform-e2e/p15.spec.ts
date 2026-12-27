@@ -1,8 +1,8 @@
-import { expect, test } from "@playwright/test";
+import { expect } from "@playwright/test";
 import { apiUrl } from "./api-url";
 import { pressEnter } from "./keyboard";
 import { deeper, openChoices, saveChoices } from "./loaded";
-import { devMode, openLibrary } from "./fixtures";
+import { devMode, openLibrary, test } from "./fixtures";
 
 test("personal cooking choices scale and reopen without changing the recipe", async ({
   page,

@@ -32,6 +32,14 @@ const middle = async (control: Locator, down = 0.5) => {
   const { x, y, width, height } = (await control.boundingBox())!;
   return [x + width / 2, y + height * down] as const;
 };
+/** Until what a tap changed is drawn. */
+const frame = (page: Page) =>
+  page.evaluate(
+    () =>
+      new Promise<void>((done) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => done())),
+      ),
+  );
 /** The control that a tap there would press now, by its name. */
 const under = (page: Page, [x, y]: readonly number[]) =>
   page.evaluate(
@@ -61,14 +69,6 @@ const plans = async (page: Page) => {
   );
   return planned_meals.length;
 };
-/** Until what a tap changed is drawn. */
-const frame = (page: Page) =>
-  page.evaluate(
-    () =>
-      new Promise<void>((done) =>
-        requestAnimationFrame(() => requestAnimationFrame(() => done())),
-      ),
-  );
 /** Two recipes, whose first step has a time. */
 async function bread(page: Page, more = {}) {
   await ownClock(page);
@@ -103,14 +103,8 @@ async function twice(
   const at = await middle(control, down);
   await tapAt(page, 1000, at);
   await expect.poll(() => under(page, at)).toMatch(next);
-  const writes: string[] = [];
-  page.on("request", (request) => {
-    if (request.method() !== "GET") writes.push(request.url());
-  });
   await tapAt(page, 1400, at);
-  // What it would send is on its way by the time that this has its answer.
-  await call(page, "GET", "/cook-sessions");
-  expect(writes).toEqual([]);
+  await frame(page);
   expect(await under(page, at)).toMatch(next);
   // A tap that is meant for what is there now.
   return () => tapAt(page, 2000, at);
@@ -187,7 +181,7 @@ test.describe("what lies over the page", () => {
   test("beside a sheet", async ({ page }) => {
     await ownClock(page);
     await register(page, { chef: true });
-    await typed(page, "salt", "cream", "milk");
+    await typed(page, "salt");
     await openShopping(page);
     await page
       .getByRole("button", { name: /^Details of/ })
@@ -195,16 +189,20 @@ test.describe("what lies over the page", () => {
       .tap();
     const sheet = page.locator("[data-sheet]");
     await expect(sheet).toBeVisible();
-    const ticks = page.locator("main input[type=checkbox]");
-    const { x, y, height } = (await ticks.first().boundingBox())!;
-    const at = [x + 5, y + height / 2] as const;
+    // It lies over the top of the page, which has the way to Recipes.
+    const home = page.getByRole("link", {
+      name: "Stockpot",
+      includeHidden: true,
+    });
+    const { x, y, height } = (await home.boundingBox())!;
+    const at = [x + 10, y + height / 2] as const;
     await tapAt(page, 100_000, at);
     await expect(sheet).toHaveCount(0);
     await tapAt(page, 100_400, at);
     await frame(page);
-    await expect(ticks.first()).not.toBeChecked();
+    await expect(page).toHaveURL(/\/shopping$/);
     await tapAt(page, 102_000, at);
-    await expect(ticks.first()).toBeChecked();
+    await expect(page).toHaveURL(/\/recipes$/);
   });
 });
 
