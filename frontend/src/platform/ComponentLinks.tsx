@@ -429,9 +429,7 @@ export function ComponentLinks({
     field: K,
     list: NonNullable<Document[K]>,
   ) {
-    const next = { ...doc, [field]: list };
-    if (!list.length) delete next[field];
-    onChange(next);
+    onChange({ ...doc, [field]: list });
   }
   const editOutput = (
     id: string,

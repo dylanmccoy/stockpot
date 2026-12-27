@@ -1,6 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Document, Recipe, Reply } from "../api";
-import { adoptIdentities, prepareDraft, withFacts } from "../recipeDocument";
+import {
+  adoptIdentities,
+  prepareDraft,
+  withEveryField,
+} from "../recipeDocument";
 import {
   addTold,
   complete,
@@ -35,20 +39,8 @@ import {
 import { useModeOnPage } from "./mode";
 import { useVisit } from "./visit";
 
-const empty = (): Document => ({
-  version: 1,
-  title: "",
-  servings: null,
-  total_minutes: null,
-  convention: null,
-  ingredient_groups: [],
-  ingredients: [],
-  instruction_groups: [],
-  steps: [],
-  engineering: null,
-  outputs: [],
-  components: [],
-});
+const empty = () =>
+  withEveryField({ version: 1, title: "", ingredients: [], steps: [] });
 
 /** The document as the server gets it. */
 const asSent = ({ document, unfinished }: EditorDraft): Document =>
@@ -61,7 +53,7 @@ const recipeDraft: Omit<Kind, "send"> = {
   scope: (recipe) => "recipe:" + (recipe?.id ?? "new"),
   revision: (recipe) => recipe?.revision_id ?? "new",
   value: (recipe) => ({
-    document: recipe ? withFacts(recipe.document) : empty(),
+    document: recipe ? withEveryField(recipe.document) : empty(),
     reason: "",
   }),
   completes: true,

@@ -11,7 +11,7 @@ import {
   adoptIdentities,
   prepareDraft,
   reconcileDraftWithLatest,
-  withFacts,
+  withEveryField,
 } from "../recipeDocument";
 import { sameValue } from "../draftMerge";
 import { isImage } from "../images/image";
@@ -205,7 +205,7 @@ export function useReview(first: Import) {
   // What the server says of the document as it is now.
   const doc = edit.value?.document;
   const changed = useMemo(
-    () => !!doc && !sameValue(doc, withFacts(served.document)),
+    () => !!doc && !sameValue(doc, withEveryField(served.document)),
     [doc, served.document],
   );
   const [now, setNow] = useState<Now | null>(null);
@@ -263,7 +263,7 @@ export function useReview(first: Import) {
       const draft = latest.current;
       if (!draft || unread()) return;
       const settled = closeBox(draft);
-      const same = sameValue(settled.document, withFacts(view.document));
+      const same = sameValue(settled.document, withEveryField(view.document));
       const heard = same ? null : await ask(served, settled.document);
       // The page was left.
       if (!same && !heard) return;
@@ -351,7 +351,7 @@ export function useReview(first: Import) {
       if (unread()) throw new Error(UNREAD);
       const closed = closeBox(draft);
       let heard: Now | null = null;
-      if (!sameValue(closed.document, withFacts(view.document))) {
+      if (!sameValue(closed.document, withEveryField(view.document))) {
         heard = await ask(served, closed.document).catch(() => UNHEARD);
         // The page was left.
         if (!heard) return null;

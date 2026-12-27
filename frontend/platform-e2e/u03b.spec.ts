@@ -348,7 +348,7 @@ test("Settings opens from every page", async ({ page }) => {
       await expect(button(page, "Sign out")).toHaveCount(0);
       await settings(page).click();
       await expect(heading(page, "Settings")).toBeVisible();
-      expect(at(page)).toBe("/settings");
+      await expect.poll(() => at(page)).toBe("/settings");
       await expect(settings(page)).toHaveAttribute("aria-current", "page");
       await expect(button(page, "Sign out")).toBeVisible();
     }
@@ -359,10 +359,10 @@ test("the old addresses still work", async ({ page }) => {
   await register(page, { chef: true });
   await page.goto("/account");
   await expect(heading(page, "Settings")).toBeVisible();
-  expect(at(page)).toBe("/settings");
+  await expect.poll(() => at(page)).toBe("/settings");
   await page.getByRole("link", { name: "Open what the app learned" }).click();
   await expect(heading(page, "What the app learned")).toBeVisible();
-  expect(at(page)).toBe("/preferences");
+  await expect.poll(() => at(page)).toBe("/preferences");
   await page.getByRole("link", { name: "Back to Settings" }).click();
   await expect(heading(page, "Settings")).toBeVisible();
 });
@@ -626,7 +626,7 @@ test("the next person starts in their own mode", async ({ page }) => {
   await expect(button(page, "Evaluation runs")).toBeVisible();
   await signOut(page);
   await enter(page, bob, true);
-  expect(at(page)).toBe("/recipes");
+  await expect.poll(() => at(page)).toBe("/recipes");
   await expect(button(page, "Evaluation runs")).toHaveCount(0);
   await signOut(page);
   await enter(page, alice);

@@ -548,6 +548,67 @@ test.each<[string, Partial<Document>, string]>([
   },
 );
 
+test.each<[string, Partial<Document>]>([
+  ["Remove output", { outputs: [{ id: "o9", label: "Stock" }] }],
+  ["Remove link", { components: [USE] }],
+])(
+  "%s on the last one saves an empty list, and names every field",
+  async (remove, entries) => {
+    window.history.replaceState(null, "", PATH + "/edit");
+    // Saved before a recipe had most of its fields.
+    const document = { version: 1, title: "Soup", ingredients: [], steps: [] };
+    const calls = serve({
+      "GET /recipe-summaries": { recipes: [] },
+      ["GET " + PATH]: { ...soup, document: { ...document, ...entries } },
+      ["PUT " + PATH]: saved,
+      "POST /components/review": { links: [] },
+      ["GET " + PATH + "/parents"]: { parents: [] },
+      "GET /preferences/interface": { version: 1, mode: "chef" },
+      "GET /preferences/recipe-view": { version: 0, format: "traditional" },
+    });
+    render(<App />);
+    await userEvent.click(await screen.findByRole("button", { name: remove }));
+    await userEvent.click(screen.getByRole("button", { name: SAVE }));
+    await waitFor(() => expect(sent(calls, "PUT " + PATH)).toHaveLength(1));
+    expect(sent(calls, "PUT " + PATH)[0].body.document).toEqual({
+      ...document,
+      ...{ servings: null, total_minutes: null, convention: null },
+      ...{ ingredient_groups: [], instruction_groups: [], engineering: null },
+      ...{ outputs: [], components: [] },
+    });
+  },
+);
+
+test.each([
+  ["with an empty list", { outputs: [] }],
+  ["before it could have outputs", {}],
+])(
+  "an output added and removed again is no change · saved %s",
+  async (_, had) => {
+    const page = await editor([], {
+      ["GET " + PATH]: {
+        ...soup,
+        document: {
+          version: 1,
+          title: "Soup",
+          ingredients: [],
+          steps: [],
+          ...had,
+        },
+      },
+    });
+    const kept = () =>
+      Object.keys(sessionStorage).filter((key) =>
+        key.includes("private-draft"),
+      );
+    await page.user.click(screen.getByText("Outputs and linked recipes"));
+    await page.press("Add output");
+    expect(kept()).toHaveLength(1);
+    await page.press("Remove output");
+    expect(kept()).toEqual([]);
+  },
+);
+
 const WORDS = ["Preheat the oven.", "Fry onions.", "Bake it.", "Serve warm."];
 test.each<
   [
