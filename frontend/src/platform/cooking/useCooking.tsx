@@ -402,8 +402,17 @@ export function CookingProvider({ children }: { children: ReactNode }) {
       const twice = kind !== "move" && since >= 0 && since < DOUBLE_MS;
       if (inFlight.current.has(name) || twice) return null;
       pressed.set(tap, Date.now());
+      const showSending = () => setSending([...inFlight.current]);
+      let settling = true;
+      /** Once, because the same press can be on its way again by the end of this one. */
+      const ended = () => {
+        if (!settling) return;
+        settling = false;
+        inFlight.current.delete(name);
+        showSending();
+      };
       inFlight.current.add(name);
-      setSending([...inFlight.current]);
+      showSending();
       say(recipe, "");
       const waiting = latest().find((each) => each.name === name);
       let made: Press = {
@@ -447,7 +456,7 @@ export function CookingProvider({ children }: { children: ReactNode }) {
             pressed.delete(tap);
             if (!isFinal(e)) {
               // It asks its question now. A read may settle it at once.
-              inFlight.current.delete(name);
+              ended();
               void look();
               return null;
             }
@@ -463,11 +472,12 @@ export function CookingProvider({ children }: { children: ReactNode }) {
       } catch (e) {
         const why = whyRefused(e);
         say(recipe, refused(why?.code, sentence(why?.message ?? ""), why));
+        // It has its answer, so the next press counts while the cooks are read again.
+        ended();
         await look();
         return null;
       } finally {
-        inFlight.current.delete(name);
-        setSending([...inFlight.current]);
+        ended();
       }
     }
     /** In one order, because the name of a press is made of it. */
