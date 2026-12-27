@@ -33,6 +33,13 @@ body {
   font-weight: 600;
 }
 
+/* Lines of a recipe without a section, after those of one. */
+.section-end {
+  margin-block-start: 0.6em;
+  border-block-start: 1px solid currentColor;
+  padding-block-start: 0.6em;
+}
+
 [hidden] {
   display: none !important;
 }
