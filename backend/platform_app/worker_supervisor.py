@@ -34,7 +34,6 @@ TERM_SECONDS = 15  # One queue call can take 10 s.
 KILL_SECONDS = 5
 LOCK_SECONDS = 10
 UNRECORDED_SECONDS = 5
-NOT_SENDING = "inference disabled; no worker started"
 # Waiting changes neither, so `worker.supervise` returns on them.
 FINAL = {worker.ALREADY_RUNNING: "another worker or supervisor already has this database",
          worker.INCOMPATIBLE: "the database is incompatible with this version"}
@@ -433,7 +432,7 @@ def main(argv=None):
             except ValueError as error:
                 raise Refused(str(error)) from error
             if not provider or provider.verification == "disabled":
-                print(NOT_SENDING)
+                print(worker.NOT_SENDING)
                 return 0
         return {"start": start, "run": run, "status": status, "stop": stop}[arguments.command](target)
     except Refused as error:

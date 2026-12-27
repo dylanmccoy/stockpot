@@ -204,6 +204,7 @@ ls "$HOUSEHOLD/archives"
 - What was recorded after the backup is not in it. The database from before stays, and `kept` names it.
 - Everyone signs in again, with the password of the day of the backup. Open join codes are cancelled.
 - It works too when the database is damaged or missing.
+- **With local AI** · `start` sends every request that still waited in the backup, even if the queue got it since. To check first, put `STOCKPOT_PLATFORM_INFERENCE_VERIFICATION=disabled` in the operator file before `start`. Then [compare the requests](install.md#compare-the-ai-requests-of-a-backup), take the line out, and run `stop` and `start`.
 - A backup of a later version exits 4. Update first.
 
 ## Reset a password

@@ -66,7 +66,8 @@ class Foods:
     """The household's visible foods, their names and their direct relations.
 
     A food merged into another is not listed. Its names belong to that one, and `live` finds it.
-    Without `drafts`, foods that nobody approved yet are not listed either.
+    Without `drafts`, foods that nobody approved yet are not listed either. A draft that took over a food in
+    use is listed, by the names which that food brought and not by its own.
     """
 
     def __init__(self, connection, household, *, drafts=True):
@@ -80,11 +81,13 @@ class Foods:
         aliases = execute(connection, f"SELECT food_id AS id, household_id, normalized FROM food_aliases {visible}",
                           h=household).mappings()
         for row in [*everything.values(), *(alias for alias in aliases if alias["id"] in everything)]:
-            self.names[self.live(row["id"])].add(row["normalized"])
+            identity = self.live(row["id"])
             if row["household_id"] is None:
                 self.starters.add(row["normalized"])
+            if drafts or self.foods[identity]["state"] != "draft" or everything[row["id"]]["state"] != "draft":
+                self.names[identity].add(row["normalized"])
         if not drafts:
-            for identity in [identity for identity, food in self.foods.items() if food["state"] == "draft"]:
+            for identity in [identity for identity, names in self.names.items() if not names]:
                 del self.foods[identity], self.names[identity]
         self.relations = catalog.live_relations(connection, household, self.redirects)
         self._understood = {}

@@ -62,8 +62,8 @@ def undo(engine, actor, record_id, payload, clock):
         record(connection, payload.operation_id, "cook.undo", Observation(
             actor_id=actor["id"], household_id=actor["household_id"], time=datetime.now(timezone.utc), action="cook.undo",
             source=session["id"], revision=None, choice="deliberate", result=encode({"cook_record_id": record_id, "cook_session_id": copy})))
-        return copy, {"undone_record_id": record_id, "answers": _answers(connection, actor, cook_sessions.stored(connection, actor, copy)),
-                      "kept": kept}
+        return copy, {"undone_record_id": record_id, "kept": kept,
+                      "answers": _answers(connection, actor, cook_sessions.stored(connection, actor, copy))[0]}
     return cook_sessions.write(engine, actor, payload, "cook_record.undo", change, record_id=record_id)
 
 
@@ -156,9 +156,12 @@ def _changed(item) -> Literal["bought", "ticked", "changed", "ran_out"] | None:
 
 
 def of_session(connection, actor, cook_session_id):
-    """What an undo adds to a cook session: the answers from before it in the copy, and in the undone one where that is."""
-    return {"answers": _answers(connection, actor, cook_sessions.stored(connection, actor, cook_session_id)),
-            "undone": _undone(connection, cook_session_id)}
+    """What an undo adds to a cook session: the answers from before it in the copy, and in the undone one where that is.
+
+    `asked` has what the recipe asks beside each amount that someone typed, because the undone record has only what they typed.
+    """
+    answers, asked = _answers(connection, actor, cook_sessions.stored(connection, actor, cook_session_id))
+    return {"answers": answers, "asked": asked, "undone": _undone(connection, cook_session_id)}
 
 
 def read_record(connection, actor, record_id):
@@ -169,16 +172,17 @@ def read_record(connection, actor, record_id):
 
 
 def _answers(connection, actor, session):
-    """What the cook answered before the undo, for the parts of the copy that are not recorded, as Done takes it now.
+    """What the cook answered before the undo, for the parts of the copy that are not recorded, as Done takes it now, and
+    what the recipe asks where they typed an amount.
 
-    None for any other cook, for a closed one, and when the undone record is from before answers were kept.
+    No answers for any other cook, for a closed one, and when the undone record is from before answers were kept.
     """
     snapshot = json.loads(session["snapshot"])
     if session["state"] != "active" or "undone_record_id" not in snapshot:
-        return None
+        return None, []
     made = meal_completion.read(connection, actor, snapshot["undone_record_id"])
     if "answers" not in made:
-        return None
+        return None, []
     said, household = made["answers"], actor["household_id"]
     left = {scope["scope_id"] for scope in snapshot["scopes"]} - cook_sessions.recorded(connection, session["id"])
     redirects = food_redirects.saved(connection, household)
@@ -201,11 +205,28 @@ def _answers(connection, actor, session):
     ran_out = dict.fromkeys(food_redirects.resolve(redirects, food) for food in said["ran_out"])
     # A leftover plan that stayed is not planned again.
     planned = {plan["id"] for plan in planned_meals.as_added(connection, actor, [each["planned_meal_id"] for each in made["leftovers"]])}
-    return {**said, "edits": [_edit(edit, lines[key]) for edit in said["edits"] if (key := (edit["scope_id"], edit["line_id"])) in lines],
+    edits = [_edit(edit, lines[key]) for edit in said["edits"] if (key := (edit["scope_id"], edit["line_id"])) in lines]
+    asked = _asked(made, edits, lines)
+    return {**said, "edits": edits,
             "outputs": outputs, "dishes": [dish for dish in said["dishes"] if dish["scope_id"] in left],
             "ran_out": [food for food in ran_out if food in used - came_in],
-            "leftovers": [asked for asked, plan in zip(said["leftovers"], made["leftovers"])
-                          if plan["planned_meal_id"] not in planned and (asked["scope_id"] is None or asked["scope_id"] in left)]}
+            "leftovers": [each for each, plan in zip(said["leftovers"], made["leftovers"])
+                          if plan["planned_meal_id"] not in planned and (each["scope_id"] is None or each["scope_id"] in left)]}, asked
+
+
+def _asked(made, edits, lines):
+    """What the recipe asks of each line with a typed amount, in the unit that it was typed in.
+
+    It goes by the measurements of now, as the next review does. A line that they no longer tell it of is left out.
+    """
+    units = {(scope["scope_id"], line["line_id"]): line["unit"] for scope in made["scopes"] for line in scope["lines"]}
+    found = []
+    for edit in edits:
+        key = edit["scope_id"], edit["line_id"]
+        asked_in, unit = lines[key].asked_in, units.get(key)
+        if edit.get("amount") is not None and asked_in and unit and (amount := asked_in(unit)):
+            found.append({"scope_id": key[0], "line_id": key[1], "unit": unit, "amount": amount})
+    return found
 
 
 def _edit(edit, line):

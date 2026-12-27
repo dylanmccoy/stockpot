@@ -101,7 +101,7 @@ export const requestedOf = (choice: Choice) => ({
   amount: choice.substitution?.requested_amount ?? choice.amount,
 });
 
-/** The choice with this food, and whether that is another food than before. */
+/** The choice with this food, and whether that takes the place of another one. */
 export function withFood(choice: Choice, { food, factor, unit }: Picked) {
   const requested = requestedOf(choice);
   const relationship = food.relationship;
@@ -112,9 +112,13 @@ export function withFood(choice: Choice, { food, factor, unit }: Picked) {
     !choice.form_constraint ||
     food.form.toLocaleLowerCase() ===
       choice.form_constraint.toLocaleLowerCase();
+  // The line has no food of the household yet, so all that it says is about this one. The server
+  // tells a first food in the same way. A substitute is never the food that the line is about.
+  const first =
+    !choice.food_id && !choice.substitution && !choice.satisfaction && !factor;
   const changed = choice.food_id
     ? choice.food_id !== food.id
-    : !(lower(choice.food) === lower(food.name) && compatibleForm);
+    : !first && !(lower(choice.food) === lower(food.name) && compatibleForm);
   const asked = {
     relation_id: relationship?.id ?? null,
     requested_food: target,
@@ -124,9 +128,10 @@ export function withFood(choice: Choice, { food, factor, unit }: Picked) {
     ...(changed ? clearFoodEvidence(choice) : choice),
     food: food.name,
     food_id: food.id,
-    form_constraint: changed
-      ? food.form || null
-      : choice.form_constraint || food.form || null,
+    form_constraint:
+      changed || (first && !compatibleForm)
+        ? food.form || null
+        : choice.form_constraint || food.form || null,
     selection_evidence: food.selection_evidence ?? null,
     amount: factor
       ? {

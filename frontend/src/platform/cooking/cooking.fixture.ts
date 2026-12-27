@@ -149,7 +149,7 @@ export function readCook(
     ...{ state: "active", checks: [], checks_version: 1, paused_at: null },
     ...{ guidance: "self_paced", task_progress: [], cook_records: [] },
     ...{ schedule_version: null, schedule: null, cook_record_id: null },
-    ...{ read_at: "", answers: null, undone: null },
+    ...{ read_at: "", answers: null, asked: [], undone: null },
     snapshot: {
       ...{ schema_version: 1, preview_digest: "d", multiplier: "1" },
       meal: meal_name ? { id: "m", version: 1, name: meal_name } : null,
