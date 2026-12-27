@@ -16,7 +16,10 @@ async function tapBehind(page: Page, asks: Locator, control: Locator) {
   await expect(asks).toBeVisible();
   // Two of them would make the page nearly black.
   await expect(page.locator("[data-beside]")).toHaveCount(2);
-  await expect(page.locator("[data-beside]").first()).toHaveCSS("opacity", "0");
+  await expect(page.locator("[data-beside]").last()).toHaveCSS(
+    "background-color",
+    "rgba(0, 0, 0, 0)",
+  );
   const { x, y, width, height } = (await control.boundingBox())!;
   const at = [x + width / 2, y + height / 2] as const;
   const box = (await asks.boundingBox())!;
