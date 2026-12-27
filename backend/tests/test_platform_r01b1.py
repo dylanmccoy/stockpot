@@ -9,7 +9,7 @@ The steps are `fill`, `inventory`, `compare`, `read` and `cook-again`. docs/plat
 their use.
 """
 import argparse
-from contextlib import closing
+from contextlib import closing, contextmanager
 from datetime import datetime
 import hashlib
 import json
@@ -163,10 +163,10 @@ def fill(client):
             "/api/shopping-list", "/api/stock", "/api/stock/history/food:butter", "/api/stock/history/food:flour",
             f"/api/cook-sessions/{session['id']}", "/api/cook-records/meals", f"/api/cook-records/meals/{record}"]
     return {"recipe": recipe_id, "revision": recipe["revision_id"], "import": import_id, "record": record,
-            "shown": {url: page(client, url) for url in urls}}
+            "shown": {url: answer(client, url) for url in urls}}
 
 
-def page(client, url):
+def answer(client, url):
     """What the app answers, without the moment of the answer."""
     return {name: value for name, value in ok(client.get(url)).items() if name != "read_at"}
 
@@ -178,7 +178,7 @@ def stock(client):
 def check_shown(client, saved):
     """Every page about the first cook answers as it did when it was saved."""
     for url, shown in saved["shown"].items():
-        assert page(client, url) == shown, url
+        assert answer(client, url) == shown, url
     check_import(client, saved["import"], saved["recipe"])
 
 
@@ -270,14 +270,23 @@ class Apps:
         process.wait(timeout=30)
 
 
+@contextmanager
+def running(folder):
+    """Apps with their logs in a new folder. None of them outlives a failure."""
+    folder.mkdir()
+    made = Apps(folder)
+    try:
+        yield made
+    finally:
+        for process in made.started:
+            if process.poll() is None:
+                made.stop(process)
+
+
 @pytest.fixture
 def apps(tmp_path):
-    (tmp_path / "logs").mkdir()
-    made = Apps(tmp_path / "logs")
-    yield made
-    for process in made.started:
-        if process.poll() is None:
-            made.stop(process)
+    with running(tmp_path / "logs") as made:
+        yield made
 
 
 @pytest.fixture
@@ -385,11 +394,10 @@ def change(path, *statements):
 def filled(tmp_path_factory):
     """A file with records, whose app has stopped."""
     folder = tmp_path_factory.mktemp("filled")
-    apps = Apps(folder)
-    process, client = apps.start(folder / "platform.sqlite")
-    with client:
-        fill(client)
-    apps.stop(process)
+    with running(folder / "logs") as apps:
+        _, client = apps.start(folder / "platform.sqlite")
+        with client:
+            fill(client)
     return folder / "platform.sqlite"
 
 
@@ -414,6 +422,9 @@ def main():
     parser.add_argument("--database", type=Path, help="for inventory and compare. It is only read")
     parser.add_argument("--saved", type=Path, required=True, help="where the steps keep what they saved")
     asked = parser.parse_args()
+    needed = "database" if asked.step in ("inventory", "compare") else "address"
+    if not getattr(asked, needed):
+        parser.error(f"{asked.step} needs --{needed}")
     if asked.step == "fill":
         with httpx.Client(base_url=asked.address, timeout=30) as client:
             saved = fill(client)
