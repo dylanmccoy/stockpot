@@ -10,7 +10,8 @@ import {
   recipeLoaded,
   saveChoices,
 } from "./loaded";
-import { inStock, openShopping, said, tick } from "./shopping";
+import { counted, historyLine, openFood, openPart } from "./pantry";
+import { inStock, openShopping, said, tick, typed } from "./shopping";
 
 // Release journeys that cross features. Each feature's own journeys are in its own file.
 
@@ -117,6 +118,41 @@ for (const [screen, viewport] of Object.entries(SCREENS))
       expect(new Set(sent).size).toBe(1);
       expect(sent.length).toBeGreaterThan(1);
       expect(await balances()).toEqual(["90", "160", "0"]);
+    });
+
+    test("a count, a purchase and a cook stand in one history of the food", async ({
+      signedInPage: page,
+    }) => {
+      await seed(page, {
+        title: "Toast",
+        ingredients: [line("rub", "60 g butter", "60", BUTTER)],
+        steps: [{ text: "Spread." }],
+      });
+      await counted(page, "food:butter", "80");
+      await typed(page, "500 g butter");
+      await openShopping(page, pressEnter);
+      await tick(page, "500 g butter").check();
+      await pressEnter(inStock(page));
+      await expect(said(page, "Bought 1 thing")).toBeVisible();
+
+      await openRecipe(page, "Toast");
+      await pressEnter(page.getByRole("button", { name: "Cook", exact: true }));
+      const finish = button(page, "Finish");
+      // For a second after “Cook” turned into “Finish”, a press counts as a second one of “Cook”.
+      await expect(async () => {
+        if (await finish.count()) await pressEnter(finish);
+        await expect(button(page, "Done")).toBeVisible({ timeout: 1000 });
+      }).toPass();
+      await pressEnter(page.getByRole("button", { name: "Done", exact: true }));
+      await expect(said(page, /^Saved/)).toBeVisible();
+
+      await openFood(page, "Butter", pressEnter);
+      await openPart(page, "History", pressEnter);
+      await expect(historyLine(page, /./)).toHaveText([
+        /^Removed 580 g → 520 g.* · Cook/,
+        /^Added 80 g → 580 g.* · Received purchase/,
+        /^Counted 80 g/,
+      ]);
     });
 
     test("restoring and editing recipes leaves a pinned cook session and the original alone", async ({
