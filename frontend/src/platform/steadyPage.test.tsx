@@ -230,6 +230,24 @@ test("a page that is shorter for a moment moves nothing", async () => {
   }
 });
 
+test("a page that is turned on its side starts where it did", async () => {
+  const { draw, scroll, unmount } = readAtTheEnd();
+  const above = () => document.body.style.paddingTop;
+  scroll(-600);
+  window.dispatchEvent(new Event("scroll"));
+  await draw({ button: 200 });
+  vi.stubGlobal("innerWidth", 800);
+  window.dispatchEvent(new Event("resize"));
+  await draw({ button: 150 });
+  expect(above()).toBe("");
+
+  // Later, what gets shorter above the button is a late reply again.
+  vi.advanceTimersByTime(500);
+  await draw({ button: 120 });
+  expect(above()).toBe("30px");
+  unmount();
+});
+
 test("parts of a pixel do not add up", async () => {
   const { draw, now } = readAtTheEnd();
   for (let grown = 0.75; grown <= 6; grown += 0.75) {

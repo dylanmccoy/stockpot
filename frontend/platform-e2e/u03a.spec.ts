@@ -578,7 +578,7 @@ for (const [device, viewport] of Object.entries(SCREENS)) {
         await expect(control).toHaveAccessibleName(/\S/);
     });
 
-  test(`target sizes of the menu on an old screen · ${device}`, async ({
+  test(`target sizes of the menu · ${device}`, async ({
     signedInPage: page,
   }) => {
     await page.setViewportSize(viewport);

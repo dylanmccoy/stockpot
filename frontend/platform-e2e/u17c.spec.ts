@@ -275,7 +275,6 @@ test("where the tools are", async ({ page }) => {
     await fromMenu(page, name);
     await expect(page).toHaveURL(own + address);
     await expect(heading(page, title)).toBeVisible();
-    await expect(page.locator("[data-old]")).toHaveCount(0);
   }
   await back();
   await fromMenu(page, "Prompt exchange");

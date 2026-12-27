@@ -230,9 +230,10 @@ test("a reached limit shows partial results and the extension", async () => {
   expect(
     screen.getByRole("button", { name: "Extend core check calls" }),
   ).toBeEnabled();
-  expect(
-    screen.getByRole("button", { name: "Retry local AI check" }),
-  ).toHaveAccessibleDescription(/Limit reached: calls/);
+  const retry = screen.getByRole("button", { name: "Retry local AI check" });
+  expect(retry).toHaveAttribute("aria-disabled", "true");
+  expect(retry).toHaveAccessibleDescription(/Limit reached: calls/);
+  expect(screen.getByText(/Limit reached: calls/)).toBeVisible();
 });
 
 test("a reached limit in chef mode", async () => {

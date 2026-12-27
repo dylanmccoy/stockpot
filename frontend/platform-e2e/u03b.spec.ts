@@ -118,7 +118,7 @@ const toolsOf = (recipe: string): Tool[] => [
   ],
 ];
 
-/** Every way into a tool that a page of the old look has, with what stays beside it. */
+/** Every way into a tool that a page has, with what stays beside it. */
 async function waysIn(page: Page, soup: string, draft: string, dev: boolean) {
   const count = dev ? 1 : 0;
   await page.goto("/recipes");

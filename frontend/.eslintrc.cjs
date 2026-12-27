@@ -1,6 +1,10 @@
 /* https://google.github.io/styleguide/tsguide.html
    ESLint config for the Google TypeScript Style Guide's enforceable rules.
    Prettier owns formatting; React Hooks adds framework-specific correctness. */
+const ONLY = ["describe", "it", "test"].map((object) => ({
+  object,
+  property: "only",
+}));
 const BOXES = ["alert", "confirm", "prompt"];
 const ASK =
   "Ask with Dialog or Question from the parts, and say something with say().";
@@ -28,12 +32,7 @@ module.exports = {
     eqeqeq: "error",
     "no-debugger": "error",
     "no-eval": "error",
-    "no-restricted-properties": [
-      "error",
-      { object: "describe", property: "only" },
-      { object: "it", property: "only" },
-      { object: "test", property: "only" },
-    ],
+    "no-restricted-properties": ["error", ...ONLY],
     "no-var": "error",
     "prefer-arrow-callback": "error",
     "prefer-const": "error",
@@ -76,9 +75,7 @@ module.exports = {
         ],
         "no-restricted-properties": [
           "error",
-          { object: "describe", property: "only" },
-          { object: "it", property: "only" },
-          { object: "test", property: "only" },
+          ...ONLY,
           ...[
             "window",
             "globalThis",

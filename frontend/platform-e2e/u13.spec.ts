@@ -377,9 +377,6 @@ test("the diagram on a dark device", async ({ page }) => {
   const table = page.getByRole("table").first();
   await expect(table).toBeVisible();
   await expect(button(page, "Show availability")).toHaveCount(0);
-  expect(await table.evaluate((node) => !!node.closest("[data-old]"))).toBe(
-    false,
-  );
   await expectReadable(page);
 });
 

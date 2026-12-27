@@ -297,7 +297,6 @@ const words = async (page: Page) => page.locator("body").innerText();
 /** What every page has to do, at the widths that belong to this one. */
 async function check(page: Page, name: string, width: number) {
   const phone = width === SCREENS.phone.width;
-  await expect(page.locator("[data-old]")).toHaveCount(0);
   await expectNoSideways(page);
   await expectTouchable(page);
   await expectReadable(page);
@@ -314,21 +313,24 @@ async function check(page: Page, name: string, width: number) {
     await expectNoSideways(page);
     await page.setViewportSize(SCREENS.desktop);
   }
+  // Turned or not, the page starts where it did.
+  expect(await style(page.locator("body"), "paddingTop"), name).toBe("0px");
   await looks(page, "page" + name.replace(/[^a-z]+/g, "-"));
 }
-/** The first controls, by keyboard, each with its focus in sight. */
+/** Every control, by keyboard, each with its focus in sight. */
 async function reach(page: Page, name: string) {
-  for (let i = 0; i < 12; i++) {
+  for (let i = 0; i < 80; i++) {
     await page.keyboard.press("Tab");
     const unseen = await page.evaluate(() => {
       const now = document.activeElement!;
-      if (now === document.body) return "";
+      if (now === document.body) return null;
       // A card shows it for its link, and a label for its box.
       const seen = [now, now.closest("li > [data-ui]"), now.closest("label")]
         .flatMap((each) => (each ? [each, ...each.children] : []))
         .some((part) => getComputedStyle(part).outlineStyle !== "none");
       return seen ? "" : now.outerHTML.slice(0, 200);
     });
+    if (unseen === null) return;
     expect(unseen, name).toBe("");
   }
 }
@@ -812,6 +814,14 @@ test("the pot of a timer", async ({ page }) => {
     await page.setViewportSize(viewport);
     await looks(page, "touch-pop");
   }
+  // Large text on a phone leaves room for both.
+  await page.setViewportSize(SCREENS.phone);
+  await page.addStyleTag({ content: "html { font-size: 200%; }" });
+  await button(page, "Stop Eggs").click();
+  await expect(bar(page)).not.toContainText("Eggs");
+  await expect(pot).toBeInViewport({ ratio: 1 });
+  await expect(button(page, "Stop Rice")).toBeInViewport({ ratio: 0.9 });
+  await looks(page, "touch-pop-large");
 });
 
 test.describe("by touch", () => {

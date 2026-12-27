@@ -556,7 +556,6 @@ test("the pages follow the device", async ({ signedInPage: page }) => {
 test("each button opens its tool", async ({ signedInPage: page }) => {
   for (const { opener, address, title: name } of TOOLS) {
     await page.goto(RUNS);
-    await expect(page.locator("[data-old]")).toHaveCount(0);
     await button(page, opener).click();
     await expect(title(page, name)).toBeFocused();
     expect(at(page)).toBe(address);

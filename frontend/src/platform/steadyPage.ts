@@ -12,6 +12,8 @@ import { flushSync } from "react-dom";
 export const OPENING_LIMIT_MS = 2000;
 /** How long the click may come after the finger or the button goes up. */
 const CLICK_MS = 100;
+/** How long a page may take to draw itself for another width. */
+const TURN_MS = 500;
 /** A press this long is no tap. Some, like the one that opens a menu, never report their end. */
 const PRESS_MS = 1000;
 const CONTROLS =
@@ -168,6 +170,8 @@ export function useSteadyPage(reading: string | null, first?: string) {
     /** How high the page is by itself, and how much is added at its end. */
     let tall = 0;
     let spare = 0;
+    let width = window.innerWidth;
+    let turned = -Infinity;
     const leave = (next: number) => {
       room = next;
       body.style.paddingTop = room ? room + "px" : "";
@@ -216,8 +220,10 @@ export function useSteadyPage(reading: string | null, first?: string) {
           (own) => moved >= 1 || (!acting && tall - own >= 1),
         );
         // At the top there is nothing to scroll back, so a late reply leaves the room it took.
+        // A page that was turned on its side has only another layout.
         const lost = scroll - window.scrollY + moved;
-        if (lost <= -1 && !acting) leave(room - lost);
+        const turning = Date.now() - turned < TURN_MS;
+        if (lost <= -1 && !acting && !turning) leave(room - lost);
         if (Math.abs(lost) < 1) rest = lost;
       } else hold();
       mark();
@@ -245,12 +251,17 @@ export function useSteadyPage(reading: string | null, first?: string) {
     const events = ["pointerdown", "focusin", "resize"];
     const listen = { capture: true, passive: true };
     // Turned on its side, it is a page of another height.
-    window.addEventListener("resize", hold, listen);
+    const turn = () => {
+      if (window.innerWidth !== width) turned = Date.now();
+      width = window.innerWidth;
+      hold();
+    };
+    window.addEventListener("resize", turn, listen);
     window.addEventListener("scroll", scrolled, listen);
     for (const type of events) window.addEventListener(type, mark, listen);
     return () => {
       changes.disconnect();
-      window.removeEventListener("resize", hold, listen);
+      window.removeEventListener("resize", turn, listen);
       window.removeEventListener("scroll", scrolled, listen);
       for (const type of events) window.removeEventListener(type, mark, listen);
       root.style.overflowAnchor = anchoring;
@@ -303,20 +314,20 @@ export function drawInPlace(change: () => void, room: HTMLElement | null) {
   if (Math.abs(away()) >= 1)
     window.scrollBy({ top: away(), behavior: "instant" });
   if (room && away() <= -1) room.style.paddingTop = -away() + "px";
-  longer = page?.style.minHeight ? page : null;
+  lengthened = page?.style.minHeight ? page : null;
 }
 
 /** The page that `drawInPlace` made longer. */
-let longer: HTMLElement | null | undefined;
+let lengthened: HTMLElement | null | undefined;
 
 /** Takes that back as far as the reader has scrolled up from it, so no empty end stays. */
 function shorten() {
-  const height = parseFloat(longer?.style.minHeight ?? "");
-  if (!longer || !height) return;
+  const height = parseFloat(lengthened?.style.minHeight ?? "");
+  if (!lengthened || !height) return;
   const { scrollHeight, clientHeight } = document.documentElement;
   const below = scrollHeight - window.scrollY - clientHeight;
   if (below >= 1)
-    longer.style.minHeight = height > below ? height - below + "px" : "";
+    lengthened.style.minHeight = height > below ? height - below + "px" : "";
 }
 if (typeof window !== "undefined")
   window.addEventListener("scroll", shorten, { passive: true });

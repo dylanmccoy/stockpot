@@ -108,10 +108,10 @@ function TimerChip({ cook, timer }: { cook: Cook; timer: CookTimer }) {
           <Pot
             does={pops ? "pop" : undefined}
             onRest={() => setPops(false)}
-            // Large text on a phone needs the room for Stop.
-            className="hidden w-9 @min-[17rem]:block"
+            // Large text on a phone needs the whole line, so the pot goes beside Stop.
+            className="w-9 @max-[17rem]:order-1"
           />
-          <div>
+          <div className="@max-[17rem]:basis-full">
             <p role="alert" className="leading-snug font-bold">
               {label} is done
             </p>
@@ -121,7 +121,7 @@ function TimerChip({ cook, timer }: { cook: Cook; timer: CookTimer }) {
             type="button"
             aria-label={"Stop " + label}
             onClick={() => void press("acknowledge")}
-            className="presses min-h-11 min-w-11 rounded-lg bg-bar px-5 py-2 font-semibold text-on-bar motion-safe:transition"
+            className="presses min-h-11 min-w-11 rounded-lg bg-bar px-5 @max-[17rem]:order-1 py-2 font-semibold text-on-bar motion-safe:transition"
           >
             Stop
           </button>
@@ -165,7 +165,7 @@ function TimerChip({ cook, timer }: { cook: Cook; timer: CookTimer }) {
         </Menu>
       )}
       {waiting && (
-        <p role="status" className="basis-full text-xs font-semibold">
+        <p role="status" className="order-2 basis-full text-xs font-semibold">
           {NOT_YET[waiting]}
         </p>
       )}

@@ -51,7 +51,7 @@ export type CookPlanView = {
   }>;
 };
 
-/** The server's plan. Its batches and uses keep the types of the old panels, which read more of them. */
+/** The server's plan. Its batches and uses keep the types of the panels, which read more of them. */
 export const planOf = ({
   batches,
   uses,

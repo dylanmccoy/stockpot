@@ -543,7 +543,7 @@ test("the cook's own page draws it like the recipe page", async ({ page }) => {
     await expect(page.getByRole("table")).toHaveCount(
       viewport === SCREENS.desktop ? 1 : 0,
     );
-    // The old look of the checks around it would give lists bullets and headings a margin.
+    // Lists have no bullets and headings no margin, also inside the checks.
     await expect
       .poll(() =>
         step(page, "Combine and simmer").evaluate((all) => [
