@@ -14,7 +14,16 @@ import type { TimerAction } from "./useCookSession";
 import { useFocusLost } from "./useFocusLost";
 import { focusInPlace } from "./steadyPage";
 import { usePanelRequest } from "./usePanelRequest";
+import { EmptyRoom, useLeaves, useRooms } from "./useRooms";
 import { useTurned } from "./useTurned";
+
+/** How long it still takes. Below 0 it is overdue. `now` is the server's clock, in milliseconds. */
+const secondsLeft = (timer: Timer, now: number) =>
+  timer.deadline_at === null
+    ? timer.remaining_seconds!
+    : Math.ceil((Date.parse(timer.deadline_at) - now) / 1000);
+const isOverdue = (timer: Timer, now: number) =>
+  timer.state === "running" && secondsLeft(timer, now) <= 0;
 
 type Change = (timer: Timer, action: TimerAction) => Promise<void>;
 
@@ -23,6 +32,7 @@ function TimerRow({
   linked,
   now,
   change,
+  leave,
   onGone,
 }: {
   timer: Timer;
@@ -31,11 +41,13 @@ function TimerRow({
   /** The server's clock, in milliseconds. */
   now: number;
   change: Change;
+  leave: ReturnType<typeof useRooms>["leave"];
   /** It left the screen while one of its buttons had focus. */
   onGone: () => void;
 }) {
   const { run, busy, error, setError } = usePanelRequest();
   const row = useFocusLost<HTMLLIElement>(onGone);
+  useLeaves(timer.id, row, leave);
   // Cancel goes when the timer finishes. Stop must not take a press meant for it.
   const cancel = useRef<HTMLButtonElement | null>(null);
   const cancelRef = useCallback(
@@ -52,11 +64,8 @@ function TimerRow({
   }, [timer.state, timer.deadline_at, setError]);
 
   const name = linked ? `${timer.label}, ${linked}` : timer.label;
-  const left =
-    timer.deadline_at === null
-      ? timer.remaining_seconds!
-      : Math.ceil((Date.parse(timer.deadline_at) - now) / 1000);
-  const overdue = timer.state === "running" && left <= 0;
+  const left = secondsLeft(timer, now);
+  const overdue = isOverdue(timer, now);
   const justTurned = useTurned(overdue ? "acknowledge" : "count");
   function act(action: TimerAction) {
     // Meant for Pause, which this button was until the timer finished. The cook may not have seen that yet.
@@ -156,36 +165,46 @@ export function CookTimers({
     const every = setInterval(() => tick((n) => n + 1), 1000);
     return () => clearInterval(every);
   }, [counting]);
+  const now = Date.now() + offset;
+  const { rows, leave } = useRooms(
+    timers.map(({ id }) => id),
+    timers.some((timer) => isOverdue(timer, now)),
+  );
   const names = new Map(
     actionsOf(parts).map(({ action, name }) => [JSON.stringify(action), name]),
   );
   return (
     <Section title="Timers" headingRef={heading}>
-      {timers.length ? (
+      {!!rows.length && (
         <ul className="grid w-full gap-2">
-          {timers.map((timer) => (
-            <TimerRow
-              key={timer.id}
-              timer={timer}
-              linked={
-                timer.action
-                  ? (names.get(
-                      JSON.stringify({
-                        scope_id: timer.action.scope_id,
-                        action_id: timer.action.action_id,
-                      }),
-                    ) ?? "A step")
-                  : undefined
-              }
-              now={Date.now() + offset}
-              change={change}
-              onGone={() => focusInPlace(heading.current)}
-            />
-          ))}
+          {rows.map(({ id, room }) => {
+            if (room) return <EmptyRoom key={id} room={room} />;
+            const timer = timers.find((each) => each.id === id)!;
+            const { action } = timer;
+            return (
+              <TimerRow
+                key={id}
+                timer={timer}
+                linked={
+                  action
+                    ? (names.get(
+                        JSON.stringify({
+                          scope_id: action.scope_id,
+                          action_id: action.action_id,
+                        }),
+                      ) ?? "A step")
+                    : undefined
+                }
+                now={now}
+                change={change}
+                leave={leave}
+                onGone={() => focusInPlace(heading.current)}
+              />
+            );
+          })}
         </ul>
-      ) : (
-        <p>No timers.</p>
       )}
+      {!timers.length && <p>No timers.</p>}
       <p role="status" className="font-semibold empty:hidden">
         {said}
       </p>

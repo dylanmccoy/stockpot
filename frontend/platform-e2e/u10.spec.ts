@@ -10,6 +10,7 @@ import { curry, makeRecipe, type Made } from "./curry";
 import { call } from "./dinners";
 import {
   devMode,
+  onEachDevice,
   openCooks,
   place,
   register,
@@ -344,6 +345,85 @@ test("stopped on the other device", async ({ browser, page }) => {
   await expect(stop(other)).toHaveCount(0);
   await expect(bar(other)).toContainText("Beans");
   await expect(page.getByRole("alert")).toHaveCount(0);
+});
+
+onEachDevice(() => {
+  const timers = (page: Page) =>
+    page.getByRole("region", { name: "Timers", exact: true });
+  const stop = (where: Locator, label: string) =>
+    button(where, "Stop " + label);
+  /** Where its middle is, once it stands still. */
+  const middle = async (control: Locator) => {
+    await control.click({ trial: true });
+    const { x, y, width, height } = (await control.boundingBox())!;
+    return [x + width / 2, y + height / 2] as const;
+  };
+  /** Starts a cook with timers that end at once, and waits until each can be stopped. */
+  const alarms = async (page: Page, labels: string[], own = false) => {
+    const made = await chef(page);
+    const { id, now } = await start(page, made, {
+      timers: Object.fromEntries(labels.map((label) => [label, 1])),
+    });
+    await expect
+      .poll(async () => {
+        const { cook_sessions } = await call<{
+          cook_sessions: Array<{ timers: Array<{ status: string }> }>;
+        }>(page, "GET", "/cook-sessions");
+        return cook_sessions[0].timers.map(({ status }) => status);
+      })
+      .toEqual(labels.map(() => "overdue"));
+    // They had ended before the page saw them, so Stop counts at once.
+    await page.goto(own ? "/cooking/" + id : "/stock");
+    const list = own ? timers(page) : bar(page);
+    for (const label of labels) await expect(stop(list, label)).toBeVisible();
+    const left = async () => (await now()).timers.map(({ label }) => label);
+    return { list, left };
+  };
+
+  test("a double tap on Stop leaves the other alarms", async ({ page }) => {
+    const { list, left } = await alarms(page, ["Rice", "Pasta", "Eggs"]);
+    const at = await middle(stop(list, "Eggs"));
+    const next = await middle(stop(list, "Pasta"));
+    await page.touchscreen.tap(...at);
+    await expect(stop(list, "Eggs")).toHaveCount(0);
+    // The second tap, once the first has taken its button away.
+    await page.touchscreen.tap(...at);
+    expect(await middle(stop(list, "Pasta"))).toEqual(next);
+    expect(await left()).toEqual(["Rice", "Pasta"]);
+    // One that is meant counts at once.
+    await page.touchscreen.tap(...next);
+    await expect(stop(list, "Pasta")).toHaveCount(0);
+    expect(await left()).toEqual(["Rice"]);
+    await expect(stop(list, "Rice")).toBeVisible();
+    await expect(page).toHaveURL(/\/stock$/);
+  });
+
+  test("a double tap on the last Stop opens nothing", async ({ page }) => {
+    const { list, left } = await alarms(page, ["Eggs"]);
+    const at = await middle(stop(list, "Eggs"));
+    const { height } = (await list.boundingBox())!;
+    await page.touchscreen.tap(...at);
+    await expect(stop(list, "Eggs")).toHaveCount(0);
+    await page.touchscreen.tap(...at);
+    expect(await left()).toEqual([]);
+    // The room goes once no second tap can come.
+    const now = async () => (await list.boundingBox())!.height;
+    if (page.viewportSize()!.width < 700)
+      await expect.poll(now).toBeLessThan(height - 20);
+    await expect(page).toHaveURL(/\/stock$/);
+  });
+
+  test("a double tap on Stop on the cook's own page", async ({ page }) => {
+    const { list, left } = await alarms(page, ["Rice", "Pasta", "Eggs"], true);
+    const at = await middle(stop(list, "Rice"));
+    await page.touchscreen.tap(...at);
+    await expect(stop(list, "Rice")).toHaveCount(0);
+    await page.touchscreen.tap(...at);
+    expect(await left()).toEqual(["Pasta", "Eggs"]);
+    await stop(list, "Pasta").tap();
+    await expect(stop(list, "Pasta")).toHaveCount(0);
+    expect(await left()).toEqual(["Eggs"]);
+  });
 });
 
 test("finished, dropped and undone elsewhere", async ({ browser, page }) => {

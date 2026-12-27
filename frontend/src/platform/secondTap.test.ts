@@ -1,0 +1,182 @@
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { ignoreSecondTaps } from "./secondTap";
+
+// A page of rows of 50 px. What stands in them is drawn anew by each test.
+const ROW_PX = 50;
+let pressed: string[] = [];
+let end: () => void;
+const draw = (html: string) => (document.body.innerHTML = html);
+const rows = () =>
+  Array.from(document.querySelectorAll<HTMLElement>("[data-row]"));
+
+beforeEach(() => {
+  pressed = [];
+  document.elementFromPoint = (_, y) => rows()[Math.floor(y / ROW_PX)] ?? null;
+  vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(
+    function (this: Element) {
+      const at = rows().findIndex((row) => row === this || row.contains(this));
+      return new DOMRect(0, at * ROW_PX, 300, ROW_PX);
+    },
+  );
+  const note = ({ target }: Event) =>
+    pressed.push((target as Element).textContent || (target as Element).id);
+  document.body.addEventListener("click", note);
+  const stop = ignoreSecondTaps();
+  end = () => {
+    stop();
+    document.body.removeEventListener("click", note);
+  };
+});
+afterEach(() => {
+  end();
+  history.replaceState(null, "", "/");
+  vi.restoreAllMocks();
+});
+
+function send(type: string, target: Element, at: number, more: object) {
+  const event = new MouseEvent(type, {
+    ...{ bubbles: true, cancelable: true, detail: 1 },
+    ...more,
+  });
+  Object.defineProperty(event, "timeStamp", { value: at });
+  if (type === "pointerdown")
+    Object.defineProperty(event, "isPrimary", { value: true });
+  target.dispatchEvent(event);
+}
+/** A tap on what is in a row, at a time in milliseconds. */
+function tap(row: number, at: number, dy = 25) {
+  const target = document.elementFromPoint(100, row * ROW_PX + dy)!;
+  const place = { clientX: 100, clientY: row * ROW_PX + dy };
+  for (const type of ["pointerdown", "mousedown", "click"])
+    send(type, target, at, place);
+}
+const button = (name: string, more = "") =>
+  `<button data-row ${more}>${name}</button>`;
+const list = (...names: string[]) =>
+  `<ul>${names.map((name) => `<li>${button(name)}</li>`).join("")}</ul>`;
+
+test("something else that came under the finger", () => {
+  for (const [start, then, counts] of [
+    [0, 100, false],
+    [5000, 699, false],
+    [10000, 700, true],
+  ] as const) {
+    pressed = [];
+    draw(button("Finish"));
+    tap(0, start);
+    draw(button("Clean plates"));
+    tap(0, start + then);
+    expect(pressed).toEqual(counts ? ["Finish", "Clean plates"] : ["Finish"]);
+  }
+});
+
+test("a third tap is no longer for the first one", () => {
+  draw(button("Finish"));
+  tap(0, 0);
+  draw(button("Clean plates"));
+  for (const at of [250, 500, 750]) tap(0, at);
+  expect(pressed).toEqual(["Finish", "Clean plates"]);
+});
+
+test("a tap somewhere else", () => {
+  draw(button("Finish") + button("Settings"));
+  tap(0, 0);
+  draw(button("Clean plates") + button("Done"));
+  tap(1, 200);
+  expect(pressed).toEqual(["Finish", "Done"]);
+});
+
+test("the same button, as fast as anyone can", () => {
+  draw(button("+"));
+  for (let at = 0; at < 500; at += 100) tap(0, at);
+  // Drawn anew it is still the same.
+  draw(button("+"));
+  tap(0, 550);
+  expect(pressed).toHaveLength(6);
+  // Of another page it is another one.
+  history.replaceState(null, "", "/meals");
+  draw(button("+"));
+  tap(0, 600);
+  expect(pressed).toHaveLength(6);
+});
+
+test("a button that was beside it all the time", () => {
+  draw(button("−") + button("+"));
+  tap(0, 0, 40);
+  tap(1, 150, 5);
+  expect(pressed).toEqual(["−", "+"]);
+});
+
+test("a button from beside it that slid under the finger", () => {
+  draw(button("Pasta") + button("Eggs", "class=stop"));
+  tap(1, 0, 5);
+  draw("<p data-row></p>" + button("Pasta"));
+  tap(1, 150, 5);
+  expect(pressed).toEqual(["Eggs"]);
+});
+
+test("the next row of the same list, at an even pace", () => {
+  draw(list("Flour", "Milk", "Eggs"));
+  tap(0, 0);
+  const next = () => document.querySelector("li")!.remove();
+  next();
+  tap(0, 200);
+  expect(pressed).toEqual(["Flour"]);
+  tap(0, 400);
+  next();
+  tap(0, 800);
+  expect(pressed).toEqual(["Flour", "Milk", "Eggs"]);
+});
+
+test("a label and its box are one control", () => {
+  const box = (name: string) =>
+    `<label data-row>${name}<input type="checkbox" id="${name}"></label>`;
+  draw(box("Flour"));
+  tap(0, 0);
+  tap(0, 150);
+  // Each tap reaches the words, and through them the box.
+  expect(pressed).toEqual(["Flour", "Flour", "Flour", "Flour"]);
+  draw(box("Milk"));
+  tap(0, 300);
+  expect(pressed).toHaveLength(4);
+  expect(document.querySelector("input")!.checked).toBe(false);
+});
+
+test("a field, and words", () => {
+  draw(button("Edit"));
+  tap(0, 0);
+  draw(`<input data-row id="field">`);
+  tap(0, 200);
+  draw(`<p data-row>Knead the dough</p>`);
+  tap(0, 300);
+  expect(pressed).toEqual(["Edit", "field", "Knead the dough"]);
+});
+
+test("a press without a place", () => {
+  draw(button("Finish"));
+  tap(0, 0);
+  draw(button("Clean plates"));
+  // As a keyboard, a screen reader or a switch sends it.
+  document.querySelector("button")!.click();
+  expect(pressed).toEqual(["Finish", "Clean plates"]);
+});
+
+test("whoever scrolls or types in between", () => {
+  for (const [i, type] of ["pointercancel", "wheel", "keydown"].entries()) {
+    pressed = [];
+    draw(button("Finish"));
+    tap(0, i * 5000);
+    draw(button("Clean plates"));
+    window.dispatchEvent(new Event(type));
+    tap(0, i * 5000 + 300);
+    expect(pressed).toEqual(["Finish", "Clean plates"]);
+  }
+});
+
+test("a tap that hit nothing", () => {
+  draw(`<p data-row>Loading…</p>`);
+  tap(0, 0);
+  draw(button("Cook"));
+  tap(0, 200);
+  expect(pressed).toEqual(["Loading…", "Cook"]);
+});
