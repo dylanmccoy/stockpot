@@ -13,8 +13,8 @@ SECOND = "\u0080-\u00bf€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜
 WRONG_LETTER = re.compile(f"[ÂÃ][{SECOND}]|â[{SECOND}]{{2}}")
 DOUBLED = re.compile(r"\(\(([^()]*)\)\)")
 # A site puts its note in brackets with the comma that stood before it: "1 onion (, chopped)". A number stays as it is.
-NOTE = re.compile(r"(?<=\S)\s*+\(\s*+[,;]\s*+(?=[^\W\d¼-¾⅐-⅞])([^()]*+(?:\([^()]*+\)[^()]*+)*+)\)\s*+\Z")
-NOTHING = re.compile(r"(?<=\S)\s*+\([\s,]*+\)")
+NOTE = re.compile(r"(?<=[^\s,])[\s,]*+\(\s*+[,;]\s*+(?=[^\W\d¼-¾⅐-⅞])([^()]*+(?:\([^()]*+\)[^()]*+)*+)\)\s*+\Z")
+NOTHING = re.compile(r"(?<=\S)[^\S\n]*+\((?:[^\S\n]|,)*+\)")
 GAP = re.compile(r"[^\S\n]{9,}")
 # Not U+FEFF, which counts as a character of its line in a benchmark case.
 UNSEEN = re.compile("[\u00ad\u200b\u2060]")

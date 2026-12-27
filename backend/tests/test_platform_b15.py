@@ -426,7 +426,7 @@ def test_no_unsure_line_becomes_wrong(corpus, wrong, sure):
 
 ODD_NOTES = {  # What a site or a cook wrote, and the plain line that it is read as.
     "1 onion (, chopped)": "1 onion, chopped", "2 cloves garlic (,minced)": "2 cloves garlic, minced",
-    "1 onion ( , chopped)": "1 onion, chopped", "1 onion (; chopped)": "1 onion, chopped",
+    "1 onion ( , chopped)": "1 onion, chopped", "1 onion (; chopped)": "1 onion, chopped", "1 onion, (, chopped)": "1 onion, chopped",
     "1/4 cup fresh basil (, chopped (about 6 leaves))": "1/4 cup fresh basil, chopped (about 6 leaves)",
     "red pepper flakes (, to taste)": "red pepper flakes, to taste", "rice noodles (, for serving)": "rice noodles, for serving",
     "salt and black pepper (, to taste)": "salt and black pepper, to taste",
@@ -442,7 +442,7 @@ def test_an_odd_comma_in_a_note_hides_no_food(alice, line):
     assert foods(made) == foods(create(alice, ODD_NOTES[line], key="plain"))
 
 
-@pytest.mark.parametrize("line", ["flour (1,5 kg)", "milk (,5 l)", "milk (, 5 l)", "milk (, ½ l)", "2 cups milk (warm)", "(, chopped)"])
+@pytest.mark.parametrize("line", ["flour (1,5 kg)", "milk (,5 l)", "milk (, 5 l)", "milk (, ½ l)", "2 cups milk (warm)", "(, chopped)", "Bake.\n( ) Cool."])
 def test_other_brackets_stay(line):
     assert repaired(line) == line
 
