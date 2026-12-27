@@ -182,6 +182,18 @@ test("beside a menu, which closes before the click", () => {
   expect(pressed).toEqual(["Milk"]);
 });
 
+test("a button drawn anew under the finger can be pressed again", () => {
+  draw(button("Save"));
+  const place = { clientX: 100, clientY: 25 };
+  for (const type of ["pointerdown", "mousedown"])
+    send(type, rows()[0], 0, place);
+  draw(button("Save"));
+  send("click", document.body, 0, place);
+  pressed = [];
+  tap(0, 300);
+  expect(pressed).toEqual(["Save"]);
+});
+
 test("a label and its box are one control", () => {
   const box = (name: string) =>
     `<label data-row>${name}<input type="checkbox" id="${name}"></label>`;
@@ -210,7 +222,7 @@ test("a press without a place", () => {
   draw(button("Finish"));
   tap(0, 0);
   draw(button("Clean plates"));
-  // As a keyboard, a screen reader or a switch sends it.
+  // As a keyboard sends it.
   document.querySelector("button")!.click();
   expect(pressed).toEqual(["Finish", "Clean plates"]);
 });

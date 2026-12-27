@@ -19,6 +19,7 @@ type Leave = (id: string, row: HTMLElement) => void;
  * For a list whose rows go when they are pressed. A row that goes leaves its room empty, so that no
  * other button comes under the finger before the second tap of a double tap. The rooms go together,
  * a second after the last row went, or five while `held`, because closing them moves the other rows.
+ * The list has `data-rooms`, so that `secondTap` lets no quick tap through to the next row.
  * Gives the rows in their order, with the size of those that have gone.
  */
 export function useRooms(ids: string[], held: boolean) {

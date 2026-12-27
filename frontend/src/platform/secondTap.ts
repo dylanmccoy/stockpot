@@ -116,7 +116,10 @@ export function ignoreSecondTaps() {
     // One without a place is by keyboard, or what a label passes on.
     if (!down || !event.detail) return;
     // A menu closes when the finger comes down beside it, and then the click hits nothing.
-    const closed = event.type === "click" && event.target !== down.hit;
+    const closed =
+      event.type === "click" &&
+      event.target !== down.hit &&
+      !controlOf(down.hit);
     const node = controlOf(event.target) ?? (closed ? down.hit : null);
     if (!(node instanceof Element)) return;
     if (isAstray(node, down)) {
