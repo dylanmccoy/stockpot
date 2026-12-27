@@ -39,11 +39,14 @@ export const typedState = (typed: string) =>
     ),
   );
 
+const HOW = "very finely coarsely roughly thinly thickly lightly freshly".split(
+  " ",
+);
 /** The words of a cut that is made at home, as `stocked_food.py` has them. */
 export const CUTS = new Set([
   ...Object.entries(DONE).flat(),
-  ...["very", "finely", "coarsely", "roughly", "thinly", "thickly", "lightly"],
-  ...["freshly", "peeled", "seeded", "deseeded", "cored", "pitted", "stemmed"],
+  ...HOW,
+  ...["peeled", "seeded", "deseeded", "cored", "pitted", "stemmed"],
   ...["trimmed", "shelled", "washed", "rinsed", "halved", "quartered"],
   ...["cubed", "and"],
 ]);
@@ -57,27 +60,39 @@ const CONTAINERS =
 const wordsOf = (text: string) =>
   text.normalize("NFKC").toLowerCase().split(/\s+/).filter(Boolean).join(" ");
 
+const AT_HOME = "drain drained rinsed washed beat beaten".split(" ");
+/** The cut that a food is sold with, or nothing where it was only drained or washed. */
+function asSold(did: string) {
+  const cut = did
+    .split(" ")
+    .filter((word) => !AT_HOME.includes(word))
+    .join(" ")
+    .replace(/^and | and$/g, "");
+  const none = cut
+    .split(" ")
+    .every((word) => !word || word === "and" || HOW.includes(word));
+  return none ? "" : (DONE[cut] ?? cut);
+}
+
 /**
  * Where the server keeps what was typed: a cut that is made at home and a size are no part of which
- * balance it is. `stocked_food.py` owns this rule, and both read the same cases in their tests.
+ * balance it is, and a can of diced tomatoes is one of its own. `stocked_food.py` owns this rule, and both read the same cases in their tests.
  */
 export function stockedAs<
   Typed extends { unit: string; state: string; basis: string },
 >(typed: Typed): Typed {
   const { unit, state, basis } = typed;
-  const stays = (stage: string) => {
+  const packed = CONTAINERS.includes(unit);
+  const kept = (stage: string) => {
     const [, did, when] = STAGE.exec(wordsOf(stage)) ?? [];
-    return (
-      !did ||
-      !did.split(" ").every((word) => CUTS.has(word)) ||
-      (when === "before" && unit === "ml")
-    );
+    if (!did || !did.split(" ").every((word) => CUTS.has(word))) return stage;
+    if (when === "after") return "";
+    return unit === "ml" ? stage : packed ? asSold(did) : "";
   };
-  const sized =
-    !CONTAINERS.includes(unit) && SIZES.test(wordsOf(basis.replace(/-/g, " ")));
+  const sized = !packed && SIZES.test(wordsOf(basis.replace(/-/g, " ")));
   return {
     ...typed,
-    state: state.split("; ").filter(stays).join("; "),
+    state: state.split("; ").map(kept).filter(Boolean).join("; "),
     basis: sized ? "" : basis,
   };
 }

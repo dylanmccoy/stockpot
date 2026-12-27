@@ -322,7 +322,8 @@ class _Counted:
             self._add(_Share(
                 {**group.source, "requirement_id": line["id"], "original": line["original"], "optional": line["optional"]},
                 asked.get("food_id"), asked["food"],
-                *stocked_food.place(unit, asked.get("state"), asked.get("size"), usable=usable), usable, asked.get("state") or "", needed,
+                unit, stocked_food.state_of(asked, unit, self.foods.get(asked.get("food_id"), {}).get("name", "")),
+                stocked_food.basis_in_stock(asked.get("size"), unit), usable, asked.get("state") or "", needed,
                 None if row["allocated"] is None else Fraction(row["allocated"]),
                 least, most, row["status"], estimated, row, convention))
 

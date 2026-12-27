@@ -63,7 +63,7 @@ def wants(items):
 
 def weighs(client, food, state, grams, unit="cup", **fields):
     done(client.post("/api/measurements/evidence", json={
-        "operation_id": f"{food} {state} {unit}", "food": food.removeprefix("food:"), "food_id": food, "form": "fresh", "state": state,
+        "operation_id": f"{food} {state} {unit}", "food": food.removeprefix("food:").replace("-", " "), "food_id": food, "form": "fresh", "state": state,
         "convention": "us_customary", "basis": "consumption", "source": "Kitchen scale", "certainty": "exact", "context": "general", "provenance": "measured",
         "from_amount": {"value": "1", "unit": unit}, "to_amount": {"value": grams, "unit": "g"}, **fields}))
 
@@ -205,6 +205,75 @@ def test_a_measured_onion_is_found_by_weight(client, text):
     assert status(client, made) == "unsure"
     weighs(client, ONION, "", "150", unit="unit")
     assert in_plan(client, made) == ("g", "150", "0")
+
+
+# A cut in front of a container is part of what one buys
+
+
+OLIVES, DICED, MUSHROOM = "food:black-olives", "food:canned-diced-tomatoes", "food:mushroom"
+
+
+@pytest.mark.parametrize("text, food, amount, unit, cut", [
+    ("1 can sliced black olives", OLIVES, "1", "can", "sliced"),
+    ("1 can (400 g) sliced black olives", OLIVES, "400", "g", "sliced"),
+    ("2 (400 g) cans sliced black olives, drained", OLIVES, "800", "g", "sliced"),
+    ("1 package sliced mushrooms", MUSHROOM, "1", "package", "sliced"),
+    ("1 (200 g) package thinly sliced mushrooms", MUSHROOM, "200", "g", "thinly sliced")])
+def test_a_container_of_cut_food_is_bought_as_that(client, text, food, amount, unit, cut):
+    made = written(client, text)
+    count(client, food, "5000", unit)
+    assert status(client, made) == "unsure"
+    count(client, food, "0", unit, operation="none", version=1)
+    [item] = add(client, made)
+    assert (item["food"]["id"], item["amount"], item["unit"], item["state"]) == (food, amount, unit, cut)
+    count(client, food, "7", unit, operation="some", version=2)
+    buy(client, done(tick(client, item)))
+    assert on_hand(client, food) == {(unit, "", ""): "7", (unit, cut, ""): amount}
+    assert status(client, made) == "ready"
+    record = cooked(client, made)
+    assert on_hand(client, food) == {(unit, "", ""): "7", (unit, cut, ""): "0"}
+    undone(client, record)
+    assert status(client, made) == "ready"
+
+
+@pytest.mark.parametrize("text, food, unit", [
+    ("1 can black olives, sliced", OLIVES, "can"),
+    ("1 can (400 g) black olives, sliced", OLIVES, "g"),
+    ("1 can drained and rinsed black beans", "food:black-beans", "can"),
+    ("1 can (400 g) drained black beans", "food:black-beans", "g"),
+    ("1 (8 oz) package cream cheese, cubed", "food:cream-cheese", "g"),
+    ("400 g chopped mushrooms", MUSHROOM, "g")])
+def test_what_is_done_at_home_to_a_container_goes(client, text, food, unit):
+    made = written(client, text)
+    [item] = add(client, made)
+    assert (item["food"]["id"], item["unit"], item["state"]) == (food, unit, "")
+    count(client, food, "5000", unit)
+    assert status(client, made) == "ready"
+
+
+@pytest.mark.parametrize("text, unit", [
+    ("1 can diced tomatoes", "can"), ("1 can chopped tomatoes", "can"), ("1 can (14.5 oz) diced tomatoes, drained", "g"),
+    ("2 cans (14 oz) diced tomatoes", "g"), ("1 (14.5 oz) can diced tomatoes", "g"), ("1 can canned diced tomatoes", "can")])
+def test_a_name_that_has_the_cut_says_it_once(client, text, unit):
+    made = written(client, text)
+    [item] = add(client, made)
+    assert (item["food"]["id"], item["food"]["name"], item["unit"], item["state"]) == (DICED, "Canned diced tomatoes", unit, "")
+    shown = plan(client, [dish_of(made)])
+    assert [(need["unit"], need["state"]) for need in shown["needs"]] == [(unit, "")]
+    assert "diced Canned" not in json.dumps(shown)
+    count(client, DICED, "3000", unit)
+    assert status(client, made) == "ready"
+
+
+def test_older_cans_of_a_name_that_has_the_cut_still_count(platform, client):
+    made = written(client, "1 can diced tomatoes")
+    add(client, made)
+    with write_transaction(platform.app.state.engine) as c:
+        c.exec_driver_sql("UPDATE shopping_items SET state='dice before measuring'")
+    [older] = listed(client)["items"]
+    assert (older["unit"], older["state"]) == ("can", "")
+    saved_apart(platform, "1", DICED, unit="can", state="dice before measuring")
+    assert status(client, made) == "ready"
 
 
 @pytest.mark.parametrize("when", ["before", "after"])

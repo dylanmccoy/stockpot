@@ -27,7 +27,19 @@
     ["can", "chop after measuring", "400 g", "", "400 g"],
     ["unit", "", "500 g", "", "500 g"],
     ["unit", "", "large pack", "", "large pack"],
-    ["package", "", "large", "", "large"]
+    ["package", "", "large", "", "large"],
+    ["can", "slice before measuring", "", "sliced", ""],
+    ["can", "slice after measuring", "", "", ""],
+    ["jar", "mince before measuring", "", "minced", ""],
+    ["package", "thinly sliced before measuring", "", "thinly sliced", ""],
+    ["can", "dice before measuring; drain after measuring", "", "diced", ""],
+    ["can", "drain before measuring", "", "", ""],
+    ["can", "drained and rinsed before measuring", "", "", ""],
+    ["can", "drained diced before measuring", "", "diced", ""],
+    ["can", "diced and drained before measuring", "", "diced", ""],
+    ["can", "sliced", "", "sliced", ""],
+    ["g", "sliced", "", "sliced", ""],
+    ["can", "drained", "", "drained", ""]
   ],
   "words": [
     ["", ""],

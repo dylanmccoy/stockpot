@@ -7,7 +7,7 @@ import json
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
-from platform_app import catalog, cook_plan, draw_down, food_redirects, food_uses, meal_deductions, operations, stock, stock_check
+from platform_app import catalog, cook_plan, draw_down, food_redirects, food_uses, meal_deductions, operations, stock, stock_check, stocked_food
 from platform_app.database import one, write_transaction
 from platform_app.food_uses import IMMUTABLE, PINNED, Pick, Use, reading
 from platform_app.ingredient_models import requirements
@@ -77,7 +77,7 @@ def _prepared(recipe_id, plan):
 
 def _balance(shown):
     """The balance that one entry of a plan's `prepared_stock` describes."""
-    return draw_down.BalanceKey(shown["food_id"], shown["unit"], shown["state"], shown["basis"])
+    return draw_down.BalanceKey(shown["food_id"], *stocked_food.place(shown["unit"], shown["state"], shown["basis"]))
 
 
 def _held(snapshot):
@@ -100,7 +100,7 @@ def _held(snapshot):
 
 def _parts(supply, *names):
     """Each balance that a linked use draws on or holds, with the amount."""
-    return [(draw_down.BalanceKey(supply["food"]["id"], part["unit"], part["state"], part["basis"]), Fraction(part["amount"]))
+    return [(draw_down.BalanceKey(supply["food"]["id"], *stocked_food.place(part["unit"], part["state"], part["basis"])), Fraction(part["amount"]))
             for name in names for part in supply[name]]
 
 

@@ -16,7 +16,7 @@ from platform_app.measurement_evidence import choice_conversion, usable_evidence
 from platform_app.measurements import unit_info
 from platform_app.persistence import execute
 from platform_app.plan_lines import scale_choice
-from platform_app.stocked_food import basis_in_stock, in_stock
+from platform_app.stocked_food import basis_in_stock, beside, CONTAINERS, in_stock, is_packed, state_of
 from platform_app import draw_down, food_redirects, preferences, stock
 
 # A named unit stays opaque until a food-specific conversion establishes it.
@@ -106,7 +106,9 @@ def _converted(choice, target, convention, evidence, context=""):
     state, basis = choice.get("state") or "", choice.get("basis") or "consumption"
     usable = basis == "usable"
     # A usable amount is only of what was prepared, so all that was done keeps counting.
-    measured, plain = state if usable else in_stock(state, preferred_unit(choice, convention)), in_stock(state, "g")
+    unit, plain, packed, said = preferred_unit(choice, convention), in_stock(state, "g"), is_packed(choice), state
+    # What a can holds was measured for the plain food, whatever it is cut into.
+    measured = state if usable else plain if unit in CONTAINERS else in_stock(state, unit)
 
     def read(asked, unit):
         return choice_conversion(asked, unit, convention, evidence, basis=basis, context=context)
@@ -123,14 +125,14 @@ def _converted(choice, target, convention, evidence, context=""):
         choice, state = {**choice, "state": measured, "preparation": []}, measured
         result = read(choice, target)
     if result["status"] in ("exact", "estimated"):
-        return *told(result), in_stock(state, target, usable=usable)
+        return *told(result), in_stock(said if packed else state, target, usable=usable, packed=packed)
     if result["status"] == "unavailable" and measured != plain and not usable:
         weight = read(choice, "g")
         if weight["status"] in ("exact", "estimated"):
             same = {name: choice[name] for name in ("food", "food_id", "form_constraint", "unit_kind", "basis") if name in choice}
             result = read({**same, "state": plain, "amount": weight["amount"]}, target)
             if result["status"] in ("exact", "estimated"):
-                return *told(result, weight), plain
+                return *told(result, weight), in_stock(said, "g", packed=packed)
     return None, False, {}, ""
 
 
@@ -146,7 +148,7 @@ def preferred_unit(choice, convention):
 def _to_buy(choice, convention, evidence, context):
     """The unit to ask for a food in when no balance decides it: its own, or grams for a volume of cut food that has a weight."""
     unit, state = preferred_unit(choice, convention), choice.get("state")
-    cut = choice.get("basis") != "usable" and in_stock(state, unit) != in_stock(state, "g")
+    cut = choice.get("basis") != "usable" and unit not in CONTAINERS and in_stock(state, unit) != in_stock(state, "g")
     return "g" if cut and converted(choice, "g", convention, evidence, context)[0] else unit
 
 
@@ -308,9 +310,11 @@ def candidates(choice, food_id, stocked, convention, context=""):
         if usable and not in_stock(choice.get("state"), None, usable=True):
             result.append({**base, "status": "unknown", "on_hand": _on_hand(rows), "stock_detail": stock_details(rows)})
             continue
+        def called(state, name=food["name"], usable=usable):
+            return state if usable else beside(state, name)
         form = key(choice.get("form_constraint") or "")
         def state_matches(row, state):
-            recorded, state = key(row["state"] or ""), key(state)
+            recorded, state = key(called(row["state"] or "")), key(called(state))
             if state and recorded != state and not (not recorded and matches_form(state, food["form"])):
                 return False
             # How much of the plain food a usable amount takes is not known.
@@ -318,7 +322,7 @@ def candidates(choice, food_id, stocked, convention, context=""):
                 return False
             return not form or matches_form(form, food["form"])
         def enough(row):
-            return any(state_matches(row, in_stock(choice.get("state"), unit, usable=usable)) for unit in (None, row["unit"]))
+            return any(state_matches(row, state_of(choice, unit)) for unit in (None, row["unit"]))
         facts = stocked.evidence if actual == food_id else []
         compatible = []
         for row in rows:
@@ -353,7 +357,7 @@ def candidates(choice, food_id, stocked, convention, context=""):
             estimate |= row_estimate or bool(row["estimated"])
         uncertain = any(r["stale"] or (F(r["value"]) > 0 and r not in accepted) for r in rows)
         result.append({**base, "status": "quantity", "resources": resources, "need": need,
-            "unit": target, "state": state, "basis": basis_in_stock(choice.get("size"), target),
+            "unit": target, "state": called(state), "basis": basis_in_stock(choice.get("size"), target),
             "estimated": estimate, "uncertain_stock": uncertain, "stock_detail": stock_details(rows),
             "package_size": package_size(choice, convention, target)})
     return result

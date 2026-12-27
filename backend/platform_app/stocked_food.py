@@ -4,7 +4,8 @@
 is "chop after measuring" and "1 cup chopped onion" is "chop before measuring". A conversion needs both, because a cup
 of chopped onion weighs less than a cup of onion does. It keeps "large" as the size, and stock has that in the basis.
 
-Stock, shopping and readiness compare and save what `place`, `in_stock` and `basis_in_stock` give instead. Any other
+Stock, shopping and readiness compare and save what `place`, `in_stock` and `basis_in_stock` give instead. "1 can sliced
+olives" is the exception: they are sold sliced, so the cut stays, in words, also where the can counts by weight. Any other
 state, such as cooked, and any other basis, such as a pack of 500 g, names another thing to have and stays.
 """
 from collections.abc import Callable, Iterable
@@ -23,6 +24,9 @@ _SIZE = r"(?:(?:extra|x) ?)?(?:small|medium|med|large|big|jumbo|xl)(?: sized?)?"
 SIZES = re.compile(rf"{_SIZE}(?: ?(?:or|to|/) ?{_SIZE})*")
 # A large jar holds more than another, unlike a large onion, which is one onion.
 CONTAINERS = frozenset("bag bottle box can carton container envelope jar pack package packet punnet sachet tin tub".split())
+# What is done at home to a food from a container too. Any other cut before it is what one buys: "1 can diced tomatoes".
+_AT_HOME = frozenset("drain drained rinsed washed beat beaten".split())
+_NAMED = frozenset(PREPS) - _AT_HOME
 
 
 class Place(NamedTuple):
@@ -37,11 +41,13 @@ def place(unit: Any, state: str | None, basis: str | None, *, usable: bool = Fal
     return Place(unit, in_stock(state, unit, usable=usable), basis_in_stock(basis, unit))
 
 
-def in_stock(state: str | None, unit: str | None, *, usable: bool = False) -> str:
+def in_stock(state: str | None, unit: str | None, *, usable: bool = False, packed: bool = False) -> str:
     """The state that a food measured in this unit has in stock and on a shopping list.
 
-    Whatever is done at home goes. Only a volume keeps what was done before it was measured: nobody knows how much of
-    the plain food a cup of chopped onion is without its weight. A number, a weight or no unit at all is of the plain food.
+    Whatever is done at home goes. A volume keeps what was done before it was measured: nobody knows how much of the
+    plain food a cup of chopped onion is without its weight. A container keeps it too, in words, as one buys a can of
+    diced tomatoes. `packed` says that of an amount from a container. A number, a weight or no unit at all is of the
+    plain food.
 
     A `usable` amount never is: 200 g of drained beans is not 200 g from the can. Its state then names another thing,
     “drained”, and only the time goes.
@@ -52,8 +58,47 @@ def in_stock(state: str | None, unit: str | None, *, usable: bool = False) -> st
     if usable:
         return "; ".join(in_words(each).removesuffix(AFTER) if _is_cut(each, AFTER) or not volume and _is_cut(each, BEFORE)
                          else each for each in stages)
-    kept = [each for each in stages if not _is_cut(each, AFTER) and (volume or not _is_cut(each, BEFORE))]
-    return state or "" if len(kept) == len(stages) else "; ".join(kept)
+
+    def kept(stage):
+        if _is_cut(stage, AFTER):
+            return ""
+        if volume or not _is_cut(stage, BEFORE):
+            return stage
+        return _as_sold(stage) if packed or unit in CONTAINERS else ""
+
+    return "; ".join(filter(None, map(kept, stages)))
+
+
+def state_of(choice: dict, unit: str | None, name: str = "") -> str:
+    """`in_stock` for a choice of a line, which can come from a container and count by weight. `name` is of its food."""
+    usable = choice.get("basis") == "usable"
+    state = in_stock(choice.get("state"), unit, usable=usable, packed=is_packed(choice))
+    return state if usable else beside(state, name)
+
+
+def is_packed(choice: dict) -> bool:
+    """Whether a choice is of containers, which a person can also write as “cans” or “boxes”."""
+    unit = key((choice.get("amount") or {}).get("unit") or "")
+    return bool(choice.get("package")) or not CONTAINERS.isdisjoint((unit, unit.removesuffix("s"), unit.removesuffix("es")))
+
+
+def beside(state: str, name: str) -> str:
+    """The state without its cut where the name of the food has one: “Canned diced tomatoes” are not diced once more."""
+    if _NAMED.isdisjoint(key(name).split()):
+        return state
+
+    def says_more(stage):
+        words = key(stage).removesuffix(BEFORE).removesuffix(AFTER).split()
+        return not CUTS.issuperset(words) or _AT_HOME.issuperset(words)
+
+    return "; ".join(filter(says_more, state.split("; ")))
+
+
+def _as_sold(stage: str) -> str:
+    """The cut that a food is sold with, such as “thinly sliced”, or nothing where it was only drained or washed."""
+    words = " ".join(word for word in key(stage).removesuffix(BEFORE).split() if word not in _AT_HOME)
+    cut = words.removeprefix("and ").removesuffix(" and")
+    return "" if {*HOW, "and"}.issuperset(cut.split()) else _DONE.get(cut, cut)
 
 
 def _is_cut(stage: str, when: str) -> bool:

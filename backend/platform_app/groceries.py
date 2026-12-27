@@ -134,6 +134,8 @@ def read(c, actor, identity):
         if line.get("food_id") in tracking.redirects:
             line["food_id"] = food_redirects.resolve(tracking.redirects, line["food_id"])
             line["food"] = visible(c, "foods", line["food_id"], actor["household_id"])["name"]
+        if line.get("state"):
+            line["state"] = stocked_food.beside(line["state"], line["food"])
         default = current_defaults.get((line.get("food_id"), line.get("unit"), line.get("state") or "", line.get("basis") or ""))
         line["default_version"] = default["version"] if default else 0
         line["remembered_size"] = default["size"] if default else None

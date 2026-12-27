@@ -13,7 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from platform_app.engineering import allocated, resolved_inputs, share_factor
 from platform_app.ingredient_models import requirements
 from platform_app.measurements import convert_amount, scale_factor
-from platform_app.stocked_food import in_stock, in_words
+from platform_app.stocked_food import in_words, state_of
 from platform_app.units import unit_info
 
 
@@ -140,7 +140,7 @@ def scale_choice(choice, multiplier):
 def choice_label(choice):
     food = choice["food"]
     amount = choice["amount"]["sum"][0] if choice["amount"].get("sum") else choice["amount"]
-    state = in_words(in_stock(choice.get("state"), amount.get("unit"), usable=choice.get("basis") == "usable")).strip()
+    state = in_words(state_of(choice, amount.get("unit"), food)).strip()
     if state and not food.casefold().startswith(state.casefold() + " "):
         return state + " " + food
     return food
