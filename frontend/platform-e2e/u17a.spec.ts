@@ -281,7 +281,7 @@ test("comparing at its own address", async ({ signedInPage: page }) => {
   await expect(choice(page).nth(1)).toHaveValue("baseline");
   await page.getByRole("link", { name: "Evaluation runs" }).click();
   await expect(button(page, "Start run")).toBeVisible();
-  expect(at(page)).toBe("/evaluations");
+  await expect.poll(() => at(page)).toBe("/evaluations");
 });
 
 test("the button keeps the address", async ({ signedInPage: page }) => {

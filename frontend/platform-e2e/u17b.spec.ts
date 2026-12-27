@@ -558,7 +558,7 @@ test("each button opens its tool", async ({ signedInPage: page }) => {
     await page.goto(RUNS);
     await button(page, opener).click();
     await expect(title(page, name)).toBeFocused();
-    expect(at(page)).toBe(address);
+    await expect.poll(() => at(page)).toBe(address);
     await expect(page).toHaveTitle(name + " · Stockpot");
   }
 });
@@ -578,7 +578,7 @@ test("closing returns to the button and Back does not open it again", async ({
     await button(page, opener).click();
     await button(page, closer).click();
     await expect(button(page, opener)).toBeFocused();
-    expect(at(page)).toBe(RUNS);
+    await expect.poll(() => at(page)).toBe(RUNS);
     await expect(button(page, "Start run")).toBeVisible();
     await expect(button(page, opener)).toBeFocused();
     await expect(button(page, opener)).toBeInViewport();
@@ -588,7 +588,7 @@ test("closing returns to the button and Back does not open it again", async ({
     await page.goto(address);
     await button(page, closer).click();
     await expect(button(page, opener)).toBeFocused();
-    expect(at(page)).toBe(RUNS);
+    await expect.poll(() => at(page)).toBe(RUNS);
     await expect(button(page, "Start run")).toBeVisible();
   }
 });

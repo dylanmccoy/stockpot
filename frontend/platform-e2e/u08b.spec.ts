@@ -426,7 +426,7 @@ test("the original stays after corrections", async ({ page }) => {
   await fromMenu(page, "Where it came from");
   await button(page, "View source image").click();
   await expect(picture(page)).toBeVisible();
-  expect(at(page)).toBe("/images/" + id);
+  await expect.poll(() => at(page)).toBe("/images/" + id);
   await expect(page.getByText("1 lb chicken", { exact: true })).toBeVisible();
 });
 
@@ -751,7 +751,7 @@ test("a lost reply", async ({ page }) => {
   await expect(
     page.getByText(/^The image was (already )?deleted/),
   ).toBeVisible();
-  expect(at(page)).toBe("/images");
+  await expect.poll(() => at(page)).toBe("/images");
 });
 
 test("a reload keeps everything", async ({ page }) => {

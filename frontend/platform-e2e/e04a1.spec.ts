@@ -1,4 +1,5 @@
 import { expect, type Locator, type Page } from "@playwright/test";
+import { call } from "./dinners";
 import {
   linksInEditor,
   register,
@@ -210,6 +211,48 @@ test("a linked child output is reviewed again after the child changes, by keyboa
   await open(page, "Lasagna");
   await expect(links).toContainText("100 g of Tomato sauce · Red sauce");
   await expect(links).not.toContainText("Changed since last review");
+});
+
+test("the last linked recipe and the last output are removed and saved", async ({
+  page,
+}) => {
+  await register(page);
+  const child = await seed(page, sauce("Simmer briefly.", "400"));
+  const parent = await seed(page, {
+    ...lasagna,
+    components: [
+      {
+        label: "Tomato sauce · Red sauce",
+        recipe_id: child.id,
+        revision_id: child.revision_id,
+        output_id: child.document.outputs![0].id,
+        amount: "100",
+        unit: "g",
+      },
+    ],
+  });
+  for (const [{ id }, field, remove] of [
+    [parent, "components", "Remove link"],
+    [child, "outputs", "Remove output"],
+  ] as const) {
+    await page.goto("/recipes/" + id);
+    await recipeLoaded(page);
+    await expect(linksOf(page)).toContainText("Red sauce");
+    await fromMenu(page, "Edit recipe");
+    await page.getByRole("button", { name: remove }).click();
+    await expect(page.getByRole("button", { name: remove })).toHaveCount(0);
+    await page.getByRole("button", { name: "Save recipe" }).click();
+    await expect(page).toHaveURL("/recipes/" + id);
+    await page.reload();
+    await recipeLoaded(page);
+    await expect(linksOf(page)).toHaveCount(0);
+    const saved = await call<{ number: number; document: object }>(
+      page,
+      "GET",
+      "/recipes/" + id,
+    );
+    expect(saved).toMatchObject({ number: 2, document: { [field]: [] } });
+  }
 });
 
 test.describe("on a touch phone", () => {

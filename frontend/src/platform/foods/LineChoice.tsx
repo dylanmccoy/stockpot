@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { RequestError, type Body, type Recipe, type Reply } from "../api";
-import { withFacts } from "../recipeDocument";
+import { withEveryField } from "../recipeDocument";
 import { ChoicePicker } from "../ChoicePicker";
 import type { Interpretation } from "../IngredientReview";
 import { requestedOf, reviewed, withFood, type Picked } from "../lineFood";
@@ -80,7 +80,7 @@ async function openPlace(
 
 /** The recipe with this food at the place, and nothing else changed. */
 function withPicked({ recipe, reading }: Opened, place: Place, picked: Picked) {
-  const document = withFacts(recipe.document);
+  const document = withEveryField(recipe.document);
   const interpretation = reviewed(
     {
       ...reading,

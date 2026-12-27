@@ -16,6 +16,7 @@ export const dal: Document = {
   title: "Coconut dal",
   servings: 4,
   total_minutes: 45,
+  ...{ convention: null, engineering: null, outputs: [], components: [] },
   ingredient_groups: [],
   ingredients: lines("i", "2 cups flour", "Salt and pepper, to taste"),
   instruction_groups: [],

@@ -188,7 +188,7 @@ test("sets an output with its yield and household food", async () => {
   await user.clear(screen.getByLabelText("Yield unit"));
   expect(saved.outputs![0]).not.toHaveProperty("yield");
   await user.click(screen.getByRole("button", { name: "Remove output" }));
-  expect(saved.outputs).toBeUndefined();
+  expect(saved.outputs).toEqual([]);
 });
 
 test("links a saved output, offering neither this recipe nor an archived one", async () => {
@@ -215,7 +215,7 @@ test("links a saved output, offering neither this recipe nor an archived one", a
     },
   ]);
   await user.click(screen.getByRole("button", { name: "Remove link" }));
-  expect(saved.components).toBeUndefined();
+  expect(saved.components).toEqual([]);
 });
 
 test("compares revisions side by side and accepts the current one only when asked", async () => {

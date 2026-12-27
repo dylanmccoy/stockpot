@@ -267,7 +267,7 @@ test("a page with two recipes", async ({ page }) => {
   ]);
   await button(page, "Tomato soup").click();
   await expect(title(page, "Tomato soup")).toBeVisible();
-  expect(at(page)).toBe(second);
+  await expect.poll(() => at(page)).toBe(second);
   await button(page, "Save recipe").click();
   await expect(page.getByText("Tomato soup is saved")).toBeVisible();
   const recipes = (await recipesOf(page)).map(({ document }) => told(document));
@@ -276,7 +276,7 @@ test("a page with two recipes", async ({ page }) => {
     "2 loaves bread",
   ]);
   await page.getByRole("link", { name: "Open the recipe" }).click();
-  expect(at(page)).toMatch(/^\/recipes\//);
+  await expect.poll(() => at(page)).toMatch(/^\/recipes\//);
 });
 
 test("reject in one press, with a reason", async ({ page }) => {
@@ -297,7 +297,7 @@ test("reject in one press, with a reason", async ({ page }) => {
     reason: "missing_content",
   });
   await expect(page.getByText("Buns was not saved")).toBeVisible();
-  expect(at(page)).toBe("/recipes");
+  await expect.poll(() => at(page)).toBe("/recipes");
   expect((await importOf(page, id)).state).toBe("rejected");
   expect(await recipesOf(page)).toEqual([]);
 });

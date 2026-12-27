@@ -232,7 +232,7 @@ test("an import goes on while its page is left", async ({ page }) => {
   await expect(card(page, "Coconut dal is saved")).toBeVisible();
   await card(page, "Beef stew").getByRole("link").click();
   await expect(page.getByRole("heading", { name: "Beef stew" })).toBeVisible();
-  expect(at(page)).toMatch(/^\/imports\/.+/);
+  await expect.poll(() => at(page)).toMatch(/^\/imports\/.+/);
 });
 
 test("a text in place of its page", async ({ page }) => {

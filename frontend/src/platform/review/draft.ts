@@ -2,7 +2,7 @@ import type { Document, Line, Reply } from "../api";
 import {
   canonicalizeDraftGroups,
   groupTitle,
-  withFacts,
+  withEveryField,
 } from "../recipeDocument";
 import { sameValue } from "../draftMerge";
 
@@ -49,7 +49,7 @@ export const untouched = ({
   doubts,
   split_lines,
 }: Import): Draft => ({
-  document: withFacts(document),
+  document: withEveryField(document),
   answers: {},
   fine: [],
   box: null,

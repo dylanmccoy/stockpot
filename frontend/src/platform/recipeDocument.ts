@@ -6,13 +6,31 @@ import type {
   Line,
   NumberChange,
   RecipeOutput,
+  Reply,
 } from "./api";
 import { sameValue } from "./draftMerge";
 
-/** A document that names both numbers, as a save needs. One saved before they existed leaves them out. */
-export const withFacts = (doc: Document): Document => ({
+/** The fields of a recipe that can be empty, as the server wants them then. */
+const NOTHING = {
   servings: null,
   total_minutes: null,
+  convention: null,
+  ingredient_groups: [],
+  instruction_groups: [],
+  engineering: null,
+  outputs: [],
+  components: [],
+} satisfies Omit<
+  Reply<"WholeDocument">,
+  "version" | "title" | "ingredients" | "steps"
+>;
+
+/**
+ * A document that names every field, as a save needs. One saved before a field existed leaves it out.
+ * Edits start from it and empty a field without deleting it, so a draft without changes equals the saved one.
+ */
+export const withEveryField = (doc: Document): Document => ({
+  ...NOTHING,
   ...doc,
 });
 
@@ -167,7 +185,7 @@ export function prepareDraft(doc: Document): Document {
       line.id ? line : { ...line, id: `temp:${crypto.randomUUID()}` },
     );
   return canonicalizeDraftGroups({
-    ...withFacts(doc),
+    ...withEveryField(doc),
     ingredients: named(doc.ingredients),
     steps: named(doc.steps),
   });

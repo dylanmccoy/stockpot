@@ -123,10 +123,10 @@ test("the app keeps its history without loading again", async ({
   // Cancel goes back, so Back does not open the editor again.
   await button(page, "Cancel").click();
   await expect(button(page, "More actions")).toBeVisible();
-  expect(at(page)).toBe("/recipes/" + soup.id);
+  await expect.poll(() => at(page)).toBe("/recipes/" + soup.id);
   await page.goBack();
   await expect(button(page, "Soup")).toBeVisible();
-  expect(at(page)).toBe("/recipes");
+  await expect.poll(() => at(page)).toBe("/recipes");
   for (const name of PLACES) {
     await place(page, name).click();
     await expect(place(page, name)).toHaveAttribute("aria-current", "page");
@@ -145,7 +145,7 @@ test("the start page and an unknown address", async ({
   for (const start of ["/", "/platform.html"]) {
     await page.goto(start);
     await expect(heading(page, "Recipes")).toBeVisible();
-    expect(at(page)).toBe("/recipes");
+    await expect.poll(() => at(page)).toBe("/recipes");
   }
   for (const nowhere of ["/nope", "/recipes/x/nope", "/shopping/a/b"]) {
     await page.goto(nowhere);
