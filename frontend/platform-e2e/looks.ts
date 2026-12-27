@@ -93,30 +93,46 @@ type Rule = Awaited<ReturnType<AxeBuilder["analyze"]>>["violations"][number];
 
 /**
  * Whether part of the element cannot be seen now: a box with its own color, such as a sticky bar
- * or a message, lies over it, or a row that scrolls cuts it off.
+ * or a message, lies over it, or a box that scrolls cuts it off. From 1 px on it counts.
  */
-const covered = (page: Page, selector: string) =>
+export const covered = (page: Page, selector: string) =>
   page
     .locator(selector)
     .first()
     .evaluate((element) => {
       const { left, right, top, bottom } = element.getBoundingClientRect();
-      for (let box = element.parentElement; box; box = box.parentElement) {
+      // What is fixed or absolute is cut off only by the boxes that hold it.
+      let { position } = getComputedStyle(element);
+      for (
+        let box = element.parentElement;
+        box && box !== document.body && position !== "fixed";
+        box = box.parentElement
+      ) {
+        const style = getComputedStyle(box);
+        if (position === "absolute" && style.position === "static") continue;
+        position = style.position;
         const edge = box.getBoundingClientRect();
         if (
-          getComputedStyle(box).overflowX !== "visible" &&
-          (left < edge.left - 1 || right > edge.right + 1)
+          (style.overflowX !== "visible" &&
+            (left <= edge.left - 1 || right >= edge.right + 1)) ||
+          (style.overflowY !== "visible" &&
+            (top <= edge.top - 1 || bottom >= edge.bottom + 1))
         )
           return true;
       }
-      const across = [0.02, 0.25, 0.5, 0.75, 0.98];
-      return across.some((x) =>
-        across.some((y) => {
+      /** Just inside both edges, and every few pixels between them. */
+      const along = (from: number, to: number) => {
+        const parts = Math.max(1, Math.ceil((to - from - 1) / 6));
+        return Array.from(
+          { length: parts + 1 },
+          (_, i) => from + 0.5 + ((to - from - 1) * i) / parts,
+        );
+      };
+      const down = along(top, bottom);
+      return along(left, right).some((x) =>
+        down.some((y) => {
           // From the top down, through a shade that only dims what is under it.
-          for (const box of document.elementsFromPoint(
-            left + (right - left) * x,
-            top + (bottom - top) * y,
-          )) {
+          for (const box of document.elementsFromPoint(x, y)) {
             if (box.contains(element) || element.contains(box)) return false;
             if (getComputedStyle(box).backgroundColor.startsWith("rgb("))
               return true;

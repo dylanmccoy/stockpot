@@ -275,7 +275,8 @@ function atTop() {
  * Draws a change that nobody pressed for, such as a card that says something else by itself. The
  * control last used, or else what is at the top of the screen, stays where it is. It is for a page
  * with too many controls for `useSteadyPage`, which looks at each one. `room` stands above what can
- * move. It gets longer where the page is too close to its top to scroll back.
+ * move. It gets longer where the page is too close to its top to scroll back. The page gets longer where
+ * it is too short to scroll on.
  */
 export function drawInPlace(change: () => void, room: HTMLElement | null) {
   const box = used?.getBoundingClientRect();
@@ -287,10 +288,18 @@ export function drawInPlace(change: () => void, room: HTMLElement | null) {
     !used.closest("[data-stays]");
   const kept = inView ? used : atTop();
   const before = kept ? restingTop(kept) : 0;
+  const page = room?.closest("main");
+  if (page) page.style.minHeight = "";
   if (room) room.style.paddingTop = "";
   flushSync(change);
   if (!kept?.getClientRects().length) return;
   const away = () => restingTop(kept) - before;
+  const { documentElement: root } = document;
+  const missing = () =>
+    window.scrollY + away() + root.clientHeight - root.scrollHeight;
+  // Twice, because the first can only fill the screen.
+  for (let i = 0; page && i < 2 && away() >= 1 && missing() > 0; i++)
+    page.style.minHeight = page.offsetHeight + missing() + "px";
   if (Math.abs(away()) >= 1)
     window.scrollBy({ top: away(), behavior: "instant" });
   if (room && away() <= -1) room.style.paddingTop = -away() + "px";

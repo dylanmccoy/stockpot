@@ -108,8 +108,16 @@ export async function cookedUp(
     "/cook-sessions",
     { recipe_id },
   );
-  const path = "/cook-sessions/" + session.id;
-  const { version } = session;
+  await finished(page, session, ...foods);
+}
+
+/** Ends a cook as someone else would. */
+export async function finished(
+  page: Page,
+  { id, version }: { id: string; version: number },
+  ...foods: string[]
+) {
+  const path = "/cook-sessions/" + id;
   const review = await call(page, "POST", path + "/cook-reviews", { version });
   await call(page, "POST", path + "/complete", {
     version,

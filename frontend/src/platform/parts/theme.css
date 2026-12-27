@@ -421,7 +421,8 @@
       max-width: 100%;
     }
 
-    &:where(:focus-visible) {
+    /* The button in a box for a date or time has a focus of its own, and the box is not in focus then. */
+    &:where(:focus-visible, input:focus-within:not(:focus)) {
       outline: 3px solid var(--color-focus);
       outline-offset: 2px;
     }
