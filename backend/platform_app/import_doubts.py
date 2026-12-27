@@ -160,9 +160,18 @@ def _differing(original, candidate):
         for each in places:
             ids = tuple(lines[at[n]]["id"] for n in each.places if n in at)
             before = next((lines[at[n]]["id"] for n in range(each.after - 1, -1, -1) if n in at), None)
-            answers = LACKED if not ids else WORDED if each.page and each.data else HELD
+            if not ids:
+                found += _missing("texts_differ", field, before, each.page, each.data)
+                continue
+            answers = WORDED if each.page and each.data else HELD
             found.append(Doubt("texts_differ", field, ids, before, tuple(each.page) or None, tuple(each.data) or None, answers))
     return found
+
+
+def _missing(rule, field, after, page, data):
+    """The doubts about text that the draft lacks: one for each line that it makes, so that each can be added and saved."""
+    return [Doubt(rule, field, (), after, (line,) if page else None, None if page else (line,), LACKED)
+            for line in card_lines.fitting(" ".join(page or data))]
 
 
 def _aligned(texts, lines):
@@ -194,12 +203,13 @@ def _checked(original, checked, known):
             if not any(line["id"] in doubt.lines for doubt in known):
                 found.append(Doubt("local_check", field, (line["id"],), None, (line["text"],), None, HELD))
         for n, text in enumerate(theirs):
-            if n in others or any(not doubt.lines and doubt.field == field and card_lines.same_words(
-                    text, " ".join(doubt.page or doubt.data)) for doubt in known):
+            if n in others:
                 continue
             before = max((at for place, at in places.items() if place < n), default=None)
             after = None if before is None else original[field][before]["id"]
-            found.append(Doubt("local_check", field, (), after, (text,), None, LACKED))
+            found += [doubt for doubt in _missing("local_check", field, after, (text,), None) if not any(
+                not other.lines and other.field == field and card_lines.same_words(_missing_words(doubt), _missing_words(other))
+                for other in known)]
     return found
 
 

@@ -503,6 +503,26 @@ def test_an_import_waits_unless_asked(platform, remote, save):
     assert count(platform, "recipes") == 0
 
 
+def half_an_emoji(more=""):
+    """A page with half an emoji in its recipe's data and in `more`, another recipe of the page."""
+    lines, steps = ["2 cups flour", "1 tsp salt"], ["Mix the flour and salt.", "Bake for 30 minutes."]
+    return card(lines, steps, name="Bread \ud83c", data=([lines[0], lines[1] + " \ud83c"], steps), extra=more)
+
+
+@pytest.mark.parametrize("other", [False, True])
+@pytest.mark.parametrize("method", ["paste", "upload", "url"])
+def test_half_an_emoji_in_page_data_stops_no_import(platform, remote, method, other):
+    alice = platform.register()
+    more = json.dumps({"@type": "Recipe", "name": "Soup \ud83c", "recipeIngredient": ["1 l water \ud83c"], "recipeInstructions": "Boil it. \ud83c"})
+    body = remote.body = half_an_emoji(f'<script type="application/ld+json">{more}</script>' if other else "")
+    reply = link(alice) if method == "url" else paste(alice, body, **{"X-Source-Method": method})
+    draft = done(reply, 201)
+    assert words(draft["document"], "ingredients") == ["2 cups flour", "1 tsp salt ?"]
+    assert [each["title"] for each in draft["evidence"]["candidates"]][1:] == (["Soup ?"] if other else [])
+    assert alice.get(f"/api/imports/{draft['id']}/source").content == body and b"\\ud83c" in body
+    assert words(recipe_of(alice, done(save(alice, draft)))["document"], "ingredients") == ["2 cups flour", "1 tsp salt ?"]
+
+
 def test_what_never_saves_itself(platform, remote):
     alice = platform.register()
     rice = card(["1 cup rice"], ["Boil the rice."], title="Rice")
@@ -775,6 +795,66 @@ def test_a_missing_line_joins_the_section_before_it(platform):
     document = recipe_of(alice, done(save(alice, draft)))["document"]
     assert [each["group"] for each in document["ingredients"]] == [document["ingredient_groups"][0]["id"]] * 3
     assert words(document, "ingredients") == ["2 cups flour", "3 cups milk", "1 tsp salt"]
+
+
+LONG = " ".join(f"Fold it over {n} times and let it rest under a cloth." for n in range(100))
+
+
+def long_step(checking, alice, **options):
+    """An import in which the local AI check found a step that is too long for one line."""
+    lines, steps = ["2 cups flour", "1 tsp salt"], ["Mix the flour and salt in all the bowls.", "Bake for 30 minutes."]
+    body = f"Bread\nIngredients\n{lines[0]}\n{lines[1]}\nDirections\n{steps[0]}\n{LONG}\n{steps[1]}" if options else card(
+        lines, [steps[0], LONG, steps[1]], data=(lines, steps))
+    draft = opened(alice, body, **options)
+    assert (words(draft["document"], "steps"), draft["doubts"], draft["review_reasons"]) == (steps, [], ["lines_left_out"])
+    checking.answer(draft, (lines, [steps[0], LONG, steps[1]]))
+    return read(alice, draft)
+
+
+@pytest.mark.parametrize("options", [{}, {"media": "text/plain"}])
+def test_a_missing_step_that_is_too_long_for_one_line(checking, options):
+    """Each line that it makes is a doubt of its own, and no word is lost."""
+    alice = checking.register()
+    draft = long_step(checking, alice, **options)
+    parts = [doubt["page_text"] for doubt in draft["doubts"]]
+    assert len(LONG) > 4000 and " ".join(parts) == LONG and [len(part) <= 4000 for part in parts] == [True, True]
+    first, last = words(draft["document"], "steps")
+    assert {(doubt["rule"], doubt["line_id"], doubt["after_line_id"], *doubt["answers"]) for doubt in draft["doubts"]} == {
+        ("local_check", None, draft["document"]["steps"][0]["id"], "add", "leave_out")}
+    saved = recipe_of(alice, done(save(alice, draft)))
+    assert words(saved["document"], "steps") == [first, *parts, last]
+
+
+def test_a_long_missing_step_can_be_added_or_left_out(checking):
+    alice = checking.register()
+    draft = long_step(checking, alice)
+    one, two = [doubt["page_text"] for doubt in draft["doubts"]]
+    first, last = draft["document"]["steps"]
+    # The first part is saved in the draft, which settles its doubt, and stands there once.
+    kept = put(alice, draft, {**draft["document"], "steps": [first, {"text": one}, last]})
+    assert [doubt["page_text"] for doubt in kept["doubts"]] == [two]
+    document = {**kept["document"], "steps": [*kept["document"]["steps"][:2], {"text": two}, kept["document"]["steps"][2]]}
+    now = done(alice.post(f"/api/imports/{draft['id']}/reasons", json={"document": document}))
+    assert now["doubt_ids"] == []
+    saved = recipe_of(alice, done(save(alice, kept, document=document, answers={two: "add"})))
+    assert words(saved["document"], "steps") == [first["text"], one, two, last["text"]]
+
+
+def test_a_long_missing_step_that_was_left_out(checking):
+    alice = checking.register()
+    draft = long_step(checking, alice)
+    saved = recipe_of(alice, done(save(alice, draft, answers={"local_check": "leave_out"})))
+    assert words(saved["document"], "steps") == words(draft["document"], "steps")
+
+
+def test_a_line_that_only_the_page_shows_can_be_too_long():
+    """A button within a line can join parts of the page to more than one line holds."""
+    draft = {"ingredients": [], "steps": [{"id": "a", "text": "Mix it.", "group": None}, {"id": "b", "text": "Bake it.", "group": None}]}
+    conflict = {"field": "steps", "visible": ["Mix it.", LONG, "Bake it."], "structured": ["Mix it.", "Bake it."]}
+    found = import_doubts.doubts(draft, draft, {"conflicts": [conflict]}, None)
+    parts = [doubt.page[0] for doubt in found]
+    assert " ".join(parts) == LONG and max(map(len, parts)) <= 4000
+    assert words(import_doubts.with_open_doubts(draft, draft, draft, found, []), "steps") == ["Mix it.", *parts, "Bake it."]
 
 
 def test_more_than_500_lines_are_refused(platform):

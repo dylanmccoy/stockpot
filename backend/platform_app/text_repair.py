@@ -15,6 +15,8 @@ DOUBLED = re.compile(r"\(\(([^()]*)\)\)")
 GAP = re.compile(r"[^\S\n]{9,}")
 # Not U+FEFF, which counts as a character of its line in a benchmark case.
 UNSEEN = re.compile("[\u00ad\u200b\u2060]")
+# An emoji in JSON is two codes, as in "\ud83c\udf70". The first group is backslashes that stand for themselves.
+EMOJI_CODES = re.compile(r"(?<!\\)((?:\\\\)*)(?:(\\u[dD][89abAB][\da-fA-F]{2}\\u[dD][c-fC-F][\da-fA-F]{2})|\\u[dD][89a-fA-F][\da-fA-F]{2})")
 
 
 def _letter(found):
@@ -28,6 +30,12 @@ def _letter(found):
 def _code(found):
     text = html.unescape(found[0]).replace("\xa0", " ")
     return found[0] if "<" in text or ">" in text else text
+
+
+def without_half_emoji(html):
+    """The page with `?` for each code in its data that is only half of an emoji. JSON can hold one, but no file or
+    database can, and some parsers fail on it."""
+    return EMOJI_CODES.sub(lambda found: found[0] if found[2] else found[1] + "?", html)
 
 
 def seen(text):

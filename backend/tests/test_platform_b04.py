@@ -25,7 +25,7 @@ from platform_app.queue_client import Provider
 from platform_app.worker_ticks import Worker
 from tests import platform_fixtures as fixtures
 from tests.platform_fixtures import Clock, installation, queue
-from tests.test_platform_b03b import CLEAR, card, count, observed, rice
+from tests.test_platform_b03b import CLEAR, card, count, half_an_emoji, observed, rice
 from tests.test_platform_p04 import Response, transport
 
 URL = "https://example.org/bread?for=me#top"
@@ -1248,6 +1248,15 @@ def test_a_restored_backup_makes_no_second_import(home, site, tmp_path):
         with signed_in(restored) as alice:
             [link] = links(alice)
             assert link["stage"] == "saved" and link["title"] == "Bread one"
+
+
+def test_half_an_emoji_in_page_data_stops_no_link(kitchen, pages):
+    alice = kitchen.register()
+    pages.pages[READ] = half_an_emoji()
+    paste(alice)
+    work(kitchen)
+    [link] = links(alice)
+    assert (link["stage"], link["problem"], link["title"]) == ("saved", None, "Bread")
 
 
 def test_links_survive_a_restart(tmp_path, pages, clock):

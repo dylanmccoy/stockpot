@@ -122,6 +122,25 @@ def test_a_fetched_page_may_hold_the_keys_that_its_site_shows_everyone(world):
     assert refresh(client, alice, recipe).json()["outcome"] == "proposed"
 
 
+def test_half_an_emoji_in_page_data_stops_no_second_look(world):
+    client, _, remote, people = world
+    alice = people["alice"]
+    remote.body = metadata("Bread \ud83c", "2 cups flour \ud83c", step="Bake for 30 minutes.").encode()
+    recipe = approved_recipe(client, alice, remote)
+    path = f"/api/imports/{recipe['source_import_id']}"
+    about = {"draft_id": client.get(path, headers=alice).json()["draft_id"], "task": "extraction"}
+    again = client.post(path + "/regenerate/preview", headers=alice, json=about)
+    assert again.status_code == 200, again.text
+    made = client.post(path + "/regenerate", headers=alice, json={
+        **about, "operation_id": "again", "preview_digest": again.json()["preview_digest"]})
+    assert made.status_code == 200, made.text
+    remote.body = metadata("Bread \ud83c", "2 cups flour \ud83c", step="Bake for 40 minutes.").encode()
+    proposal = refresh(client, alice, recipe)
+    assert (proposal.status_code, proposal.json()["outcome"]) == (200, "proposed")
+    [step] = proposal.json()["import"]["document"]["steps"]
+    assert step["text"] == "Bake for 40 minutes."
+
+
 def test_household_edit_survives_upstream_time_change(world):
     client, _, remote, people = world
     alice = people["alice"]
