@@ -359,7 +359,10 @@ class Merge:
                 self._add("evidence", entry, food, food if entry["superseded"] else self.survivor.id)
 
     def balances(self, tracking):
-        """Add amounts only where unit, state and basis are equal. Every amount stays in some bucket."""
+        """Add amounts only where unit, state and basis are equal. Every amount stays in some bucket.
+
+        Stock reads two spellings of a state or basis as one balance. If both have an amount, that one needs a count.
+        """
         groups, forms = {}, {food["id"]: food["form"] for food in self.foods_listed}
         counted = stock.counted_foods(self.connection, self.household, self.redirects)
         for balance in execute(self.connection, """SELECT * FROM stock_balances WHERE household_id=:h
@@ -377,8 +380,12 @@ class Merge:
             groups.setdefault((*place.values(), form), []).append(
                 {"food_id": balance["food_id"], "value": balance["value"], "estimated": bool(balance["estimated"]),
                  "stale": stale, "unsaid": stock.nobody_said(balance, side.id, counted)})
-        return [_bucket(dict(zip(("unit", "state", "basis", "form"), place)), amounts, tracking["proposed"])
-                for place, amounts in groups.items()]
+        buckets = [_bucket(dict(zip(("unit", "state", "basis", "form"), place)), amounts, tracking["proposed"])
+                   for place, amounts in groups.items()]
+        spelled = {(bucket["unit"], bucket["state"], bucket["basis"]) for bucket in buckets
+                   if bucket["unit"] != "presence" and Fraction(bucket["total"])}
+        holding = [stock.place_of(dict(zip(("unit", "state", "basis"), place))) for place in spelled]
+        return [{**bucket, "needs_count": bucket["needs_count"] or holding.count(stock.place_of(bucket)) > 1} for bucket in buckets]
 
 
 def _reads(mode, unit):

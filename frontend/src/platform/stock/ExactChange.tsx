@@ -90,9 +90,13 @@ export function ExactChange(fix: Fix) {
       : !unit
         ? "Choose a unit."
         : "";
-  const known = food.package_sizes.find(
+  const sizes = food.package_sizes.filter(
     (size) => placeOf(size) === placeOf({ ...fields, unit: baseUnit(unit) }),
   );
+  // One with the same spelling comes first, as on the server.
+  const known =
+    sizes.find((size) => size.state === state && size.basis === basis) ??
+    sizes[0];
   const save = () => {
     const body = byLevel
       ? {

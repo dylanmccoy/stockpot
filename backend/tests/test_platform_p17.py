@@ -385,7 +385,7 @@ def test_recorded_package_contents_match_and_do_not_assume_size(tmp_path):
         row = client.get("/api/recipes/" + r["id"] + "/cooking-plan", headers=auth).json()["stock_check"]["rows"][0]
         assert (row["unit"], row["allocated"], row["shortfall"]) == ("g", "400", "400")
 
-def test_competing_compatible_resources_and_distinct_state_keys(tmp_path):
+def test_competing_compatible_resources_and_a_state_spelled_differently(tmp_path):
     for reverse in (False, True):
         with TestClient(create_app(tmp_path / (str(reverse) + ".sqlite"), "fixture")) as client:
             auth = register(client, "alice")
@@ -400,8 +400,7 @@ def test_competing_compatible_resources_and_distinct_state_keys(tmp_path):
             assert not check["suggestions"]
     with TestClient(create_app(tmp_path / "states.sqlite", "fixture")) as client:
         auth = register(client, "alice")
-        quantity(client, auth, "food:flour", "50", state="Fresh", operation_id="upper")
-        quantity(client, auth, "food:flour", "50", state="fresh", operation_id="lower")
+        quantity(client, auth, "food:flour", "100", state="Fresh")
         r = recipe(client, auth, [("100 g fresh flour", [choice("Wheat flour", "flour", "100", state="fresh")], False),
                                   ("50 g fresh flour", [choice("Wheat flour", "flour", "50", state="fresh")], False)])
         rows = client.get("/api/recipes/" + r["id"] + "/cooking-plan", headers=auth).json()["stock_check"]["rows"]

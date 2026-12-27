@@ -347,7 +347,10 @@ function Amount({
   const start: Typed = balance
     ? { ...pick(balance), value: "", version: balance.version }
     : {
-        ...(remembered ? pick(remembered) : { unit: "", state: "", basis: "" }),
+        // Only the unit of a package shows here, so a state or package of it is not saved.
+        unit: remembered ? remembered.unit : "",
+        state: "",
+        basis: "",
         value: "",
         version: 0,
       };

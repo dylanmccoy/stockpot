@@ -387,21 +387,29 @@ def resolve(amount, target, convention, evidence, *, state="", basis="consumptio
     dst, df = token(target, convention)
     details = {}
     edges = {}
-    for index, e in enumerate(evidence):
-        if e.get("state", "") != state or e.get("basis", "consumption") != basis:
-            continue
-        if e.get("convention") and e["convention"] != convention:
-            continue
-        if e.get("context") and e["context"] != context:
-            continue
+
+    def applies(e):
+        return (key(e.get("state", "")) == key(state) and e.get("basis", "consumption") == basis
+                and e.get("convention") in (None, "", convention) and e.get("context") in (None, "", context))
+
+    def bounds_of(e):
         a, b = e["from_amount"], e["to_amount"]
         ratio = proportional_ratio(a, b)
         if ratio:
-            bounds = (ratio, ratio)
-        elif scalar_ratio(a) and b.get("min") and b.get("max"):
-            bounds = (F(b["min"]) / scalar_ratio(a), F(b["max"]) / scalar_ratio(a))
-        else:
+            return ratio, ratio
+        if (scalar := scalar_ratio(a)) and b.get("min") and b.get("max"):
+            return F(b["min"]) / scalar, F(b["max"]) / scalar
+        return None
+
+    def measures(e):
+        return {token(e[name].get("unit"), convention)[0] for name in ("from_amount", "to_amount")}
+
+    # What was saved for the state as it is written here goes before the same measures under another spelling.
+    written = [measures(e) for e in evidence if e.get("state", "") == state and applies(e) and bounds_of(e)]
+    for index, e in enumerate(evidence):
+        if not applies(e) or not (bounds := bounds_of(e)) or e.get("state", "") != state and measures(e) in written:
             continue
+        a, b = e["from_amount"], e["to_amount"]
         ak, af = token(a.get("unit"), convention)
         bk, bf = token(b.get("unit"), convention)
         identity = e.get("id", str(index))
@@ -556,7 +564,7 @@ def choice_conversion(choice, target, convention, records, basis="consumption", 
         yielded = dict(y["amount"])
         yielded["approximate"] = (yielded.get("approximate", False) or amount.get("approximate", False)
                                    or y.get("certainty") == "estimated")
-        usable_facts = [e for e in facts if e.get("state", "") == y["state"]]
+        usable_facts = [e for e in facts if key(e.get("state", "")) == key(y["state"])]
         result = resolve(yielded, target, convention, usable_facts, state=y["state"], basis="usable", context=context)
         if result.get("path") is not None:
             result["path"] = ["yield", *result["path"]]
@@ -607,10 +615,14 @@ def save_accounting(engine, actor, payload):
     def mutate(connection):
         _check_food(connection, actor["household_id"], payload)
         choice = food_redirects.live_choice(food_redirects.saved(connection, actor["household_id"]), data)
-        execute(connection, """INSERT INTO measurement_preferences (household_id,food_key,state,basis,unit)
-            VALUES (:h,:food,:state,:basis,:unit) ON CONFLICT(household_id,food_key,state,basis)
-            DO UPDATE SET unit=excluded.unit""", h=actor["household_id"], food=food_scope(choice),
-            state=payload.state, basis=payload.basis, unit=payload.unit)
+        # Every spelling of a state is one state, so a unit saved under another one changes too.
+        saved = execute(connection, "SELECT state FROM measurement_preferences WHERE household_id=:h AND food_key=:food AND basis=:basis",
+                        h=actor["household_id"], food=food_scope(choice), basis=payload.basis).scalars()
+        for state in {payload.state, *(each for each in saved if key(each) == key(payload.state))}:
+            execute(connection, """INSERT INTO measurement_preferences (household_id,food_key,state,basis,unit)
+                VALUES (:h,:food,:state,:basis,:unit) ON CONFLICT(household_id,food_key,state,basis)
+                DO UPDATE SET unit=excluded.unit""", h=actor["household_id"], food=food_scope(choice),
+                state=state, basis=payload.basis, unit=payload.unit)
         record(connection, payload.operation_id, "measurement.accounting", Observation(
             actor_id=actor["id"], household_id=actor["household_id"], time=datetime.now(timezone.utc),
             action="measurement.accounting", source=payload.food, revision=None,

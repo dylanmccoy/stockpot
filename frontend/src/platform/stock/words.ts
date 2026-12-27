@@ -30,9 +30,12 @@ export const SET_LEVELS = ["out", "low", "half", "available", "full"] as const;
 
 export const unitName = (unit: string) => (unit === "unit" ? "pieces" : unit);
 
+/** A state or package without case and needless spaces, as the server compares them. */
+const plain = (words: string) =>
+  words.normalize("NFKC").toLowerCase().split(/\s+/).filter(Boolean).join(" ");
 /** What tells one balance of a food from its others. */
 export const placeOf = ({ unit, state, basis }: Place) =>
-  JSON.stringify([unit, state, basis]);
+  JSON.stringify([unit, plain(state), plain(basis)]);
 
 export const isTracked = ({ mode }: Pick<StockedFood, "mode">) =>
   mode === "quantity" || mode === "presence";

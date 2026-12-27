@@ -18,6 +18,7 @@ import { Card } from "../parts/Card";
 import { Problem, Section } from "../parts/Section";
 import { Failed, Loading } from "../parts/States";
 import { useDeviceTheme } from "../parts/useDeviceTheme";
+import { MODES } from "../stock/words";
 import { usePanelRequest } from "../usePanelRequest";
 import { usePageTitle } from "./address";
 import { useModeOnPage } from "./mode";
@@ -153,6 +154,8 @@ function OneFood({ id }: { id: string }) {
 
 function StockList({ food }: { food: Detail }) {
   const stock = food.knowledge?.stock ?? [];
+  if (food.mode === "always" || food.mode === "untracked")
+    return <p>{MODES[food.mode]}.</p>;
   if (!stock.length) return <p>No stock.</p>;
   return (
     <ul className="grid gap-1">

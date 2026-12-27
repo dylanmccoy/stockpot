@@ -30,7 +30,10 @@ def package_check(c, actor, payload):
     visible(c, "foods", payload.food_id, actor["household_id"])
     unit = stock.canonical("1", payload.unit)[1]
     food = food_redirects.resolve(food_redirects.saved(c, actor["household_id"]), payload.food_id)
-    default = groceries.defaults(c, actor["household_id"]).get((food, unit, payload.state, payload.basis))
+    place = {"unit": unit, "state": payload.state, "basis": payload.basis}
+    sizes = groceries.defaults(c, actor["household_id"])
+    default = sizes.get((food, *place.values())) or next(
+        (size for size in sizes.values() if size["food_id"] == food and stock.place_of(size) == stock.place_of(place)), None)
     if payload.default_version is not None and (not default or default["version"] != payload.default_version):
         raise stale_edit("package_size_changed", "Remembered package size changed. Refresh and review the package.",
                          version=default["version"] if default else 0)

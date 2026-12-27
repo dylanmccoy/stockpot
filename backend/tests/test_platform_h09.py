@@ -11,7 +11,7 @@ from tests import platform_fixtures as fixtures
 from tests.platform_fixtures import platform
 from tests.test_platform_e03b1 import lifecycle, purge, rows
 from tests.test_platform_e07a import member
-from tests.test_platform_h07 import URL, add, change, done, failing, kitchen, listed, pair, put, refused, remove, tick
+from tests.test_platform_h07 import URL, add, change, done, failing, kitchen, listed, needs, pair, put, refused, remove, tick
 from tests.test_platform_p13a1a import only
 
 BUTTER = "food:butter"
@@ -113,6 +113,27 @@ def test_an_item_that_cannot_be_credited_stays(kitchen, salt):
         "needs_amount": "Say how much you bought, with a unit such as g or lb.", "needs_count": "Count this stock before receiving it"}
     assert listed(alice)["items"] == items[1:], "With the version, tick and values they had"
     assert kitchen.held(food[3])["value"] == "5" and all(on_hand(alice, each) == {} for each in food[:3])
+
+
+@pytest.mark.parametrize("typed, unit", [("bunches", "bunch"), ("Boxes", "box"), ("pieces", "unit"), ("piece", "unit")])
+def test_a_plural_that_a_cook_types_goes_in_stock(kitchen, typed, unit):
+    alice, [kale] = kitchen.client, kitchen.named("Lacinato kale")
+    [item] = add(alice, wanted(kale, "2", "bunch"))
+    buy(alice, done(change(alice, item, amount="3", unit=typed)))
+    assert on_hand(alice, kale) == {(unit, "", ""): "3"}
+
+
+@pytest.mark.parametrize("removed", [False, True])
+def test_a_piece_from_a_recipe_can_be_a_part_so_it_is_asked_about(kitchen, removed):
+    alice, [root] = kitchen.client, kitchen.named("Garden galangal")
+    # An item of a recipe that was removed for good only says that it came from one.
+    link = {"added_from": "recipe"} if removed else needs(kitchen.cook("Tea", (root, "2")))
+    put(kitchen.instance, "Galangal", food_id=root, amount="2", unit="piece", **link)
+    [item] = listed(alice)["items"]
+    reply = done(receive(alice, item))
+    assert [left["problem"] for left in reply["left_items"]] == ["needs_amount"] and on_hand(alice, root) == {}
+    assert done(receive(alice, (item, {"amount": "1", "unit": "pieces"}), key="said"))["left_items"] == []
+    assert on_hand(alice, root) == {("unit", "", ""): "1"}
 
 
 def test_tracking_now_decides_what_is_credited(kitchen, salt):

@@ -618,6 +618,64 @@ test("none, one and several balances", async () => {
   expect(await row("Beans")).toHaveTextContent("Beans 500 g dry");
 });
 
+test("a first count saves only what its form shows", async () => {
+  const eggs = food("Egg", [], {
+    recorded: true,
+    package_sizes: [
+      { unit: "unit", state: "", basis: "large", size: "12", version: 1 },
+    ],
+  });
+  const { user, calls } = openStock(kitchen(eggs));
+  await user.click(await row("Egg"));
+  const form = screen.getByRole("form", { name: "Count Egg" });
+  expect(within(form).getByLabelText("Unit")).toHaveValue("unit");
+  expect(form).not.toHaveTextContent("large");
+  await user.type(screen.getByLabelText("How much"), "6");
+  await user.click(button("Save"));
+  expect(await screen.findByText("Egg was set to 6.")).toBeVisible();
+  expect(sent(calls, CHANGE)[0].body).toMatchObject({
+    amount: "6",
+    unit: "unit",
+    state: "",
+    basis: "",
+    version: 0,
+  });
+});
+
+test.each(["drained ", "Drained"])(
+  "an exact change of “%s” is of the drained stock",
+  async (spelled) => {
+    const stocked = kitchen(
+      food("Beans", [balance("500", { state: "drained", version: 4 })]),
+    );
+    const { user, calls } = openStock(stocked);
+    await user.click(await row("Beans"));
+    await user.click(screen.getByText("Exact change"));
+    await user.clear(screen.getByLabelText("Food state"));
+    await user.type(screen.getByLabelText("Food state"), spelled);
+    await user.type(screen.getByLabelText("Amount"), "300");
+    await user.click(button("Save change"));
+    expect(
+      await screen.findByText("Beans was set to 300 g drained."),
+    ).toBeVisible();
+    expect(sent(calls, CHANGE)[0].body).toMatchObject({ version: 4 });
+    expect(stocked.now("beans").balances).toHaveLength(1);
+  },
+);
+
+test("the package on offer is the one spelled like the stock", async () => {
+  const beans = food("Beans", [balance("500", { basis: "can" })], {
+    package_sizes: [
+      { unit: "g", state: "", basis: "Can", size: "400", version: 1 },
+      { unit: "g", state: "", basis: "can", size: "800", version: 1 },
+    ],
+  });
+  const { user } = openStock(kitchen(beans));
+  await user.click(await row("Beans"));
+  await user.click(screen.getByText("Exact change"));
+  expect(screen.getByText(/^A package of 800 g/)).toBeVisible();
+});
+
 test("looking saves nothing", async () => {
   const { user, calls } = openStock(kitchen(...WEEK), {
     "GET /stock/history/egg": { changes: [] },

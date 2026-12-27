@@ -826,6 +826,18 @@ test("stock, units and history read as words", async () => {
   ).toBeInTheDocument();
 });
 
+test.each([
+  ["always", "Always on hand."],
+  ["untracked", "Not tracked."],
+] as const)(
+  "a food tracked as %s does not read as no stock",
+  async (mode, is) => {
+    visit("/foods/mint", { "GET /catalog/foods/mint": { ...mint, mode } });
+    expect(await screen.findByText(is)).toBeVisible();
+    expect(screen.queryByText(/^No stock/)).toBeNull();
+  },
+);
+
 test("a relationship names the other food, and dev mode takes its ID", async () => {
   const RELATE = "POST /catalog/foods/mint/relations";
   const routes = {

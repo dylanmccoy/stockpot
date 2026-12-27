@@ -44,7 +44,7 @@ const NAMES: Array<[unit: string, ...words: string[]]> = [
   ["pint", "pints", "pt", "pts"],
   ["quart", "quarts", "qt", "qts"],
   ["gallon", "gallons", "gal", "gals"],
-  ["unit", "units"],
+  ["unit", "units", "piece", "pieces"],
   ["dozen", "dozens", "doz"],
 ];
 const UNITS = new Map(
@@ -80,7 +80,7 @@ export function stockUnit(
     PACKAGES.find(
       (each) =>
         [each, each + "s"].includes(word) ||
-        (each === "box" && word === "boxes"),
+        (["box", "bunch"].includes(each) && word === each + "es"),
     );
   return named ? { value: exact("1"), unit: named } : null;
 }

@@ -275,3 +275,25 @@ def test_history_of_foods_that_were_merged_and_parted(kitchen):
     # Market has nothing that anybody counted, as before.
     assert told(kitchen.client, market) == [("transfer", None, "500"), ("transfer_back", "500", None)]
     assert told(kitchen.client, garden)[-1] == ("transfer_back", "0", "500")
+
+
+@pytest.mark.parametrize("mode, left", [("quantity", [("g", "500", 1)]), ("presence", [("presence", "full", 1)]),
+                                        ("always", []), ("untracked", [])])
+def test_the_food_page_reads_stock_only_as_it_is_tracked(alice, mode, left):
+    def track(way):
+        asked = {"scope": "food", "target": BUTTER, "mode": way}
+        digest = alice.post("/api/stock/settings/preview", json=asked).json()["preview_digest"]
+        assert alice.post("/api/stock/settings", json={**asked, "preview_digest": digest, "operation_id": digest}).is_success
+
+    for way, said in (("quantity", {"unit": "g", "amount": "500"}), ("presence", {"unit": "presence", "presence": "full"})):
+        if way != "quantity":
+            track(way)
+        assert alice.post("/api/stock/change", json={
+            "operation_id": way, "food_id": BUTTER, "action": "recalibrate", "version": 0, **said}).is_success
+    track("always")
+    if mode != "always":
+        track(mode)
+    food = alice.get("/api/catalog/foods/" + BUTTER).json()
+    assert [(row["unit"], row["value"], row["stale"]) for row in food["knowledge"]["stock"]] == left
+    assert food["mode"] == mode
+    assert len(food["knowledge"]["history"]) >= 2, "The history keeps every change"
