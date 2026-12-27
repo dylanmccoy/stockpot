@@ -28,6 +28,8 @@ export type Press = {
   before: string[];
   /** The label of the timer that it starts, if any. */
   timer?: string;
+  /** When it was pressed last, by the clock of this device. An older build kept none. */
+  pressedAt?: number;
   /** The server has answered it. It goes with the next read, whatever that shows. */
   arrived?: boolean;
 };
@@ -92,6 +94,16 @@ export function settled(
   const { scope_id, step_id } = body.step as Step;
   const part = cookOf(cooks, recipe) === cook ? partOf(cook, recipe) : null;
   return part?.scope_id !== scope_id || part.current_step?.step_id === step_id;
+}
+
+/** Whether the timer of a press would have ended by now, so that nobody needs it any more. */
+export function timerIsOver({ kind, body, pressedAt }: Press) {
+  const timer = (kind === "timer" ? body : body.timer) as NewTimer | undefined;
+  return (
+    !!timer &&
+    pressedAt !== undefined &&
+    Date.now() - pressedAt > timer.duration_seconds * 1000
+  );
 }
 
 /** What was pressed, for “Press it again to make sure”. */

@@ -7,7 +7,9 @@ import {
   within,
 } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { readPrivateDraft, writePrivateDraft } from "../draftStorage";
 import { held, lost, refuse } from "../fakeServer";
+import { tabToken } from "../signIn";
 import { fakeAudio } from "./audio.fixture";
 import {
   curryDocument,
@@ -18,6 +20,7 @@ import {
 } from "./cooking.fixture";
 import type { Cook } from "./cooks";
 import { FinishTogether } from "./FinishTogether";
+import type { Press } from "./presses";
 import { useCooking } from "./useCooking";
 import {
   around,
@@ -129,6 +132,74 @@ test("a timer that ran before does not answer for a lost one", async () => {
   await openPage();
   await tapTime();
   await pass(10);
+  expect(page()).toHaveTextContent(QUESTION);
+});
+
+test("the question of a lost timer goes once that timer would be over", async () => {
+  const { sent } = household({ cooks: [at(4)], routes: { [TIMERS]: lost } });
+  await openPage();
+  await tapTime();
+  await pass(300);
+  expect(page()).toHaveTextContent(QUESTION);
+  // The same press again, also after a reload, sends the same and asks for as long again.
+  cleanup();
+  await openPage();
+  expect(page()).toHaveTextContent(QUESTION);
+  await tapTime();
+  expect(sent()[1].body).toEqual(sent()[0].body);
+  await pass(470);
+  expect(page()).toHaveTextContent(QUESTION);
+  await pass(20);
+  expect(page()).not.toHaveTextContent(QUESTION);
+  await tapTime();
+  expect(sent()[2].body.operation_id).not.toBe(sent()[0].body.operation_id);
+});
+
+test("the question stays while the cooks cannot be read", async () => {
+  const lists = listOf(() => ({ cooks: [at(4)] }));
+  household({ routes: { "GET /cook-sessions": lists.answer, [TIMERS]: lost } });
+  await openPage();
+  await tapTime();
+  lists.net.offline = true;
+  await pass(500);
+  expect(page()).toHaveTextContent(QUESTION);
+  lists.net.offline = false;
+  await pass(20);
+  expect(page()).not.toHaveTextContent(QUESTION);
+});
+
+test("a lost time that should have started the cook", async () => {
+  household({ routes: { [START]: lost } });
+  await openPage();
+  await tapTime();
+  await pass(470);
+  expect(page()).toHaveTextContent(QUESTION);
+  await pass(20);
+  expect(page()).not.toHaveTextContent(QUESTION);
+});
+
+test("a lost Cook without a time is asked about until an answer", async () => {
+  household({ routes: { [START]: lost } });
+  await openPage();
+  await press("Cook");
+  await pass(3600);
+  expect(page()).toHaveTextContent(QUESTION);
+});
+
+test("a lost timer that an older build kept is asked about until an answer", async () => {
+  household({ cooks: [at(4)], routes: { [TIMERS]: lost } });
+  await openPage();
+  await tapTime();
+  cleanup();
+  const kept = readPrivateDraft<Press[]>("cooking", "", tabToken())!.value;
+  writePrivateDraft(
+    "cooking",
+    "",
+    tabToken(),
+    kept.map((press) => ({ ...press, pressedAt: undefined })),
+  );
+  await openPage();
+  await pass(600);
   expect(page()).toHaveTextContent(QUESTION);
 });
 
