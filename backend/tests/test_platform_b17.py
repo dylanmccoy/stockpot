@@ -416,3 +416,18 @@ def test_a_new_diagram_whose_lines_are_not_taken_saves_nothing(world):
         "Nothing was saved. Keep your diagram."))
     after = merge(client, alice, check, key="both").json()["recipe"]["document"]
     assert linked(after) == ["250 g sugar", *WORDS[1:], *STEPS]
+
+
+def test_the_server_accepts_what_the_page_says(world):
+    """The rules under “New here” in SignIn.tsx. SignIn.test.tsx holds the page to the same words."""
+    client, _, _, _ = world
+
+    def register(name, password="password"):
+        return client.post("/api/register", json={"username": name, "password": password},
+                           headers={"X-Registration-Code": "fixture-code"}).status_code
+    letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+    for name in (letters, letters.lower() + "0", "0123456789", ".-_", "a" * 50):
+        assert register(name) == 201, name
+    for name in ("ab", "a" * 51, "Anna Maria", "anna@home", "zoë", "phone "):
+        assert register(name) == 422, name
+    assert [register(f"length-{size}", "x" * size) for size in (7, 8, 128, 129)] == [422, 201, 201, 422]
