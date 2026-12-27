@@ -743,15 +743,16 @@ test("the pot of an import", async ({ page }) => {
 test("the pot of a timer", async ({ page }) => {
   await register(page, { chef: true });
   const { id } = await supper(page, "Rice soup");
-  const cook = await call<{ id: string; version: number }>(
-    page,
-    "POST",
-    "/cook-sessions",
-    { recipe_id: id },
-  );
-  await call(page, "POST", `/cook-sessions/${cook.id}/timers`, {
-    ...{ version: 1, label: "Eggs", duration_seconds: 5, step: null },
+  const cook = await call<{ id: string }>(page, "POST", "/cook-sessions", {
+    recipe_id: id,
   });
+  const start = async (label: string, duration_seconds: number) => {
+    const url = "/cook-sessions/" + cook.id;
+    const { version } = await call<{ version: number }>(page, "GET", url);
+    const body = { version, label, duration_seconds, step: null };
+    await call(page, "POST", url + "/timers", body);
+  };
+  await start("Potatoes", 600);
   // Runs before the app does, and notes each lid that pops.
   await page.addInitScript(() => {
     const popped: number[] = [];
@@ -769,17 +770,19 @@ test("the pot of a timer", async ({ page }) => {
   const popped = () =>
     page.evaluate(() => (window as unknown as { popped: number[] }).popped);
   await page.goto("/stock");
-  const timer = bar(page).getByRole("button", { name: /^Eggs/ });
-  await expect(timer).toBeVisible();
   // A running timer gives way under a press too.
-  const { x, y, width, height } = await boxOf(timer);
-  await page.mouse.move(x + width / 2, y + height / 2);
+  const timer = bar(page).getByRole("button", { name: /^Potatoes/ });
+  await timer.hover();
   await page.mouse.down();
   await expect.poll(() => style(timer, "scale")).toBe("0.95");
   await page.mouse.up();
   await page.keyboard.press("Escape");
   await expect(page.getByRole("menu")).toHaveCount(0);
 
+  await start("Eggs", 8);
+  // The bar has it before it ends.
+  await page.reload();
+  await expect(bar(page).getByRole("button", { name: /^Eggs/ })).toBeVisible();
   const pot = bar(page).locator("[data-pot]");
   await expect(bar(page)).toContainText("Eggs is done", { timeout: 15_000 });
   await expect.poll(popped).toEqual([600]);
@@ -801,14 +804,7 @@ test("the pot of a timer", async ({ page }) => {
 
   // Held in its middle for the pictures.
   await page.evaluate(() => sessionStorage.setItem("hold", "yes"));
-  const { version } = await call<{ version: number }>(
-    page,
-    "GET",
-    "/cook-sessions/" + cook.id,
-  );
-  await call(page, "POST", `/cook-sessions/${cook.id}/timers`, {
-    ...{ version, label: "Rice", duration_seconds: 5, step: null },
-  });
+  await start("Rice", 5);
   await page.reload();
   await expect(bar(page)).toContainText("Rice is done", { timeout: 15_000 });
   await expect.poll(popped).toEqual([600]);

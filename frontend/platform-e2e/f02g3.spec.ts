@@ -739,12 +739,18 @@ test("nine missing foods come after the page in chef mode", async ({
       await settled(page);
       await used.scrollIntoViewIfNeeded();
       const before = (await used.boundingBox())!.y;
+      // A press makes the line smaller, and its middle stays.
+      const middle = async () => {
+        const { y, height } = (await used.boundingBox())!;
+        return y + height / 2;
+      };
+      const pressed = await middle();
       // The reply comes while the finger is on the line, and the click still finds it.
       await page.evaluate((type) => (window.probe.on = type), during);
       await used.hover();
       await page.mouse.down();
       await frames(page);
-      expect((await used.boundingBox())!.y).toBe(before);
+      expect(await middle()).toBeCloseTo(pressed, 1);
       await page.mouse.up();
       const sheet = page.getByRole("dialog", { name: "100 g butter" });
       await expect(sheet).toBeVisible();

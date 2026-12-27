@@ -108,7 +108,8 @@ function TimerChip({ cook, timer }: { cook: Cook; timer: CookTimer }) {
           <Pot
             does={pops ? "pop" : undefined}
             onRest={() => setPops(false)}
-            className="w-9"
+            // Large text on a phone needs the room for Stop.
+            className="hidden w-9 @min-[17rem]:block"
           />
           <div>
             <p role="alert" className="leading-snug font-bold">
@@ -255,7 +256,7 @@ function CookRow({ cook }: { cook: Cook }) {
       ? "/recipes/" + encodeURIComponent(dishes[0].recipe_id)
       : pageOf(cook);
   return (
-    <li className="flex flex-wrap items-center gap-x-4 gap-y-2 py-1.5">
+    <li className="@container flex flex-wrap items-center gap-x-4 gap-y-2 py-1.5">
       {cook.forgotten ? (
         <Forgotten cook={cook} name={name} />
       ) : (
