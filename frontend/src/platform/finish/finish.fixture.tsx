@@ -115,6 +115,8 @@ export function finishing({
     planned: {} as Partial<NonNullable<CookRecord["leftovers"]>[number]>,
     /** Foods that the list has already. */
     listed: [] as string[],
+    /** What a review is refused with, while it is. */
+    refused: null as unknown,
   };
   const replies = new Map<string, unknown>();
   const own = "/cook-sessions/" + cook.id;
@@ -176,6 +178,7 @@ export function finishing({
     return made;
   };
   const review = ({ scope_ids }: { scope_ids: string[] }) => {
+    if (world.refused) return world.refused;
     if (world.ended.state !== "active") return closed();
     const made = {
       ...{ id: "rev" + (world.reviews.length + 1), cook_session_id: cook.id },

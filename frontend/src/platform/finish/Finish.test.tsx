@@ -278,7 +278,7 @@ test("the focus goes to the row about stock when what had it leaves", async () =
       [REVIEW]: inTurn(
         refuse(503, "Too busy"),
         { ...THREE, scopes: [] },
-        refuse(503, "Too busy"),
+        { ...THREE, scopes: [], foods: [] },
       ),
     },
   });
@@ -291,7 +291,7 @@ test("the focus goes to the row about stock when what had it leaves", async () =
   fireEvent.click(row().querySelector("summary")!);
   await pass();
   button("Garlic").focus();
-  // Someone finished the rice, and the review after that fails.
+  // Someone finished the rice, and the other dish has no foods.
   world.cook = {
     ...world.cook,
     version: world.cook.version + 1,
@@ -303,6 +303,37 @@ test("the focus goes to the row about stock when what had it leaves", async () =
   await pass(10);
   expect(screen.queryByRole("button", { name: "Garlic" })).toBeNull();
   expect(about().closest("summary")).toHaveFocus();
+});
+
+test("a field of the stock list keeps the focus when a review fails", async () => {
+  const { world, dones } = finishing({ cook: dinner() });
+  await open();
+  fireEvent.click(screen.getByText(/leaves? stock/, { selector: "summary *" }));
+  await type(/^Note of Chicken/, "From the freezer");
+  const field = screen.getByLabelText(/^Note of Chicken/);
+  field.focus();
+  // Someone finished the rice, and the review after that fails.
+  world.refused = refuse(503, "Too busy");
+  world.cook = {
+    ...world.cook,
+    version: world.cook.version + 1,
+    parts: world.cook.parts.map((each, index) => ({
+      ...each,
+      recorded: index === 1,
+    })),
+  };
+  await pass(10);
+  expect(main()).toContain("What leaves stock could not load");
+  expect(field).toHaveFocus();
+  expect(field).toHaveValue("From the freezer");
+  expect(button("Done")).toHaveAccessibleDescription(/Try again above/);
+  await press("Done");
+  expect(dones()).toHaveLength(0);
+  // Once it works again nothing that was typed is lost.
+  world.refused = null;
+  await press("Try again");
+  expect(field).toHaveValue("From the freezer");
+  expect(button("Done")).toBeEnabled();
 });
 
 test("other foods take no press for a second", async () => {

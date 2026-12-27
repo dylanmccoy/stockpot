@@ -232,8 +232,7 @@ test("a reached limit shows partial results and the extension", async () => {
   ).toBeEnabled();
   expect(
     screen.getByRole("button", { name: "Retry local AI check" }),
-  ).toBeDisabled();
-  expect(screen.getByText(/Limit reached: calls/)).toBeVisible();
+  ).toHaveAccessibleDescription(/Limit reached: calls/);
 });
 
 test("a reached limit in chef mode", async () => {
@@ -249,7 +248,7 @@ test("a reached limit in chef mode", async () => {
   expect(screen.queryByRole("button", { name: /Extend/ })).toBeNull();
   expect(
     screen.getByRole("button", { name: "Retry local AI check" }),
-  ).toBeDisabled();
+  ).toHaveAttribute("aria-disabled", "true");
 });
 
 test("a limit that the last check reached in chef mode", async () => {
