@@ -9,7 +9,7 @@ Two feature tickets, eight household tickets and 45 [release design](../release-
 | Release design | [Nine waves](../release-design.md#order). [B01](B01.md) and [B12](B12.md) come before H02, and nothing else there holds it up | [U18](U18.md) has walked the whole journey |
 | Developer tools | [T04](T04.md), [T05](T05.md), [T01](T01.md) and [T02](T02.md) at any time. [T06](T06.md) after [B12](B12.md), [T03](T03.md) after [U14](U14.md). [T08](T08.md) and [T09](T09.md) at any time and [T07](T07.md) after [U21](U21.md), all beside [U18](U18.md). [T10](T10.md) now | R01B1 waits for T10 and for no other. Merge before R01B1 pins the candidate or after R01D |
 | Release | [R01B1](R01B1.md) → [R01B2](R01B2.md) → [R01C1](R01C1.md) → [R01C2](R01C2.md) → [R01D](R01D.md), with one candidate and one report | R01D gives its verdict |
-| After the release checks | [B16](B16.md) → [U23](U23.md) → [U24](U24.md) → [U25](U25.md) | Neither R01D nor the switch waits for them |
+| After the release checks | [B16](B16.md) → [U23](U23.md) → [U24](U24.md) → [U25](U25.md). [U26](U26.md) beside them | Neither R01D nor the switch waits for them |
 | Conditional | [P24](P24.md), [P27A](P27A.md) → [P27B](P27B.md), [P30](P30.md), [P31A](P31A.md) → [P31B](P31B.md), [H04](H04.md) | Each [trigger](README.md#deferred-within-this-backlog) is checked by itself |
 
 Fetch `origin/main` before each ticket. Use one worktree and one pair of free API and web ports per ticket.
