@@ -663,6 +663,19 @@ test.each(["drained ", "Drained"])(
   },
 );
 
+test("the package on offer is the one spelled like the stock", async () => {
+  const beans = food("Beans", [balance("500", { basis: "can" })], {
+    package_sizes: [
+      { unit: "g", state: "", basis: "Can", size: "400", version: 1 },
+      { unit: "g", state: "", basis: "can", size: "800", version: 1 },
+    ],
+  });
+  const { user } = openStock(kitchen(beans));
+  await user.click(await row("Beans"));
+  await user.click(screen.getByText("Exact change"));
+  expect(screen.getByText(/^A package of 800 g/)).toBeVisible();
+});
+
 test("looking saves nothing", async () => {
   const { user, calls } = openStock(kitchen(...WEEK), {
     "GET /stock/history/egg": { changes: [] },

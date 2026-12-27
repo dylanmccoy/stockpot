@@ -387,21 +387,29 @@ def resolve(amount, target, convention, evidence, *, state="", basis="consumptio
     dst, df = token(target, convention)
     details = {}
     edges = {}
-    for index, e in enumerate(evidence):
-        if key(e.get("state", "")) != key(state) or e.get("basis", "consumption") != basis:
-            continue
-        if e.get("convention") and e["convention"] != convention:
-            continue
-        if e.get("context") and e["context"] != context:
-            continue
+
+    def applies(e):
+        return (key(e.get("state", "")) == key(state) and e.get("basis", "consumption") == basis
+                and e.get("convention") in (None, "", convention) and e.get("context") in (None, "", context))
+
+    def bounds_of(e):
         a, b = e["from_amount"], e["to_amount"]
         ratio = proportional_ratio(a, b)
         if ratio:
-            bounds = (ratio, ratio)
-        elif scalar_ratio(a) and b.get("min") and b.get("max"):
-            bounds = (F(b["min"]) / scalar_ratio(a), F(b["max"]) / scalar_ratio(a))
-        else:
+            return ratio, ratio
+        if (scalar := scalar_ratio(a)) and b.get("min") and b.get("max"):
+            return F(b["min"]) / scalar, F(b["max"]) / scalar
+        return None
+
+    def measures(e):
+        return {token(e[name].get("unit"), convention)[0] for name in ("from_amount", "to_amount")}
+
+    # What was saved for the state as it is written here goes before the same measures under another spelling.
+    written = [measures(e) for e in evidence if e.get("state", "") == state and applies(e) and bounds_of(e)]
+    for index, e in enumerate(evidence):
+        if not applies(e) or not (bounds := bounds_of(e)) or e.get("state", "") != state and measures(e) in written:
             continue
+        a, b = e["from_amount"], e["to_amount"]
         ak, af = token(a.get("unit"), convention)
         bk, bf = token(b.get("unit"), convention)
         identity = e.get("id", str(index))

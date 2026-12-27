@@ -216,6 +216,39 @@ def test_a_cook_that_ran_out_empties_both_and_its_undo_asks_for_a_count(platform
     assert told(client) == [("800", "", "", True)]
 
 
+def test_an_undo_of_that_count_works_after_some_was_used(platform, client):
+    for amount, state in (("100", "Melted"), ("150", "melted")):
+        saved_apart(platform, amount, state=state)
+    counted = change(client, amount="240", version=2, state="melted").json()
+    assert change(client, "remove", "150", held(client)[0]["version"], state="melted").status_code == 200
+    reply = undo(client, counted, held(client)[0]["version"])
+    assert reply.status_code == 200, reply.text
+    assert told(client) == [("100", "melted", "", True)]
+
+
+@pytest.fixture
+def emptied(platform, client):
+    """A balance with an old empty row before the one in use."""
+    saved_apart(platform, "0", state="Melted")
+    saved_apart(platform, "100", state="melted")
+
+
+def test_a_purchase_comes_out_of_what_came_after_it(platform, client, emptied):
+    purchase = buy(client, *bought(platform, client, ("50", "melted")))
+    for action, amount in (("remove", "150"), ("add", "80")):
+        assert change(client, action, amount, held(client)[0]["version"], state="melted").status_code == 200
+    done(undo_purchase(client, purchase))
+    assert told(client) == [("30", "melted", "", False)]
+
+
+def test_what_comes_back_joins_what_was_added_since(client, emptied):
+    taken = change(client, "remove", "100", held(client)[0]["version"], state="melted").json()
+    assert change(client, "add", "80", held(client)[0]["version"], state="melted").status_code == 200
+    assert undo(client, taken, held(client)[0]["version"]).status_code == 200
+    assert told(client) == [("180", "melted", "", False)]
+    assert change(client, "remove", "180", held(client)[0]["version"], state="melted").status_code == 200
+
+
 # Merged foods
 
 
@@ -241,3 +274,63 @@ def test_a_count_of_both_spellings_keeps_the_merge_from_being_undone(kitchen, me
     assert change(kitchen.client, amount="240", version=version, state="chopped", food=b).status_code == 200
     assert told(kitchen.client, b)[0][0] == "240"
     kitchen.blocked(merge, "stock_change")
+
+
+@pytest.mark.parametrize("states", [("Chopped", "chopped"), ("chopped", "Chopped")], ids=["capital first", "capital last"])
+@pytest.mark.parametrize("amounts", [("100", "0"), ("100", "150"), ("0", "150")])
+def test_what_was_taken_back_since_leaves_the_undo_of_a_merge_as_shown(kitchen, states, amounts):
+    a, b = kitchen.named("Garden scallions", "Market scallions")
+    for food, amount, state in zip((a, b), amounts, states):
+        kitchen.stock(food, amount, state=state)
+    merge = kitchen.merge(a, b)
+    client = kitchen.client
+
+    def version():
+        return held(client, b)[0]["version"]
+
+    total = str(sum(map(int, amounts)))
+    counted = change(client, amount="90", version=version(), state="chopped", food=b).json()
+    assert undo(client, counted, version(), "count", b).status_code == 200
+    if "0" in amounts:
+        taken = change(client, "remove", total, version(), state="chopped", food=b)
+        assert taken.status_code == 200, taken.text
+        assert undo(client, taken.json(), version(), "taken", b).status_code == 200
+    assert sum(int(row["value"]) for row in held(client, b)) == int(total)
+    kitchen.part(merge)
+    assert [sum(int(value) for _, value in kitchen.query(
+        "SELECT state,value FROM stock_balances WHERE food_id=?", food)) for food in (a, b)] == [int(each) for each in amounts]
+    assert all(int(value) >= 0 for [value] in kitchen.query("SELECT value FROM stock_balances"))
+
+
+@pytest.mark.parametrize("states", [("Chopped", "chopped"), ("chopped", "Chopped")], ids=["capital first", "capital last"])
+def test_what_is_short_keeps_a_merge_from_being_undone(kitchen, states):
+    """Neither food can have all of its amount back, though the row of one was only changed by a count and its undo."""
+    a, b = kitchen.named("Garden scallions", "Market scallions")
+    for food, amount, state in zip((a, b), ("150", "100"), states):
+        kitchen.stock(food, amount, state=state)
+    merge = kitchen.merge(a, b)
+
+    def version():
+        return held(kitchen.client, b)[0]["version"]
+
+    counted = change(kitchen.client, amount="200", version=version(), state="chopped", food=b).json()
+    assert change(kitchen.client, "remove", "180", version(), state="chopped", food=b).status_code == 200
+    assert undo(kitchen.client, counted, version(), "count", b).status_code == 200
+    assert held(kitchen.client, b)[0]["value"] == "70"
+    kitchen.blocked(merge, "stock_change")
+
+
+def test_the_same_spelling_in_two_forms_needs_no_count(kitchen):
+    a, b = kitchen.food("Garden scallions"), kitchen.food("Market scallions", form="dried")
+    kitchen.stock(a, "100", state="chopped")
+    kitchen.stock(b, "150", state="chopped")
+    assert not any(row["needs_count"] for row in kitchen.preview(a, b)["buckets"])
+
+
+def test_the_preview_of_a_merge_says_that_two_spellings_need_a_count(kitchen):
+    a, b = kitchen.named("Garden scallions", "Market scallions")
+    kitchen.stock(a, "100", state="Chopped")
+    kitchen.stock(b, "150", state="chopped")
+    kitchen.stock(a, "5")
+    buckets = kitchen.preview(a, b)["buckets"]
+    assert {(row["state"], row["needs_count"]) for row in buckets} == {("Chopped", True), ("chopped", True), ("", False)}

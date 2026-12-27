@@ -16,6 +16,7 @@ from fastapi import Depends, HTTPException
 from pydantic import AfterValidator, Field, model_validator
 
 from platform_app import food_redirects, groceries, operations, shopping, stock
+from platform_app.catalog_values import key
 from platform_app.observations import Observation, record
 from platform_app.persistence import encode, uid
 from platform_app.refusals import refuse
@@ -113,9 +114,11 @@ def _line(c, actor, row, sent, tracking, uncounted) -> tuple[Line, Problem | Non
     if mode == "presence":
         place = Place(food, "presence", "", "")
         return line._replace(place=place), "needs_count" if place.balance in uncounted else None
-    if _counted(row["unit"]) is None:
+    # A piece in a recipe can be a part, as in “1 piece of ginger”. One that a cook typed is a whole.
+    unclear = row["added_from"] == "recipe" and not row["amount_edited"] and key(row["unit"] or "") in stock.PIECES
+    if unclear or _counted(row["unit"]) is None:
         line = line._replace(suggested=None)  # Nothing would count without an amount and unit sent.
-    counted = _counted(line.unit)
+    counted = None if unclear and not sent.unit else _counted(line.unit)
     if counted is None:
         return line, "needs_amount"
     place = Place(food, counted[1], row["state"], row["basis"])

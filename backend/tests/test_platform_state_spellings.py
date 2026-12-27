@@ -1,6 +1,7 @@
 """A saved measurement or unit counts for its food state, however that is spelled."""
 import pytest
 
+from platform_app.measurement_evidence import resolve
 from tests.platform_fixtures import food, measurement, platform, recipe
 
 SPELLINGS = ["sifted", "sifted ", "Sifted"]
@@ -30,6 +31,24 @@ def test_a_measurement_counts_for_its_state(platform, spelled):
     flour = food(client)
     measurement(client, flour, state=spelled)
     assert shown(client, flour, grams=True) == ["120 g"]
+
+
+@pytest.mark.parametrize("spelled, grams", [(("Sifted", "sifted"), "125"), (("sifted", "Sifted"), "120")])
+def test_the_spelling_of_the_recipe_goes_before_another(platform, spelled, grams):
+    client = platform.register()
+    flour = food(client)
+    for state, amount in zip(spelled, ("120", "125")):
+        measurement(client, flour, state, state=state, to_amount={"value": amount, "unit": "g"})
+    assert shown(client, flour, grams=True) == [grams + " g"]
+
+
+def test_a_line_that_gives_no_ratio_leaves_the_other_spelling(platform):
+    """As in “1 to 2 cups sifted flour (240 g)”."""
+    line = {"state": "sifted", "from_amount": {"min": "1", "max": "2", "unit": "cup"}, "to_amount": {"value": "240", "unit": "g"}}
+    saved = {"state": "Sifted", "from_amount": {"value": "1", "unit": "cup"}, "to_amount": {"value": "120", "unit": "g"}}
+    cup = {"value": "1", "unit": "cup"}
+    alone, both = (resolve(cup, "g", "metric", evidence, state="sifted") for evidence in ([saved], [line, saved]))
+    assert alone["status"] == both["status"] == "exact" and alone["amount"] == both["amount"]
 
 
 def test_a_measurement_of_another_state_does_not_count(platform):

@@ -144,7 +144,7 @@ def _held(rows):
 
 def _rows(c, household, redirects, foods=None):
     """The stored rows of each balance, by live food and `place_of`. The survivor's own row comes first, and one with an amount
-    before an empty one of the same food."""
+    before an empty one of the same food. Of empty ones the last that was used is first, so that stock and an undo meet there."""
     stored = execute(c, """SELECT * FROM stock_balances WHERE household_id=:h
         AND (:foods IS NULL OR food_id IN (SELECT value FROM json_each(:foods)))""",
         h=household, foods=None if foods is None else encode(foods)).mappings()
@@ -154,8 +154,23 @@ def _rows(c, household, redirects, foods=None):
     for (food, *_), rows in found.items():
         if len(rows) > 1:
             nearest = food_redirects.standing_for(redirects, food)
-            rows.sort(key=lambda row: (nearest.index(row["food_id"]), row["value"] == "0", row["state"], row["basis"]))
+            empty = [row for row in rows if row["value"] == "0"]
+            used = _last_used(c, household, empty) if len({row["food_id"] for row in empty}) < len(empty) else {}
+            rows.sort(key=lambda row: (nearest.index(row["food_id"]), row in empty, -used.get((row["food_id"], *_spelled(row)), 0),
+                                       row["state"], row["basis"]))
     return found
+
+
+def _spelled(row):
+    return row["state"], row["basis"]
+
+
+def _last_used(c, household, rows):
+    """The last entry of each of these rows that moved something, by food and spelling."""
+    return {(row["food_id"], *_spelled(row)): row["sequence"] for row in execute(c, """SELECT food_id,state,basis,MAX(sequence) AS sequence
+        FROM stock_changes WHERE household_id=:h AND unit=:u AND before_value<>after_value
+        AND food_id IN (SELECT value FROM json_each(:foods)) GROUP BY food_id,state,basis""",
+        h=household, u=rows[0]["unit"], foods=encode(sorted({row["food_id"] for row in rows}))).mappings()}
 
 
 def balances(c, household, food=None, redirects=None):
@@ -594,16 +609,19 @@ PROTECTED = "A later check, correction or food merge protects this balance. Make
 
 
 def _undo_amounts(ledger, targets):
-    """Put back what each entry took and take back what it added. Additions first, so nothing runs short between."""
+    """Put back what each entry took and take back what it added. Additions first, so nothing runs short between.
+
+    Each amount goes to the row that it came from, as long as that is there. The undo of a food merge goes by the rows.
+    """
     added = [(target, Fraction(target["after_value"]) - Fraction(target["before_value"])) for target in targets]
     if ledger.total < sum(amount for _, amount in added):
         raise HTTPException(409, "Reversal would make stock negative. Make a present-day adjustment.")
     for target, amount in sorted(added, key=lambda each: each[1]):
         estimated = bool(target["before_estimated"])
         if amount > 0:
-            ledger.remove(amount, estimated=estimated, reverses=target["id"], spelled=(target["state"], target["basis"]))
+            ledger.remove(amount, estimated=estimated, reverses=target["id"], spelled=_spelled(target))
         else:
-            ledger.add(-amount, estimated=estimated, reverses=target["id"])
+            ledger.add(-amount, estimated=estimated, reverses=target["id"], spelled=_spelled(target))
 
 
 def _undo_presence(ledger, targets):
@@ -632,9 +650,10 @@ class _Ledger:
     def total(self):
         return sum((Fraction(row["value"]) for row in self.rows), Fraction())
 
-    def _row(self, food):
-        """The first stored row of one food. A new one goes before all, since only the survivor gets one."""
-        found = next((row for row in self.rows if row["food_id"] == food), None)
+    def _row(self, food, spelled=None):
+        """The stored row of one food that is `spelled` so, or else its first. A new one goes before all, since only the survivor gets one."""
+        own = [row for row in self.rows if row["food_id"] == food]
+        found = next((row for row in own if _spelled(row) == spelled), own[0] if own else None)
         if found is None:
             found = {"household_id": self.actor["household_id"], "food_id": food, **self.place, "estimated": 0,
                      "version": 0, "stale": 0, "value": "0" if self.mode == "quantity" else "unknown"}
@@ -650,15 +669,15 @@ class _Ledger:
         step["place"] = {name: row[name] for name in self.place}
         step["told"] = {"before": str(before), "after": str(self.total)} if self.mode == "quantity" else {}
 
-    def add(self, amount, *, estimated=False, reverses=None):
-        row = self._row(self.foods[0])
+    def add(self, amount, *, estimated=False, reverses=None, spelled=None):
+        row = self._row(self.foods[0], spelled)
         self._set(row, str(Fraction(row["value"]) + amount),
                   row["estimated"] or estimated or self.estimated, reverses)
 
     def remove(self, amount, *, estimated=False, reverses=None, spelled=None):
         """Take from each row in turn, first from those `spelled` so. The first entry names what it reverses, since only one can."""
-        holding = [row for row in self.rows if Fraction(row["value"])] or [self._row(self.foods[0])]
-        holding.sort(key=lambda row: spelled is not None and (row["state"], row["basis"]) != spelled)
+        holding = [row for row in self.rows if Fraction(row["value"])] or [self._row(self.foods[0], spelled)]
+        holding.sort(key=lambda row: spelled is not None and _spelled(row) != spelled)
         for row in holding:
             taken = min(amount, Fraction(row["value"]))
             if taken or row is holding[0]:
@@ -821,6 +840,14 @@ def later_changes(c, household, foods, sequence, undone):
             AND action<>'mode' AND food_id IN (SELECT value FROM json_each(:foods)) ORDER BY sequence""",
             h=household, sequence=sequence, foods=encode(foods)).mappings()
         if row["merge_id"] is None or row["merge_id"] not in undone)
+
+
+def last_change(c, household, foods, place):
+    """The entries of the last change to a row of these foods, spelled exactly so."""
+    last = one(c, """SELECT id FROM stock_changes WHERE household_id=:h AND unit=:u AND state=:s AND basis=:b
+        AND food_id IN (SELECT value FROM json_each(:foods)) ORDER BY sequence DESC LIMIT 1""",
+        h=household, foods=encode(foods), u=place[0], s=place[1], b=place[2])
+    return _entries(c, household, foods, last["id"]) if last else []
 
 
 def standing_changes(c, household):

@@ -798,24 +798,6 @@
                 }
             }
         ],
-        "./platform_app/measurement_evidence.py": [
-            {
-                "code": "reportOperatorIssue",
-                "range": {
-                    "startColumn": 22,
-                    "endColumn": 51,
-                    "lineCount": 1
-                }
-            },
-            {
-                "code": "reportOperatorIssue",
-                "range": {
-                    "startColumn": 53,
-                    "endColumn": 82,
-                    "lineCount": 1
-                }
-            }
-        ],
         "./platform_app/measurements.py": [
             {
                 "code": "reportOptionalSubscript",

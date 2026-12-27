@@ -384,6 +384,9 @@ class Work:
             was, held, changes = before.get(place, {}), now.get(place, {}), later.get(place, [])
             shared = any(food in was for food in self.sources)
             shown = {**dict(zip(BALANCES.place, place)), "now": amount_of(held)["value"] if held else None, "source": None, "survivor": None}
+            if shared and not changes and place[0] != "presence" and _sum(was) != _sum(held):
+                # What was undone went back to a row of the same stock that is spelled another way.
+                changes = [_told(stock.last_change(self.connection, self.household, self.foods, place))]
             self.marks.append([place, sorted([food, row["version"]] for food, row in held.items())])
             if shared and changes:
                 self._shared_balance(place, was, held, sorted(changes, key=lambda each: each["at"]), shown)
@@ -637,6 +640,10 @@ def amount_of(rows):
     """Several rows of one place as the balance they are together."""
     whole = stock.combined([{"version": 0, **row} for row in rows.values()])
     return {"value": whole["value"], "estimated": bool(whole["estimated"]), "needs_count": bool(whole["stale"])}
+
+
+def _sum(rows):
+    return sum(Fraction(row["value"]) for row in rows.values())
 
 
 def _told(entries):
