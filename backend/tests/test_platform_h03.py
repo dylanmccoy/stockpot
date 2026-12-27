@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import pty
 import re
+import resource
 import shutil
 import signal
 import socket
@@ -248,6 +249,76 @@ def test_an_unfinished_release_never_starts(checkout, tmp_path):
         household.close()
 
 
+def guard_of(household, program):
+    guard, = [pid for pid in household.everything()
+              if {b"-I", program} <= set(Path(f"/proc/{pid}/cmdline").read_bytes().split(b"\0"))]
+    return guard
+
+
+def releases(household):
+    return {path.name for path in (household.home / "releases").iterdir()}
+
+
+@pytest.mark.parametrize("how", ["fails", "is full", "is killed"])
+def test_a_failed_build_gives_its_room_back(household, checkout, how):
+    """Also when a step loses its guard, and what it ran would go on writing."""
+    slow = checkout.commit({"frontend/broken-npm" if how == "fails" else "frontend/slow-node": ""}, base=checkout.first)
+    household.run()
+    token = household.register()
+    command = ("update", "--checkout", checkout.path, "--commit", slow)
+    if how == "is killed":
+        process = household.begin(*command)
+        sleeper = household.home / "releases" / slow / "frontend/sleeper"
+        pid = int(until(lambda: sleeper.exists() and sleeper.read_text()))
+        os.kill(guard_of(household, b"node"), signal.SIGKILL)
+        said, _ = process.communicate(timeout=60)
+        assert not alive(pid)
+    else:
+        process = household.begin(*command, full=how == "is full")
+        said, _ = process.communicate(timeout=60)
+    assert process.returncode and "failed" in said, said
+    assert releases(household) == {checkout.first}
+    household.save_recipe(token, "Soup")
+    assert household.health()["build"] == checkout.first
+
+
+def test_an_impatient_stop_still_gives_the_room_back(household, checkout):
+    """Ctrl-C twice: the second one comes while the first one is handled."""
+    slow = checkout.commit({"frontend/slow-node": ""}, base=checkout.first)
+    process = household.begin("update", "--checkout", checkout.path, "--commit", slow)
+    sleeper = household.home / "releases" / slow / "frontend/sleeper"
+    pid = int(until(lambda: sleeper.exists() and sleeper.read_text()))
+    guard = guard_of(household, b"node")
+    os.kill(guard, signal.SIGSTOP)  # So that the first one takes a while.
+    for _ in range(2):
+        process.send_signal(signal.SIGINT)
+        time.sleep(0.5)
+    os.kill(guard, signal.SIGCONT)
+    assert process.wait(60) == FAILED and not alive(pid)
+    assert releases(household) == {checkout.first}
+
+
+def test_the_next_command_removes_only_what_a_killed_build_left(household, checkout, newer):
+    """Never a finished release, one that the record names, or a folder that is not a release."""
+    slow = checkout.commit({"frontend/slow-node": ""}, base=checkout.first)
+    household.update(newer)
+    household.run()
+    household.settled()
+    process = household.begin("update", "--checkout", checkout.path, "--commit", slow)
+    sleeper = household.home / "releases" / slow / "frontend/sleeper"
+    until(lambda: sleeper.exists() and sleeper.read_text())
+    process.kill()
+    folder = household.home / "releases"
+    finished = "a" * 40
+    for name in (finished, "notes"):
+        (folder / name).mkdir()
+    (folder / finished / "complete.json").write_text(json.dumps({"commit": finished}))
+    (folder / checkout.first / "complete.json").unlink()  # Damaged, but the way back.
+    until(lambda: household.try_to("start").returncode == 0, message="the lock")
+    assert releases(household) == {checkout.first, newer, finished, "notes"}
+    assert household.health()["build"] == newer
+
+
 def test_a_release_shares_no_file(household):
     """A22: `uv` is told to copy, and no file of a release has a second name elsewhere."""
     release = household.home / "releases" / household.checkout.first
@@ -363,6 +434,61 @@ def test_the_daily_backup_runs_and_is_tried_again(household):
     noted.write_text(json.dumps({**found, "tried": (past - timedelta(minutes=31)).isoformat()}))
     until(lambda: household.status()["backup"] != good, message="another try")
     until(lambda: "backup_failed" not in household.status(code=0), message="the good news")
+
+
+def disk(household, full):
+    """Fill the disk for every process of the installation, and for what they start: no file takes a byte more."""
+    for pid in household.everything():
+        try:
+            _, most = resource.prlimit(pid, resource.RLIMIT_FSIZE)
+            resource.prlimit(pid, resource.RLIMIT_FSIZE, (0 if full else most, most))
+        except ProcessLookupError:
+            pass
+
+
+@pytest.mark.long
+def test_a_full_disk_leaves_the_app_up(household):
+    """The logs and the state files fail too, and each part still comes back after a crash."""
+    process = household.run()
+    token = household.register()
+    household.save_recipe(token, "Soup")
+    noted = household.home / "run/backup.json"
+    until(lambda: noted.exists() and not household.pids("backup"), message="the first backup")
+    app, = household.pids("app")
+    log = household.home / "run/keeper.log"
+    disk(household, full=True)
+    size = log.stat().st_size
+    yesterday = (datetime.now().astimezone() - timedelta(days=1, minutes=1)).isoformat()
+    noted.write_text(json.dumps({**json.loads(noted.read_text()), "good": yesterday, "tried": yesterday}))
+    until(lambda: household.pids("backup"), message="the daily backup")
+    until(lambda: not household.pids("backup"), message="the backup to fail")
+    time.sleep(3)
+    assert process.poll() is None and household.pids("app") == [app]
+    assert household.titles(token) == ["Soup"]
+    assert household.call("POST", "/api/recipes", {"operation_id": "b", "document": {"title": "Bread"}}, token)[0] == 500
+
+    os.kill(app, signal.SIGKILL)
+    until(lambda: household.pids("app") not in ([], [app]), message="another app")
+    household.up()
+    supervisor, = [pid for pid in household.everything()
+                   if Path(f"/proc/{pid}/cmdline").read_bytes().endswith(b"\0supervise\0")]
+    app, = household.pids("app")
+    os.kill(supervisor, signal.SIGKILL)
+    until(lambda: household.pids("app") not in ([], [app]), message="another supervisor with its app")
+    household.up()
+    assert process.poll() is None and household.titles(token) == ["Soup"]
+    assert log.stat().st_size == size  # The disk was full all the while.
+
+    disk(household, full=False)
+    until(lambda: json.loads(noted.read_text())["good"] > yesterday, message="a backup, now that there is room")
+    household.save_recipe(token, "Bread")
+    assert household.status(code=0)["app"].startswith("running")
+
+
+def test_it_starts_on_a_full_disk(household):
+    """As the Windows task does after a restart."""
+    process = household.run(full=True)
+    assert household.health()["build"] == household.checkout.first and process.poll() is None
 
 
 def test_an_overdue_backup_is_reported(household):
@@ -825,7 +951,7 @@ def test_the_app_answers_while_a_release_is_built(household, checkout):
     household.run()
     process = household.begin("update", "--checkout", checkout.path, "--commit", slow)
     sleeper = household.home / "releases" / slow / "frontend/sleeper"
-    until(lambda: sleeper.exists() and sleeper.read_text())
+    asleep = int(until(lambda: sleeper.exists() and sleeper.read_text()))
     assert household.health()["build"] == checkout.first
     before = household.record()
     archive = household.do("backup")["archive"]
@@ -842,7 +968,7 @@ def test_the_app_answers_while_a_release_is_built(household, checkout):
     assert not household.pids("app") and "waits for a command" in household.status()["app"]
     process.send_signal(signal.SIGTERM)
     assert process.wait(120) == FAILED
-    assert not alive(int(sleeper.read_text()))
+    assert not alive(asleep)
     household.up(checkout.first)
 
 
@@ -1182,7 +1308,7 @@ def test_a_change_lets_a_running_backup_finish(household, newer):
         time.sleep(1)
         assert running.poll() is None and household.health()["build"] == before
         finish.touch()
-        said, _ = running.communicate(timeout=120)
+        said, _ = running.communicate(timeout=60)
         assert running.returncode == 0 and household.health()["build"] == after, said
 
     began, finish = slow(first)

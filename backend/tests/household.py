@@ -25,6 +25,7 @@ BACKEND = Path(__file__).resolve().parent.parent
 ROOT = BACKEND.parent
 CODE = "operator-registration-code"
 PASSWORD = "password123"
+NO_ROOM = ("prlimit", "--fsize=0:")  # Every write to a file fails, as on a full disk. No real disk has to fill up.
 PRELOAD = "    ingredient_backup.load()  # Now, so that no cook waits for it.\n"
 
 FAKES = {
@@ -191,8 +192,8 @@ class Household:
         assert done.returncode == code, f"{command} ended with {done.returncode}\n{done.stdout}\n{done.stderr}\n{self.logs()}"
         return names(done.stdout)
 
-    def begin(self, *command):
-        return subprocess.Popen([str(self.script), str(self.file), *map(str, command)], env=self.env, cwd="/",
+    def begin(self, *command, full=False):
+        return subprocess.Popen([*(NO_ROOM if full else ()), str(self.script), str(self.file), *map(str, command)], env=self.env, cwd="/",
                                 stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
 
     def install(self, commit=None):
@@ -201,11 +202,11 @@ class Household:
     def update(self, commit, code=0):
         return self.do("update", "--checkout", self.checkout.path, "--commit", commit, code=code)
 
-    def run(self, up=True):
+    def run(self, up=True, full=False):
         """What Windows starts: no terminal, no input, in a session of its own."""
-        process = subprocess.Popen([str(self.script), str(self.file), "run"], env=self.env, cwd="/",
-                                   stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                                   start_new_session=True)
+        process = subprocess.Popen([*(NO_ROOM if full else ()), str(self.script), str(self.file), "run"],
+                                   env=self.env, cwd="/", stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                   stderr=subprocess.DEVNULL, start_new_session=True)
         self.runs.append(process)
         if up:
             self.up()

@@ -3,6 +3,7 @@
 `run` does little and starts the `supervise` of the release in use, so an update or a broken release never ends the
 process that Windows started.
 """
+from contextlib import suppress
 from datetime import datetime, timedelta
 import fcntl
 import json
@@ -51,7 +52,8 @@ def open_log(path):
 
 
 def say(message):
-    print(f"{now()} {message}", flush=True)
+    with suppress(OSError):  # The disk of the log can be full. That must not end what keeps the app running.
+        print(f"{now()} {message}", flush=True)
 
 
 def run(installation):
