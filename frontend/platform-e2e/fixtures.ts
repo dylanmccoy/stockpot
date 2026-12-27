@@ -168,7 +168,39 @@ export function keepReloads(page: Page) {
 }
 
 // Playwright owns the page and its fresh context, including teardown on failure.
-export const test = base.extend<{ signedInPage: Page }>({
+/**
+ * A test presses one button after the other within a few milliseconds and means each of them. For
+ * the app that is a double tap, so here every press comes a second after the one before.
+ */
+function eachIsMeant() {
+  const { get } = Object.getOwnPropertyDescriptor(
+    Event.prototype,
+    "timeStamp",
+  )!;
+  let presses = 0;
+  window.addEventListener("pointerdown", () => presses++, true);
+  Object.defineProperty(Event.prototype, "timeStamp", {
+    get(this: Event) {
+      const later = /^(pointerdown|click)$/.test(this.type) ? presses : 0;
+      return (get!.call(this) as number) + later * 1000;
+    },
+  });
+}
+
+export const test = base.extend<{ signedInPage: Page }, { eachIsMeant: void }>({
+  // For every page, also those that a test opens itself.
+  eachIsMeant: [
+    async ({ browser }, runTest) => {
+      const newContext = browser.newContext.bind(browser);
+      browser.newContext = async (options) => {
+        const context = await newContext(options);
+        await context.addInitScript(eachIsMeant);
+        return context;
+      };
+      await runTest();
+    },
+    { scope: "worker", auto: true },
+  ],
   page: async ({ page }, runTest, info) => {
     keepRequests(page);
     keepReloads(page);

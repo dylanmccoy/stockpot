@@ -44,11 +44,11 @@ function send(type: string, target: Element, at: number, more: object) {
   target.dispatchEvent(event);
 }
 /** A tap on what is in a row, at a time in milliseconds. */
-function tap(row: number, at: number, dy = 25) {
+function tap(row: number, at: number, dy = 25, long = 0) {
   const target = document.elementFromPoint(100, row * ROW_PX + dy)!;
   const place = { clientX: 100, clientY: row * ROW_PX + dy };
   for (const type of ["pointerdown", "mousedown", "click"])
-    send(type, target, at, place);
+    send(type, target, type === "pointerdown" ? at : at + long, place);
 }
 const button = (name: string, more = "") =>
   `<button data-row ${more}>${name}</button>`;
@@ -98,6 +98,24 @@ test("the same button, as fast as anyone can", () => {
   draw(button("+"));
   tap(0, 600);
   expect(pressed).toHaveLength(6);
+});
+
+test("another button of the same name", () => {
+  draw(button("Undo") + button("Undo"));
+  tap(1, 0);
+  rows()[1].remove();
+  document.body.prepend(document.createElement("p"));
+  document.querySelector("p")!.dataset.row = "";
+  tap(1, 250);
+  expect(pressed).toEqual(["Undo"]);
+});
+
+test("a long first tap", () => {
+  draw(button("Finish"));
+  tap(0, 0, 25, 400);
+  draw(button("Clean plates"));
+  tap(0, 1000);
+  expect(pressed).toEqual(["Finish"]);
 });
 
 test("a button that was beside it all the time", () => {

@@ -18,7 +18,8 @@ const ownClock = (page: Page) =>
       get(this: Event) {
         const { tapAt } = window as { tapAt?: number };
         const now = get!.call(this) as number;
-        return this.type === "pointerdown" ? (tapAt ?? now) : now;
+        const press = this.type === "pointerdown" || this.type === "click";
+        return press ? (tapAt ?? now) : now;
       },
     });
   });
@@ -60,6 +61,14 @@ const plans = async (page: Page) => {
   );
   return planned_meals.length;
 };
+/** Until what a tap changed is drawn. */
+const frame = (page: Page) =>
+  page.evaluate(
+    () =>
+      new Promise<void>((done) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => done())),
+      ),
+  );
 /** Two recipes, whose first step has a time. */
 async function bread(page: Page, more = {}) {
   await ownClock(page);
@@ -139,6 +148,63 @@ test.describe("on a phone", () => {
     await expect(finish(page)).toBeVisible();
     await meant();
     await expect(page).toHaveURL(/\/recipes$/);
+  });
+});
+
+test.describe("what lies over the page", () => {
+  test.use({ viewport: DEVICES.phone, hasTouch: true, isMobile: true });
+
+  test("Undo below another Undo", async ({ page }) => {
+    await bread(page);
+    await page.goto("/meals");
+    const picks = page.getByRole("button", { name: /^Pick for me/ });
+    const undo = page.getByRole("button", { name: "Undo", exact: true });
+    for (const n of [1, 2]) {
+      const name = (await picks.last().getAttribute("aria-label"))!;
+      await picks.last().tap();
+      await expect(button(page, name)).toHaveCount(0);
+      await expect(undo).toHaveCount(n);
+    }
+    // The answer comes later than the second tap, so nothing else takes the place.
+    let answer!: () => void;
+    const held = new Promise<void>((resolve) => (answer = resolve));
+    await page.route("**/api/planned-meals/**", async (route) => {
+      await held;
+      await route.continue();
+    });
+    const lowest = page.getByRole("dialog").filter({ has: undo }).first();
+    const at = await middle(lowest.getByRole("button", { name: "Undo" }));
+    await tapAt(page, 100_000, at);
+    await expect(undo).toHaveCount(1);
+    await expect.poll(() => under(page, at)).toBe("Undo");
+    await tapAt(page, 100_400, at);
+    await frame(page);
+    await expect(undo).toHaveCount(1);
+    answer();
+    await expect.poll(() => plans(page)).toBe(1);
+  });
+
+  test("beside a sheet", async ({ page }) => {
+    await ownClock(page);
+    await register(page, { chef: true });
+    await typed(page, "salt", "cream", "milk");
+    await openShopping(page);
+    await page
+      .getByRole("button", { name: /^Details of/ })
+      .last()
+      .tap();
+    const sheet = page.locator("[data-sheet]");
+    await expect(sheet).toBeVisible();
+    const ticks = page.locator("main input[type=checkbox]");
+    const { x, y, height } = (await ticks.first().boundingBox())!;
+    const at = [x + 5, y + height / 2] as const;
+    await tapAt(page, 100_000, at);
+    await expect(sheet).toHaveCount(0);
+    await tapAt(page, 100_400, at);
+    await frame(page);
+    await expect(ticks.first()).not.toBeChecked();
+    await tapAt(page, 102_000, at);
+    await expect(ticks.first()).toBeChecked();
   });
 });
 

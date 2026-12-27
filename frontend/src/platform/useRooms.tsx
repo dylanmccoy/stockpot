@@ -10,13 +10,15 @@ import { pressOver } from "./steadyPage";
 
 /** Two taps this close are one press, and the page has moved nothing between them. */
 const ROOM_MS = 1000;
+/** With an alarm that still rings the next Stop may take a moment longer. Nobody hurries after that. */
+const HELD_MS = 5000;
 type Room = { id: string; index: number; width: number; height: number };
 type Leave = (id: string, row: HTMLElement) => void;
 
 /**
  * For a list whose rows go when they are pressed. A row that goes leaves its room empty, so that no
  * other button comes under the finger before the second tap of a double tap. The rooms go together,
- * a second after the last row went, and not while `held`: closing them moves the other rows.
+ * a second after the last row went, or five while `held`, because closing them moves the other rows.
  * Gives the rows in their order, with the size of those that have gone.
  */
 export function useRooms(ids: string[], held: boolean) {
@@ -39,13 +41,13 @@ export function useRooms(ids: string[], held: boolean) {
     ]);
   }, []);
   useEffect(() => {
-    if (!rooms.length || held) return;
+    if (!rooms.length) return;
     let over = false;
     const close = async () => {
       await pressOver();
       if (!over) setRooms([]);
     };
-    const wait = setTimeout(() => void close(), ROOM_MS);
+    const wait = setTimeout(() => void close(), held ? HELD_MS : ROOM_MS);
     return () => {
       over = true;
       clearTimeout(wait);
