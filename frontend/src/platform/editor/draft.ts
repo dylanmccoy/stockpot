@@ -44,6 +44,7 @@ export type Problem = {
     | "title"
     | "servings"
     | "total_minutes"
+    | "reason"
     | { line: string; inDetails?: boolean }
     | { paste: LineField }
     /** An output or a linked recipe. */
@@ -67,6 +68,8 @@ export class ProblemError extends Error {
 
 export const LINES = { ingredients: 500, steps: 500 };
 const LETTERS = 4000;
+/** The most characters of a revision reason. */
+export const REASON = 500;
 export const NAME = { ingredients: "Ingredient", steps: "Step" };
 
 /** A line with a name of its own from the start, so that it is found again wherever it goes. */
@@ -208,6 +211,13 @@ export function problemOf(
         at: { entry: use.id },
         words: `“${use.label}” needs an amount above zero and a unit.`,
       };
+  // The box takes no more, but a draft from an earlier visit can hold more.
+  const letters = [...draft.reason].length;
+  if (letters > REASON)
+    return {
+      at: "reason",
+      words: `The revision reason has at most ${REASON} characters, and this one has ${letters}.`,
+    };
   return null;
 }
 

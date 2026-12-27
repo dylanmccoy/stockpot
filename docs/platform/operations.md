@@ -238,14 +238,13 @@ Only after [R01D](tickets/R01D.md) passed and Dylan said go. An agent does all o
 
 **Needs Dylan in person** · Running PowerShell as administrator, choosing the account passwords, opening the address on a phone and signing in there, and a time to restart Windows. Only if the task needs `-LogonType Password`, also the Windows password.
 
-**Checks that only the switch can make** · [H03](tickets/H03.md) left these four open as [H03-G1](followups.md#bugs-and-gaps). Do each at its step, record the result there, and close the row when all passed. Until then v1 stays installed, and [H04](tickets/H04.md) waits.
+**Checks that only the switch can make** · [H03](tickets/H03.md) left these three open as [H03-G1](followups.md#bugs-and-gaps). Do each at its step, record the result there, and close the row when all passed. Until then v1 stays installed, and [H04](tickets/H04.md) waits. Nobody rehearses the way back to v1, because Dylan needs none (2026-12-27).
 
 | Check | When | Pass |
 | --- | --- | --- |
 | [Real address](#check-the-real-address) | Before v1 stops | The phone opens the platform on a spare port, and v1 keeps its address |
 | [Windows task](#check-the-windows-task) | Before v1 stops | The task runs the platform |
 | [Nobody signed in](#check-a-start-with-nobody-signed-in) | Before v1 stops | After a restart of Windows, the platform ran before anyone signed in |
-| Way back | After step 6 | [Go back to v1](#go-back-to-v1) works. Then switch again |
 
 If a check fails and its section does not help, stop there. The household keeps using v1. Tell Dylan and open a ticket.
 
@@ -284,7 +283,6 @@ If a check fails and its section does not help, stop there. The household keeps 
    ```
 
 6. Open the address on a phone and sign in. If it does not open, go back to v1 at once.
-7. The first time, before anyone records something, [go back to v1](#go-back-to-v1). When v1 answers on the phone, repeat steps 4 to 6.
 
 ### Check the real address
 

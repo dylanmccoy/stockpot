@@ -8,6 +8,7 @@ import {
   canTakeBack,
   closeBox,
   divided,
+  fitting,
   fromOriginal,
   inStep,
   marked,
@@ -93,6 +94,31 @@ test("one text takes the place of two lines, unless they already say it", () => 
   expect(page.steps[1].id).toBe("s2");
   const data = answered(untouched(item), asked, "data", item).document;
   expect(texts(data, "steps")).toEqual(doc.steps.map(({ text }) => text));
+});
+
+test("a text that is too long for one line becomes several", () => {
+  expect(fitting("x".repeat(4000))).toHaveLength(1);
+  const long = "Fold it over and let it rest. ".repeat(300).trim();
+  const parts = fitting(long);
+  expect(parts).toHaveLength(3);
+  expect(Math.max(...parts.map((part) => part.length))).toBeLessThan(4001);
+  expect(parts.join(" ")).toBe(long);
+  const cakes = "x" + "🍰".repeat(3000);
+  expect(fitting(cakes).join("")).toBe(cakes);
+  expect(fitting(cakes).every((part) => !/^[\uDC00-\uDFFF]/.test(part))).toBe(
+    true,
+  );
+
+  // The page can word one step in several lines.
+  const asked = { ...HEAT, page_text: long };
+  const item = imported({ doubts: [asked] });
+  const before = untouched(item);
+  const after = answered(before, asked, "page", item);
+  expect(texts(after.document, "steps")).toEqual([
+    "Rinse the lentils.",
+    ...parts,
+  ]);
+  expect(takenBack(after, before, after).document).toEqual(before.document);
 });
 
 test("two lines that lack at one place keep the order of the page", () => {
@@ -428,6 +454,58 @@ test("where a line stands in the original", () => {
   expect(
     placeInOriginal(item, moved.ingredients[moved.ingredients.length - 1].id!),
   ).toBe(3);
+});
+
+test("Undo puts a step that went to another section back in its place", () => {
+  const steps = ["Mix.", "Knead.", "Rest.", "Bake."];
+  const document = {
+    ...dal,
+    instruction_groups: [{ id: "g", title: "Glaze" }],
+    steps: lines("s", ...steps, ["Whisk.", "g"]),
+  };
+  const knead = { ...HEAT, page_text: null, answers: ["keep", "remove"] };
+  const item = imported({ document, doubts: [knead as typeof HEAT] });
+  const from = {
+    ...untouched(item),
+    box: { at: "s2", text: "Knead.", section: "Glaze" },
+  };
+  const after = answered(from, knead as typeof HEAT, "keep", item);
+  expect(texts(after.document, "steps")).toEqual([
+    "Mix.",
+    "Rest.",
+    "Bake.",
+    "Glaze: Whisk.",
+    "Glaze: Knead.",
+  ]);
+  expect(takenBack(after, from, after).document).toEqual(document);
+  // What was done to other lines since stays: new words, another order, a line more and one less.
+  const doc = moved(box(after, "s3", "Rest it.").document, "s4", -1);
+  const later = box({ ...after, document: doc }, "new:steps", "Eat.");
+  expect(texts(takenBack(later, from, after).document, "steps")).toEqual([
+    "Mix.",
+    "Knead.",
+    "Bake.",
+    "Rest it.",
+    "Glaze: Whisk.",
+    "Eat.",
+  ]);
+  const less = { ...after, document: without(after.document, ["s1"]) };
+  expect(texts(takenBack(less, from, after).document, "steps")[0]).toBe(
+    "Knead.",
+  );
+  // A change that moved nothing leaves a later order alone.
+  const only = { ...document, steps: lines("s", "Mix.", "Knead.", "Bake.") };
+  const start2 = {
+    ...untouched(imported({ document: only })),
+    box: { at: "s3", text: "Bake.", section: "Oven" },
+  };
+  const named = closeBox(start2);
+  const swapped = { ...named, document: moved(named.document, "s1", 1) };
+  expect(texts(takenBack(swapped, start2, named).document, "steps")).toEqual([
+    "Knead.",
+    "Mix.",
+    "Bake.",
+  ]);
 });
 
 test("Undo opens no box over a later edit", () => {

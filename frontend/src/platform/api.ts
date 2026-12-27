@@ -147,6 +147,29 @@ export class RequestError extends Error {
   }
 }
 
+/**
+ * No answer of the app came back. It broke off, or it is no JSON, and then something in between
+ * sent it, such as the proxy while the app is away. The app itself tells even a fault in JSON.
+ * It is a `TypeError`, as a request without any reply is, so every screen treats both alike.
+ */
+export class NoReplyError extends TypeError {
+  constructor() {
+    super("The server gave no answer.");
+  }
+}
+
+/** By name, because a reply that a test makes can throw the errors of another realm. */
+async function answered<T>(read: Promise<T>): Promise<T> {
+  try {
+    return await read;
+  } catch (e) {
+    const { name } = e as Error;
+    throw name === "SyntaxError" || name === "TypeError"
+      ? new NoReplyError()
+      : e;
+  }
+}
+
 /** The sign-in changed while a call was in flight, so its outcome belongs to nobody on screen. */
 export class SessionChangedError extends Error {
   constructor() {
@@ -157,7 +180,7 @@ export class SessionChangedError extends Error {
 /**
  * Call the API as the current session. If another tab changed it, this sends nothing. If
  * that happens, or the session changes, before the response is read, this throws `SessionChangedError` in place of any result or failure, so
- * a late 401 cannot sign out the next person.
+ * a late 401 cannot sign out the next person. A reply that is not from the app throws `NoReplyError`.
  */
 export async function sessionFetch(
   path: string,
@@ -182,7 +205,7 @@ export async function sessionFetch(
         ...(token ? { Authorization: "Bearer " + token } : {}),
       },
     });
-    const data = await read(response);
+    const data = await answered(read(response));
     requireSameSession();
     return { response, data };
   } catch (e) {

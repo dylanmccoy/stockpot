@@ -88,6 +88,17 @@ export const sourceOf = (id: string) =>
 /** The ID of a line that is a text of the original, with the place of that text. */
 export const fromOriginal = (locator: number) =>
   `temp:span:${locator}:${crypto.randomUUID()}`;
+/** The most characters that the server takes in one line. */
+const LONGEST = 4000;
+/** A text as one line, or as several when it is too long for one. No word is lost. */
+export function fitting(text: string): string[] {
+  if (text.length <= LONGEST) return [text];
+  const space = text.lastIndexOf(" ", LONGEST);
+  // Without a space, not between the two halves of an emoji.
+  const half = /[\uD800-\uDBFF]/.test(text[LONGEST - 1]) ? 1 : 0;
+  const at = space > 0 ? space : LONGEST - half;
+  return [text.slice(0, at), ...fitting(text.slice(at).trimStart())];
+}
 /** The place of the text of the original that a line was taken from, if it was. */
 export const takenFrom = (id: string) => {
   const [, locator] = /^temp:span:(\d+):/.exec(sourceOf(id)) ?? [];
@@ -436,7 +447,10 @@ export function answered(
       const [first] = mine;
       const rest = mine.slice(1).map((line) => line.id!);
       return done(
-        without(replaced(doc, field, first.id!, [reworded(first, text)]), rest),
+        without(
+          replaced(doc, field, first.id!, intoLines(first, fitting(text))),
+          rest,
+        ),
       );
     }
   }
@@ -534,6 +548,19 @@ export function canTakeBack(now: Draft, before: Draft, after: Draft) {
   });
 }
 
+/** The lines that a change took to another place, which it does only when it gives them another section. */
+function movedAway(was: Line[], became: Line[]) {
+  const shared = (list: Line[], others: Line[]) =>
+    list.map(({ id }) => id).filter((id) => others.some((o) => o.id === id));
+  if (sameValue(shared(was, became), shared(became, was))) return [];
+  return shared(was, became).filter((id) => {
+    const [before, after] = [was, became].map(
+      (list) => list.find((line) => line.id === id)!.group ?? null,
+    );
+    return before !== after;
+  });
+}
+
 /** Takes back what one change did, and nothing that was done since. See `canTakeBack`. */
 export function takenBack(now: Draft, before: Draft, after: Draft): Draft {
   let doc = now.document;
@@ -541,26 +568,29 @@ export function takenBack(now: Draft, before: Draft, after: Draft): Draft {
     const was = before.document[field];
     const became = after.document[field];
     const gone = became.filter((line) => !was.some(({ id }) => id === line.id));
+    const away = movedAway(was, became);
     const lines = doc[field].filter(
-      (line) => !gone.some(({ id }) => id === line.id),
+      ({ id }) => !away.includes(id) && !gone.some((line) => line.id === id),
     );
     was.forEach((line, i) => {
       const then = became.find(({ id }) => id === line.id);
+      const there = doc[field].find(({ id }) => id === line.id);
       const at = lines.findIndex(({ id }) => id === line.id);
-      if (then && at >= 0) {
-        const back = differing(line, then).map((name) => [
+      const back = Object.fromEntries(
+        (then ? differing(line, then) : []).map((name) => [
           name,
           line[name as "text"],
-        ]);
-        if (back.length)
-          lines[at] = { ...lines[at], ...Object.fromEntries(back) };
-      } else if (!then && at < 0) {
+        ]),
+      );
+      if (at >= 0) {
+        if (then) lines[at] = { ...lines[at], ...back };
+      } else if (!then || there) {
         const above = was.slice(0, i).reverse();
         const near = above.find(({ id }) => lines.some((l) => l.id === id));
         lines.splice(
           near ? lines.findIndex(({ id }) => id === near.id) + 1 : 0,
           0,
-          line,
+          { ...(there ?? line), ...back },
         );
       }
     });

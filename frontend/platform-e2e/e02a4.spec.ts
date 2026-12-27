@@ -342,6 +342,68 @@ async function showEngineering(page: Page) {
   await expect(page.getByRole("group", { name: "Layout" })).toBeVisible();
 }
 
+test("the page and the paper keep the order of the recipe where only some lines have a section", async ({
+  signedInPage: page,
+  request,
+}) => {
+  const text = (words: string, group?: string) => ({ text: words, group });
+  await open(
+    page,
+    request,
+    {
+      ...{ title: "Onion pie", engineering: null },
+      ingredient_groups: [{ id: "temp:f", title: "For the filling" }],
+      ingredients: [
+        text("200 g flour"),
+        text("100 g butter"),
+        text("2 onions", "temp:f"),
+        text("Thyme, to serve"),
+      ],
+      // The groups stand in another order than their steps, as after a rename.
+      instruction_groups: [
+        { id: "temp:s", title: "To serve" },
+        { id: "temp:d", title: "Make the dough" },
+      ],
+      steps: [
+        text("Preheat the oven."),
+        text("Rub the butter into the flour.", "temp:d"),
+        text("Knead and chill.", "temp:d"),
+        text("Fry the onions and bake the pie."),
+        text("Serve warm.", "temp:s"),
+      ],
+    },
+    "Onion pie",
+    false,
+  );
+  const shown = [
+    ...["200 g flour", "100 g butter", "For the filling", "2 onions"],
+    ...["Thyme, to serve", "Preheat the oven.", "Make the dough"],
+    ...["Rub the butter into the flour.", "Knead and chill."],
+    ...["Fry the onions and bake the pie.", "To serve", "Serve warm."],
+  ];
+  await expect(
+    page
+      .getByRole("region", { name: /^(Ingredients|Steps)$/ })
+      .locator("h3, li"),
+  ).toContainText(shown);
+  if (shots)
+    await page.screenshot({ path: `${shots}/order-page.png`, fullPage: true });
+  await fromMenu(page, "Print");
+  await page.evaluate(() => dispatchEvent(new Event("beforeprint")));
+  await page.emulateMedia({ media: "print" });
+  const sheet = page.locator("[data-print-sheet]");
+  await expect(sheet.locator("h3, li")).toContainText(shown);
+  expect(
+    await sheet
+      .locator("ol")
+      .evaluateAll((lists) =>
+        lists.map((list) => (list as HTMLOListElement).start),
+      ),
+  ).toEqual([1, 2, 4, 5]);
+  if (shots)
+    await page.screenshot({ path: `${shots}/order-paper.png`, fullPage: true });
+});
+
 test("prints the chosen format and cancel leaves the page as it was", async ({
   signedInPage: page,
   request,

@@ -9,6 +9,7 @@ from platform_app.capture import extract
 from platform_app.cards import extract_cards
 from platform_app.ingredient_parser import interpret
 from platform_app.main import create_app
+from platform_app.text_repair import without_half_emoji
 from tests.test_platform_p01 import register
 from tests.test_platform_p02 import capture, decision
 
@@ -206,6 +207,49 @@ def linked_steps(steps):
     pointers = evidence["candidates"][0]["structured_source"]["fields"]["steps"]
     assert len(pointers) == len(doc["steps"])
     return [line["text"] for line in doc["steps"]], [p.removeprefix("/recipeInstructions") for p in pointers]
+
+
+HALF = "\ud83c"  # The first half of an emoji. JSON can hold it alone, and a file or database cannot.
+
+
+def half_in(place):
+    """The page data of a cake with half an emoji in one place, and a whole one in its name."""
+    said = {name: f" {HALF}" if name == place else "" for name in ("name", "ingredient", "section", "step", "key")}
+    recipe = {"@type": "Recipe", "name": "Cake \U0001f370" + said["name"], "recipeIngredient": ["1 cup flour" + said["ingredient"]],
+              "recipeInstructions": [{"@type": "HowToSection", "name": "Dough" + said["section"], "itemListElement": [
+                  {"@type": "HowToStep", "text": "Mix the flour" + said["step"]}]}]}
+    return f'<script type="application/ld+json">{json.dumps({"main" + said["key"]: recipe})}</script>'
+
+
+@pytest.mark.parametrize("place", ["name", "ingredient", "section", "step", "key"])
+def test_half_an_emoji_in_page_data_is_a_question_mark(place):
+    whole, _ = extract_cards(half_in(None).encode(), "text/html")
+    doc, evidence = extract_cards(half_in(place).encode(), "text/html")
+    mark = {name: " ?" if name == place else "" for name in ("name", "ingredient", "section", "step")}
+    assert (whole["title"], doc["title"]) == ("Cake \U0001f370", "Cake \U0001f370" + mark["name"])
+    assert doc["ingredients"] == [{"text": "1 cup flour" + mark["ingredient"]}]
+    assert doc["steps"] == [{"text": "Mix the flour" + mark["step"], "group": "Dough" + mark["section"]}]
+    assert evidence["candidates"][0]["document"] is doc
+    json.dumps(evidence, ensure_ascii=False).encode()
+
+
+@pytest.mark.parametrize("written, read", [
+    (r"\ud83c", "?"), (r"\uDF70", "?"), (r"\ud83c\ud83c", "??"), (r"\ud83c\u0041", "?A"), (r"\ud83c\udf70\udf70", "\U0001f370?"),
+    (r"\ud83c\ud83c\udf70", "?\U0001f370"), (r"\\\ud83c", "\\?"),
+    # These are whole, or no code at all.
+    (r"\ud83c\udf70", "\U0001f370"), (r"\\ud83c", r"\ud83c"), (r"\ud7ff\ue000", "\ud7ff\ue000"),
+])
+def test_only_half_an_emoji_is_a_question_mark(written, read):
+    assert json.loads(without_half_emoji(f'"{written}"')) == read
+
+
+def test_half_an_emoji_that_is_written_as_a_code_of_html_can_be_saved():
+    page = """<div itemscope itemtype="https://schema.org/Recipe"><b itemprop="name">Cake</b>
+        <i itemprop="recipeIngredient">1 cup flour &#55356;</i><p itemprop="recipeInstructions">Mix the flour &#xD83C;</p></div>"""
+    for raw in (page.encode(), linked("<p>Mix the flour &#55356;</p>"), linked("Mix the flour &amp;#55356;")):
+        doc, evidence = extract_cards(raw, "text/html")
+        assert doc["steps"][0]["text"].startswith("Mix the flour")
+        json.dumps(evidence, ensure_ascii=False).encode()
 
 
 @pytest.mark.parametrize("markup, line", [

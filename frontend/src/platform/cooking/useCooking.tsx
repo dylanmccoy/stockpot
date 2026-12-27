@@ -45,6 +45,11 @@ const IDLE_MS = Math.max(POLL_MS, 3000);
 const SLOW_MS = 5000;
 /** Two taps this close are one press. */
 const DOUBLE_MS = 1000;
+/**
+ * The second tap of a double tap comes within this time. After a refusal the page loads what was
+ * changed only then, or that tap would cook something nobody has looked at.
+ */
+const SECOND_TAP_MS = 500;
 /** The clock went on for this long without a tick, so the device slept. */
 const SLEPT_MS = 5000;
 
@@ -402,8 +407,17 @@ export function CookingProvider({ children }: { children: ReactNode }) {
       const twice = kind !== "move" && since >= 0 && since < DOUBLE_MS;
       if (inFlight.current.has(name) || twice) return null;
       pressed.set(tap, Date.now());
+      const showSending = () => setSending([...inFlight.current]);
+      let settling = true;
+      /** Once, because the same press can be on its way again by the end of this one. */
+      const ended = () => {
+        if (!settling) return;
+        settling = false;
+        inFlight.current.delete(name);
+        showSending();
+      };
       inFlight.current.add(name);
-      setSending([...inFlight.current]);
+      showSending();
       say(recipe, "");
       const waiting = latest().find((each) => each.name === name);
       let made: Press = {
@@ -447,7 +461,7 @@ export function CookingProvider({ children }: { children: ReactNode }) {
             pressed.delete(tap);
             if (!isFinal(e)) {
               // It asks its question now. A read may settle it at once.
-              inFlight.current.delete(name);
+              ended();
               void look();
               return null;
             }
@@ -463,11 +477,12 @@ export function CookingProvider({ children }: { children: ReactNode }) {
       } catch (e) {
         const why = whyRefused(e);
         say(recipe, refused(why?.code, sentence(why?.message ?? ""), why));
+        // It has its answer, so the next press counts while the cooks are read again.
+        ended();
         await look();
         return null;
       } finally {
-        inFlight.current.delete(name);
-        setSending([...inFlight.current]);
+        ended();
       }
     }
     /** In one order, because the name of a press is made of it. */
@@ -483,6 +498,7 @@ export function CookingProvider({ children }: { children: ReactNode }) {
 
     const start: Cooking["start"] = async (recipeId, scale, page, timer) => {
       const week = planFrom(from.current, recipeId);
+      const pressedAt = Date.now();
       const asked = {
         ...{ recipe_id: recipeId, scale },
         ...(week && { planned_meal_id: week.id }),
@@ -505,7 +521,14 @@ export function CookingProvider({ children }: { children: ReactNode }) {
           page?.onRefused?.();
           const changed = OLD[code ?? ""];
           if (!changed) return "Nothing started. " + message;
-          page?.onOld(changed);
+          if (page) {
+            const left = SECOND_TAP_MS - (Date.now() - pressedAt);
+            // A clock that was set back must not make it wait.
+            setTimeout(
+              () => page.onOld(changed),
+              Math.min(left, SECOND_TAP_MS),
+            );
+          }
           return "Nothing started. " + NOW_SHOWN[changed];
         },
         (e, { operation_id: _, ...body }) => {

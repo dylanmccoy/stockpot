@@ -1,8 +1,10 @@
 """Public URL acquisition with controlled DNS and HTTP responses."""
 
 import gzip
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import io
 import socket
+from threading import Thread
 
 import pytest
 from fastapi.testclient import TestClient
@@ -66,6 +68,8 @@ def transport(monkeypatch, replies, dns=None):
     "file:///etc/passwd", "http://user:pass@example.org", "http://example.org:0",
     "http://example.org:8080", "https://example.org/?token=secret",
     "http://example.org\\@127.0.0.1", "http://example.org/\n",
+    "http://good.com＼x.example.org/", "http://a\u3000b.example.org/", "http://a\xa0b.example.org/", "http://%61.example.org/",
+    "https://example.org/?api%20key=x", "https://example.org/?sig%20=1",
 ])
 def test_reject_unsafe_urls(url):
     with pytest.raises(public_url.FetchError):
@@ -237,6 +241,77 @@ def test_signed_urls_are_rejected_before_dns(monkeypatch, url):
     monkeypatch.setattr(socket, "getaddrinfo", unexpected)
     with pytest.raises(public_url.FetchError):
         public_url.fetch_public(url)
+
+
+def header(raw):
+    """A header as http.client gives it."""
+    return raw.decode("latin-1")
+
+
+@pytest.mark.parametrize("location, final", [
+    ("/crème-brûlée/".encode(), "https://example.org/cr%C3%A8me-br%C3%BBl%C3%A9e/"),
+    ("/Åland?q=blåbär".encode(), "https://example.org/%C3%85land?q=bl%C3%A5b%C3%A4r"),  # One of its bytes is a line break in Latin-1.
+    ("/甘い 🍰".encode(), "https://example.org/%E7%94%98%E3%81%84%20%F0%9F%8D%B0"),
+    (b"/my cake?with=two eggs ", "https://example.org/my%20cake?with=two%20eggs"),
+    (b"/cr%C3%A8me%20cake", "https://example.org/cr%C3%A8me%20cake"),
+    ("https://bücher.example/kuchen".encode(), "https://xn--bcher-kva.example/kuchen"),
+    (b"/cr\xe8me", "https://example.org/cr%C3%A8me"),  # Latin-1 itself.
+])
+def test_a_redirect_may_have_accents_and_spaces(monkeypatch, location, final):
+    calls = transport(monkeypatch, [Response(301, Location=header(location)), Response()])
+    assert public_url.fetch_public("https://example.org/old") == (PAGE, "text/html", final)
+    assert public_url.destination(final)[0] == final and len(calls) == 2
+
+
+@pytest.mark.parametrize("location", [
+    b"/a\tb", b"/a\r\n b", b"/a\nb", b"/a\x00b", b"/a\x7fb", "/a\x85b".encode(), "/a\u2028b".encode(), b"\thttps://example.org/\x01",
+])
+def test_a_redirect_with_control_characters_is_refused(monkeypatch, location):
+    calls = transport(monkeypatch, [Response(302, Location=header(location)), Response()])
+    with pytest.raises(public_url.FetchError, match="invalid redirect"):
+        public_url.fetch_public("https://example.org/old")
+    assert len(calls) == 1
+
+
+@pytest.mark.parametrize("location", [
+    b"http://exam ple.org/", b"http://example.org @127.0.0.1/", b"http://example.org\\@127.0.0.1/", b"http://user:pass@example.org/a b",
+    b"http://example.org:8080/a b", b"/a b?token=secret", b"/a b?X-Amz-Signature=1", b"file:///etc/pass wd", "http://127。0。0。1/é".encode(),
+    "http://good.com＼x.example.org/".encode(), "http://a\u3000b.example.org/".encode(), b"/?api key=x", b"/?sig =1",
+    "http://１２７.0.0.1/".encode(), "//127.0.0.1/é".encode(), b"http://[::1]/a b",
+])
+def test_a_redirect_with_accents_or_spaces_is_checked_like_any_other(monkeypatch, location):
+    """The address is checked as it is asked for, and each new host is resolved again."""
+    calls = transport(monkeypatch, [Response(302, Location=header(location)), Response()],
+                      lambda host: "93.184.216.34" if host in ("example.org", "exam ple.org") else host.strip("[]"))
+    with pytest.raises(public_url.FetchError):
+        public_url.fetch_public("https://example.org/old")
+    assert len(calls) == 1
+
+
+@pytest.mark.parametrize("sent, asked", [
+    ("/crème-Å/".encode(), "/cr%C3%A8me-%C3%85/"), (b"/my cake", "/my%20cake"),
+])
+def test_a_real_server_redirects_to_accents_and_spaces(monkeypatch, sent, asked):
+    """Over a real connection, because http.client reads the header."""
+    seen = []
+
+    class Site(BaseHTTPRequestHandler):
+        def do_GET(self):
+            seen.append(self.path)
+            head = b"301 Moved\r\nLocation: " + sent if self.path == "/old" else b"200 OK\r\nContent-Type: text/html"
+            body = b"" if self.path == "/old" else PAGE
+            self.wfile.write(b"HTTP/1.1 " + head + f"\r\nContent-Length: {len(body)}\r\n\r\n".encode() + body)
+
+        def log_message(self, *args):
+            pass
+    with ThreadingHTTPServer(("127.0.0.1", 0), Site) as server:
+        Thread(target=server.serve_forever, daemon=True).start()
+        monkeypatch.setattr(public_url, "resolve", lambda *args: [(socket.AF_INET, socket.SOCK_STREAM, 6, "", server.server_address)])
+        try:
+            assert public_url.fetch_public("http://example.org/old") == (PAGE, "text/html", "http://example.org" + asked)
+        finally:
+            server.shutdown()
+    assert seen == ["/old", asked]
 
 
 def test_malformed_redirect_and_truncated_response(monkeypatch):

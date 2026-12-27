@@ -13,7 +13,7 @@ from recipe_scrapers import scrape_html
 
 from platform_app import card_lines, page_lines, recipe_facts
 from platform_app.capture import BLOCKS, extract, part_fractions
-from platform_app.text_repair import repaired
+from platform_app.text_repair import repaired, without_half_emoji
 
 VERSION = "recipe-cards/6"
 LINE_LIMIT = card_lines.LONGEST
@@ -599,7 +599,7 @@ def extract_cards(raw, media_type, origin=None, *, check=True):
     if media_type != "text/html":
         return fallback, {**evidence, "version": VERSION,
                           "candidates": [{"title": fallback["title"], "document": fallback}], "selected": 0}
-    html = without_icon_names(raw.decode("utf-8-sig"))
+    html = without_half_emoji(without_icon_names(raw.decode("utf-8-sig")))
     soup = BeautifulSoup(html, "html.parser")
     metadata = []  # Per recipe in the page data: our reading, its source, the data itself and its servings and time.
     structured_sources = []
@@ -660,7 +660,7 @@ def extract_cards(raw, media_type, origin=None, *, check=True):
             shortened.append(doc)
         for field, most in (("ingredients", 500), ("steps", STEP_LIMIT)):
             doc[field] = [{**line, "text": part} for line in doc[field] for part in (
-                [line["text"]] if len(line["text"]) <= LINE_LIMIT else textwrap.wrap(line["text"], LINE_LIMIT, break_on_hyphens=False))][:most]
+                card_lines.fitting(line["text"]))][:most]
         candidates.append({"title": doc["title"], "document": doc, "locators": list(locators), "conflicts": list(conflicts),
                            "structured_source": entry and entry[1], **({"two_recipes": True} if unclear else {}),
                            **({"steps_run_together": True} if page_lines.run_together(doc["steps"]) else {})})

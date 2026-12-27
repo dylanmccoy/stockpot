@@ -3,6 +3,7 @@ import type { Document } from "./api";
 import {
   canonicalizeDraftGroups,
   reconcileDraftWithLatest,
+  sectionsOf,
 } from "./recipeDocument";
 
 test("an unchanged value follows the latest revision when a draft is kept", () => {
@@ -86,4 +87,34 @@ test("reconcileDraftWithLatest preserves draft-added temp groups and merges matc
     "g-base",
     "temp:sauce",
   ]);
+});
+
+test("sections stand in the order of the lines, whatever the order of the groups", () => {
+  const groups = [
+    { id: "b", title: "Bake" },
+    { id: "a", title: "Make the dough" },
+    { id: "empty", title: "Nothing" },
+  ];
+  const cut = (...of: Array<string | null>) =>
+    sectionsOf(
+      of.map((group, i) => ({ id: "s" + i, text: "", group })),
+      groups,
+    ).map(({ title, from, lines }) => [title, from, lines.length]);
+  expect(cut("a", "a", "b")).toEqual([
+    ["Make the dough", 0, 2],
+    ["Bake", 2, 1],
+  ]);
+  // As in an import where only the middle has a section.
+  expect(cut(null, "a", null)).toEqual([
+    [null, 0, 1],
+    ["Make the dough", 1, 1],
+    [null, 2, 1],
+  ]);
+  expect(cut("a", "b", "a", "unknown").map(([title]) => title)).toEqual([
+    "Make the dough",
+    "Bake",
+    "Make the dough",
+    null,
+  ]);
+  expect(cut()).toEqual([]);
 });

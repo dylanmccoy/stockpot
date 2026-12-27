@@ -504,9 +504,8 @@ For whoever uses this release.
 | [T05-G1](followups.md#bugs-and-gaps) | Unusual wording can be read wrong: “2 bowls strawberries” becomes 2 of “bowls strawberries”, and “1 and 1/2 onions” becomes 1. Open the ingredient and correct its amount and food. |
 | [Credentials](import.md) | A page that is pasted or uploaded is refused when it seems to hold a password or key, as about 13% of public pages do. Import its link, or paste only its text. |
 | [U22-G1](followups.md#bugs-and-gaps) | Two very quick swipes back can leave a page without the question about an unsaved photo. On an iPhone, a swipe back can leave the page when a sheet has opened by itself. After a sheet is closed, Forward does nothing once, or no longer goes where it went before. Save a photo before you go back. |
-| [U18-G1](followups.md#bugs-and-gaps) | In one automated test, “Cook” did not open the cook after its choices had changed on another phone. Nobody could repeat it. If nothing opens, reload the page and look for the cook before you press again. |
 | [F02-G2](followups.md#bugs-and-gaps) | Now and then a page froze in an automated test. The cause is unknown, and nobody has seen it on a device. Reload the page. |
-| [H03-G1](followups.md#bugs-and-gaps) | Four things wait for the switch from v1: the real private address, the start by Windows, a start with nobody signed in, and the way back to v1. Keep v1 installed until they pass. |
+| [H03-G1](followups.md#bugs-and-gaps) | Three things wait for the switch from v1: the real private address, the start by Windows and a start with nobody signed in. Keep v1 installed until they pass. Nobody has tried the way back to v1. |
 
 Tried on the candidate, and still true:
 

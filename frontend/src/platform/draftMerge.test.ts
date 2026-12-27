@@ -1,8 +1,10 @@
 import { expect, test } from "vitest";
 import { mergeValue, mergeChecks } from "./draftMerge";
 import type { Document } from "./api";
+import { carbonara } from "./connections.fixture";
 import {
   adoptIdentities,
+  keepingWords,
   prepareDraft,
   reconcileDraftWithLatest,
 } from "./recipeDocument";
@@ -312,4 +314,253 @@ test("a reading the draft changed keeps only the names that the latest line hold
     [undefined, undefined],
   ]);
   expect(sent.ingredients).toHaveLength(2);
+});
+
+/** A soup with the pasta diagram, one output and one linked recipe, and changes to it. */
+const pasta = (changes: Partial<Document> = {}): Document => ({
+  ...carbonara(),
+  outputs: [
+    { id: "o1", label: "Tray", yield: { amount: "1", unit: "kg" } },
+    { id: "o2", label: "Rest" },
+  ],
+  components: [
+    {
+      ...{ id: "c1", label: "Sauce", recipe_id: "r", revision_id: "r1" },
+      ...{ output_id: "o", amount: "200", unit: "g", action_id: "toss" },
+    },
+  ],
+  ...changes,
+});
+/** The keys as the server takes them, without those that hold nothing. */
+const plain = <T>(value: T) => JSON.parse(JSON.stringify(value)) as T;
+const keep = (draft: Document, latest: Document, base: Document) => ({
+  kept: plain(reconcileDraftWithLatest(draft, latest, base)),
+  words: keepingWords(draft, latest, base),
+});
+
+test("a draft that changed only the title takes the diagram, outputs and links saved since", () => {
+  const base = pasta({ engineering: null, outputs: [], components: [] });
+  const latest = pasta();
+  const { kept, words } = keep({ ...base, title: "Dinner" }, latest, base);
+  expect(kept).toMatchObject({
+    title: "Dinner",
+    engineering: latest.engineering,
+    outputs: latest.outputs,
+    components: latest.components,
+  });
+  expect(words).toEqual([
+    "The saved diagram stays.",
+    "Outputs as in the saved recipe: “Tray”, “Rest”.",
+    "Linked recipes as in the saved recipe: “Sauce”.",
+  ]);
+  // The other way round, what they took out goes too.
+  const back = keep({ ...latest, title: "Dinner" }, base, latest);
+  expect(back.kept).toMatchObject({
+    engineering: null,
+    outputs: [],
+    components: [],
+  });
+  expect(back.words).toEqual([
+    "The diagram goes, as in the saved recipe.",
+    "Outputs that go, as in the saved recipe: “Tray”, “Rest”.",
+    "Linked recipes that go, as in the saved recipe: “Sauce”.",
+  ]);
+  // Nothing to say where nobody else changed any of it.
+  expect(keep({ ...latest, title: "Dinner" }, latest, latest).words).toEqual(
+    [],
+  );
+});
+
+test("outputs and links that both changed are merged value by value", () => {
+  const base = pasta();
+  const [tray, rest] = base.outputs!;
+  const [sauce] = base.components!;
+  const added = { id: "o3", label: "Bones" };
+  const latest = pasta({
+    outputs: [
+      { ...tray, label: "Big tray", yield: { amount: "2", unit: "kg" } },
+      { ...rest, label: "Leftovers" },
+      added,
+    ],
+    components: [{ ...sauce, revision_id: "r2" }],
+  });
+  const { kept, words } = keep(
+    {
+      ...base,
+      outputs: [{ ...tray, yield: { amount: "900", unit: "g" } }],
+      components: [{ ...sauce, amount: "300" }],
+    },
+    latest,
+    base,
+  );
+  expect(kept.outputs).toEqual([
+    { id: "o1", label: "Big tray", yield: { amount: "900", unit: "g" } },
+    added,
+  ]);
+  expect(kept.components).toEqual([
+    { ...sauce, revision_id: "r2", amount: "300" },
+  ]);
+  expect(words).toEqual([
+    "Outputs as in the saved recipe: “Bones”.",
+    "Outputs where your changes take the place of the saved ones: “Big tray”.",
+    "Outputs that go, because you removed them: “Leftovers”.",
+    "Linked recipes as in the saved recipe: “Sauce”.",
+  ]);
+});
+
+test.each<[string, (doc: Document) => Partial<Document>, string]>([
+  [
+    "a step",
+    ({ steps }) => ({ steps: steps.slice(0, 3) }),
+    "your draft lacks “Finish over low heat.”",
+  ],
+  [
+    "an ingredient",
+    ({ ingredients }) => ({ ingredients: ingredients.slice(1) }),
+    "your draft lacks “200 g spaghetti”",
+  ],
+  [
+    "the order",
+    ({ steps: [a, b, c, d] }) => ({ steps: [a, c, b, d] }),
+    "your steps have another order",
+  ],
+  [
+    "the mark of a result",
+    ({ steps: [a, , c, d] }) => ({
+      steps: [a, { id: "s2", text: "Loosen the yolks." }, c, d],
+    }),
+    "your steps no longer say [A]",
+  ],
+])(
+  "a saved diagram stays but is unfinished when a draft lacks %s that it needs",
+  (_, change, why) => {
+    const base = pasta({ engineering: null });
+    const latest = pasta();
+    const { kept, words } = keep({ ...base, ...change(base) }, latest, base);
+    expect(kept.engineering).toEqual({
+      ...latest.engineering,
+      complete: false,
+    });
+    expect(words).toEqual([
+      `The saved diagram stays but is unfinished then, so the recipe shows as text: ${why}.`,
+    ]);
+  },
+);
+
+test("removing a line is no change of the diagram, so the saved one stays, unfinished", () => {
+  const base = pasta();
+  const latest = pasta();
+  latest.engineering!.actions[0].label = "Boil well";
+  const { kept, words } = keep(
+    {
+      ...base,
+      ingredients: base.ingredients.slice(1),
+      engineering: { ...base.engineering!, complete: false },
+    },
+    latest,
+    base,
+  );
+  expect(kept.engineering).toEqual({ ...latest.engineering, complete: false });
+  expect(words[0]).toContain("your draft lacks “200 g spaghetti”");
+});
+
+test("a changed diagram of the draft takes the place of the saved one, and says so", () => {
+  const base = pasta();
+  const latest = pasta();
+  latest.engineering!.actions[0].label = "Boil well";
+  latest.engineering!.actions.push({
+    ...latest.engineering!.actions[3],
+    id: "serve",
+  });
+  latest.components![0].action_id = "serve";
+  const mine = pasta().engineering!;
+  mine.actions[0].label = "Boil hard";
+  const { kept, words } = keep({ ...base, engineering: mine }, latest, base);
+  expect(kept.engineering).toEqual(mine);
+  // The server refuses a finished diagram without the action that a link names.
+  expect(kept.components![0].action_id).toBeUndefined();
+  expect(words).toEqual([
+    "Your changes to the diagram take the place of the saved diagram.",
+    "Linked recipes as in the saved recipe: “Sauce”.",
+    "Linked recipes no longer tied to an action of the diagram: “Sauce”.",
+  ]);
+});
+
+test("a saved diagram that may not fit an amount of the draft is left for Save to judge", () => {
+  const base = pasta({ engineering: null });
+  const [spaghetti, ...others] = base.ingredients;
+  const { kept, words } = keep(
+    {
+      ...base,
+      ingredients: [{ ...spaghetti, text: "300 g spaghetti" }, ...others],
+    },
+    pasta(),
+    base,
+  );
+  expect(kept.engineering!.complete).toBe(true);
+  expect(words).toEqual([
+    "The saved diagram stays. If it does not fit your “300 g spaghetti”, Save says so and changes nothing.",
+  ]);
+});
+
+test("a line that they removed comes back, so the diagram stays finished", () => {
+  const base = pasta();
+  const latest = pasta({ ingredients: base.ingredients.slice(1) });
+  latest.engineering!.complete = false;
+  const { kept, words } = keep({ ...base, title: "Dinner" }, latest, base);
+  const { complete, totals, actions } = kept.engineering!;
+  expect(complete).toBe(true);
+  // The line is offered as a new one, and the diagram names it so.
+  expect(totals[0].ingredient_id).toBe("temp:spaghetti");
+  expect(actions[0].inputs[0].source_id).toBe("temp:spaghetti");
+  expect(kept.ingredients[0].id).toBe("temp:spaghetti");
+  expect(words).toEqual(["The diagram stays finished, as in your draft."]);
+});
+
+test("a saved diagram that fits stays finished when both removed the same line", () => {
+  const base = pasta();
+  const ingredients = base.ingredients.slice(0, 2);
+  base.engineering!.actions[1].inputs.push({
+    source: "ingredient",
+    source_id: "pepper",
+  });
+  const latest = pasta({ ingredients });
+  const mine = { ...base.engineering!, complete: false };
+  const { kept, words } = keep(
+    { ...base, ingredients, engineering: mine },
+    latest,
+    base,
+  );
+  expect(kept.engineering).toEqual(latest.engineering);
+  expect(words).toEqual(["The saved diagram stays."]);
+  // With every line still there, it was marked by hand, and that holds.
+  const byHand = keep({ ...base, engineering: mine }, latest, base);
+  expect(byHand.kept.engineering!.complete).toBe(false);
+  expect(byHand.words[0]).toContain("you marked it unfinished");
+});
+
+test("a line that is still in doubt in the draft may not fit the saved diagram", () => {
+  const latest = pasta();
+  const base = pasta({ engineering: null });
+  base.ingredients[0].unresolved = true;
+  expect(keep(base, latest, base).words).toEqual([
+    "The saved diagram stays. If it does not fit your “200 g spaghetti”, Save says so and changes nothing.",
+  ]);
+  const cups = { ...pasta({ engineering: null }), convention: "uk" as const };
+  expect(keep(cups, latest, { ...cups, convention: null }).words[0]).toContain(
+    "If it does not fit your",
+  );
+});
+
+test("lines that come back beside a new link are named, as they may be in it twice", () => {
+  const base = pasta({ engineering: null, components: [] });
+  const latest = pasta({
+    engineering: null,
+    ingredients: base.ingredients.slice(1),
+  });
+  const { words } = keep({ ...base, title: "Dinner" }, latest, base);
+  expect(words).toEqual([
+    "Linked recipes as in the saved recipe: “Sauce”.",
+    "Your draft puts back “200 g spaghetti”. Check that “Sauce” does not bring the same.",
+  ]);
 });

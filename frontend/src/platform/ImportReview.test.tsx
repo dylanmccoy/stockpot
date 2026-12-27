@@ -1703,6 +1703,49 @@ test("the original of an image", async () => {
   expect(within(original).queryByText("Not in the recipe")).toBeNull();
 });
 
+test("Undo of “Keep it” puts the step back where it stood", async () => {
+  const document = {
+    ...dal,
+    instruction_groups: [{ id: "g", title: "Glaze" }],
+    steps: lines("s", "Mix it.", "Knead it.", "Bake it.", ["Whisk it.", "g"]),
+  };
+  const knead = doubt({
+    ...{ id: "knead", rule: "local_check", field: "steps", line_id: "s2" },
+    ...{ page_text: "Knead it.", answers: ["keep", "remove"] },
+  });
+  visit(imported({ document, doubts: [knead] }));
+  await ready();
+  const before = shown("Steps");
+  await press(/^Edit step 2/);
+  await userEvent.type(screen.getByLabelText("Section (optional)"), "Glaze");
+  await press("Keep it: Knead it.");
+  expect(shown("Steps")).not.toEqual(before);
+  await press("Undo");
+  await press("Cancel");
+  expect(shown("Steps")).toEqual(before);
+});
+
+test("a long text of the original is added as lines that can be saved", async () => {
+  const long = "Fold it over and let it rest. ".repeat(200).trim();
+  const item = imported();
+  item.evidence.spans = [{ locator: 7, kind: "li", text: long }];
+  const { calls } = visit(item, { [SAVE]: held().route });
+  await ready();
+  await showOriginal();
+  const original = screen.getByRole("complementary", { name: "Original" });
+  await userEvent.click(within(original).getByRole("button", { name: long }));
+  await userEvent.click(
+    within(original).getByRole("button", { name: "Add to steps" }),
+  );
+  await press("Save recipe");
+  await waitFor(() => expect(sent(calls, SAVE)).toHaveLength(1));
+  const { steps } = sent(calls, SAVE)[0].body.document as typeof dal;
+  const added = steps.slice(2).map(({ text }) => text);
+  expect(added).toHaveLength(2);
+  expect(added.join(" ")).toBe(long);
+  expect(added[0].length).toBeLessThan(4001);
+});
+
 const done = {
   id: "s",
   state: "approved",

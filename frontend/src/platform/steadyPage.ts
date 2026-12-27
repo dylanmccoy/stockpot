@@ -99,6 +99,7 @@ if (typeof window !== "undefined") {
   // The click's own handlers come first.
   const act = () => {
     acting = true;
+    stopSettling();
     window.clearTimeout(own);
     own = window.setTimeout(() => {
       acting = false;
@@ -292,14 +293,56 @@ function atTop() {
   return null;
 }
 
+/** The browser guesses how high a new card is and corrects that as it comes near the screen. */
+const SETTLE_FRAMES = 3;
+/** Ends what the last `drawInPlace` still keeps in place. */
+let stopSettling = () => undefined as void;
+
+/**
+ * Calls `keep` in each of the next frames, after the layout and before anyone sees it. It ends early
+ * when the reader scrolls or clicks. Meanwhile the browser's own anchoring is off, because it would
+ * keep something else in place.
+ */
+function whileSettling(page: HTMLElement, keep: () => void) {
+  if (typeof ResizeObserver === "undefined") return;
+  let left = SETTLE_FRAMES;
+  let frame = 0;
+  let place = window.scrollY;
+  page.style.overflowAnchor = "none";
+  /** The page got too short, so the browser cut the scroll. The reader did not. */
+  const isCut = () => {
+    const { scrollHeight, clientHeight } = document.documentElement;
+    const end = scrollHeight - clientHeight;
+    return window.scrollY < place && end - window.scrollY < 1;
+  };
+  // It reports what it has just begun to observe, while that is on the page.
+  const laidOut = new ResizeObserver(() => {
+    laidOut.disconnect();
+    if (window.scrollY !== place && !isCut()) return stopSettling();
+    keep();
+    place = window.scrollY;
+    if (!--left) return stopSettling();
+    frame = requestAnimationFrame(look);
+  });
+  const look = () => laidOut.observe(page);
+  look();
+  stopSettling = () => {
+    stopSettling = () => undefined;
+    laidOut.disconnect();
+    cancelAnimationFrame(frame);
+    page.style.overflowAnchor = "";
+  };
+}
+
 /**
  * Draws a change that nobody pressed for, such as a card that says something else by itself. The
- * control last used, or else what is at the top of the screen, stays where it is. It is for a page
- * with too many controls for `useSteadyPage`, which looks at each one. `room` stands above what can
- * move. It gets longer where the page is too close to its top to scroll back. The page gets longer where
- * it is too short to scroll on.
+ * control last used, or else what is at the top of the screen, stays where it is, also while new
+ * cards get their real height. It is for a page with too many controls for `useSteadyPage`, which
+ * looks at each one. `room` stands above what can move. It gets longer where the page is too close to
+ * its top to scroll back. The page gets longer where it is too short to scroll on.
  */
 export function drawInPlace(change: () => void, room: HTMLElement | null) {
+  stopSettling();
   const box = used?.getBoundingClientRect();
   const inView =
     !!used?.isConnected &&
@@ -310,21 +353,39 @@ export function drawInPlace(change: () => void, room: HTMLElement | null) {
   const kept = inView ? used : atTop();
   const before = kept ? restingTop(kept) : 0;
   const page = room?.closest("main");
-  if (page) page.style.minHeight = "";
-  if (room) room.style.paddingTop = "";
+  const own = () => {
+    if (page) page.style.minHeight = "";
+    if (room) room.style.paddingTop = "";
+  };
+  own();
   flushSync(change);
-  if (!kept?.getClientRects().length) return;
+  const isThere = () => !!kept?.getClientRects().length;
+  if (!kept || !isThere()) return;
   const away = () => restingTop(kept) - before;
   const { documentElement: root } = document;
   const missing = () =>
     window.scrollY + away() + root.clientHeight - root.scrollHeight;
-  // Twice, because the first can only fill the screen.
-  for (let i = 0; page && i < 2 && away() >= 1 && missing() > 0; i++)
-    page.style.minHeight = page.offsetHeight + missing() + "px";
-  if (Math.abs(away()) >= 1)
-    window.scrollBy({ top: away(), behavior: "instant" });
-  if (room && away() <= -1) room.style.paddingTop = -away() + "px";
-  lengthened = page?.style.minHeight ? page : null;
+  /** How much the page can grow before the screen is full. */
+  const unfilled = (page: HTMLElement) => {
+    const around = page.parentElement?.getBoundingClientRect().bottom ?? 0;
+    return Math.max(0, around - page.getBoundingClientRect().bottom);
+  };
+  const keep = () => {
+    if (page && away() >= 1 && missing() > 0)
+      page.style.minHeight =
+        page.offsetHeight + unfilled(page) + missing() + "px";
+    if (Math.abs(away()) >= 1)
+      window.scrollBy({ top: away(), behavior: "instant" });
+    if (room && away() <= -1) room.style.paddingTop = -away() + "px";
+    lengthened = page?.style.minHeight ? page : null;
+  };
+  keep();
+  if (page)
+    whileSettling(page, () => {
+      if (!isThere() || Math.abs(away()) < 1) return;
+      own();
+      keep();
+    });
 }
 
 /** The page that `drawInPlace` made longer. */

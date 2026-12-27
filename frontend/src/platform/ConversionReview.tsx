@@ -257,7 +257,7 @@ function PassageMarker({
         <Input
           label="Passage"
           value={text}
-          maxLength={500}
+          maxLength={4000} // As long as a step, because choosing one fills it in.
           onChange={(e) => setText(e.target.value)}
         />
       </div>

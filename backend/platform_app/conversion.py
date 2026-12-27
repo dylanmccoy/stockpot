@@ -43,7 +43,7 @@ class Passage(StrictModel):
     """Words in the pinned source that the reviewer says give one ingredient's amount."""
     ingredient_id: str = Field(min_length=1, max_length=128)
     line_id: str = Field(min_length=1, max_length=128)
-    text: str = Field(min_length=1, max_length=500)
+    text: str = Field(min_length=1, max_length=4000)  # As long as a line, which can be marked as a whole.
 
 
 class Create(StrictModel):

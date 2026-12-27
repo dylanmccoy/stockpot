@@ -1,4 +1,12 @@
-import type { Document, Engineering, Group, Line, NumberChange } from "./api";
+import type {
+  ComponentUse,
+  Document,
+  Engineering,
+  Group,
+  Line,
+  NumberChange,
+  RecipeOutput,
+} from "./api";
 import { sameValue } from "./draftMerge";
 
 /** A document that names both numbers, as a save needs. One saved before they existed leaves them out. */
@@ -39,6 +47,26 @@ export function groupTitle(
     field === "ingredients" ? "ingredient_groups" : "instruction_groups";
   const match = (doc[groupField] ?? []).find((g) => g.id === line.group);
   return match?.title ?? "";
+}
+
+/**
+ * Ingredients or steps in the order of the recipe, cut where a section begins or ends. A title stands
+ * where the lines of its section begin, and once more where they go on after others. `from` counts
+ * the lines before.
+ */
+export function sectionsOf(
+  lines: Line[],
+  groups: Group[] = [],
+): Array<{ title: string | null; from: number; lines: Line[] }> {
+  const titles = new Map(groups.map((group) => [group.id, group.title]));
+  const sections: ReturnType<typeof sectionsOf> = [];
+  lines.forEach((line, from) => {
+    const title = (line.group && titles.get(line.group)) || null;
+    const last = sections[sections.length - 1];
+    if (last?.title === title) last.lines.push(line);
+    else sections.push({ title, from, lines: [line] });
+  });
+  return sections;
 }
 
 export function updateLineGroup(
@@ -182,11 +210,325 @@ function reconciledReading(line: Line, latest?: Line, base?: Line) {
   return reading && keepHeldNames(reading, latest?.interpretation);
 }
 
+const same = (a: unknown, b: unknown) => sameValue(a ?? null, b ?? null);
+const quoted = (texts: string[]) => {
+  const all = [...new Set(texts)].map((text) =>
+    text.length > 60 ? `“${text.slice(0, 60)}…”` : `“${text}”`,
+  );
+  return all.length > 3
+    ? `${all.slice(0, 3).join(", ")} and ${all.length - 3} more`
+    : all.join(", ");
+};
+
+/**
+ * Why a finished diagram cannot stay finished on the lines of a draft. The server knows the rest,
+ * such as whether an amount still fits, and refuses the save then.
+ */
+function misfits(graph: Engineering, draft: Document, latest: Document) {
+  const missing = (field: "ingredients" | "steps", ids: string[]) =>
+    ids
+      .filter((id) => !draft[field].some((line) => line.id === id))
+      .map((id) => latest[field].find((line) => line.id === id)?.text ?? id);
+  const lacks = [
+    ...missing("ingredients", ingredientsOf(graph)),
+    ...missing(
+      "steps",
+      graph.actions.map((action) => action.step_id),
+    ),
+  ];
+  const why = lacks.length ? [`your draft lacks ${quoted(lacks)}`] : [];
+  const placeOf = (action?: Engineering["actions"][number]) =>
+    draft.steps.findIndex((step) => step.id === action?.step_id);
+  const disordered = graph.actions.some((action) =>
+    [
+      ...action.prerequisites.map((id) =>
+        graph.actions.find((other) => other.id === id),
+      ),
+      ...action.inputs
+        .filter((input) => input.source === "output")
+        .map((input) =>
+          graph.actions.find((other) =>
+            other.outputs.some((output) => output.id === input.source_id),
+          ),
+        ),
+    ].some((prior) => placeOf(action) >= 0 && placeOf(prior) > placeOf(action)),
+  );
+  if (disordered) why.push("your steps have another order");
+  const unmarked = graph.actions.flatMap((action) => {
+    const text = draft.steps[placeOf(action)]?.text;
+    return [...action.outputs, ...action.inputs].flatMap(({ reference }) =>
+      reference && text !== undefined && !text.includes(`[${reference}]`)
+        ? [`[${reference}]`]
+        : [],
+    );
+  });
+  if (unmarked.length)
+    why.push(`your steps no longer say ${[...new Set(unmarked)].join(", ")}`);
+  return why;
+}
+/** The ingredient lines that a diagram names. */
+const ingredientsOf = (graph: Engineering) => [
+  ...graph.totals.map((total) => total.ingredient_id),
+  ...graph.actions
+    .flatMap((action) => action.inputs)
+    .filter((input) => input.source === "ingredient")
+    .map((input) => input.source_id),
+];
+
+/** The diagram that a kept draft gets, and what to know of it before. */
+function keptDiagram(
+  draft: Document,
+  latest: Document,
+  base: Document,
+): [Engineering | null, string[]] {
+  const mine = draft.engineering ?? null;
+  const theirs = latest.engineering ?? null;
+  const before = base.engineering ?? null;
+  if (same(theirs, before) || same(theirs, mine)) return [mine, []];
+  // Removing a line leaves the diagram unfinished, which is no change of the diagram itself.
+  const left =
+    !!mine && !!before?.complete && same({ ...mine, complete: true }, before);
+  // The same the other way round: a line they removed comes back with the draft.
+  if (
+    before?.complete &&
+    same(mine, before) &&
+    theirs &&
+    same({ ...theirs, complete: true }, before) &&
+    !misfits(before, draft, base).length
+  )
+    return [mine, ["The diagram stays finished, as in your draft."]];
+  if (!left && !same(mine, before))
+    return [
+      mine,
+      [
+        mine
+          ? "Your changes to the diagram take the place of the saved diagram."
+          : "The saved diagram goes, because you removed it.",
+      ],
+    ];
+  if (!theirs) return [null, ["The diagram goes, as in the saved recipe."]];
+  if (!theirs.complete)
+    return [
+      theirs,
+      [
+        "The saved diagram stays. It is unfinished, so the recipe shows as text.",
+      ],
+    ];
+  const why = misfits(theirs, draft, latest);
+  // Its lines are all there, so somebody marked it unfinished by hand.
+  if (
+    !why.length &&
+    left &&
+    !mine.complete &&
+    !misfits(mine, draft, base).length
+  )
+    why.push("you marked it unfinished");
+  if (why.length)
+    return [
+      { ...theirs, complete: false },
+      [
+        `The saved diagram stays but is unfinished then, so the recipe shows as text: ${why.join(", and ")}.`,
+      ],
+    ];
+  const named = new Set(ingredientsOf(theirs));
+  // Such as a cup, which is not the same everywhere.
+  const measuresOtherwise =
+    !same(draft.convention, base.convention) &&
+    !same(draft.convention, latest.convention);
+  const reworded = draft.ingredients.filter((line) => {
+    const find = (doc: Document) =>
+      doc.ingredients.find((other) => other.id === line.id);
+    return (
+      line.id &&
+      named.has(line.id) &&
+      (measuresOtherwise ||
+        line.text !== find(latest)?.text ||
+        !!line.unresolved !== !!find(latest)?.unresolved ||
+        !same(line.interpretation, find(base)?.interpretation))
+    );
+  });
+  return [
+    theirs,
+    [
+      reworded.length
+        ? `The saved diagram stays. If it does not fit your ${quoted(reworded.map((line) => line.text))}, Save says so and changes nothing.`
+        : "The saved diagram stays.",
+    ],
+  ];
+}
+
+/** An identity the latest revision does not hold must be offered as a new one. */
+const offered = <T extends { id: string }>(entry: T, saved: T[]): T =>
+  entry.id.startsWith("temp:") || saved.some((s) => s.id === entry.id)
+    ? entry
+    : { ...entry, id: "temp:" + entry.id };
+
+/**
+ * The outputs or linked recipes that a kept draft gets, and what to know of them before. `parts`
+ * names the values of an entry that only mean something together.
+ */
+function keptEntries<T extends { id: string; label: string }>(
+  mine: T[],
+  theirs: T[],
+  before: T[],
+  parts: Array<Array<keyof T>>,
+  /** What to call them on the page. */
+  kind: string,
+): [T[], string[]] {
+  const entry = (list: T[], { id }: T) => list.find((each) => each.id === id);
+  const taken: string[] = [];
+  const replaced: string[] = [];
+  const removed: string[] = [];
+  const gone: string[] = [];
+  const merged = (own: T, now: T, was: T) => {
+    if (same(now, was)) return own;
+    let lost = false;
+    const next = parts.reduce((result, keys) => {
+      const part = (from: T) =>
+        Object.fromEntries(keys.map((key) => [key, from[key]])) as Partial<T>;
+      if (same(part(own), part(was))) return { ...result, ...part(now) };
+      lost ||= !same(part(now), part(was)) && !same(part(now), part(own));
+      return result;
+    }, own);
+    if (lost) replaced.push(now.label);
+    else if (!same(next, own)) taken.push(now.label);
+    return next;
+  };
+  const kept = [
+    ...theirs.flatMap((now) => {
+      const own = entry(mine, now);
+      const was = entry(before, now);
+      if (own) return [was ? merged(own, now, was) : own];
+      if (!was) taken.push(now.label);
+      else if (!same(now, was)) removed.push(now.label);
+      return was ? [] : [now];
+    }),
+    ...mine.flatMap((own) => {
+      if (entry(theirs, own)) return [];
+      const was = entry(before, own);
+      if (!was || !same(own, was)) return [offered(own, theirs)];
+      gone.push(own.label);
+      return [];
+    }),
+  ];
+  const words = (list: string[], say: (names: string) => string) =>
+    list.length ? [say(quoted(list))] : [];
+  return [
+    kept,
+    [
+      ...words(taken, (names) => `${kind} as in the saved recipe: ${names}.`),
+      ...words(
+        gone,
+        (names) => `${kind} that go, as in the saved recipe: ${names}.`,
+      ),
+      ...words(
+        replaced,
+        (names) =>
+          `${kind} where your changes take the place of the saved ones: ${names}.`,
+      ),
+      ...words(
+        removed,
+        (names) => `${kind} that go, because you removed them: ${names}.`,
+      ),
+    ],
+  ];
+}
+
+/**
+ * The diagram, outputs and linked recipes of a draft that is kept against the latest revision. What
+ * the draft never changed follows the latest. Without a base nobody knows, so the draft stays whole.
+ */
+function keptParts(draft: Document, latest: Document, base?: Document) {
+  const lists = (doc?: Document): [RecipeOutput[], ComponentUse[]] => [
+    doc?.outputs ?? [],
+    doc?.components ?? [],
+  ];
+  const [outputs, uses] = lists(draft);
+  const [theirOutputs, theirUses] = lists(latest);
+  if (!base)
+    return {
+      graph: draft.engineering ?? null,
+      outputs: outputs.map((entry) => offered(entry, theirOutputs)),
+      components: uses.map((entry) => offered(entry, theirUses)),
+      words: [],
+    };
+  const [oldOutputs, oldUses] = lists(base);
+  const [graph, ofGraph] = keptDiagram(draft, latest, base);
+  const [keptOutputs, ofOutputs] = keptEntries(
+    outputs,
+    theirOutputs,
+    oldOutputs,
+    [["label"], ["food_id"], ["yield"]],
+    "Outputs",
+  );
+  const [keptUses, ofUses] = keptEntries(
+    uses,
+    theirUses,
+    oldUses,
+    [
+      ["label", "recipe_id", "revision_id", "output_id"],
+      ["amount", "unit"],
+      ["action_id"],
+    ],
+    "Linked recipes",
+  );
+  // The server refuses a finished diagram without the action that a linked recipe names.
+  const loose = keptUses.filter(
+    ({ action_id: id }) =>
+      id &&
+      graph?.complete &&
+      !graph.actions.some((action) => action.id === id),
+  );
+  // Someone may have moved these lines to the recipe that they linked.
+  const added = keptUses
+    .filter((use) => ![...uses, ...oldUses].some(({ id }) => id === use.id))
+    .map((use) => use.label);
+  const back = (["ingredients", "steps"] as const).flatMap((field) => {
+    const has = (doc: Document, id: string | null) =>
+      doc[field].some((line) => line.id === id);
+    return draft[field]
+      .filter(({ id }) => id && has(base, id) && !has(latest, id))
+      .map((line) => line.text);
+  });
+  return {
+    graph,
+    outputs: keptOutputs,
+    components: keptUses.map((use) => {
+      if (!loose.includes(use)) return use;
+      const { action_id: _gone, ...rest } = use;
+      return rest;
+    }),
+    words: [
+      ...ofGraph,
+      ...ofOutputs,
+      ...ofUses,
+      ...(added.length && back.length
+        ? [
+            `Your draft puts back ${quoted(back)}. Check that ${quoted(added)} does not bring the same.`,
+          ]
+        : []),
+      ...(loose.length
+        ? [
+            `Linked recipes no longer tied to an action of the diagram: ${quoted(loose.map((use) => use.label))}.`,
+          ]
+        : []),
+    ],
+  };
+}
+
+/** What keeping a draft does to the diagram, outputs and linked recipes that someone else saved. */
+export const keepingWords = (
+  draft: Document,
+  latest: Document,
+  base: Document,
+): string[] => keptParts(draft, latest, base).words;
+
 export function reconcileDraftWithLatest(
   draft: Document,
   latest: Document,
   base?: Document,
 ): Document {
+  const { graph, outputs, components } = keptParts(draft, latest, base);
   const preserve = (
     field: "ingredients" | "steps",
     groupField: "ingredient_groups" | "instruction_groups",
@@ -226,7 +568,7 @@ export function reconcileDraftWithLatest(
           : {}),
         id: ids.has(line.id)
           ? line.id
-          : draft.engineering && line.id
+          : graph && line.id
             ? line.id.startsWith("temp:")
               ? line.id
               : "temp:" + line.id
@@ -247,15 +589,7 @@ export function reconcileDraftWithLatest(
       if (line.id && after[i].id) remap.set(line.id, after[i].id!);
     });
   }
-  // A food the draft never changed follows the latest revision, so saving chooses nothing.
-  const outputs = draft.outputs?.map((output) => {
-    const before = base?.outputs?.find((o) => o.id === output.id);
-    const now = latest.outputs?.find((o) => o.id === output.id);
-    if (!before || !now || output.food_id !== before.food_id) return output;
-    const { food_id: _stale, ...rest } = output;
-    return now.food_id ? { ...rest, food_id: now.food_id } : rest;
-  });
-  // So does any single value the draft never changed.
+  // A single value the draft never changed follows the latest revision.
   const followed = Object.fromEntries(
     (["title", "convention", "servings", "total_minutes"] as const)
       .filter(
@@ -263,25 +597,13 @@ export function reconcileDraftWithLatest(
       )
       .map((field) => [field, latest[field] ?? null]),
   );
-  // An identity the latest revision does not hold must be offered as a new one.
-  const identities = <T extends { id: string }>(
-    entries: T[],
-    saved: T[] | undefined,
-  ) =>
-    entries.map((entry) =>
-      entry.id.startsWith("temp:") || saved?.some((s) => s.id === entry.id)
-        ? entry
-        : { ...entry, id: "temp:" + entry.id },
-    );
   return canonicalizeDraftGroups({
     ...draft,
     ...followed,
-    ...(outputs ? { outputs: identities(outputs, latest.outputs) } : {}),
-    ...(draft.components
-      ? { components: identities(draft.components, latest.components) }
-      : {}),
-    ...(draft.engineering
-      ? { engineering: renameLines(draft.engineering, remap) }
+    ...(outputs.length || draft.outputs ? { outputs } : {}),
+    ...(components.length || draft.components ? { components } : {}),
+    ...(graph || draft.engineering
+      ? { engineering: graph && renameLines(graph, remap) }
       : {}),
     ingredient_groups: ingredients.groups,
     instruction_groups: steps.groups,

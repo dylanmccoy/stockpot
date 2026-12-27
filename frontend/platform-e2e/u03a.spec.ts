@@ -679,6 +679,61 @@ test("nothing moves with reduced motion", async ({ signedInPage: page }) => {
   }
 });
 
+/** What stands before the app answers for it while it is away, such as for an update. */
+const away = { status: 502, body: "" };
+const NO_ANSWER = "The server gave no answer.";
+test("a proxy that answers for the app is a lost connection", async ({
+  page,
+}) => {
+  await register(page, { chef: true });
+  const interrupted = page.getByText(/^Connection interrupted/);
+
+  // A save that arrived, but whose reply did not. It is sent again with its key.
+  await page.goto("/recipes/new");
+  await page.getByLabel("Title").fill("Broth");
+  const keys: string[] = [];
+  await page.route("**/api/recipes", async (route) => {
+    if (route.request().method() !== "POST") return route.fallback();
+    keys.push(route.request().postDataJSON().operation_id);
+    const saved = await route.fetch();
+    expect(saved.status()).toBe(201);
+    return route.fulfill(keys.length === 1 ? away : { response: saved });
+  });
+  await button(page, "Save recipe").click();
+  await expect(page.getByRole("alert")).toContainText(NO_ANSWER);
+  await expect(interrupted).toBeVisible();
+  await expect(page.getByLabel("Title")).toHaveValue("Broth");
+  await button(page, "Save recipe").click();
+  await recipeLoaded(page);
+  expect(keys).toHaveLength(2);
+  expect(keys[1]).toBe(keys[0]);
+  const { recipes } = await call<{ recipes: Array<{ title: string }> }>(
+    page,
+    "GET",
+    "/recipes",
+  );
+  expect(recipes.map((each) => each.title)).toEqual(["Broth"]);
+
+  // A page that cannot load. Recipes asks again by itself, this one waits for the cook.
+  await page.route("**/api/**", (route) => route.fulfill(away));
+  await page.reload();
+  await expect(page.getByRole("alert")).toContainText(NO_ANSWER);
+  await expect(interrupted).toBeVisible();
+  await shot(page, "away-1280");
+  await page.unroute("**/api/**");
+  await button(page, "Retry connection").click();
+  await expect(heading(page, "Broth")).toBeVisible();
+  await expect(interrupted).toHaveCount(0);
+
+  // Signing in.
+  await signOut(page);
+  await page.route("**/api/login", (route) => route.fulfill(away));
+  await page.getByLabel("Username").fill("nobody");
+  await page.getByLabel("Password").fill("password123");
+  await button(page, "Sign in").click();
+  await expect(page.getByRole("alert")).toHaveText(NO_ANSWER);
+});
+
 test("a lost connection says so and is tried again", async ({
   signedInPage: page,
   context,
