@@ -7,6 +7,7 @@ import {
   useState,
 } from "react";
 import {
+  NoReplyError,
   request,
   requestFile,
   requestImage,
@@ -38,7 +39,8 @@ const NO_REPLY =
   /^(?:failed to fetch|load failed|network ?error|the network connection was lost|the internet connection appears to be offline)/i;
 /** Why something failed, for the screen. */
 export const errorText = (e: unknown) =>
-  e instanceof TypeError && NO_REPLY.test(e.message)
+  e instanceof NoReplyError ||
+  (e instanceof TypeError && NO_REPLY.test(e.message))
     ? navigator.onLine
       ? "The server gave no answer."
       : "There is no connection."
@@ -116,6 +118,7 @@ export const OTHER_CODES = [
   "unsupported_type",
   "invalid_request",
   "unavailable",
+  "server_error",
   "request_failed",
 ] as const;
 

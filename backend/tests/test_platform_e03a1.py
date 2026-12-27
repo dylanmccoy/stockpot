@@ -517,6 +517,20 @@ def test_no_exchange_or_inference(tmp_path, monkeypatch):
     assert called == []
 
 
+def test_interchange_preview_names_the_fault_of_a_diagram_as_the_import_does(client):
+    auth = register(client)
+    content = json.dumps({"version": 1, "title": "Broth", "ingredients": [{"id": "water", "original": "2 cups water"}],
+        "steps": [{"id": "boil", "text": "Boil."}], "engineering": {"complete": True, "totals": [], "actions": [
+            {"id": "a", "step_id": "nowhere", "label": "Boil", "inputs": [], "outputs": []}]}})
+    body = {"format": "json", "content": content}
+    refused = client.post("/api/interchange/import", headers=auth, json={"operation_id": "one", **body})
+    assert refused.status_code == 422
+    shown = client.post("/api/interchange/preview", headers=auth, json={"mode": "import", **body})
+    assert shown.status_code == 200, shown.text
+    assert shown.json() == {"valid": False, "mode": "import", "conflict": False, "errors": refused.json()["detail"]["errors"]}
+    assert "Unknown prose step" in shown.json()["errors"][0]["message"]
+
+
 def test_interchange_preview_names_broken_links(client):
     auth = register(client)
     recipe = save(client, auth, butter_document())
@@ -959,6 +973,19 @@ def test_marked_passage_must_come_from_this_source(client):
         response = marked(client, auth, conversion, conversion["document"], [bad], key=f"bad-{index}")
         assert response.status_code == status, response.text
     assert client.get("/api/engineering-conversions/" + conversion["id"], headers=auth).json() == conversion
+
+
+def test_a_whole_step_of_any_length_can_be_marked(client):
+    """The page fills in the whole step, and a step holds up to 4,000 characters."""
+    words = "Twenty grams of butter goes in. "
+    step = words + "x" * (4000 - len(words))
+    auth, _, conversion = split_one(client, "200 g butter", step, "200", "g", "20")
+    saved = marked(client, auth, conversion, conversion["document"], [passage(conversion, step)])
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["passages"] == [passage(conversion, step)]
+    assert saved.json()["blockers"] == []
+    longer = {**passage(conversion, step), "text": step + "x"}
+    assert marked(client, auth, saved.json(), conversion["document"], [longer], key="longer").status_code == 422
 
 
 def test_passage_survives_an_edit_that_does_not_send_it(client):

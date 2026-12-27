@@ -61,11 +61,14 @@ def install(app, authenticate, engine):
         except InterchangeError as exc:
             return {"valid": False, "errors": exc.errors}
         if payload.mode == "import":
-            normalized, id_map = remap_for_import(doc)
-            with read_transaction(engine) as connection:
-                errors = save_errors(connection, actor, None, normalized)
-            if errors:
-                return {"valid": False, "mode": "import", "errors": errors, "conflict": False}
+            try:
+                normalized, id_map = remap_for_import(doc)
+                with read_transaction(engine) as connection:
+                    errors = save_errors(connection, actor, None, normalized)
+                if errors:
+                    raise InterchangeError(errors)
+            except InterchangeError as exc:
+                return {"valid": False, "mode": "import", "errors": exc.errors, "conflict": False}
             return {
                 "valid": True,
                 "errors": [],

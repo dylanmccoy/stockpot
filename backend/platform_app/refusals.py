@@ -46,6 +46,7 @@ STATUS_CODES = {
     413: "too_large",
     415: "unsupported_type",
     422: "invalid_request",
+    500: "server_error",
     503: "unavailable",
 }
 
@@ -63,6 +64,8 @@ def described(status, detail):
 BUSY = "The database is busy. This attempt saved nothing, and trying again is safe."
 BUSY_READING = "The database is busy, so this could not be loaded. Trying again is safe."
 BUSY_AFTER_SAVING = "The database is busy. Your change was saved, but could not be shown. Trying again is safe."
+# Whether anything was saved is not known here, so this says nothing of it. The screen knows what it asked for.
+FAULT = "Something went wrong on the server. Trying again is safe."
 
 
 def install(app):
@@ -77,6 +80,11 @@ def install(app):
         message = (BUSY_READING if request.method == "GET" else
                    BUSY_AFTER_SAVING if request_committed() else BUSY)
         return JSONResponse({"detail": {"code": "busy", "message": message}}, 503)
+
+    @app.exception_handler(Exception)
+    def fault(request, exc):
+        """What nothing else answers. It keeps the reason for the log, where the server still writes it."""
+        return JSONResponse({"detail": described(500, FAULT)}, 500)
 
     @app.exception_handler(AnyHTTPException)
     def refused(request, exc):

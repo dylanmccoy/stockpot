@@ -501,6 +501,49 @@ test("a cook chooses the occurrence and the passage that states an amount", asyn
   });
 });
 
+test("a whole long step can be marked", async () => {
+  // The server takes the whole step too: test_a_whole_step_of_any_length_can_be_marked.
+  const long = "Melt twenty grams of butter. " + "Stir slowly. ".repeat(50);
+  const step = long.trim();
+  serve({
+    "GET /recipes/r/engineering-conversions": () => ({
+      engineering_conversions: [
+        {
+          ...conversion,
+          source: {
+            ...saved,
+            steps: [{ id: "melt", text: step }, saved.steps[1]],
+          },
+        },
+      ],
+    }),
+    "PATCH /engineering-conversions/c": (body) => ({
+      ...conversion,
+      ...(body as object),
+      version: 2,
+    }),
+  });
+  const user = userEvent.setup();
+  show();
+  const mark = await screen.findByRole("group", {
+    name: "Mark the passage that states an amount",
+  });
+  await user.selectOptions(within(mark).getByLabelText("Amount of"), "butter");
+  await user.selectOptions(within(mark).getByLabelText("Source line"), "melt");
+  expect(within(mark).getByLabelText("Passage")).toHaveValue(step);
+  // Words can still be typed in it. Under a lower limit a browser takes none.
+  expect(within(mark).getByLabelText("Passage")).toHaveAttribute(
+    "maxlength",
+    "4000",
+  );
+  await user.click(within(mark).getByRole("button", { name: "Mark passage" }));
+  await user.click(screen.getByRole("button", { name: "Save draft" }));
+  await screen.findByText("Draft saved.");
+  expect(calls("PATCH")[0].body.passages).toEqual([
+    { ingredient_id: "butter", line_id: "melt", text: step },
+  ]);
+});
+
 test("a saved passage shows on reopening, and removing it survives a reload before saving", async () => {
   const marked = {
     ...twoButters,
