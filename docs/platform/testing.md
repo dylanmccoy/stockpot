@@ -173,7 +173,7 @@ uv run python -m scripts.measure_ingredient_lines compare <before.json> <after.j
 
 `fetch` downloads 19 MB once, for all worktrees. `STOCKPOT_LINES` names another folder. `run` takes 10 s and saves a report beside the lines. `--show` also takes `unit`, `number` and the other names that `--help` lists.
 
-| `ingredient-rules-10` ([B15](tickets/B15.md)) | All lines | To work with | Kept apart |
+| `ingredient-rules-11` ([B15](tickets/B15.md)) | All lines | To work with | Kept apart |
 | --- | --- | --- | --- |
 | **Same** as the labels | 23,477 (31%) | 18,822 | 4,655 |
 | **Unsure**, the product asks for help | 23,168 (31%) | 18,586 | 4,582 |

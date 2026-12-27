@@ -627,6 +627,35 @@ def test_one_request_saves_edits_and_answers(platform):
     assert egg["automatic"] and egg["requirements"][0]["choices"][0]["food_id"] == "food:egg"
 
 
+@pytest.mark.parametrize("answer", ["split", "keep"])
+def test_an_odd_comma_in_the_data_hides_no_food(platform, answer):
+    alice = platform.register()
+    seasoning, steps = "Salt and freshly ground black pepper", ["Fry the onion and garlic.", "Season with salt and pepper."]
+    page = card(["1 onion , chopped", "2 cloves garlic , minced", f"{seasoning} , to taste"], steps, data=(
+        ["1 onion (, chopped)", "2 cloves garlic (, minced)", f"{seasoning} (, to taste)"], steps))
+    draft = opened(alice, page)
+    assert alice.get(f"/api/imports/{draft['id']}/source").content == page
+    assert told(draft) == [("two_foods", [f"{seasoning}, to taste"], None, None)]
+    [split], document = draft["split_lines"].values(), draft["document"]
+    assert split == ["Salt, to taste", "Freshly ground black pepper, to taste"]
+    if answer == "split":
+        document["ingredients"][2:] = [{"text": text} for text in split]
+    recipe = recipe_of(alice, done(save(alice, draft, answers={"two_foods": answer}, document=document)))
+    assert words(recipe["document"], "ingredients") == ["1 onion, chopped", "2 cloves garlic, minced", *(
+        split if answer == "split" else [f"{seasoning}, to taste"])]
+    needs = [need for each in recipe["document"]["ingredients"] for need in each["interpretation"]["requirements"]]
+    assert [[choice["food_id"] for choice in need["choices"]] for need in needs] == [
+        ["food:onion"], ["food:garlic"], ["food:salt"], ["food:pepper"]]
+    assert marks(recipe) == []
+
+
+def test_a_pasted_line_with_an_odd_comma_stays_as_typed(platform):
+    draft = opened(platform.register(), "Rice\nIngredients\n1 cup rice\nSalt and pepper (, to taste)\nSteps\nBoil the rice with salt and pepper.",
+                   media="text/plain")
+    assert told(draft) == [("two_foods", ["Salt and pepper (, to taste)"], None, None)]
+    assert [*draft["split_lines"].values()] == [["Salt, to taste", "Pepper, to taste"]]
+
+
 def test_only_the_doubts_that_were_shown_count(platform):
     """The step that used the butter is gone, which is no new doubt, and only the flour is marked."""
     alice = platform.register()
