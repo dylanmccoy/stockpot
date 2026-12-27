@@ -1147,7 +1147,14 @@ R01C1 ran in Chromium on phone and desktop only. This was left, and ran here (A4
 
 ### Run it again
 
-`~/.cache/stockpot/queue/R01C2/scripts/`, each with a new folder as first word:
+The scripts are in `~/.cache/stockpot/queue/R01C2/scripts/` and in three comments of the pull request: [runs](https://github.com/dylanmccoy/stockpot/pull/492#issuecomment-8131995721), [walks](https://github.com/dylanmccoy/stockpot/pull/492#issuecomment-8131996176) and [taps](https://github.com/dylanmccoy/stockpot/pull/492#issuecomment-8131996627). `env.sh` names the candidate and the checkout with the tests. The two that run everything:
+
+```sh
+bash scripts/again.sh <new folder>
+bash scripts/c4-first.sh <new folder>
+```
+
+The first took 2 hours and the second 1 hour. Not both at once, because both use port 9298. The rest, each with a new folder as first word:
 
 | Script | For |
 | --- | --- |
@@ -1160,6 +1167,9 @@ R01C1 ran in Chromium on phone and desktop only. This was left, and ran here (A4
 | `c4-one.sh`, `c4-backend.sh` | The whole browser suite with one worker, and the backend tests that the ticket names |
 | `conflict.mjs` | Two devices that change one recipe |
 | `assets.sh` | The served files |
+| `prepare.sh`, `read-lines.py`, `compare-lines.py`, `old-db.py` | What a new candidate reads differently, and databases of an older build |
+| `link.mjs` with `link_app.py`, `iphone-list.mjs` | A pasted link of an invented page, and the first eight steps of the iPhone check |
+| `same-pictures.py` | Which pictures differ from those looked at before |
 
 ## Limitations
 
