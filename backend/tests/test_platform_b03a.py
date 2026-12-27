@@ -621,6 +621,38 @@ def test_a_split_clears_the_mark(platform):
     assert (foods(after), marks(after)) == ([[[mine]], [["food:onion"]]], [None, True])
 
 
+def test_a_draft_that_took_over_a_food_is_found_by_its_names(platform):
+    """The household's own food, still a draft, after Green onion was merged into it."""
+    kitchen, starter = Kitchen(platform), "food:green-onion"
+    [mine] = kitchen.named("Garden alliums")
+
+    def found(key):
+        """The food of a recipe line, of the same line in the editor, and of the words on the shopping list."""
+        words = "4 green onions, sliced"
+        read = saved(kitchen.client.post("/api/ingredients/interpret", json={"text": words, "match": True}))
+        [item] = saved(kitchen.client.post("/api/shopping-list/items", json={
+            "operation_id": "buy " + key, "items": [{"name": "green onions"}]}), 201)["items"]
+        return (foods(create(kitchen.client, words, key=key)), read["requirements"][0]["choices"][0]["food_id"],
+                (item["food"] or {}).get("id"))
+
+    def own(key):
+        return foods(create(kitchen.client, "4 garden alliums", key=key))
+
+    assert (found("apart"), own("own")) == (([[[starter]]], starter, starter), [None])
+    merged = kitchen.merge(starter, mine)
+    assert saved(kitchen.client.get("/api/catalog/foods/" + mine))["state"] == "draft"
+    # Nobody approved the draft, so its own name still proves nothing.
+    assert (found("merged"), own("own merged")) == (([[[mine]]], mine, mine), [None])
+
+    # The names go on with the food, but those of a draft on the way do not.
+    [last] = kitchen.named("Balcony alliums")
+    again = kitchen.merge(mine, last)
+    assert (found("twice"), own("own twice")) == (([[[last]]], last, last), [None])
+    kitchen.part(again)
+    kitchen.part(merged)
+    assert (found("undone"), own("own undone")) == (([[[starter]]], starter, starter), [None])
+
+
 # --- Safe saves ---------------------------------------------------------------
 
 def test_a_stale_or_repeated_save(platform, alice):

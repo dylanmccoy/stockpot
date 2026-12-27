@@ -1,7 +1,11 @@
 """U14: what the Shopping page needs of the server. Ticking a whole line at once, one need on two items, and models for its replies."""
 import json
+from pathlib import Path
 
+from fastapi import HTTPException
 import pytest
+
+from platform_app import stock
 
 from tests import platform_fixtures as fixtures
 from tests.platform_fixtures import platform
@@ -15,6 +19,8 @@ from tests.test_platform_h09 import buy, undo as take_back, wanted
 from tests.test_platform_t01 import model_of
 
 SIZES = "/api/groceries/purchase-defaults"
+# The page reads the same file, in `sizes.test.ts`.
+UNITS = json.loads((Path(__file__).parent / "fixtures" / "stock_units.json").read_text(encoding="utf-8"))["units"]
 
 
 def press(client, *items, key="tick", action="tick", **more):
@@ -248,3 +254,34 @@ def test_every_kind_of_offer_is_described(platform):
     planned(alice, cook(alice, "Mystery", {"text": "a mystery"}), SATURDAY)
     found = read()
     assert {each["status"] for each in found["buy_soon"]} >= {"short", "low"} and found["week"] and found["buy_too"]
+
+
+# A package size that the household usually buys
+
+
+def test_the_page_and_stock_know_the_same_units():
+    def counted(typed):
+        try:
+            return tuple(map(str, stock.canonical("1", typed)))
+        except HTTPException:
+            return None, None
+
+    assert [(each["typed"], *counted(each["typed"])) for each in UNITS] == [
+        (each["typed"], each["value"], each["unit"]) for each in UNITS]
+    assert {each["unit"] for each in UNITS} == {"g", "ml", "unit", *stock.OPAQUE, None}
+
+
+@pytest.mark.parametrize(("typed", "kept", "size"), [("cans", "can", "6"), ("Jar", "jar", "6"), ("US cup", "ml", "1419529419/1000000")])
+def test_a_size_is_kept_in_the_unit_of_stock(platform, typed, kept, size):
+    client = platform.register()
+
+    def save(size, version):
+        return client.post(SIZES, json={"operation_id": f"{size} {version}", "food_id": BUTTER, "unit": typed, "size": size,
+                                        "version": version})
+
+    first = done(save("6", 0))
+    [known] = done(client.get("/api/catalog/foods/" + BUTTER))["knowledge"]["purchase_defaults"]
+    assert (known["unit"], known["size"], known["version"]) == (first["unit"], first["size"], first["version"]) == (kept, size, 1)
+    # Who does not find it under that unit is refused, each time.
+    assert save("12", 0).status_code == 409
+    assert done(save("12", known["version"]))["version"] == 2

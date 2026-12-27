@@ -8767,7 +8767,7 @@ export interface components {
             state: string;
             /**
              * Unit
-             * @description Always g, ml or unit, as stock counts it.
+             * @description As stock counts it: g, ml, unit, or the name of a package, such as can.
              */
             unit: string;
             /** Version */
@@ -11590,7 +11590,7 @@ export interface components {
             state: string;
             /**
              * Unit
-             * @description Always g, ml or unit, as stock counts it.
+             * @description As stock counts it: g, ml, unit, or the name of a package, such as can.
              */
             unit: string;
             /** Version */
