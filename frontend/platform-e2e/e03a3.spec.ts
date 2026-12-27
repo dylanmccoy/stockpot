@@ -29,11 +29,11 @@ async function saveRecipe(page: Page, title: string, steps: string[]) {
   await expectRevision(page, 1);
 }
 
-async function reopen(page: Page, title: string) {
+async function reopen(page: Page, title: string, act = pressEnter) {
   await page.reload();
-  await openLibrary(page, pressEnter);
-  await pressEnter(page.getByRole("button", { name: title }));
-  await fromMenu(page, "Convert to engineering", pressEnter);
+  await openLibrary(page, act);
+  await act(page.getByRole("button", { name: title }));
+  await fromMenu(page, "Convert to engineering", act);
 }
 
 const fits = (page: Page) =>
@@ -249,7 +249,7 @@ onEachDevice(() =>
       await expect(label(page, 0)).toHaveValue("My own melting");
     };
     await kept();
-    await reopen(page, title);
+    await reopen(page, title, tap);
     await kept();
     expect(await fits(page)).toBe(true);
   }),

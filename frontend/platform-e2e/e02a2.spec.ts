@@ -15,7 +15,7 @@ import {
   recipeLoaded,
   saveChoices,
 } from "./loaded";
-import { devMode, onEachDevice, openLibrary, test } from "./fixtures";
+import { devMode, onEachDevice, openLibrary, tap, test } from "./fixtures";
 import { openShopping } from "./shopping";
 
 const shots = process.env.E02A2_SHOTS;
@@ -754,10 +754,8 @@ onEachDevice(() => {
       headers: { Authorization: "Bearer " + token },
     });
     expect((await after.json()).revision_id).toBe(recipe.revision_id);
-    await pressEnter(
-      page.getByRole("button", { name: "Add to shopping list" }),
-    );
-    await openShopping(page, pressEnter);
+    await tap(page.getByRole("button", { name: "Add to shopping list" }));
+    await openShopping(page, tap);
     const list = page.locator("main");
     await expect(list).toContainText("pancetta");
     await expect(list).not.toContainText("Pasta water");

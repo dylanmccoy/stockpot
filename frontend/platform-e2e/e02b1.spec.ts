@@ -6,7 +6,7 @@ import {
 } from "@playwright/test";
 import { apiUrl } from "./api-url";
 import { register, test, openLibrary, tap } from "./fixtures";
-import { pressEnter } from "./keyboard";
+import { pick, pressEnter } from "./keyboard";
 import { expectCanEdit, fromMenu } from "./loaded";
 
 const MOVE = "Move Pasta water from Loosen yolks";
@@ -155,14 +155,6 @@ async function tabTo(page: Page, control: Locator) {
     await page.keyboard.press("Tab");
   }
   throw new Error("Tab never reached the control");
-}
-
-/** Goes down a list to an option. WebKit chooses another one by its first letters. */
-async function pick(select: Locator, name: string) {
-  const chosen = select.locator("option:checked");
-  for (let i = await select.locator("option").count(); i > 0; i--)
-    if ((await chosen.textContent()) !== name) await select.press("ArrowDown");
-  await expect(chosen).toHaveText(name);
 }
 
 test("drag and keyboard move the reserve to the same links", async ({

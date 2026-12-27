@@ -27,11 +27,11 @@ const disputed = async ({ signedInPage: page }: { signedInPage: Page }) => {
   await button(page, "Upload image").tap();
   await button(page, "Read it for me").tap();
   await expect(button(page, "4 things to check")).toBeVisible();
-  await choice(page, "Correct it for part 3").check();
+  await choice(page, "Correct it for part 3").tap();
   await page.getByLabel("Correct text for part 3").fill("½");
-  await choice(page, "Mark as unreadable for part 5").check();
-  await choice(page, "Keep this reading for part 9").check();
-  await choice(page, "Correct it for part 12").check();
+  await choice(page, "Mark as unreadable for part 5").tap();
+  await choice(page, "Keep this reading for part 9").tap();
+  await choice(page, "Correct it for part 12").tap();
   await page.getByLabel("Correct text for part 12").fill("35 minutes");
   // Unsent decisions outlive a reload.
   await page.reload();

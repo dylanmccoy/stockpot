@@ -24,6 +24,7 @@ import {
   openCooks,
   openMeals,
 } from "./fixtures";
+import { pick } from "./keyboard";
 import { saveImport } from "./imports";
 import { expectRevision, fromMenu, openChoices, recipeLoaded } from "./loaded";
 import { housemate } from "./shopping";
@@ -114,13 +115,13 @@ const nestedMeal = async (
   page: Page,
   other: Page,
   act = tap,
+  /** Takes an option of a list. */
+  choose = async (list: Locator, label: string) => {
+    await list.selectOption({ label });
+  },
   /** Brings the reader to a field before it is changed. */
   reach: (field: Locator) => Promise<void> = async () => {},
 ) => {
-  const choose = async (field: Locator, option: string | { label: string }) => {
-    await reach(field);
-    await field.selectOption(option);
-  };
   const write = async (field: Locator, text: string) => {
     await reach(field);
     await field.press("ControlOrMeta+a");
@@ -153,11 +154,11 @@ const nestedMeal = async (
       .locator("option:checked");
 
   await open(page);
-  await choose(salt(page).getByLabel(/^Scaling for salt/), "custom");
+  await choose(salt(page).getByLabel(/^Scaling for salt/), "Custom multiplier");
   await write(salt(page).getByLabel(/^Custom multiplier for salt/), "5");
   await choose(
     page.getByLabel("Choice for 50 g butter or olive oil in dish 3: Greens"),
-    { label: "olive oil" },
+    "olive oil",
   );
   await act(button(page, "Update totals"));
   await expect(salt(page)).toContainText("50 g salt");
@@ -714,7 +715,11 @@ onEachDevice(() => {
       const box = (await control.getAttribute("type")) === "checkbox";
       await control.page().keyboard.press(box ? "Space" : "Enter");
     };
-    await nestedMeal(page, other, act, reach);
+    const choose = async (list: Locator, label: string) => {
+      await reach(list);
+      await pick(list, label);
+    };
+    await nestedMeal(page, other, act, choose, reach);
     await other.context().close();
   });
 
