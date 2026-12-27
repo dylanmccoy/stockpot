@@ -1,6 +1,8 @@
 """Every refusal carries a fixed `code` and a `message`. See platform_app/refusals.py."""
 import pytest
+from fastapi.testclient import TestClient
 
+from platform_app.database import write_transaction
 from platform_app.refusals import STATUS_CODES
 from tests.platform_fixtures import platform, recipe
 
@@ -55,3 +57,20 @@ def test_an_invalid_body_says_what_to_do_when_our_own_rule_refused_it(alice):
     assert ours.json()["detail"]["message"] == "Choose a text size of 100, 125, 150 or 200"
     other = alice.put("/api/preferences/kitchen-view", json=body)
     assert other.json()["detail"]["message"] == "Part of this request is missing or not valid."
+
+
+@pytest.mark.parametrize("method", ["GET", "POST"])
+def test_a_fault_is_told_in_the_same_shape_without_its_details(platform, alice, method):
+    def broken():
+        with write_transaction(platform.app.state.engine):
+            pass  # Saved, which the reply cannot know. So it claims nothing about it.
+        raise RuntimeError("sesame")
+
+    platform.app.add_api_route("/api/broken", broken, methods=[method])
+    with TestClient(platform.app, headers=alice.headers, raise_server_exceptions=False) as client:
+        response = client.request(method, "/api/broken")
+    assert refused(response) == (500, "server_error")
+    assert "sesame" not in response.text
+    assert "saved" not in response.json()["detail"]["message"]
+    with pytest.raises(RuntimeError, match="sesame"):  # It still reaches the log of the server.
+        alice.request(method, "/api/broken")

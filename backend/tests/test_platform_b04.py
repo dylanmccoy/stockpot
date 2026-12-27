@@ -804,8 +804,9 @@ def test_no_reply_record_or_log_has_the_address(tmp_path, pages, clock, caplog):
             db.exec_driver_sql("CREATE TRIGGER fixture_failure AFTER INSERT ON owned_jobs BEGIN SELECT RAISE(ABORT, 'fixture failure'); END")
             db.commit()
             try:
-                said.append(broken.post("/api/imports/links", json={"operation_id": "broken", "url": PRIVATE}).text)
-                assert said[-1] == "Internal Server Error"
+                refused = broken.post("/api/imports/links", json={"operation_id": "broken", "url": PRIVATE})
+                assert (refused.status_code, refused.json()["detail"]["code"]) == (500, "server_error")
+                said.append(refused.text)
                 with pytest.raises(Exception) as raised:
                     paste(alice, PRIVATE, "broken")
                 said.append(str(raised.value))

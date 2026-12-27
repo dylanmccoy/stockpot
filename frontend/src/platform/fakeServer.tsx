@@ -21,6 +21,7 @@ const STATUS_CODES: Record<number, string> = {
   413: "too_large",
   415: "unsupported_type",
   422: "invalid_request",
+  500: "server_error",
   503: "unavailable",
 };
 

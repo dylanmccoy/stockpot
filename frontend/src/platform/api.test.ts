@@ -1,10 +1,13 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import {
+  NoReplyError,
   RequestError,
   SessionChangedError,
   originHeader,
   request,
+  requestFile,
   requestImage,
+  requestUpload,
   sessionFetch,
   type Body,
 } from "./api";
@@ -93,6 +96,72 @@ test("an unchanged session keeps results, refusals and network failures", async 
   const offline = expect(request("/recipes")).rejects.toBeInstanceOf(TypeError);
   refuse(new TypeError("offline"));
   await offline;
+});
+
+/** A reply whose body is no JSON. `json` parses in the realm of the page, as in a browser. */
+const plain = (status: number, body: string) => ({
+  ok: status < 400,
+  status,
+  json: async () => JSON.parse(body) as unknown,
+});
+const CALLS: Array<[string, () => Promise<unknown>]> = [
+  ["a request", () => request("/recipes")],
+  ["an image", () => requestImage("/image-sources/a/image")],
+  ["a file", () => requestFile("/training-exports", {})],
+  ["an upload", () => requestUpload("/imports", new ArrayBuffer(1))],
+];
+
+test.each(CALLS)(
+  "%s that only a proxy answered got no answer",
+  async (_, call) => {
+    for (const [status, body] of [
+      [502, ""],
+      [500, "Internal Server Error"],
+      [401, "<html>"],
+    ] as const) {
+      const failed = call().catch((e: unknown) => e);
+      answer(plain(status, body));
+      const error = await failed;
+      expect(error).toBeInstanceOf(NoReplyError);
+      // Every screen offers "Retry connection" for this, as for a lost connection.
+      expect(error).toBeInstanceOf(TypeError);
+    }
+  },
+);
+
+test("a reply that broke off is no answer, and one given up keeps its reason", async () => {
+  const broken = (reason: Error) => ({
+    ok: true,
+    status: 200,
+    json: () => Promise.reject(reason),
+  });
+  const cut = expect(request("/recipes")).rejects.toBeInstanceOf(NoReplyError);
+  // The words of Firefox.
+  answer(broken(new TypeError("Error in input stream")));
+  await cut;
+  const reason = new DOMException("Aborted", "AbortError");
+  const ended = expect(request("/recipes")).rejects.toBe(reason);
+  answer(broken(reason));
+  await ended;
+});
+
+test("a proxy's answer to an earlier sign-in is dropped too", async () => {
+  const late = expect(request("/recipes")).rejects.toBeInstanceOf(
+    SessionChangedError,
+  );
+  sessionStorage.setItem("platform-token", "bob");
+  answer(plain(502, ""));
+  await late;
+});
+
+test("a fault that the app tells of keeps its words and status", async () => {
+  const failed = request("/recipes").catch((e: unknown) => e);
+  answer(
+    reply(500, { detail: { code: "server_error", message: "Went wrong." } }),
+  );
+  const error = await failed;
+  expect(error).toBeInstanceOf(RequestError);
+  expect(error).toMatchObject({ status: 500, message: "Went wrong." });
 });
 
 test("only the current token is sent, beside the caller's headers", async () => {

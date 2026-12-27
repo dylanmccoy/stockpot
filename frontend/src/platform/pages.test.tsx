@@ -103,6 +103,20 @@ test("Recipes shows each of its states", async () => {
   expect(screen.getByRole("link", { name: "Soup" })).toBeVisible();
 });
 
+test("a reply of a proxy, whose app is away, is a lost connection", async () => {
+  const away = new Response("", { status: 502 });
+  visit("/recipes", {
+    "GET /recipe-summaries": inTurn(away, BASE["GET /recipe-summaries"]),
+    "GET /imports": inTurn(away, { imports: [] }),
+    "GET /imports/links": inTurn(away, { links: [] }),
+  });
+  expect(await screen.findByText("The server gave no answer.")).toBeVisible();
+  expect(await screen.findByText(OFFLINE)).toBeVisible();
+  await press("Retry connection");
+  expect(await screen.findByRole("link", { name: "Soup" })).toBeVisible();
+  expect(screen.queryByText(OFFLINE)).toBeNull();
+});
+
 test("a device without a connection says so", async () => {
   visit("/recipes");
   await screen.findByRole("link", { name: "Soup" });

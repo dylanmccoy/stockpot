@@ -1,7 +1,7 @@
 import { act, renderHook } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { expect, it, vi } from "vitest";
-import { RequestError } from "./api";
+import { NoReplyError, RequestError } from "./api";
 import { inTurn, lost, refuse, sent, serve } from "./fakeServer";
 import refusalsPy from "../../../backend/platform_app/refusals.py?raw";
 import stalePy from "../../../backend/platform_app/stale.py?raw";
@@ -41,6 +41,13 @@ async function keysAfter(first: unknown) {
 it("repeats the key after a lost reply", async () => {
   const [first, second] = await keysAfter(lost);
   expect(first).toEqual(expect.any(String));
+  expect(second).toBe(first);
+});
+
+it("repeats the key after a reply that is not from the app", async () => {
+  const [first, second] = await keysAfter(
+    () => new Response("", { status: 502 }),
+  );
   expect(second).toBe(first);
 });
 
@@ -84,6 +91,7 @@ it.each([
   expect(errorText(new TypeError(words))).toBe("There is no connection.");
   online.mockReturnValue(true);
   expect(errorText(new TypeError(words))).toBe("The server gave no answer.");
+  expect(errorText(new NoReplyError())).toBe("The server gave no answer.");
   // A reason from the server stays, whatever it says.
   expect(errorText(new RequestError(words, 500))).toBe(words);
   online.mockRestore();

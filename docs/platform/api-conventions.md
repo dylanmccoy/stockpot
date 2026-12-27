@@ -24,6 +24,8 @@ Based on [AIP-193](https://google.aip.dev/193).
 - Raise `HTTPException` with a plain message and [refusals.py](../../backend/platform_app/refusals.py) adds the code for its status, such as `not_found`. Use `refuse` to give a cause its own code when a client could act on it.
 - A body that fails validation returns `invalid_request` with the `fields` at fault.
 - A request that cannot get the database within 5 s returns 503 `busy`. [refusals.py](../../backend/platform_app/refusals.py) does this for every route. Commit once per request, so that nothing is saved, or still report success after the first commit.
+- A fault that no route expects returns 500 `server_error` without its details. It says nothing about saving, because that is not known.
+- So every reply of the app is JSON. The client takes any other reply for no answer: the proxy sent it while the app was away.
 
 ```json
 {"detail": {"code": "recipe_changed", "message": "This recipe changed. …", "current_revision": "…"}}
