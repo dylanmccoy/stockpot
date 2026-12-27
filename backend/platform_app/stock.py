@@ -1053,8 +1053,9 @@ class _Replay:
         """Settle where the guests are after this part of a merge or split. Returns how much of the move they are."""
         came, went = change[0], change[-1]
         joins, amount = went["action"] == "transfer", _difference(went)
-        # What a merge brought is known by the food it came from.
-        guest = came["merge_id"], (came if joins else went)["food_id"]
+        # What a merge brought is known by the food it came from, and by the row, as older ones of one balance can be apart.
+        origin = came if joins else went
+        guest = came["merge_id"], origin["food_id"], origin["state"], origin["basis"]
         there, here = (self.guests.setdefault(entry["food_id"], {}) for entry in (came, went))
         if traceless:
             if joins:
@@ -1071,7 +1072,7 @@ class _Replay:
         along = sum(moving.values(), Fraction())
         left = self.now.get(came["food_id"], Fraction()) - (amount - along)
         if amount < along or left < 0:
-            self.used |= {merge for merge, _ in (*moving, *there)}
+            self.used |= {each[0] for each in (*moving, *there)}
         return along
 
 

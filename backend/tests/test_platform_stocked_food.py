@@ -207,16 +207,33 @@ def test_a_measured_onion_is_found_by_weight(client, text):
     assert in_plan(client, made) == ("g", "150", "0")
 
 
-def test_a_usable_amount_is_not_of_the_plain_food(client):
+@pytest.mark.parametrize("when", ["before", "after"])
+@pytest.mark.parametrize("unit, stocked", [("g", "g"), ("unit", "unit"), ("cup", "ml")])
+def test_a_usable_amount_is_not_of_the_plain_food(client, unit, stocked, when):
+    state = f"drain {when} measuring"
     made = recipe(client, "Dip", {"title": "Dip", "ingredients": [
-        line("200 g drained carrots", choice("carrot", CARROT, "200", basis="usable", state="drain before measuring"))]})
-    count(client, CARROT, "1000", "g")
+        line("2 drained carrots", choice("carrot", CARROT, "2", unit, basis="usable", state=state))]})
+    count(client, CARROT, "1000", stocked)
     assert status(client, made) == "unsure"
     [item] = add(client, made)
-    assert (item["amount"], item["unit"], item["state"]) == ("200", "g", "drained")
+    kept = state if (stocked, when) == ("ml", "before") else "drained"
+    assert (item["unit"], item["state"]) == (stocked, kept)
     buy(client, done(tick(client, item)))
-    assert on_hand(client, CARROT) == {("g", "", ""): "1000", ("g", "drained", ""): "200"}
+    assert on_hand(client, CARROT) == {(stocked, "", ""): "1000", (stocked, kept, ""): item["amount"]}
     assert status(client, made) == "ready"
+    record = cooked(client, made)
+    assert on_hand(client, CARROT) == {(stocked, "", ""): "1000", (stocked, kept, ""): "0"}
+    undone(client, record)
+    assert status(client, made) == "ready"
+
+
+def test_one_volume_meets_a_usable_line_and_another(client):
+    made = [recipe(client, name, {"title": name, "ingredients": [
+        line("2 cups drained carrots", choice("carrot", CARROT, "2", "cup", state="drain before measuring", **basis))]})
+        for name, basis in (("Dip", {"basis": "usable"}), ("Soup", {}))]
+    assert {item["state"] for item in add(client, *made)} == {"drain before measuring"}
+    count(client, CARROT, "1000", "ml", state="drain before measuring")
+    assert [status(client, each) for each in made] == ["ready"] * 2
 
 
 @pytest.mark.parametrize("other, told", [("1 egg, beaten", "13/12"), ("1 egg", None)])
@@ -383,3 +400,23 @@ def test_a_merge_adds_up_what_was_cut(platform):
     kitchen.merge(source, survivor)
     assert on_hand(kitchen.client, survivor) == {PLAIN: "9"}
     assert not any(row["stale"] for row in kitchen.rows_of(survivor))
+
+
+def test_an_undone_merge_gives_back_the_bars_of_what_was_cut(platform):
+    kitchen = Kitchen(platform)
+    (gone, kept), client = kitchen.pair(), kitchen.client
+    count(client, gone, "2", "unit")
+    saved_apart(platform, "3", gone, unit="unit", state=AFTER, action="add")
+    count(client, kept, "10", "unit")
+    done(change(client, "remove", "6", version=1, key="use", food=kept, unit="unit"))
+
+    def bars():
+        foods = done(client.get("/api/stock", params={"view": "all"}))["foods"]
+        return {food["id"]: [(row["value"], row["level"]) for row in food["balances"]] for food in foods if food["id"] in (gone, kept)}
+
+    before = bars()
+    assert before == {gone: [("5", 1)], kept: [("4", 0.4)]}
+    path = f"/api/foods/merges/{kitchen.merge(gone, kept)['id']}/undo"
+    preview = done(client.post(path + "/preview", json={}))
+    done(client.post(path, json={"preview_digest": preview["preview_digest"], "operation_id": "back"}))
+    assert bars() == before

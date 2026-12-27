@@ -43,14 +43,16 @@ def in_stock(state: str | None, unit: str | None, *, usable: bool = False) -> st
     Whatever is done at home goes. Only a volume keeps what was done before it was measured: nobody knows how much of
     the plain food a cup of chopped onion is without its weight. A number, a weight or no unit at all is of the plain food.
 
-    A `usable` amount never is: 200 g of drained beans is not 200 g from the can. Its state then names another thing.
+    A `usable` amount never is: 200 g of drained beans is not 200 g from the can. Its state then names another thing,
+    “drained”, and only the time goes.
     """
     info = unit_info(unit, "us_customary")
     volume = info is not None and info[1] == "volume"
     stages = (state or "").split("; ")
-    kept = [each for each in stages if not _is_cut(each, AFTER) and (volume or usable or not _is_cut(each, BEFORE))]
     if usable:
-        return in_words("; ".join(kept))
+        return "; ".join(in_words(each).removesuffix(AFTER) if _is_cut(each, AFTER) or not volume and _is_cut(each, BEFORE)
+                         else each for each in stages)
+    kept = [each for each in stages if not _is_cut(each, AFTER) and (volume or not _is_cut(each, BEFORE))]
     return state or "" if len(kept) == len(stages) else "; ".join(kept)
 
 

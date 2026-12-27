@@ -36,6 +36,10 @@ test.each(words)("“%s” reads as “%s”, and a box keeps it", (state, said)
   expect(typedState(stateField(state))).toBe(state);
 });
 
+test("a capital is no other state", () => {
+  expect(typedState("Chopped Before measuring")).toBe("chop before measuring");
+});
+
 test("a volume of cut food says so on the list", () => {
   const cups = item("Onion", {
     ...{ amount: "2", unit: "cup" },

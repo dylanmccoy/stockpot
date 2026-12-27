@@ -11,7 +11,7 @@ const DONE: Record<string, string> = {
 const VERBS = Object.fromEntries(
   Object.entries(DONE).map(([verb, done]) => [done, verb]),
 );
-const STAGE = /^(.+) (before|after) measuring$/;
+const STAGE = /^(.+) (before|after) measuring$/i;
 
 const each = (state: string, change: (stage: string) => string) =>
   state.split("; ").map(change).join("; ");
@@ -35,7 +35,7 @@ export const typedState = (typed: string) =>
     stage.replace(
       STAGE,
       (_, did: string, when: string) =>
-        `${VERBS[did] ?? did} ${when} measuring`,
+        `${VERBS[did.toLowerCase()] ?? did} ${when.toLowerCase()} measuring`,
     ),
   );
 

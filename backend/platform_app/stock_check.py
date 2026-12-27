@@ -105,8 +105,8 @@ def _converted(choice, target, convention, evidence, context=""):
         return None, False, {}, ""
     state, basis = choice.get("state") or "", choice.get("basis") or "consumption"
     usable = basis == "usable"
-    # A usable amount is only of what was prepared, so all that was done before keeps counting.
-    measured, plain = in_stock(state, "ml" if usable else preferred_unit(choice, convention)), in_stock(state, "g")
+    # A usable amount is only of what was prepared, so all that was done keeps counting.
+    measured, plain = state if usable else in_stock(state, preferred_unit(choice, convention)), in_stock(state, "g")
 
     def read(asked, unit):
         return choice_conversion(asked, unit, convention, evidence, basis=basis, context=context)
