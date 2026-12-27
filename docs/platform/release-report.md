@@ -8,8 +8,8 @@ One report for all release slices. Each one adds its own section. Only [R01D](ti
 | --- | --- |
 | [R01B1](tickets/R01B1.md) · installation, restart, recovery | Every check passed on 2026-12-27. No product fault found |
 | [R01B2](tickets/R01B2.md) · busy queue, staged restore, replay, isolation | Every check passed on 2026-12-27. No product fault found |
-| [R01C1](tickets/R01C1.md) · import, shopping, evaluation | Every check passed on 2026-12-27. One product fault found, fixed since |
-| [R01C2](tickets/R01C2.md) · cooking and devices | Every check passed on 2026-12-27. Four product faults found on the way, fixed in the candidate |
+| [R01C1](tickets/R01C1.md) · import, shopping, evaluation | Every check passed on 2026-12-27. Eleven product faults found, five of them fixed in the candidate. The [rest](#faults-that-stay-open) are small and open |
+| [R01C2](tickets/R01C2.md) · cooking and devices | Every check passed on 2026-12-27. Eleven product faults found, six of them fixed in the candidate. The [rest](#faults-that-stay-open) are small and open |
 | [R01D](tickets/R01D.md) | Open |
 
 ## Candidate
@@ -924,7 +924,7 @@ CANDIDATE=<sha> PRIOR=<sha> HANDOFF=<folder of old-archive.sh> CHECKOUT=<checkou
 
 ## Cooking and devices
 
-[R01C2](tickets/R01C2.md), on 2026-12-27, on the [candidate](#candidate) `3154fb97ee49f358902fbbd620e7d8cbe84a06e7`. Every criterion passed. Four product faults were found on the way: [R01C2-G3, G4, G5 and G11](#faults-found-by-r01c2). Each is fixed in this candidate. The [verdict](tickets/R01D.md) is open: R01C2 checked its own journeys, and R01D repeats them on its own.
+[R01C2](tickets/R01C2.md), on 2026-12-27, on the [candidate](#candidate) `3154fb97ee49f358902fbbd620e7d8cbe84a06e7`. Every criterion passed. Eleven product faults were found on the way. Six are fixed in this candidate: R01C2-G1 and G2 before the first one, and [G3, G4, G5 and G11](#faults-found-by-r01c2) since. Five stay [open](#faults-that-stay-open): G6 to G10. The [verdict](tickets/R01D.md) is open: R01C2 checked its own journeys, and R01D repeats them on its own.
 
 ### Where these ran
 
@@ -941,31 +941,35 @@ CANDIDATE=<sha> PRIOR=<sha> HANDOFF=<folder of old-archive.sh> CHECKOUT=<checkou
 
 ### Eight scenarios
 
-“All” is phone, tablet and desktop in Chromium. The tests are in `frontend/platform-e2e`, from `5e4d00c0`.
+“All” is phone, tablet and desktop in Chromium. The tests are in `frontend/platform-e2e`, from `5e4d00c0`. Five files changed after that, only in how they press and choose. They [ran again](#changed-tests).
 
 | Scenario | Criteria | Test | Size | Expected and observed |
 | --- | --- | --- | --- | --- |
 | Pancakes | A1, A2 | `e02a1` “reads, scales and saves the engineering view” | All, desktop by keyboard | At 2×, 250 g flour and 400 ml milk. The wait stays 5 minutes. Wet and dry still meet in one step after the reorder |
-| Pancakes | A3 | `e01` “60 g of 100 g are given to one action by touch, and the other takes 40 g” | All | 60 g of 100 g butter is used, and the rest says 40 g |
-| Carbonara | A4 | `e02a2` “layout follows width and keeps trace and scale” | All | Both ends of [A] say 300 ml at 2× |
+| Pancakes | A3 | `e01` “60 g of 100 g are given to one action by touch, and the other takes 40 g” | All | 60 g of 100 g flour is used, and the rest says 40 g |
+| Carbonara | A4 | `e02a2` “layout follows width and keeps trace and scale” | Tablet, desktop | Both ends of [A] say 300 ml at 2× |
+| Carbonara | A4 | `e02a2` “the reserve and a trace are followed by keyboard alone” | All, by keyboard | The same |
 | Carbonara | A5, S31 | `e02a2` “reading by touch writes nothing and adds no shopping demand” | All | The reserved water is on no shopping list. No request writes |
 | Lasagna | A6 | `e06a` “linked lasagna by touch” and “linked lasagna by keyboard” | All | Ragù, béchamel and pasta each keep their steps up to the assembly |
 | Steak dinner | A7 | `e05b` “the steak dinner is totalled, doubled and saved by keyboard” | All, by keyboard | 130 g butter needed, 100 g in stock, “Short 30 g” |
 | Steak dinner | A11 | `e05b` “dishes share stored sauce …” | All | The stored sauce counts once for two dishes |
-| Timing | A13–A15 | `r01c2` “a dinner starts at 17:45 …” | All | 17:45 for 18:30, 18:30 for 19:15, and 18:40 after a delay of 10 minutes. A dinner after midnight gets the next day |
-| Timing | A16 | `e08a2` “a conflict answered by touch” and “an oven conflict answered by keyboard” | All | Pie at 180 °C and Roast at 220 °C are both named |
+| Timing | A13–A15 | `r01c2` “a dinner starts at 17:45 …” | All | 17:45 for 18:30, 18:30 for 19:15, and 18:40 after a delay of 10 minutes |
+| Timing | A13, A14 | `e08a1b` “a reload and a second device in another zone show the same schedule” | Desktop | A dinner at 00:15 starts at 23:30 the day before, and each time has its date |
+| Timing | A16 | `e08a2` “an oven conflict answered by keyboard” | All, by keyboard | Pie at 180 °C and Roast at 220 °C are both named |
+| Timing | A16 | `e08a2` “a conflict answered by touch” | All | Pie at 180 °C and Bread, whose recipe only says “hot”, are both named |
 | Timing | A17 | `e08a1b` “a recipe without a diagram never gets a finish, by touch” | All | No finish time, also with a target |
-| Partial cooking | A23, A24, S5, S7 | `e09b` “finish dough, reload and finish the rest by keyboard” and “finish a batch by touch” | All | 1 kg dough, 400 g used: 600 g is credited once and 300 g flour stays, also after a lost reply |
-| Partial cooking | A25 | `e09b` “finish a batch by touch” | All | The rest is dropped. Flour and dough stay as they were |
+| Partial cooking | A23, A24, S5 | `e09b` “finish dough, reload and finish the rest by keyboard” | All, by keyboard | 1 kg dough, 400 g for the pizza: 600 g is credited once and 300 g flour stays, also after a lost reply and after the pizza is finished |
+| Partial cooking | A25 | `e09b` “finish a batch by touch” | All | 50 g is thrown away, so 550 g is credited. Then the pizza is dropped: 300 g flour and 550 g dough stay |
 | Partial cooking | A26 | `u12` “finished without lowering stock, by touch” | All | Every balance stays |
-| Conversion | A28, S12 | `e03a2` and `r01c2`, AI off | All | A bad answer keeps its text and names the place. A corrected one gives the recipe |
+| Conversion | A28, S12 | `e03a2` “prompt to recipe …” and `r01c2` “a copied recipe has no link …”, AI off | Desktop, all | A bad answer keeps its text and names the place. A corrected one gives the recipe |
 | Conversion | A29, A31, S15 | `r01c2` “a recipe from a URL keeps its origin …” | All | A rejected draft changes nothing. After approval the origin still says `https://recipes.example/soup` |
-| Conversion | A30 | `e03b2` “correct a disputed page and approve by touch” | All | The recipe cannot be saved until each disputed reading was settled. Then the conversion is approved |
+| Conversion | A30 | `u08b` “a disputed page, part by part, up to the recipe” | Desktop | “Use this text” waits until all four disputed readings are decided |
+| Conversion | A30 | `e03b2` “correct a disputed page and approve by touch” | All | The conversion starts from the four decided readings and is approved |
 | Conversion | A32, S14 | `e03a3` “a saved correction outlives a late answer to a cancelled request, by touch” | All | The correction stays |
 | Accessibility and preferences | A34 | `r01c2` “two readers of one household keep their own format” | All | Two readers of one household, one format each, also after a reload |
-| Accessibility and preferences | A37 | `e02a3`, and `e06b` “… 200% text” | All, by keyboard | Every step of the steak dinner can be brought into view |
+| Accessibility and preferences | A37 | `e02a3` “settings follow the reader …” by touch, and `e06b` “amounts are reached by keyboard at 200% text” | All | Every step of the recipe and of the steak dinner can be brought into view |
 | Accessibility and preferences | A38, A39 | `e02a3` “themes and monochrome keep focus and references readable” | All | See [Pictures](#pictures) |
-| Accessibility and preferences | A40 | `r01c2` “switching format while guided …” and `e06b` “a refused wake lock …” | All, desktop | The refusal is said in words, and every step still works |
+| Accessibility and preferences | A40 | `r01c2` “switching format while guided …”, and `e06b` “a refused wake lock …” | All, and desktop | The refusal is said in words, and every step still works |
 | Accessibility and preferences | A41 | `e02a4` and `e06b`, PDFs | Desktop | The last step is on paper in both formats |
 
 ### Nested meal, restart and recovery
@@ -973,7 +977,7 @@ CANDIDATE=<sha> PRIOR=<sha> HANDOFF=<folder of old-archive.sh> CHECKOUT=<checkou
 | Criteria | What | Size | Expected and observed |
 | --- | --- | --- | --- |
 | A8–A11, S10, S26 | `r01c2` “a nested meal keeps each dish’s choices …” | All | One dish at ×2 leaves the others. Salt ×5 and the olive oil stay. The shared sauce counts once |
-| S25 | `r01c2` “a nested meal is changed and saved by keyboard”, each field reached with Tab | All | The same, and each control shows its focus |
+| S25 | `r01c2` “a nested meal is changed and saved by keyboard”: each field reached with Tab, each list changed with the arrow keys | All | The same, and each control shows its focus |
 | A12, A18–A21, S28 | `evening.mjs`: Pasta ×1, Pizza ×1, Greens ×2 saved, then Pizza ×2 and no Greens tried without saving. SIGKILL and a new start of the real app | All | Factors 1, 1 and 2, Greens is there, Pasta says “50 g salt”. Then cooked with a change of format, a second kill and a running timer: amounts, trace, ticks and the end of the timer are the same |
 | A22, A27 | `r01c2` “… an edited recipe leaves the paused cook alone” | All, two devices | The paused cook keeps its steps. After the restore, the cook still names the version it used |
 | A49, S22 | `r01c2` “a recipe recovers from another device’s edit” | All, two devices | Both edits are in the recipe |
@@ -987,7 +991,7 @@ All three sizes passed at the first try on this candidate. On `33a31aa7` the eve
 
 ### Served files
 
-`assets.sh` fetched each file from the running candidate and searched it (A42, A43).
+`assets.sh` fetched each file from the running candidate and searched it (A42, A43). It ended with 1, because it counts each word it finds, and all of them are explained here.
 
 - None has a control or a dish of the old prototype. The search ignores capitals and found two words that are something else: “Your next layout save removes them.” under the settings of the diagram, and `prototype`, a word of JavaScript.
 - `parts.html` gives the app itself, which says that there is no such page.
@@ -1007,9 +1011,12 @@ One worker, without CI: the tests by touch, `u18`, `u22`, `r01c2` and the scenar
 | Meals | `e05a`, `e05b`, `e05c`, `e06a`, `cook-prepared`, `u12`, `u20` | 65 | 0 |
 | Every other test “by touch” | The rest of the suite | 53 | 1, `u02` below |
 | Conversion | `p04`, `e03a1`, `e03a3`, `e03b1`, `e03b2`, `e04a1`, `e04a2`, `e04b`, `e04c` | 30 | 0 |
+| Paper and outside tool | `e02a4`, `e03a2`, `e06b` | 45 | 3, below |
 | Journeys of R01C1 | The 11 files under [Journeys](#journeys), with AI off and the policy `uncertain` where it says so | 61 | 0 |
 
-Three tests cannot run in WebKit. “copy a prompt and paste an answer” of `e03a2`, by touch and by keyboard, reads the clipboard with a permission that WebKit does not know. “everything by touch at 390 px” of `u05b` pinches through the debugger of Chromium. The browser never crashed.
+Left out, because this WebKit cannot do it: “copy a prompt and paste an answer”, by touch and by keyboard, which reads the clipboard with a permission that WebKit does not know. “everything by touch at 390 px” of `u05b`, which pinches through the debugger of Chromium. And the PDFs.
+
+`webkit-left.py` compared the list of all tests with what passed. No other test by touch is missing. The browser never crashed.
 
 `npm run test:e2e:webkit` alone misses `r01c2`, `e01`, `e02a1`, `e02a3` and a touch test of `e05b`, because it goes by “by touch” in the name. They ran by name.
 
@@ -1021,9 +1028,25 @@ Three tests cannot run in WebKit. “copy a prompt and paste an answer” of `e0
 | `e08a1b` by keyboard, all | This WebKit takes no typed parts in a field for date and time. The same on an empty page | The rest passed. In WebKit the test fills that field without keys |
 | `e02b1` by keyboard, desktop | This WebKit chooses another option of a list by its first letters. The same on an empty page | Passed with the arrow keys |
 | `u12` “half of what the recipe asks” | A race in the test. It also failed 4 of 16 times on main in Chromium | Passed 5 of 5 in each engine after the fix of the test |
+| `e02a4` “prints the chosen format and cancel …” and `e06b` “cancelling print …”, desktop | This WebKit has no print window and sends neither `beforeprint` nor `afterprint`. The same on an empty page (`blank-print.mjs`) | Not again. The tests of printing by touch and by keyboard passed in WebKit. Dylan printed and cancelled on the [iPhone](#iphone) |
+| `e03a2` “prompt to recipe …”, desktop | It asks for the clipboard permission that WebKit does not know, before its first step | Not again. The outside tool passed in WebKit in `r01c2` “a copied recipe has no link …” |
 | `u02` “every part by touch at 390 px” | The built page has no `parts.html` on purpose | Passed in WebKit on the development bundle, which has it (`u02-webkit.sh`) |
 
 An empty page without the app was tried with the same keys (`blank.mjs`, `blank-radio.mjs`, `blank-ring.mjs`). Neither Safari nor Chrome for iOS was tried with a keyboard.
+
+### Changed tests
+
+After these runs the review found presses that were not what the test said. Only tests changed, in `aa9568c7`:
+
+- `r01c2` and `e02b1` · A list is changed with the arrow keys. `r01c2` had set it by script in the test by keyboard.
+- `e02a2`, `e03a3` and `e03b2` · A test by touch taps each control. Some had pressed Enter, or ticked by script.
+
+Each of the five files ran again on the built page of the candidate, at every size:
+
+| Engine | Files | Result |
+| --- | --- | --- |
+| Chromium, each test three times | The five | 159 passed at the first try |
+| WebKit, one worker | The five, `r01c2g3`, `r01c2g4`, `r01c2g5` and `r01c1g3` | 69 passed at the first try |
 
 ### Faults found by R01C2
 
@@ -1034,7 +1057,23 @@ An empty page without the app was tried with the same keys (`blank.mjs`, `blank-
 | [R01C2-G5](followups.md#bugs-and-gaps) · the focus ring went away after an arrow key on radio buttons, in WebKit | `1079a0bc` | Tab to an answer under Tools, then ArrowUp | Fixed in [#493](https://github.com/dylanmccoy/stockpot/pull/493) |
 | [R01C2-G11](followups.md#bugs-and-gaps) · a stray comma in the note of an ingredient hid its food | `33a31aa7` | Import a page whose data says `1 medium onion (, chopped)` | Fixed in [#494](https://github.com/dylanmccoy/stockpot/pull/494) |
 
-Fast and stray taps ran on this candidate, on phone, tablet and desktop in Chromium and on the phone in WebKit:
+### Faults that stay open
+
+None of them fails a criterion. What a cook meets is under [Limitations](#limitations).
+
+| Found by | Open | Owner |
+| --- | --- | --- |
+| R01C1 | [G8](followups.md#bugs-and-gaps) cups against grams | [B18](tickets/B18.md) |
+| R01C1 | [G9](followups.md#bugs-and-gaps) grams and milliliters on the list | [U27](tickets/U27.md) |
+| R01C1 | [G7, G10, G13](followups.md#bugs-and-gaps) heads and stalks, old cans, small words of Stock | None. Proposed in [#492](https://github.com/dylanmccoy/stockpot/pull/492) |
+| R01C1 | [G2](followups.md#bugs-and-gaps) a line in the console, which nobody sees | None. The row says when to look again |
+| R01C2 | [G6 to G10](followups.md#bugs-and-gaps) the rest of the double tap, “+” without servings, “amount unknown · 2 eggs”, cups that two people change, a broken word on a tablet | None. Proposed in [#492](https://github.com/dylanmccoy/stockpot/pull/492) |
+
+R01C1-G11 needs data from an earlier test version, and R01C1-G12 is a fault of a test. Neither is counted.
+
+### Fast and stray taps
+
+They ran on this candidate, on phone, tablet and desktop in Chromium and on the phone in WebKit:
 
 | Script | Result |
 | --- | --- |
@@ -1044,7 +1083,7 @@ Fast and stray taps ran on this candidate, on phone, tablet and desktop in Chrom
 | `quick.mjs`, `quick-more.mjs` | 12 to 15, and 70 of each. No press that a cook means was lost |
 | `term.mjs` | “Remove term” twice still takes two ([R01C2-G6](followups.md#bugs-and-gaps)) |
 
-- WebKit logs “ResizeObserver loop completed with undelivered notifications”. The page goes on, and no step failed by it.
+- WebKit logs “ResizeObserver loop completed with undelivered notifications”. The page goes on, and no step failed by it. The scripts count each logged error, so `greasy.mjs`, `greasy-more.mjs`, `quick-more.mjs` and `scenes.mjs` ended with 1 in WebKit for it.
 - Two of these scripts also ran before the merge on `ea954dc8`, the branch of #493. That was only a preview, and no result here comes from it.
 
 ### Pictures
@@ -1074,7 +1113,11 @@ Six of them, each on the phone: `phone-1-pancakes-diagram`, `phone-2-carbonara-s
 
 Dylan went through these steps on 2026-12-27, on the [phone above](#where-these-ran), over HTTPS in the private network, with a database of invented recipes. The build was `33a31aa7`. No answer had to be given again for this candidate:
 
-- What changed since then on the page is the words for the state of a food, two titles on Shopping, which two balances of stock count as one, and the box “Food state”. No CSS changed, and nothing for gestures, history, drafts, photos, timers, sound, kitchen view or print.
+- What changed since then on the page is words and boxes:
+  - The words for the state of a food, two titles on Shopping, and “(optional)” once instead of twice on Finish.
+  - Which two balances of stock count as one.
+  - The box “Food state” in the editor and under the measurements of a food. It keeps a state that it does not know.
+- No CSS changed, and nothing for gestures, history, saving and restoring drafts, photos, timers, sound, kitchen view or print.
 - “We eat at” did not change. Its file on the server did, for package sizes only.
 - The pasted link uses the changed reading, so scripts repeated that step on this candidate with an invented page. Pasted into Search, the link gives a card with “1 thing to check”, on the phone in Chromium and in WebKit (`link.mjs`). R01C1 went on from there: split, save, shopping and stock ([`walk-comma`](#a-households-first-two-weeks)).
 - The first eight steps also passed on this candidate, by script on an emulated phone in both engines (`iphone-list.mjs`)
@@ -1143,7 +1186,6 @@ R01C1 ran in Chromium on phone and desktop only. This was left, and ran here (A4
 - Safari itself, on an iPhone or a Mac. Android. A keyboard on an iPhone, and VoiceOver.
 - PDFs in WebKit. Only Chromium makes them in a test.
 - A screen reader.
-- **Cups and spoons that two people change at once** · The kept draft wins without a word ([R01C2-G9](followups.md#bugs-and-gaps)).
 
 ### Run it again
 
@@ -1160,7 +1202,7 @@ The first took 2 hours and the second 1 hour. Not both at once, because both use
 | --- | --- |
 | `first-pass.sh`, `new-tests.sh` | The scenarios in Chromium, and the changed tests three times |
 | `journeys.sh` | Any of the browser tests on the built page, in either engine, also with AI off |
-| `webkit-pass.sh`, `u02-webkit.sh` | The same and the touch tests in WebKit |
+| `webkit-pass.sh`, `u02-webkit.sh`, `webkit-left.py` | The same and the touch tests in WebKit, and which tests did not run there |
 | `evening.mjs`, `scenes.mjs` | The restart, and the pictures |
 | `c4-first.sh`: `behind.mjs`, `beside.mjs`, `second-tap.mjs`, `greasy.mjs`, `quick-more.mjs`, `phone-copy.sh` | A press behind a question, double taps, quick presses that a cook means, and the steps of the iPhone check |
 | `shop-sizes.sh` | The journeys of R01C1 on a tablet, in WebKit and at the other size |
@@ -1192,6 +1234,7 @@ For whoever uses this release.
 - **“Not sure” never means “missing”** · The app says it when it cannot tell. In none of these walks did it say “You have everything” when something was missing.
 - **Data from an earlier test version** · A recipe or a waiting import that was read before keeps its reading, such as `1 onion (, chopped)`, until someone edits the line. Grams bought for a line “after trimming” count as plain food. A new household has neither. (R01C1-G11)
 - **Safari was not tried on a phone** · The household uses Chrome on an iPhone. Both are built on the same engine, but swipes back, the bars of the browser, the sound of a timer and the app on the Home Screen can differ. Try them once before anybody uses Safari.
+- **Two people who change cups and spoons at once** · When both choose another country for the cups of one recipe and one keeps their draft, the draft wins without a word. Look under “More about this recipe” after you kept a draft ([R01C2-G9](followups.md#bugs-and-gaps)).
 - **“amount unknown · 2 eggs”** · In the diagram of a linked recipe on a phone. The amount behind it counts ([R01C2-G8](followups.md#bugs-and-gaps)).
 
 | Gap | What the report says |
