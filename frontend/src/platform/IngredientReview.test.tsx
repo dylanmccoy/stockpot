@@ -500,8 +500,10 @@ describe("typed preparation and unresolved evidence", () => {
     await press("Add a food to this line");
     expect(values()).toEqual(["torn up", ""]);
     await user.type(boxes()[1], "very cold");
-    // Another food clears what was typed for the last one.
+    // A first food keeps what was typed, and another one clears it.
     await user.click(screen.getAllByText("Select fixture flour")[0]);
+    expect(values()).toEqual(["torn up", "very cold"]);
+    await user.type(screen.getAllByLabelText("Food")[0], " mix");
     expect(values()).toEqual(["", "very cold"]);
     // The new food needs a name before all of it can be applied.
     await user.type(screen.getAllByLabelText("Food")[1], "Ice");

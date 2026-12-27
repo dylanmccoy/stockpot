@@ -64,7 +64,10 @@
             "food_id": "food:black-beans",
             "substitution": null,
             "satisfaction": null,
-            "selection_evidence": null,
+            "selection_evidence": {
+              "suggestion": "food:black-beans",
+              "alternatives": []
+            },
             "amount": {
               "kind": "measured",
               "value": "1",
