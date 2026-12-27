@@ -167,8 +167,39 @@ export function keepReloads(page: Page) {
   page.goto = (...args) => again(() => goto(...args));
 }
 
+/**
+ * A test presses one button after the other within a few milliseconds and means each of them. For
+ * the app that is a double tap, so here every press comes a second after the one before. It is set on
+ * the event itself, because `page.clock` replaces the time of all events. A test that sets `tapAt`
+ * says itself when a finger came down.
+ */
+function eachIsMeant() {
+  let presses = 0;
+  const later = (event: Event) => {
+    if (event.type === "pointerdown") presses++;
+    if ("tapAt" in window) return;
+    const value = event.timeStamp + presses * 1000;
+    Object.defineProperty(event, "timeStamp", { value });
+  };
+  for (const type of ["pointerdown", "click"])
+    window.addEventListener(type, later, true);
+}
+
 // Playwright owns the page and its fresh context, including teardown on failure.
-export const test = base.extend<{ signedInPage: Page }>({
+export const test = base.extend<{ signedInPage: Page }, { eachIsMeant: void }>({
+  // For every page, also those that a test opens itself.
+  eachIsMeant: [
+    async ({ browser }, runTest) => {
+      const newContext = browser.newContext.bind(browser);
+      browser.newContext = async (options) => {
+        const context = await newContext(options);
+        await context.addInitScript(eachIsMeant);
+        return context;
+      };
+      await runTest();
+    },
+    { scope: "worker", auto: true },
+  ],
   page: async ({ page }, runTest, info) => {
     keepRequests(page);
     keepReloads(page);

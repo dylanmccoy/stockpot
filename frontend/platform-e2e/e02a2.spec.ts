@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
 import {
   expect,
-  test,
   type APIRequestContext,
   type Locator,
   type Page,
@@ -15,7 +14,7 @@ import {
   recipeLoaded,
   saveChoices,
 } from "./loaded";
-import { devMode, openLibrary } from "./fixtures";
+import { devMode, openLibrary, test } from "./fixtures";
 import { openShopping } from "./shopping";
 
 const shots = process.env.E02A2_SHOTS;

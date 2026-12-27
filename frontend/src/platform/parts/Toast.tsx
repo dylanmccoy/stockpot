@@ -45,6 +45,7 @@ function Messages() {
   return toasts.map((toast) => (
     <BaseToast.Root
       key={toast.id}
+      data-own={toast.id}
       toast={toast}
       // A finger scrolls them, which swiping away would prevent.
       swipeDirection={[]}

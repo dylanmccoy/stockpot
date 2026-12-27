@@ -1,6 +1,6 @@
-import { expect, test } from "@playwright/test";
+import { expect } from "@playwright/test";
 import { pressEnter } from "./keyboard";
-import { devMode, openLibrary, openMore, place } from "./fixtures";
+import { devMode, openLibrary, openMore, place, test } from "./fixtures";
 import { expectRevision } from "./loaded";
 
 test("resolve a food explicitly and keep unresolved ingredients savable", async ({

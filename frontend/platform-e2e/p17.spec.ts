@@ -1,8 +1,8 @@
-import { expect, test } from "@playwright/test";
+import { expect } from "@playwright/test";
 import { pressEnter } from "./keyboard";
 import { button } from "./dinners";
 import { deeper, openChoices, saveChoices } from "./loaded";
-import { devMode, openLibrary } from "./fixtures";
+import { devMode, openLibrary, test } from "./fixtures";
 import { details, openShopping, said, tick } from "./shopping";
 
 test("joint stock choices and editable grocery packages survive reload", async ({
