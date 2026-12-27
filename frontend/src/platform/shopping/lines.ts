@@ -12,6 +12,7 @@ import {
 import { listed } from "../recipe/shoppingWords";
 import { plainName } from "../recipes/words";
 import { readable } from "../readableAmount";
+import { stockUnit } from "./stockUnit";
 
 /** One row of the server's list. */
 export type Item = Reply<"ListedItem">;
@@ -400,21 +401,10 @@ export const things = (count: number) =>
   `${count} thing${count === 1 ? "" : "s"}`;
 export { listed };
 
-/** What stock counts it in: grams, milliliters or pieces. Null for a cup, a jar or a word. */
+/** What stock counts it as. Null for no number, and for a unit that stock refuses, such as a cup. */
 export function counted(amount: string, unit: string) {
-  const name = unitOf(unit);
-  if (!AMOUNT.test(amount)) return null;
-  if (name === "unit" || name === "dozen")
-    return {
-      value: times(exact(amount), exact(name === "dozen" ? "12" : "1")),
-      unit: "unit",
-    };
-  const kind = kindOf(name);
-  if (kind < 0) return null;
-  return {
-    value: times(exact(amount), factor(name)),
-    unit: kind ? "ml" : "g",
-  };
+  const one = AMOUNT.test(amount) ? stockUnit(unit) : null;
+  return one && { ...one, value: times(exact(amount), one.value) };
 }
 /** A number or a fraction, as the server takes it. */
 export const AMOUNT = /^\d+(?:\.\d+)?(?:\/0*[1-9]\d*)?$/;

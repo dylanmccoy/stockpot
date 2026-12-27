@@ -441,6 +441,62 @@ describe("the usual size", () => {
     ).not.toBeChecked();
   });
 
+  /** The server keeps a size in the unit of stock, and refuses a save that did not see the last one. */
+  const keeping = (kept: string, size: string) => {
+    let known = { unit: kept, size, state: "", basis: "", version: 1 };
+    return {
+      "GET /catalog/foods/food%3Aflour": () => ({
+        knowledge: { purchase_defaults: [known] },
+      }),
+      [SIZE]: ({ version, size }: { version: number; size: string }) => {
+        if (version !== known.version)
+          return refuse(409, {
+            code: "package_size_changed",
+            message: "Purchase size changed. Reload before saving.",
+          });
+        known = { ...known, size, version: version + 1 };
+        return known;
+      },
+    };
+  };
+  test.each([
+    ["can", "can"],
+    ["cans", "can"],
+    ["Jar", "jar"],
+    ["US cup", "ml"],
+    ["kg", "g"],
+  ])(
+    "a size in %s that was saved before can be changed",
+    async (typed, kept) => {
+      const packed = { amount: null, packages: 2, package_size: "12" };
+      const of = v(1, { ...packed, unit: typed });
+      const s = await start(of, of, keeping(kept, "6"));
+      await usual(s.user);
+      await s.press();
+      await waitFor(() =>
+        expect(screen.queryByRole("textbox", { name: "Name" })).toBeNull(),
+      );
+      expect(sent(s.calls, SIZE).map(({ body }) => body)).toMatchObject([
+        { unit: typed, size: "12", version: 1 },
+      ]);
+    },
+  );
+  test.each([
+    ["cans", "can", "6", "2 × 6 cans"],
+    ["Jar", "jar", "6", "2 × 6 jars"],
+    ["US cup", "ml", "500", "6 × 500 ml"],
+  ])("12 %s offers the size saved in %s", async (typed, kept, size, words) => {
+    const s = await start(
+      {},
+      v(1, { amount: "12", unit: typed }),
+      keeping(kept, size),
+    );
+    await s.user.click(await screen.findByRole("button", { name: words }));
+    expect(await field("Packages")).toHaveValue(words.split(" ")[0]);
+    expect(await field("Size of one")).toHaveValue(size);
+    expect(await field("Unit")).toHaveValue(kept);
+  });
+
   // The cook picked food:wheat, which became food:rye before the save.
   const merged = v(2, { ...PACKED, food: rye });
   const picked = async (patch: unknown) => {
