@@ -9,7 +9,8 @@ One report for all release slices. Each one adds its own section. Only [R01D](ti
 | [R01B1](tickets/R01B1.md) · installation, restart, recovery | Every check passed on 2026-12-27. No product fault found |
 | [R01B2](tickets/R01B2.md) · busy queue, staged restore, replay, isolation | Every check passed on 2026-12-27. No product fault found |
 | [R01C1](tickets/R01C1.md) · import, shopping, evaluation | Every check passed on 2026-12-27. One product fault found, fixed since |
-| [R01C2](tickets/R01C2.md), [R01D](tickets/R01D.md) | Open |
+| [R01C2](tickets/R01C2.md) · cooking and devices | Every check passed on 2026-12-27. Four product faults found on the way, fixed in the candidate |
+| [R01D](tickets/R01D.md) | Open |
 
 ## Candidate
 
@@ -923,7 +924,7 @@ CANDIDATE=<sha> PRIOR=<sha> HANDOFF=<folder of old-archive.sh> CHECKOUT=<checkou
 
 ## Cooking and devices
 
-[R01C2](tickets/R01C2.md), on 2026-12-27, on the [candidate](#candidate) `3154fb97ee49f358902fbbd620e7d8cbe84a06e7`. @VERDICT@ Four product faults were found on the way: [R01C2-G3, G4, G5 and G11](#faults-found-by-r01c2). Each is fixed in this candidate. The [verdict](tickets/R01D.md) is open: R01C2 checked its own journeys, and R01D repeats them on its own.
+[R01C2](tickets/R01C2.md), on 2026-12-27, on the [candidate](#candidate) `3154fb97ee49f358902fbbd620e7d8cbe84a06e7`. Every criterion passed. Four product faults were found on the way: [R01C2-G3, G4, G5 and G11](#faults-found-by-r01c2). Each is fixed in this candidate. The [verdict](tickets/R01D.md) is open: R01C2 checked its own journeys, and R01D repeats them on its own.
 
 ### Where these ran
 
@@ -982,7 +983,7 @@ CANDIDATE=<sha> PRIOR=<sha> HANDOFF=<folder of old-archive.sh> CHECKOUT=<checkou
 
 A49 to A53 use three recipes of the same shape, not one recipe from start to end.
 
-The evening on the desktop failed once first: “Show totals” did nothing. The script had pressed “Save meal” at the same place 0.3 s before, and the [rule against double taps](followups.md#bugs-and-gaps) (R01C2-G6) took the second press. A cook types a factor in between, and a key ends the rule. The script now types too. It failed 3 of 3 times without keys, and passed 3 of 3 with them and 3 of 3 after a pause.
+All three sizes passed at the first try on this candidate. On `33a31aa7` the evening on the desktop failed once first: “Show totals” did nothing. The script had pressed “Save meal” at the same place 0.3 s before, and the [rule against double taps](followups.md#bugs-and-gaps) (R01C2-G6) took the second press. A cook types a factor in between, and a key ends the rule. The script now types too. It failed 3 of 3 times without keys, and passed 3 of 3 with them and 3 of 3 after a pause.
 
 ### Served files
 
@@ -1048,7 +1049,10 @@ Fast and stray taps ran on this candidate, on phone, tablet and desktop in Chrom
 
 ### Pictures
 
-Looked at by eye at 390, 768 and 1280 px (A58). They are in `~/.cache/stockpot/queue/R01C2/shots/`.
+Looked at by eye at 390, 768 and 1280 px (A58), on `33a31aa7`. `scenes.mjs` made all 75 again on this candidate, in `~/.cache/stockpot/queue/R01C2/shots/`:
+
+- 58 pictures and the 12 papers are the same.
+- In 5 only the time, the name of the account and the bar of a slide show differ. They were looked at again.
 
 | Picture, at each size | Result |
 | --- | --- |
@@ -1072,7 +1076,8 @@ Dylan went through these steps on 2026-12-27, on the [phone above](#where-these-
 
 - What changed since then on the page is the words for the state of a food, two titles on Shopping, which two balances of stock count as one, and the box “Food state”. No CSS changed, and nothing for gestures, history, drafts, photos, timers, sound, kitchen view or print.
 - “We eat at” did not change. Its file on the server did, for package sizes only.
-- The pasted link uses the changed reading. @LINK@
+- The pasted link uses the changed reading, so scripts repeated that step on this candidate with an invented page. Pasted into Search, the link gives a card with “1 thing to check”, on the phone in Chromium and in WebKit (`link.mjs`). R01C1 went on from there: split, save, shopping and stock ([`walk-comma`](#a-households-first-two-weeks)).
+- The first eight steps also passed on this candidate, by script on an emulated phone in both engines (`iphone-list.mjs`)
 
 The answer to the first eight steps, word for word: “All good”.
 
@@ -1104,7 +1109,7 @@ With the [nine rows of U18](tickets/U18.md#what-the-iphone-has-shown), every ste
 | Run of the whole suite | Workers | Result |
 | --- | --- | --- |
 | `c4-one.sh`, development bundle, in five parts | 1 | @ONE@ |
-| [CI of the candidate](#candidate) | 4 | @CI@ |
+| [CI of the candidate](#candidate) | 4 | 1,211 passed, 2 skipped. In attempt 1 `u18` “the rebuilt panels” failed, a [fault of the test](#a-test-that-failed-once) |
 
 No page froze in either, so [F02-G2](followups.md#bugs-and-gaps) has no new case. The skipped tests are “policy skip” of `p07b`. They need the policy `uncertain`, and ran apart. “Cook counts again” after a refusal ([U18-G1](followups.md#bugs-and-gaps)) held in both.
 
@@ -1114,7 +1119,7 @@ R01C1 ran in Chromium on phone and desktop only. This was left, and ran here (A4
 
 | Left by R01C1 | Here |
 | --- | --- |
-| Tablet | Every row above that says “All”. The journeys of R01C1 too: 34 passed. One failed first, because the copy of the test for a tablet still held the width of a phone. Passed then |
+| Tablet | Every row above that says “All”. The journeys of R01C1 too: 35 passed. On `33a31aa7` one failed first, because the copy of the test for a tablet still held the width of a phone |
 | WebKit | [Above](#webkit), on phone, tablet and desktop, the journeys of R01C1 included |
 | The dinner shopped by keyboard on a phone, and the one-off meal shopped by touch on desktop | Passed in both engines |
 | The eight scenarios | [Above](#eight-scenarios) |
