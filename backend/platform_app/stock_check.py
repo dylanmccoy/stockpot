@@ -16,7 +16,7 @@ from platform_app.measurement_evidence import choice_conversion, usable_evidence
 from platform_app.measurements import unit_info
 from platform_app.persistence import execute
 from platform_app.plan_lines import scale_choice
-from platform_app.stocked_food import basis_in_stock, CONTAINERS, in_stock, is_packed, of_container, state_of
+from platform_app.stocked_food import basis_in_stock, beside_name, CONTAINERS, in_stock, is_packed, state_of
 from platform_app import draw_down, food_redirects, preferences, stock
 
 # A named unit stays opaque until a food-specific conversion establishes it.
@@ -312,7 +312,7 @@ def candidates(choice, food_id, stocked, convention, context=""):
             continue
         form = key(choice.get("form_constraint") or "")
         def state_matches(row, state):
-            recorded, state = key(of_container(row["state"] or "", row["unit"], food["name"])), key(state)
+            recorded, state = (key(each if usable else beside_name(each, row["unit"], food["name"])) for each in (row["state"] or "", state))
             if state and recorded != state and not (not recorded and matches_form(state, food["form"])):
                 return False
             # How much of the plain food a usable amount takes is not known.

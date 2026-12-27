@@ -288,6 +288,27 @@ def test_a_unit_saved_for_the_food_is_of_its_cut_cans_too(client):
     assert (need["state"], need["accounting"]["unit"], need["accounting"]["needed"]) == ("sliced", "oz", ["8", "8"])
 
 
+@pytest.mark.parametrize("state, basis", [("diced", None), ("chopped", None), ("diced", "usable"), ("dice before measuring", "usable")])
+def test_a_can_with_a_typed_cut_is_ready_once_bought(client, state, basis):
+    made = recipe(client, "Stew", {"title": "Stew", "ingredients": [
+        line("1 can tomatoes", choice("Canned diced tomatoes", DICED, "1", "can", state=state, basis=basis or "consumption"))]})
+    [item] = add(client, made)
+    buy(client, done(tick(client, item)))
+    assert status(client, made) == "ready"
+
+
+@pytest.mark.parametrize("unit", ["g", "can"])
+def test_a_cut_that_a_merge_puts_beside_its_name_still_counts(platform, unit):
+    kitchen = Kitchen(platform)
+    (gone, olives), client = kitchen.named("Ripe olives", "Sliced ripe olives"), kitchen.client
+    count(client, gone, "400", unit, state="sliced")
+    kitchen.merge(gone, olives)
+    made = recipe(client, "Salad", {"title": "Salad", "ingredients": [
+        line("1 can olives", choice("Sliced ripe olives", olives, "1", "can", state="slice before measuring", **(
+            {"package": {"value": "400", "unit": "g"}} if unit == "g" else {})))]})
+    assert status(client, made) == "ready"
+
+
 def test_older_cans_of_a_name_that_has_the_cut_still_count(platform, client):
     made = written(client, "1 can diced tomatoes")
     add(client, made)

@@ -84,11 +84,15 @@ def is_packed(choice: dict, name: str = "") -> bool:
     return bool(container) and not _names_a_cut(name)
 
 
-def of_container(state: str, unit: str | None, name: str) -> str:
-    """The state of a balance or list line, as `is_packed` has it. An older one of “Canned diced tomatoes” says diced again."""
+def beside_name(state: str, unit: str | None, name: str) -> str:
+    """The state of a balance or list line without a cut that the name of its food has. A merge can bring one.
+
+    Cans of “Canned diced tomatoes” are of that cut whatever they say, as an older one can be of “chopped tomatoes”.
+    """
     words = key(state).split()
-    twice = unit in CONTAINERS and _names_a_cut(name) and CUTS.issuperset(words) and not _AT_HOME.issuperset(words)
-    return "" if twice else state
+    cut = CUTS.issuperset(words) and not _AT_HOME.issuperset(words)
+    said = unit in CONTAINERS and _names_a_cut(name) or {*words} < {*key(name).split()}
+    return "" if cut and said else state
 
 
 def _names_a_cut(name: str) -> bool:
