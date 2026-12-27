@@ -172,6 +172,8 @@ export function useSteadyPage(reading: string | null, first?: string) {
     let spare = 0;
     let width = window.innerWidth;
     let turned = -Infinity;
+    /** Holds the menu at its end. What the page gets longer has to come above that. */
+    const frame = document.querySelector<HTMLElement>("[data-frame]");
     const leave = (next: number) => {
       room = next;
       body.style.paddingTop = room ? room + "px" : "";
@@ -193,10 +195,13 @@ export function useSteadyPage(reading: string | null, first?: string) {
      */
     const goTo = (top: number, needed: (own: number) => boolean) => {
       root.style.minHeight = "";
+      if (frame) frame.style.minHeight = "";
       const own = root.scrollHeight;
       const missing = top + root.clientHeight - own;
       spare = Math.max(0, needed(own) ? missing : Math.min(spare, missing));
       root.style.minHeight = own + spare + "px";
+      if (frame && spare)
+        frame.style.minHeight = frame.offsetHeight + spare + "px";
       const away = top - window.scrollY;
       if (Math.abs(away) >= 1)
         window.scrollBy({ top: away, behavior: "instant" });
@@ -233,7 +238,11 @@ export function useSteadyPage(reading: string | null, first?: string) {
     const hold = () => goTo(window.scrollY, () => false);
     hold();
     mark();
-    const changes = new MutationObserver(steady);
+    const changes = new MutationObserver(() => {
+      steady();
+      // Or what it changed itself would call it again, without end.
+      changes.takeRecords();
+    });
     changes.observe(document.body, {
       subtree: true,
       childList: true,
@@ -266,6 +275,7 @@ export function useSteadyPage(reading: string | null, first?: string) {
       for (const type of events) window.removeEventListener(type, mark, listen);
       root.style.overflowAnchor = anchoring;
       root.style.minHeight = "";
+      if (frame) frame.style.minHeight = "";
       leave(0);
     };
   }, [reading, first]);
