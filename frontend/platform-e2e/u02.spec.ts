@@ -521,31 +521,6 @@ test("a card that opens still has buttons, and a link is a link", async ({
   await page.waitForURL("**/parts.html?page=recipe");
 });
 
-test("an old panel stays light inside a dark screen", async ({ page }) => {
-  await open(page);
-  await page.evaluate(() =>
-    document.querySelector("main")!.insertAdjacentHTML(
-      "beforeend",
-      `<div data-old id="old"><p>Words</p><p>Someone changed this</p>
-       <p>A hint</p><label>Name <input value="Soup"></label></div>`,
-    ),
-  );
-  const old = () =>
-    page.evaluate(() =>
-      [...document.querySelectorAll("#old, #old *")].map((element) => {
-        const { color, backgroundColor, colorScheme } =
-          getComputedStyle(element);
-        return [color, backgroundColor, colorScheme === "light dark"];
-      }),
-    );
-  await expectReadable(page);
-  await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
-  const light = await old();
-  await page.emulateMedia({ colorScheme: "dark" });
-  await expect.poll(() => background(page)).toBe(DARK);
-  expect(await old()).toEqual(light);
-});
-
 test("a chosen Light stays light on a dark device", async ({
   signedInPage: page,
 }) => {
@@ -565,52 +540,25 @@ test("a chosen Light stays light on a dark device", async ({
   expect(await background(page)).toBe("rgb(27, 18, 12)");
 });
 
-test("a utility wins over an old rule", async ({ signedInPage: page }) => {
+test("a utility wins over a rule of the shared sheet", async ({
+  signedInPage: page,
+}) => {
   const styles = await page.evaluate(() => {
     document.body.insertAdjacentHTML(
       "beforeend",
-      `<button id="old">a</button><button id="new" class="px-5 min-h-7">a</button>
-       <p id="hidden" hidden class="flex">a</p><p id="alert" role="alert" class="text-good">a</p>`,
+      `<p id="shared" class="plan-note">a</p><p id="own" class="plan-note flex font-normal">a</p>
+       <p id="hidden" hidden class="flex">a</p>`,
     );
-    const of = (id: string) => getComputedStyle(document.getElementById(id)!);
-    return {
-      old: [of("old").paddingLeft, of("old").minHeight],
-      new: [of("new").paddingLeft, of("new").minHeight],
-      hidden: of("hidden").display,
-      alert: of("alert").color,
-    };
-  });
-  expect(styles).toEqual({
-    old: ["12px", "44px"],
-    new: ["20px", "28px"],
-    // An old rule marked !important still wins.
-    hidden: "none",
-    alert: "rgb(47, 84, 20)",
-  });
-});
-
-test("a part drops the old look, and an old panel inside it keeps it", async ({
-  signedInPage: page,
-}) => {
-  const [old, part, inside] = await page.evaluate(() => {
-    document.body.insertAdjacentHTML(
-      "beforeend",
-      `<button class="probe">a</button>
-       <div data-ui><button class="probe">a</button>
-       <div data-old><button class="probe">a</button></div></div>`,
-    );
-    return [...document.querySelectorAll(".probe")].map((probe) => {
-      const style = getComputedStyle(probe);
-      return [style.margin, style.padding, style.fontFamily, style.minHeight];
+    return ["shared", "own", "hidden"].map((id) => {
+      const style = getComputedStyle(document.getElementById(id)!);
+      return [style.display, style.fontWeight];
     });
   });
-  expect(old).toEqual(["4px", "7.2px 12px", "system-ui, sans-serif", "44px"]);
-  expect(inside).toEqual(old);
-  expect(part).toEqual([
-    "0px",
-    "0px",
-    '"Bricolage Grotesque", system-ui, sans-serif',
-    "0px",
+  expect(styles).toEqual([
+    ["block", "600"],
+    ["flex", "400"],
+    // Only a rule marked !important wins over a utility.
+    ["none", "400"],
   ]);
 });
 

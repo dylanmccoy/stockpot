@@ -2,6 +2,7 @@ import { act, render, screen } from "@testing-library/react";
 import { useContext, useEffect, useLayoutEffect, useState } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import {
+  drawInPlace,
   OPENING_LIMIT_MS,
   OpeningContext,
   pressOver,
@@ -229,12 +230,53 @@ test("a page that is shorter for a moment moves nothing", async () => {
   }
 });
 
+test("a page that is turned on its side starts where it did", async () => {
+  const { draw, scroll, unmount } = readAtTheEnd();
+  const above = () => document.body.style.paddingTop;
+  scroll(-600);
+  window.dispatchEvent(new Event("scroll"));
+  await draw({ button: 200 });
+  vi.stubGlobal("innerWidth", 800);
+  window.dispatchEvent(new Event("resize"));
+  await draw({ button: 150 });
+  expect(above()).toBe("");
+
+  // Later, what gets shorter above the button is a late reply again.
+  vi.advanceTimersByTime(500);
+  await draw({ button: 120 });
+  expect(above()).toBe("30px");
+  unmount();
+});
+
 test("parts of a pixel do not add up", async () => {
   const { draw, now } = readAtTheEnd();
   for (let grown = 0.75; grown <= 6; grown += 0.75) {
     await draw({ tall: 1000 + grown, button: 700 + grown });
     expect(Math.abs(now().button - 100)).toBeLessThan(1);
   }
+});
+
+test("a button that is pressed and a card that is raised count as they lie at rest", async () => {
+  const { draw, now } = readAtTheEnd();
+  const button = screen.getByRole("button");
+  button.setAttribute("data-opens", "");
+  // Its box is 44 px high and stands for one that a press made smaller, and that rose 4 px.
+  const looked = window.getComputedStyle.bind(window);
+  let moving = {};
+  vi.stubGlobal("getComputedStyle", (node: Element) =>
+    Object.assign(Object.create(looked(node)), node === button ? moving : {}),
+  );
+  await draw({});
+  moving = { scale: "0.88", translate: "0px -4px" };
+  // (44 / 0.88 - 44) / 2 = 3 px lower for its size, and 4 px higher.
+  await draw({ button: 699 });
+  expect(now().button).toBe(99);
+  // A reply takes 50 px above it.
+  await draw({ button: 749, tall: 1050 });
+  expect(now().button).toBe(99);
+  moving = {};
+  await draw({ button: 750 });
+  expect(now().button).toBe(100);
 });
 
 test("a scroll by the reader wins", async () => {
@@ -265,4 +307,51 @@ test("pulling past the end of a page adds nothing to it", async () => {
     window.dispatchEvent(new Event("scroll"));
   }
   expect(now()).toEqual({ length: 1000, button: 100 });
+});
+
+test("room that a change needed below goes as the reader scrolls up", () => {
+  const root = document.documentElement;
+  let above = 300;
+  let below = 800;
+  let scrolled = 700;
+  render(
+    <main>
+      <div data-testid="room" />
+      <button>Trace</button>
+    </main>,
+  );
+  const main = screen.getByRole("main");
+  const button = screen.getByRole("button");
+  const length = () =>
+    Math.max(above + below, parseFloat(main.style.minHeight) || 0);
+  vi.spyOn(root, "clientHeight", "get").mockReturnValue(400);
+  vi.spyOn(root, "scrollHeight", "get").mockImplementation(length);
+  vi.spyOn(main, "offsetHeight", "get").mockImplementation(length);
+  vi.spyOn(window, "scrollY", "get").mockImplementation(() => scrolled);
+  vi.stubGlobal("innerHeight", 400);
+  vi.stubGlobal("scrollBy", (by: { top: number }) => {
+    scrolled = Math.min(length() - 400, scrolled + by.top);
+  });
+  const box = () => new DOMRect(0, above + 500 - scrolled, 100, 44);
+  vi.spyOn(button, "getBoundingClientRect").mockImplementation(box);
+  vi.spyOn(button, "getClientRects").mockImplementation(
+    () => [box()] as unknown as DOMRectList,
+  );
+  button.focus();
+
+  // Something of 50 px comes above the button, and something of 80 px goes below it.
+  const change = () => {
+    above += 50;
+    below -= 80;
+  };
+  drawInPlace(change, screen.getByTestId("room"));
+  expect(box().top).toBe(100);
+  expect(main.style.minHeight).not.toBe("");
+
+  scrolled -= 30;
+  window.dispatchEvent(new Event("scroll"));
+  expect(root.scrollHeight - scrolled - 400).toBeLessThanOrEqual(0);
+  scrolled = 0;
+  window.dispatchEvent(new Event("scroll"));
+  expect(root.scrollHeight).toBe(above + below);
 });

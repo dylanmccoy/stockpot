@@ -93,7 +93,10 @@ export function Row({
           aria-expanded={open}
           aria-controls={id}
           onClick={onOpen}
-          className={look + "min-h-13 rounded-md hover:bg-hover"}
+          className={
+            look +
+            "presses min-h-13 rounded-md hover:bg-hover motion-safe:transition"
+          }
         >
           {words}
           <span aria-hidden="true" className="w-5 flex-none text-quiet">

@@ -9,7 +9,7 @@ Each page of the app has an address and a file here. [Pages.tsx](Pages.tsx) is t
 3. Read with [useLoad](useLoad.ts) and show each of its states: `loading`, `missing` (render [NotFound](NotFound.tsx)), `failed` and `ready`. It also tries again after a lost connection.
 4. Write with [usePanelRequest](../usePanelRequest.ts) and show the state on the control, such as `busy="Saving…"`. Never lock the page.
 5. Open another page with a `Link`, `useLinkTo()` for a `CardLink`, or `useGo()` after something was done. `useGo()` does nothing once the cook has left, so a late reply moves no one. ESLint refuses `useNavigate`.
-6. Test its states in [pages.test.tsx](../pages.test.tsx) and its journey with `place(page, "Meals")`, `openMeals(page)` or `openLibrary(page)` from [fixtures.ts](../../../platform-e2e/fixtures.ts). Add its address to the list in [u03a.spec.ts](../../../platform-e2e/u03a.spec.ts).
+6. Test its states in [pages.test.tsx](../pages.test.tsx) and its journey with `place(page, "Meals")`, `openMeals(page)` or `openLibrary(page)` from [fixtures.ts](../../../platform-e2e/fixtures.ts). Add its address to [addresses.ts](../../../platform-e2e/addresses.ts). [u18.spec.ts](../../../platform-e2e/u18.spec.ts) refuses a route that is not there, and looks at each page.
 
 A page with several parts keeps them in a folder beside `pages`, as [Foods.tsx](Foods.tsx) and [Food.tsx](Food.tsx) do with [foods](../foods).
 
@@ -32,16 +32,6 @@ Chef mode hides the technical tools. That is about looks. The server answers the
 - Settings links to a tool that no other page opens, and to the four tools for cases that “Evaluation runs” opens too.
 - Tools at the very end of a page move nothing when they come late, so such a page needs no `useModeOnPage()`. [Recipes.tsx](Recipes.tsx) does this.
 - In tests, `register(page)` turns dev mode on and `register(page, { chef: true })` does not. `renderPanel` shows a panel in dev mode unless its last argument is `"chef"`.
-
-## Finish an old screen
-
-An old screen sits in [Old](Old.tsx). It keeps its look and stays light, and so does the menu above it.
-
-1. Replace `Old` with `<main data-ui>` and a `Band`. An `h1` in the old panel goes, because the `Band` has the title.
-2. Put each panel that is not new yet in `<div data-old>`. It stays light on a dark page.
-3. Call `useDeviceTheme()` once nothing outside `data-old` uses an old sheet. Then the page and the menu follow the device.
-4. A component that old screens share, such as the food picker, can be made of parts too. Put `data-ui` on its outermost element. It then looks the same everywhere.
-5. Remove the old sheet, as in [the parts guide](../parts/AGENTS.md#a-new-or-finished-screen).
 
 ## What is shared
 

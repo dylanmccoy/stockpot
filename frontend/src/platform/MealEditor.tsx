@@ -1021,26 +1021,24 @@ export function MealEditor({
                           </Flag>
                         )}
                         {dish.included && !!planned?.uses?.length && (
-                          <div data-old>
-                            <PlanBatches
-                              dish={name}
-                              outdated={outdated}
-                              plan={{
-                                ...planned,
-                                prepared_stock:
-                                  totals?.result.plan?.prepared_stock,
-                              }}
-                              choices={dish.component_choices}
-                              onChange={(component_choices) =>
-                                updateDish(dish.id, { component_choices })
-                              }
-                              onPreview={(component_choices) => {
-                                updateDish(dish.id, { component_choices });
-                                void showTotals();
-                              }}
-                              onMessage={setMessage}
-                            />
-                          </div>
+                          <PlanBatches
+                            dish={name}
+                            outdated={outdated}
+                            plan={{
+                              ...planned,
+                              prepared_stock:
+                                totals?.result.plan?.prepared_stock,
+                            }}
+                            choices={dish.component_choices}
+                            onChange={(component_choices) =>
+                              updateDish(dish.id, { component_choices })
+                            }
+                            onPreview={(component_choices) => {
+                              updateDish(dish.id, { component_choices });
+                              void showTotals();
+                            }}
+                            onMessage={setMessage}
+                          />
                         )}
                         <div className="flex flex-wrap gap-x-1">
                           <Act

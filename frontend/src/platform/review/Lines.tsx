@@ -217,28 +217,27 @@ function LineBox({
           </Button>
         </div>
       )}
-      {dev && line && field === "ingredients" && (
-        <div data-old>
-          {box.text === line.text ? (
-            <IngredientReview
-              line={line}
-              onApply={(interpretation) =>
-                change((now) => ({
-                  ...now,
-                  document: {
-                    ...now.document,
-                    ingredients: now.document.ingredients.map((each) =>
-                      each.id === line.id ? { ...each, interpretation } : each,
-                    ),
-                  },
-                }))
-              }
-            />
-          ) : (
-            <p>Its reading shows again after Done.</p>
-          )}
-        </div>
-      )}
+      {dev &&
+        line &&
+        field === "ingredients" &&
+        (box.text === line.text ? (
+          <IngredientReview
+            line={line}
+            onApply={(interpretation) =>
+              change((now) => ({
+                ...now,
+                document: {
+                  ...now.document,
+                  ingredients: now.document.ingredients.map((each) =>
+                    each.id === line.id ? { ...each, interpretation } : each,
+                  ),
+                },
+              }))
+            }
+          />
+        ) : (
+          <p>Its reading shows again after Done.</p>
+        ))}
     </form>
   );
 }
@@ -341,7 +340,7 @@ export function EditedLines({
                     type="button"
                     id={lineId(id)}
                     className={
-                      "flex min-h-11 w-full items-center gap-3 rounded-lg px-2 text-left hover:bg-hover " +
+                      "presses flex min-h-11 w-full items-center gap-3 rounded-lg px-2 text-left hover:bg-hover motion-safe:transition " +
                       (field === "steps" ? "py-2 text-lg" : "py-1")
                     }
                     onClick={() => ways.openBox(id)}

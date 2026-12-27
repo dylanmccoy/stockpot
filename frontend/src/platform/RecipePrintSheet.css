@@ -81,10 +81,8 @@ html[data-kitchen] .print-controls {
     display: block;
   }
 
-  .print-sheet .engineering-table-scroll {
-    overflow: visible;
-    max-height: none;
-    border: 0;
+  .print-sheet :is(.unresolved-tag, .optional-tag) {
+    font-size: 0.85rem;
   }
 
   .print-sheet .engineering-table {

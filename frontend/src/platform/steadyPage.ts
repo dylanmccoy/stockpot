@@ -12,6 +12,8 @@ import { flushSync } from "react-dom";
 export const OPENING_LIMIT_MS = 2000;
 /** How long the click may come after the finger or the button goes up. */
 const CLICK_MS = 100;
+/** How long a page may take to draw itself for another width. */
+const TURN_MS = 500;
 /** A press this long is no tap. Some, like the one that opens a menu, never report their end. */
 const PRESS_MS = 1000;
 const CONTROLS =
@@ -121,6 +123,19 @@ export const focusInPlace = (to: HTMLElement | null | undefined) =>
 export const pressOver = () => press?.over;
 
 /**
+ * Where the top of an element is on the screen, or will be once nothing moves it. A card that the
+ * mouse raised and a button that is pressed count as they lie at rest.
+ */
+function restingTop(node: Element) {
+  const { top, height } = node.getBoundingClientRect();
+  const size = parseFloat(getComputedStyle(node).scale) || 1;
+  const card = node.closest("[data-opens]");
+  // “0px -4px”, or “none”.
+  const raised = card && getComputedStyle(card).translate?.split(" ")[1];
+  return top - (height / size - height) / 2 - (parseFloat(raised || "") || 0);
+}
+
+/**
  * Keeps the control last used, or else the topmost one in view, or else the topmost words, where
  * it is on the screen when the page changes. It replaces the browser's own anchoring, which Safari
  * lacks. Only one may be active at a time, since both would set the height of the page.
@@ -148,14 +163,15 @@ export function useSteadyPage(reading: string | null, first?: string) {
         getComputedStyle(node).visibility === "visible"
       );
     };
-    const place = (node: Element) =>
-      node.getBoundingClientRect().top + window.scrollY;
+    const place = (node: Element) => restingTop(node) + window.scrollY;
     let kept: { node: Element; place: number } | null = null;
     let scroll = 0;
     let room = 0;
     /** How high the page is by itself, and how much is added at its end. */
     let tall = 0;
     let spare = 0;
+    let width = window.innerWidth;
+    let turned = -Infinity;
     const leave = (next: number) => {
       room = next;
       body.style.paddingTop = room ? room + "px" : "";
@@ -204,8 +220,10 @@ export function useSteadyPage(reading: string | null, first?: string) {
           (own) => moved >= 1 || (!acting && tall - own >= 1),
         );
         // At the top there is nothing to scroll back, so a late reply leaves the room it took.
+        // A page that was turned on its side has only another layout.
         const lost = scroll - window.scrollY + moved;
-        if (lost <= -1 && !acting) leave(room - lost);
+        const turning = Date.now() - turned < TURN_MS;
+        if (lost <= -1 && !acting && !turning) leave(room - lost);
         if (Math.abs(lost) < 1) rest = lost;
       } else hold();
       mark();
@@ -233,12 +251,17 @@ export function useSteadyPage(reading: string | null, first?: string) {
     const events = ["pointerdown", "focusin", "resize"];
     const listen = { capture: true, passive: true };
     // Turned on its side, it is a page of another height.
-    window.addEventListener("resize", hold, listen);
+    const turn = () => {
+      if (window.innerWidth !== width) turned = Date.now();
+      width = window.innerWidth;
+      hold();
+    };
+    window.addEventListener("resize", turn, listen);
     window.addEventListener("scroll", scrolled, listen);
     for (const type of events) window.addEventListener(type, mark, listen);
     return () => {
       changes.disconnect();
-      window.removeEventListener("resize", hold, listen);
+      window.removeEventListener("resize", turn, listen);
       window.removeEventListener("scroll", scrolled, listen);
       for (const type of events) window.removeEventListener(type, mark, listen);
       root.style.overflowAnchor = anchoring;
@@ -263,7 +286,8 @@ function atTop() {
  * Draws a change that nobody pressed for, such as a card that says something else by itself. The
  * control last used, or else what is at the top of the screen, stays where it is. It is for a page
  * with too many controls for `useSteadyPage`, which looks at each one. `room` stands above what can
- * move. It gets longer where the page is too close to its top to scroll back.
+ * move. It gets longer where the page is too close to its top to scroll back. The page gets longer where
+ * it is too short to scroll on.
  */
 export function drawInPlace(change: () => void, room: HTMLElement | null) {
   const box = used?.getBoundingClientRect();
@@ -274,12 +298,36 @@ export function drawInPlace(change: () => void, room: HTMLElement | null) {
     box.top < window.innerHeight &&
     !used.closest("[data-stays]");
   const kept = inView ? used : atTop();
-  const before = kept?.getBoundingClientRect().top ?? 0;
+  const before = kept ? restingTop(kept) : 0;
+  const page = room?.closest("main");
+  if (page) page.style.minHeight = "";
   if (room) room.style.paddingTop = "";
   flushSync(change);
   if (!kept?.getClientRects().length) return;
-  const away = () => kept.getBoundingClientRect().top - before;
+  const away = () => restingTop(kept) - before;
+  const { documentElement: root } = document;
+  const missing = () =>
+    window.scrollY + away() + root.clientHeight - root.scrollHeight;
+  // Twice, because the first can only fill the screen.
+  for (let i = 0; page && i < 2 && away() >= 1 && missing() > 0; i++)
+    page.style.minHeight = page.offsetHeight + missing() + "px";
   if (Math.abs(away()) >= 1)
     window.scrollBy({ top: away(), behavior: "instant" });
   if (room && away() <= -1) room.style.paddingTop = -away() + "px";
+  lengthened = page?.style.minHeight ? page : null;
 }
+
+/** The page that `drawInPlace` made longer. */
+let lengthened: HTMLElement | null | undefined;
+
+/** Takes that back as far as the reader has scrolled up from it, so no empty end stays. */
+function shorten() {
+  const height = parseFloat(lengthened?.style.minHeight ?? "");
+  if (!lengthened || !height) return;
+  const { scrollHeight, clientHeight } = document.documentElement;
+  const below = scrollHeight - window.scrollY - clientHeight;
+  if (below >= 1)
+    lengthened.style.minHeight = height > below ? height - below + "px" : "";
+}
+if (typeof window !== "undefined")
+  window.addEventListener("scroll", shorten, { passive: true });

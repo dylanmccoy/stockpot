@@ -1,13 +1,17 @@
 import { randomUUID } from "node:crypto";
-import { mkdirSync, readFileSync } from "node:fs";
+import { mkdirSync } from "node:fs";
+import { expect, type Browser, type Page } from "@playwright/test";
 import {
-  expect,
-  type Browser,
-  type Locator,
-  type Page,
-} from "@playwright/test";
-import { apiUrl } from "./api-url";
-import { button, butter, call, count, dish, press, seed } from "./dinners";
+  addresses,
+  BOUGHT,
+  GROUPS,
+  heading,
+  household,
+  line,
+  sources,
+  type Address,
+} from "./addresses";
+import { button, call, press } from "./dinners";
 import {
   openCooks,
   openLibrary,
@@ -26,86 +30,12 @@ import { details, inStock, said, tick } from "./shopping";
 
 const PLACES = ["Recipes", "Meals", "Shopping", "Stock"] as const;
 const menu = (page: Page) => page.getByRole("navigation", { name: "Pages" });
-const heading = (page: Page, name: string | RegExp) =>
-  page.getByRole("heading", { name, exact: true });
 const cooking = (page: Page) =>
   page.getByRole("region", { name: "Cooking now" });
-/** The one line of the shopping list, and what its button opens. */
-const BOUGHT = "90 g butter";
-const line = (page: Page) => tick(page, BOUGHT);
 const list = (page: Page) => page.getByRole("dialog", { name: BOUGHT });
 const missing = (page: Page) => heading(page, "Page not found");
 const at = (page: Page) => page.url().replace(new URL(page.url()).origin, "");
 
-/** A shopping list with one thing, and one record behind every other address. */
-async function household(page: Page) {
-  await count(page, "food:butter", "10");
-  const soup = await seed(page, {
-    title: "Soup",
-    ingredients: [butter("50")],
-    steps: [{ text: "Melt the butter." }],
-  });
-  await call(page, "POST", "/shopping-list/recipes", {
-    recipes: [{ recipe_id: soup.id, scale: "2" }],
-  });
-  const dishes = [
-    {
-      id: "a",
-      ...dish(soup, "3"),
-      included: true,
-      selections: {},
-      component_choices: [],
-    },
-  ];
-  const body = { multiplier: "1", dishes };
-  const meal = await call<{ id: string }>(page, "POST", "/meals", {
-    name: "Sunday",
-    multiplier: "1",
-    dishes: [dish(soup, "3")],
-  });
-  const { preview_digest } = await call<{ preview_digest: string }>(
-    page,
-    "POST",
-    "/meals/preview",
-    body,
-  );
-  const cook = () =>
-    call<{ id: string; version: number }>(page, "POST", "/cook-sessions", {
-      ...body,
-      preview_digest,
-    });
-  return { soup, meal, cook };
-}
-/** A page and a picture that wait for their review. Each needs its bytes sent as they are. */
-async function sources(page: Page) {
-  const token = await page.evaluate(() =>
-    sessionStorage.getItem("platform-token"),
-  );
-  const send = async (path: string, type: string, data: string | Buffer) => {
-    const reply = await page.request.post(apiUrl + "/api" + path, {
-      headers: {
-        Authorization: "Bearer " + token,
-        "Content-Type": type,
-        "X-Operation-Key": randomUUID(),
-      },
-      data,
-    });
-    expect(reply.ok(), await reply.text()).toBe(true);
-    return (await reply.json()) as { id: string };
-  };
-  return {
-    source: await send(
-      "/imports",
-      "text/html",
-      "<h1>Stew</h1><h2>Ingredients</h2><ul><li>Salt</li></ul><h2>Directions</h2><ol><li>Simmer</li></ol>",
-    ),
-    card: await send(
-      "/image-sources",
-      "image/jpeg",
-      readFileSync("platform-e2e/images/rotated-photo.jpg"),
-    ),
-  };
-}
 /** Another person, in a household of their own. */
 async function stranger(browser: Browser) {
   const page = await (await browser.newContext()).newPage();
@@ -135,86 +65,6 @@ async function hold(page: Page, method: string, path: RegExp) {
     await route.continue().catch(() => {});
   });
   return { sent, release };
-}
-
-const GROUPS = [
-  "recipes",
-  "one recipe",
-  "imports and images",
-  "meals and shopping",
-  "stock and cooking",
-  "the rest",
-] as const;
-type Address = [address: string, shown: (on: Page) => Locator];
-/** Every address with a page, and what shows that the page is in. */
-async function addresses(page: Page) {
-  const { soup, meal, cook } = await household(page);
-  const session = await cook();
-  const { source, card } = await sources(page);
-  const { id: draft } = await call<{ id: string }>(
-    page,
-    "POST",
-    `/recipes/${soup.id}/engineering-conversions`,
-    { base_revision: soup.revision_id, document: soup.document },
-  );
-  const recipe = "/recipes/" + soup.id;
-  const groups: Record<(typeof GROUPS)[number], Address[]> = {
-    recipes: [
-      ["/recipes", (on) => button(on, "Soup")],
-      ["/recipes/new", (on) => heading(on, "New recipe")],
-      ["/recipes/import-text", (on) => on.getByLabel("Recipe YAML document")],
-    ],
-    "one recipe": [
-      [recipe, (on) => button(on, "More actions")],
-      [recipe + "/edit", (on) => heading(on, "Edit recipe")],
-      [recipe + "/history", (on) => heading(on, "Versions")],
-      [recipe + "/cooks", (on) => heading(on, "Past cooks")],
-      [recipe + "/convert", (on) => heading(on, "Convert Soup")],
-      [recipe + "/diagram/" + draft, (on) => button(on, "Accept")],
-      [
-        recipe + "/edit-text?format=json",
-        (on) => on.getByLabel("Recipe JSON document"),
-      ],
-      [recipe + "/export?format=yaml", (on) => on.getByText("title: Soup")],
-    ],
-    "imports and images": [
-      ["/imports", (on) => on.getByLabel("Public recipe URL")],
-      ["/imports/" + source.id, (on) => button(on, "Edit Salt")],
-      ["/images", (on) => heading(on, "Saved images")],
-      ["/images/" + card.id, (on) => on.getByLabel("The text of the image")],
-    ],
-    "meals and shopping": [
-      ["/meals", (on) => heading(on, "This week")],
-      ["/meals/saved", (on) => button(on, "New meal")],
-      ["/meals/new", (on) => on.getByLabel("Add a dish")],
-      ["/meals/" + meal.id, (on) => on.getByLabel("Meal name")],
-      ["/meals/" + meal.id + "/cooks", (on) => heading(on, "Past cooks")],
-      ["/shopping", (on) => line(on)],
-    ],
-    "stock and cooking": [
-      ["/stock", (on) => heading(on, "Stock")],
-      ["/cooking", (on) => button(on, /^Resume Soup/)],
-      ["/cooking/" + session.id, (on) => heading(on, "Cooking Soup")],
-      [
-        "/cooking/" + session.id + "/finish",
-        (on) => heading(on, "How was the soup?"),
-      ],
-    ],
-    "the rest": [
-      ["/foods", (on) => heading(on, "Foods")],
-      ["/foods/food:onion", (on) => heading(on, "Onion (fresh)")],
-      ["/settings", (on) => heading(on, "Settings")],
-      ["/preferences", (on) => heading(on, "What the app learned")],
-      ["/evaluations", (on) => heading(on, "Evaluation runs")],
-      ["/evaluations/compare", (on) => heading(on, "Compare two models")],
-      ["/evaluations/export", (on) => heading(on, "Export cases")],
-      ["/evaluations/import", (on) => heading(on, "Import cases")],
-      ["/evaluations/training", (on) => heading(on, "Training examples")],
-      ["/evaluations/challenges", (on) => heading(on, "Challenge cases")],
-    ],
-  };
-  const linked = [recipe, "/meals/" + meal.id];
-  return { groups, linked };
 }
 
 async function opens(on: Page, [address, shown]: Address, how: string) {
@@ -728,7 +578,7 @@ for (const [device, viewport] of Object.entries(SCREENS)) {
         await expect(control).toHaveAccessibleName(/\S/);
     });
 
-  test(`target sizes of the menu on an old screen · ${device}`, async ({
+  test(`target sizes of the menu · ${device}`, async ({
     signedInPage: page,
   }) => {
     await page.setViewportSize(viewport);

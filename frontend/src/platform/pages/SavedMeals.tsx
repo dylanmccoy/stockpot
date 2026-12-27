@@ -21,10 +21,7 @@ export function SavedMeals() {
   if (id && missing === id) return <NotFound />;
   return (
     <main data-ui>
-      {/* No box of its own, because the bar inside sticks to the top of the whole page. */}
-      <div data-old className="contents">
-        {controls}
-      </div>
+      {controls}
       <MealEditor
         id={id}
         onOpen={(next, replace) =>

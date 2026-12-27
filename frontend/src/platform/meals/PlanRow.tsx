@@ -100,10 +100,11 @@ export function PlanRow({
     <li
       ref={box}
       id={"plan-" + id}
+      data-turns
       className="grid grid-cols-[1fr_auto] @list-row:grid-cols-[3.25rem_1fr_auto] items-center gap-x-3 md:grid-cols-[4rem_1fr_auto_auto]"
     >
       <div className="@max-list-row:hidden">
-        <DishDrawing words={drawing} className="w-full" />
+        <DishDrawing words={drawing} className="turns w-full" />
       </div>
       <div>
         {slot !== "dinner" && (

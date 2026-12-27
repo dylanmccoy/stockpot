@@ -610,11 +610,7 @@ export function RowHeader({
       </div>
       {about(line)}
       {shares(line)}
-      {tools && props.quantityControl && (
-        <div data-old>
-          {props.quantityControl(line, doc.ingredients.indexOf(line))}
-        </div>
-      )}
+      {tools && props.quantityControl?.(line, doc.ingredients.indexOf(line))}
     </>
   );
 }

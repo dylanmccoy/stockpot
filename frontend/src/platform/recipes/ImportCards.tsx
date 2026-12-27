@@ -7,6 +7,7 @@ import {
 } from "react";
 import { flushSync } from "react-dom";
 import { Link } from "react-router-dom";
+import { Pot } from "../dish/Pot";
 import { useGo } from "../pages/address";
 import { Button, buttonLook } from "../parts/Button";
 import { Card, type Tone } from "../parts/Card";
@@ -139,13 +140,13 @@ function ImportCard({
         tone={tone}
         className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3"
       >
-        <div className="min-w-0 grow basis-60 wrap-anywhere">
-          <p className="text-lg leading-snug font-bold">{title}</p>
-          {line && <p>{line}</p>}
-          {busy && (
-            <div className="mt-2 h-1.5 rounded-sm bg-line motion-safe:animate-wait" />
-          )}
-          {problem && <Problem>{problem}</Problem>}
+        <div className="flex min-w-0 grow basis-60 items-center gap-3 wrap-anywhere">
+          <div className="min-w-0 grow">
+            <p className="text-lg leading-snug font-bold">{title}</p>
+            {line && <p>{line}</p>}
+            {problem && <Problem>{problem}</Problem>}
+          </div>
+          {busy && <Pot does="simmer" className="w-14" />}
         </div>
         <Controls key={stage} onGone={() => card.current?.focus()}>
           {children}

@@ -45,16 +45,14 @@ export function ImportTools({
         <PlainLines document={first} field="ingredients" />
         <PlainLines document={first} field="steps" />
       </More>
-      <div data-old>
-        <LocalCheckPanel
-          key={newest.id}
-          importId={newest.id}
-          draftId={newest.draft_id}
-          importState={newest.state}
-          onCheck={onCheck}
-          paused={paused}
-        />
-      </div>
+      <LocalCheckPanel
+        key={newest.id}
+        importId={newest.id}
+        draftId={newest.draft_id}
+        importState={newest.state}
+        onCheck={onCheck}
+        paused={paused}
+      />
     </More>
   );
 }

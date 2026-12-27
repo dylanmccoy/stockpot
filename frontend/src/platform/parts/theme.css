@@ -1,11 +1,11 @@
 /* Every color, font, size, radius, shadow and motion time of the platform. Nothing else may name
    one (styles.test.ts). How to use it: AGENTS.md in this folder.
 
-   A later layer wins, whatever the selector. vite.platform.config.ts puts the sheets of the old
-   screens in `old`. Import this file before any other sheet. */
-@layer theme, old, parts, utilities;
+   A later layer wins, whatever the selector. vite.platform.config.ts puts the sheets beside the
+   components, such as those of paper, in `shared`. Import this file before any other sheet. */
+@layer theme, shared, parts, utilities;
 
-/* Not Tailwind's reset, which would strip old screens and print, and not its own theme. */
+/* Not Tailwind's reset, which would strip print, and not its own theme. */
 @import "tailwindcss/utilities.css" layer(utilities) source(none);
 @source "../";
 @source not "../**/*.test.tsx";
@@ -183,7 +183,6 @@
     --font-sans: "Bricolage Grotesque", system-ui, sans-serif;
     /* YAML, JSON and other text where each space counts. */
     --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-    --font-old: system-ui, sans-serif;
     --font-weight-normal: 400;
     --font-weight-medium: 500;
     --font-weight-semibold: 600;
@@ -230,6 +229,9 @@
     --transition-duration-slow: 260ms;
     --animate-turn: turn 7s linear;
     --animate-wait: wait 1s ease-in-out infinite alternate;
+    /* The lid of the pot. */
+    --animate-simmer: simmer 450ms ease-in-out infinite alternate;
+    --animate-pop: pop 600ms ease-out;
 
     @keyframes turn {
       from {
@@ -239,6 +241,19 @@
     @keyframes wait {
       to {
         opacity: 0.45;
+      }
+    }
+    @keyframes simmer {
+      to {
+        transform: translateY(-3px) rotate(-3deg);
+      }
+    }
+    @keyframes pop {
+      35% {
+        transform: translateY(-15px) rotate(14deg);
+      }
+      70% {
+        transform: rotate(-4deg);
       }
     }
   }
@@ -251,7 +266,7 @@
   }
 
   /* A finished screen marks the page with useDeviceTheme. Paper is always light, and kitchen view
-     has its own choice, on an old screen too. */
+     has its own choice. */
   @media screen {
     html[data-theme="device"]:not([data-kitchen-theme]) {
       color-scheme: light dark;
@@ -281,15 +296,67 @@
   }
 }
 
-/* The parts' own reset. It clears what the browser and the old sheets give plain elements, only
-   inside [data-ui] and never inside [data-old]. :where() keeps it weak. */
+/* A card that opens something, under a mouse. The place around it stays, so the card does not leave
+   the mouse that raised it. An iPhone keeps a tapped thing in :hover, so it takes no part. */
+@custom-variant raised {
+  @media (hover: hover) {
+    li:hover > & {
+      @slot;
+    }
+  }
+}
+
+/* A dish, while the mouse is on whatever holds it and has data-turns. */
+@utility turns {
+  @media (hover: hover) and (prefers-reduced-motion: no-preference) {
+    transition: rotate var(--transition-duration-slow)
+      var(--default-transition-timing-function);
+
+    [data-turns]:hover & {
+      rotate: 6deg;
+    }
+  }
+}
+
+/* A button gets smaller under a press. Its edge still takes the press, because what lies there
+   when it ends has to be the same button. One that opens a menu does so as the mouse goes down. Safari
+   ends the press then, so it stays small under the mouse while its menu is open. */
+@utility presses {
+  @media (prefers-reduced-motion: no-preference) {
+    &:is(:active, [data-popup-open]:hover):not(
+        :disabled,
+        [data-disabled],
+        [aria-disabled="true"]
+      ) {
+      scale: 95%;
+
+      &::after {
+        content: "";
+        position: absolute;
+        inset: calc(-3% - 2px);
+      }
+    }
+  }
+}
+
+/* The same for what is in a button that takes the presses of a whole card or row. */
+@utility presses-inside {
+  @media (prefers-reduced-motion: no-preference) {
+    button:active > & {
+      scale: 95%;
+    }
+  }
+}
+
+/* The parts' own reset. It clears what the browser gives plain elements, only
+   inside [data-ui]. :where() keeps it weak. */
 @layer parts {
   html:is([data-theme="device"], [data-kitchen-theme]) body {
     color: var(--color-ink);
     background: var(--color-page);
   }
 
-  :where([data-ui], [data-ui] *):where(:not([data-old], [data-old] *)) {
+  :where([data-ui], [data-ui] *) {
     &,
     &::before,
     &::after {
@@ -319,13 +386,23 @@
       text-decoration: inherit;
     }
 
+    &:where(section, article, fieldset) {
+      overflow-wrap: anywhere;
+    }
+
     &:where(button, input, select, textarea) {
       min-height: 0;
       border-radius: 0;
       background: transparent;
+      max-width: 100%;
+    }
+
+    &:where(button) {
+      text-align: start;
     }
 
     &:where(input, textarea, select) {
+      display: block;
       width: auto;
     }
 
@@ -349,7 +426,8 @@
       max-width: 100%;
     }
 
-    &:where(:focus-visible) {
+    /* The button in a box for a date or time has a focus of its own, and the box is not in focus then. */
+    &:where(:focus-visible, input:focus-within:not(:focus)) {
       outline: 3px solid var(--color-focus);
       outline-offset: 2px;
     }
@@ -361,10 +439,7 @@
   }
 
   /* The outermost part sets the text. One inside it keeps the color around it. */
-  :where(
-    [data-ui]:not([data-ui] *),
-    [data-old] [data-ui]:not([data-old] [data-ui] *)
-  ) {
+  :where([data-ui]:not([data-ui] *)) {
     font: var(--text-base) / var(--leading-normal) var(--font-sans);
     color: var(--color-ink);
     overflow-wrap: break-word;
@@ -374,16 +449,5 @@
   /* The bar and a message are dark on a light page too. Their own ring lies outside, on the page. */
   :where(.bg-bar *) {
     --color-focus: #9cc4ff;
-  }
-
-  /* An old panel inside a new screen looks as it did, so on a dark page it is a light island. */
-  :where([data-old]) {
-    font: 1rem / 1.5 var(--font-old);
-    color: var(--color-ink);
-  }
-
-  html[data-theme="device"]:not([data-kitchen-theme]) [data-old] {
-    color-scheme: light;
-    background: var(--color-page);
   }
 }

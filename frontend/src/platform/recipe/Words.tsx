@@ -24,15 +24,25 @@ export function Words({
   parts: StepPart[];
   time?: (time: StepTime, words: string) => ReactNode;
 }) {
+  /** The full stop or comma that this part begins with, if a drawn time stands before it. */
+  const ending = (i: number) =>
+    (time &&
+      parts[i - 1]?.kind === "time" &&
+      /^[.,;:!?)]+/.exec(parts[i].text)?.[0]) ||
+    "";
   return parts.map((part, i) =>
     part.kind === "amount" ? (
       <Amount key={i} text={part.text} />
     ) : part.kind === "unscaled" ? (
       <Amount key={i} text={part.text} unscaled />
     ) : part.kind === "time" && time ? (
-      <span key={i}>{time(part.time, part.text)}</span>
+      // The browser would break the line between a button and a full stop.
+      <span key={i} className="whitespace-nowrap">
+        {time(part.time, part.text)}
+        {parts[i + 1] && ending(i + 1)}
+      </span>
     ) : (
-      part.text
+      part.text.slice(ending(i).length)
     ),
   );
 }

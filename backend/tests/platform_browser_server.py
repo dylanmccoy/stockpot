@@ -58,6 +58,10 @@ def fixture_fetch(url):
             return card(["2 cups lentils", "1 tsp salt"], ["Boil the lentils.", "Add the salt."], title="Coconut dal"), "text/html", url
         if "stew" in url:
             return card(["2 cups flour", "1 lb beef"], ["Brown the beef."], title="Beef stew"), "text/html", url
+        if "rice" in url:
+            return card(["200 g rice", "50 g butter", "1 onion"],
+                        ["Fry the onion for 8 minutes.", "Add the rice and the butter."],
+                        title="Butter rice"), "text/html", url
     raise FetchError("The page is blocked. Paste it instead.")
 
 

@@ -79,49 +79,49 @@ When files disagree, the one named for that screen wins.
 
 ## Coverage
 
-[U18](tickets/U18.md) ticks each line in the running app.
+[U18](tickets/U18.md) looked at each line in the running app at 390 and 1280 px. Each names a test that shows it.
 
-| What we agreed | Ticket |
-| --- | --- |
-| Look J, font, peach band, no colours outside one file | [U02](tickets/U02.md) |
-| shadcn/ui, Tailwind v4, React 19 first | [U01](tickets/U01.md), [U02](tickets/U02.md) |
-| Dark mode for the whole app | [B01](tickets/B01.md), [U02](tickets/U02.md), all |
-| Menu, page addresses, Settings | [U03A](tickets/U03A.md), [U03B](tickets/U03B.md) |
-| Chef mode by default, dev mode for each person | [B01](tickets/B01.md), [U03B](tickets/U03B.md), [U17A](tickets/U17A.md), [U17B](tickets/U17B.md), [U17C](tickets/U17C.md) |
-| Search or paste a link in one box | [U04B](tickets/U04B.md) |
-| Import in the background, with stages | [B04](tickets/B04.md), [U04B](tickets/U04B.md) |
-| A clean import saves itself. Doubts under their line. One Save | [B03B](tickets/B03B.md), [B14](tickets/B14.md), [U08A](tickets/U08A.md) |
-| See the original beside the recipe | [U08A](tickets/U08A.md), [U08B](tickets/U08B.md) |
-| Optional reasons beside Reject | [U08A](tickets/U08A.md), [U09B](tickets/U09B.md) |
-| New recipes know their foods | [B03A](tickets/B03A.md), [B12](tickets/B12.md), [B13](tickets/B13.md), [B15](tickets/B15.md) |
-| "Can make now", "30 min or less" | [B02](tickets/B02.md), [B09](tickets/B09.md), [U04B](tickets/U04B.md) |
-| What is missing, on one line at any length | [B09](tickets/B09.md), [U04B](tickets/U04B.md) |
-| Drawings in lists, a photo only on the recipe page | [H05](tickets/H05.md), [B09](tickets/B09.md), [U04A](tickets/U04A.md), [U04B](tickets/U04B.md), [U05A](tickets/U05A.md) |
-| Upload, crop, or choose a drawing | [H05](tickets/H05.md), [U05B](tickets/U05B.md) |
-| Recipe page: two columns, servings, "…" menu | [B02](tickets/B02.md), [U05A](tickets/U05A.md) |
-| Tap an ingredient for units and food | [U06A](tickets/U06A.md) |
-| Amounts inside steps | [B06](tickets/B06.md), [U05A](tickets/U05A.md) |
-| Add what is missing in one tap | [H08](tickets/H08.md), [U05A](tickets/U05A.md) |
-| Diagram made by itself, accepted by the cook | [B05](tickets/B05.md), [U09B](tickets/U09B.md) |
-| Checking a diagram beside the recipe, one "Happens after" | [U09B](tickets/U09B.md) |
-| Phone diagram in lanes, running down | [U09A](tickets/U09A.md) |
-| Tap a time for a timer, on every page and device | [B01](tickets/B01.md), [B07](tickets/B07.md), [U10](tickets/U10.md) |
-| Cooking panel: this step, minutes, bars, what to do meanwhile | [B07](tickets/B07.md), [U10](tickets/U10.md) |
-| Few presses while cooking. The recipe stays | [U10](tickets/U10.md) |
-| Named timers and checks for each dish, on the cook's own page | [U10](tickets/U10.md), [U20](tickets/U20.md) |
-| Finish together, substitutes, batches | [U11A](tickets/U11A.md), [U11B](tickets/U11B.md) |
-| After dinner: rating, ran out, leftovers, note | [B10A](tickets/B10A.md), [U12](tickets/U12.md) |
-| Last note on the next cook | [B10A](tickets/B10A.md), [U05A](tickets/U05A.md) |
-| Ideas for tonight that turn, with reasons and "Start by" | [B01](tickets/B01.md), [B11A](tickets/B11A.md), [U13](tickets/U13.md) |
-| Week view, "Pick for me", leftovers on a day | [H06](tickets/H06.md), [B11A](tickets/B11A.md), [B11B](tickets/B11B.md), [U13](tickets/U13.md) |
-| One shopping list, live for two people | [H07](tickets/H07.md), [U14](tickets/U14.md) |
-| "Buy this too", usual items | [B11B](tickets/B11B.md), [U14](tickets/U14.md) |
-| Put shopping in stock with one press | [H09](tickets/H09.md), [U14](tickets/U14.md) |
-| Buy soon, with the need of this week's dinners | [B11B](tickets/B11B.md), [U15](tickets/U15.md) |
-| Dense stock list, levels in one tap | [B08](tickets/B08.md), [U15](tickets/U15.md) |
-| Undo: imports, stock, shopping, planning, after dinner | [B03B](tickets/B03B.md), [B08](tickets/B08.md), [H08](tickets/H08.md), [B10B](tickets/B10B.md), [H09](tickets/H09.md), [U02](tickets/U02.md), all |
-| Motion and small stockpot touches | [U02](tickets/U02.md), [U18](tickets/U18.md) |
-| Every existing screen redesigned | [U03A](tickets/U03A.md) to [U17C](tickets/U17C.md) |
+| What we agreed | Ticket | Test |
+| --- | --- | --- |
+| Look J, font, peach band, no colours outside one file | [U02](tickets/U02.md) | [styles](../../frontend/src/platform/styles.test.ts) “the colours of the theme are the only ones” · [u02](../../frontend/platform-e2e/u02.spec.ts) “the font comes from the app” · [u18](../../frontend/platform-e2e/u18.spec.ts) “every page at 390 px” and “at 1280 px” |
+| shadcn/ui, Tailwind v4, React 19 first | [U01](tickets/U01.md), [U02](tickets/U02.md) | [u02](../../frontend/platform-e2e/u02.spec.ts) “shows every part, each control with a name”, “the palette of Tailwind is off” |
+| Dark mode for the whole app | [B01](tickets/B01.md), [U02](tickets/U02.md), all | [u18](../../frontend/platform-e2e/u18.spec.ts) “every page at 390 px” and “at 1280 px” · [u02](../../frontend/platform-e2e/u02.spec.ts) “follows the device while open” |
+| Menu, page addresses, Settings | [U03A](tickets/U03A.md), [U03B](tickets/U03B.md) | [u03a](../../frontend/platform-e2e/u03a.spec.ts) “every address survives back, forward and reload”, “the menu at 390 and 1280 px” |
+| Chef mode by default, dev mode for each person | [B01](tickets/B01.md), [U03B](tickets/U03B.md), [U17A](tickets/U17A.md), [U17B](tickets/U17B.md), [U17C](tickets/U17C.md) | [u03b](../../frontend/platform-e2e/u03b.spec.ts) “chef mode hides every technical tool”, “dev mode shows each where it was, on a second device too” |
+| Search or paste a link in one box | [U04B](tickets/U04B.md) | [u04b](../../frontend/platform-e2e/u04b.spec.ts) “search, link, text and cards” · [u18](../../frontend/platform-e2e/u18.spec.ts) “the whole journey at 390 px, by touch” and “at 1280 px, by keyboard” |
+| Import in the background, with stages | [B04](tickets/B04.md), [U04B](tickets/U04B.md) | [u04b](../../frontend/platform-e2e/u04b.spec.ts) “an import goes on while its page is left” · [u18](../../frontend/platform-e2e/u18.spec.ts) “the pot of an import” |
+| A clean import saves itself. Doubts under their line. One Save | [B03B](tickets/B03B.md), [B14](tickets/B14.md), [U08A](tickets/U08A.md) | [u18](../../frontend/platform-e2e/u18.spec.ts) “the whole journey at 390 px, by touch” and “at 1280 px, by keyboard” · [u08a](../../frontend/platform-e2e/u08a.spec.ts) “one main button and no checkbox”, “each answer, up to the saved recipe” |
+| See the original beside the recipe | [U08A](tickets/U08A.md), [U08B](tickets/U08B.md) | [u08a](../../frontend/platform-e2e/u08a.spec.ts) “the original beside the recipe and over it” · [u08b](../../frontend/platform-e2e/u08b.spec.ts) “the image and its text beside the recipe and over it” |
+| Optional reasons beside Reject | [U08A](tickets/U08A.md), [U09B](tickets/U09B.md) | [u08a](../../frontend/platform-e2e/u08a.spec.ts) “reject in one press, with a reason” · [u09b](../../frontend/platform-e2e/u09b.spec.ts) “reject in one press, with a reason” |
+| New recipes know their foods | [B03A](tickets/B03A.md), [B12](tickets/B12.md), [B13](tickets/B13.md), [B15](tickets/B15.md) | [u18](../../frontend/platform-e2e/u18.spec.ts) “the whole journey at 390 px, by touch” and “at 1280 px, by keyboard” · [u06a](../../frontend/platform-e2e/u06a.spec.ts) “a line left open at import” |
+| "Can make now", "30 min or less" | [B02](tickets/B02.md), [B09](tickets/B09.md), [U04B](tickets/U04B.md) | [RecipeLibrary](../../frontend/src/platform/RecipeLibrary.test.tsx) “order and chips” · [u04b](../../frontend/platform-e2e/u04b.spec.ts) “search, link, text and cards” |
+| What is missing, on one line at any length | [B09](tickets/B09.md), [U04B](tickets/U04B.md) | [u04b](../../frontend/platform-e2e/u04b.spec.ts) “cards of a row are equally high, and the food line fits” |
+| Drawings in lists, a photo only on the recipe page | [H05](tickets/H05.md), [B09](tickets/B09.md), [U04A](tickets/U04A.md), [U04B](tickets/U04B.md), [U05A](tickets/U05A.md) | [u04b](../../frontend/platform-e2e/u04b.spec.ts) “a photo never shows in the list” · [u04a](../../frontend/platform-e2e/u04a.spec.ts) “shows every word with its name and drawing” |
+| Upload, crop, or choose a drawing | [H05](tickets/H05.md), [U05B](tickets/U05B.md) | [u05b](../../frontend/platform-e2e/u05b.spec.ts) “take a photo to the page”, “crop by mouse”, “pick a drawing, then remove it and a photo” |
+| Recipe page: two columns, servings, "…" menu | [B02](tickets/B02.md), [U05A](tickets/U05A.md) | [u05a](../../frontend/platform-e2e/u05a.spec.ts) “layout on a phone and a desktop”, “servings change what is missing”, “each tool opens from the menu in chef mode” |
+| Tap an ingredient for units and food | [U06A](tickets/U06A.md) | [u06a](../../frontend/platform-e2e/u06a.spec.ts) “two presses save a food”, “units for the servings on the page” |
+| Amounts inside steps | [B06](tickets/B06.md), [U05A](tickets/U05A.md) | [u05a](../../frontend/platform-e2e/u05a.spec.ts) “amounts against the real server” |
+| Add what is missing in one tap | [H08](tickets/H08.md), [U05A](tickets/U05A.md) | [u18](../../frontend/platform-e2e/u18.spec.ts) “the whole journey at 390 px, by touch” and “at 1280 px, by keyboard” · [u05a](../../frontend/platform-e2e/u05a.spec.ts) “add twice, then undo” |
+| Diagram made by itself, accepted by the cook | [B05](tickets/B05.md), [U09B](tickets/U09B.md) | [u09b](../../frontend/platform-e2e/u09b.spec.ts) “make one, wait and stop”, “accept in one press” |
+| Checking a diagram beside the recipe, one "Happens after" | [U09B](tickets/U09B.md) | [u09b](../../frontend/platform-e2e/u09b.spec.ts) “each step beside what the diagram does”, “a change survives a conflict and a reload” |
+| Phone diagram in lanes, running down | [U09A](tickets/U09A.md) | [u09a](../../frontend/platform-e2e/u09a.spec.ts) “one and two branches at 390 px”, “three, five and eight branches” |
+| Tap a time for a timer, on every page and device | [B01](tickets/B01.md), [B07](tickets/B07.md), [U10](tickets/U10.md) | [u18](../../frontend/platform-e2e/u18.spec.ts) “the whole journey at 390 px, by touch” and “at 1280 px, by keyboard” · [u10](../../frontend/platform-e2e/u10.spec.ts) “a time starts the cook”, “someone else cooks for 4” |
+| Cooking panel: this step, minutes, bars, what to do meanwhile | [B07](tickets/B07.md), [U10](tickets/U10.md) | [u10](../../frontend/platform-e2e/u10.spec.ts) “a time starts the cook” · [u11b](../../frontend/platform-e2e/u11b.spec.ts) “the minutes in the panel” |
+| Few presses while cooking. The recipe stays | [U10](tickets/U10.md) | [u10](../../frontend/platform-e2e/u10.spec.ts) “one press cooks at the shown servings” · [u20](../../frontend/platform-e2e/u20.spec.ts) “the order of the page, and a tap on the row checks it” |
+| Named timers and checks for each dish, on the cook's own page | [U10](tickets/U10.md), [U20](tickets/U20.md) | [u10](../../frontend/platform-e2e/u10.spec.ts) “a meal of two dishes” · [u20](../../frontend/platform-e2e/u20.spec.ts) “the order of the page, and a tap on the row checks it” |
+| Finish together, substitutes, batches | [U11A](tickets/U11A.md), [U11B](tickets/U11B.md) | [u11b](../../frontend/platform-e2e/u11b.spec.ts) “from the panel to the schedule” · [u11a](../../frontend/platform-e2e/u11a.spec.ts) “cook with olive oil at 6 servings” |
+| After dinner: rating, ran out, leftovers, note | [B10A](tickets/B10A.md), [U12](tickets/U12.md) | [u18](../../frontend/platform-e2e/u18.spec.ts) “the whole journey at 390 px, by touch” and “at 1280 px, by keyboard” · [u12](../../frontend/platform-e2e/u12.spec.ts) “ran out and leftovers” |
+| Last note on the next cook | [B10A](tickets/B10A.md), [U05A](tickets/U05A.md) | [u05a](../../frontend/platform-e2e/u05a.spec.ts) “the last note” |
+| Ideas for tonight that turn, with reasons and "Start by" | [B01](tickets/B01.md), [B11A](tickets/B11A.md), [U13](tickets/U13.md) | [Ideas](../../frontend/src/platform/meals/Ideas.test.tsx) “the words of the server” · [u13](../../frontend/platform-e2e/u13.spec.ts) “a turn moves nothing below it” |
+| Week view, "Pick for me", leftovers on a day | [H06](tickets/H06.md), [B11A](tickets/B11A.md), [B11B](tickets/B11B.md), [U13](tickets/U13.md) | [u13](../../frontend/platform-e2e/u13.spec.ts) “pick for me and Undo”, “other weeks by button, address, reload and Back” · [u18](../../frontend/platform-e2e/u18.spec.ts) “the whole journey at 390 px, by touch” and “at 1280 px, by keyboard” |
+| One shopping list, live for two people | [H07](tickets/H07.md), [U14](tickets/U14.md) | [u14](../../frontend/platform-e2e/u14.spec.ts) “two people on one list” |
+| "Buy this too", usual items | [B11B](tickets/B11B.md), [U14](tickets/U14.md) | [u14](../../frontend/platform-e2e/u14.spec.ts) “the list and its sheets” |
+| Put shopping in stock with one press | [H09](tickets/H09.md), [U14](tickets/U14.md) | [u18](../../frontend/platform-e2e/u18.spec.ts) “the whole journey at 390 px, by touch” and “at 1280 px, by keyboard” · [u14](../../frontend/platform-e2e/u14.spec.ts) “bought things and taking them back” |
+| Buy soon, with the need of this week's dinners | [B11B](tickets/B11B.md), [U15](tickets/U15.md) | [u15](../../frontend/platform-e2e/u15.spec.ts) “buy soon goes to Shopping” |
+| Dense stock list, levels in one tap | [B08](tickets/B08.md), [U15](tickets/U15.md) | [u15](../../frontend/platform-e2e/u15.spec.ts) “two taps correct a level, and a reload shows it” |
+| Undo: imports, stock, shopping, planning, after dinner | [B03B](tickets/B03B.md), [B08](tickets/B08.md), [H08](tickets/H08.md), [B10B](tickets/B10B.md), [H09](tickets/H09.md), [U02](tickets/U02.md), all | [u04b](../../frontend/platform-e2e/u04b.spec.ts) “one paste makes a recipe, and Undo removes it” · [u15](../../frontend/platform-e2e/u15.spec.ts) “Undo of a level and of an amount” · [u05a](../../frontend/platform-e2e/u05a.spec.ts) “add twice, then undo” · [u13](../../frontend/platform-e2e/u13.spec.ts) “pick for me and Undo” · [u12](../../frontend/platform-e2e/u12.spec.ts) “Undo from another page” |
+| Motion and small stockpot touches | [U02](tickets/U02.md), [U18](tickets/U18.md) | [u18](../../frontend/platform-e2e/u18.spec.ts) “cards, buttons and dishes”, “the pot of an import”, “the pot of a timer” |
+| Every existing screen redesigned | [U03A](tickets/U03A.md) to [U17C](tickets/U17C.md) | [u18](../../frontend/platform-e2e/u18.spec.ts) “every page at 390 px” and “at 1280 px”, “the rebuilt panels” · [styles](../../frontend/src/platform/styles.test.ts) “no old look” |
 
 ## Left out on purpose
 

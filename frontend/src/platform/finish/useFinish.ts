@@ -38,9 +38,9 @@ import { dayOf, failedWords, savedWords, type CookRecord } from "./words";
 type FinishedCook = Reply<"FinishedCook">;
 /** What leaves stock, as far as this page knows. */
 export type Amounts =
-  /** While it loads, the last review stays on screen. */
+  /** While it loads or when that failed, the last review stays on screen. */
   | { state: "loading" | "none"; review: Review | null; error: "" }
-  | { state: "failed"; review: null; error: string }
+  | { state: "failed"; review: Review | null; error: string }
   | { state: "ready"; review: Review; error: "" };
 /** A Done that turned out to be saved with other answers than there are now. */
 export type Told = {
@@ -288,7 +288,10 @@ export function useFinish(id: string, room: RefObject<HTMLElement | null>) {
     } catch (e) {
       if (mine !== turn.current) return;
       const error = failedWords(e);
-      draw(() => setAmounts({ state: "failed", review: null, error }));
+      // Someone can be typing in its list.
+      draw(() =>
+        setAmounts(({ review }) => ({ state: "failed", review, error })),
+      );
       // It has ended, or someone finished a dish of it.
       if (isFinal(e)) void again();
     }

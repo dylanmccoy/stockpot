@@ -143,6 +143,7 @@ export function Ideas({
                 <li key={recipe.id} className="w-1/5 md:w-16">
                   <button
                     type="button"
+                    data-turns
                     aria-label={recipe.title}
                     aria-current={i === index ? "true" : undefined}
                     aria-controls={card}
@@ -150,13 +151,13 @@ export function Ideas({
                       show(recipe.id);
                       tell(recipe.id);
                     }}
-                    className="grid min-h-11 w-full grid-cols-1 justify-items-center gap-1 rounded-lg p-1 md:min-w-11"
+                    className="presses grid min-h-11 w-full grid-cols-1 justify-items-center gap-1 rounded-lg p-1 motion-safe:transition md:min-w-11"
                   >
                     <span className="flex h-14 max-w-full items-center justify-center">
                       <DishDrawing
                         words={recipe.drawing}
                         className={
-                          "max-w-full " + (i === index ? "w-14" : "w-11")
+                          "turns max-w-full " + (i === index ? "w-14" : "w-11")
                         }
                       />
                     </span>
@@ -313,12 +314,13 @@ function IdeaCard({
   return (
     <Card
       tone={dishTone(drawing)}
+      data-turns
       className="grid shadow-lift max-md:grid-rows-[auto_1fr] md:grid-cols-[8fr_7fr]"
     >
       <div className="relative h-43 overflow-hidden md:h-full md:min-h-95">
         <DishDrawing
           words={drawing}
-          className="mx-auto w-2/3 max-w-none max-md:-mt-4 md:absolute md:inset-x-0 md:top-0 md:w-5/6"
+          className="turns mx-auto w-2/3 max-w-none max-md:-mt-4 md:absolute md:inset-x-0 md:top-0 md:w-5/6"
         />
       </div>
       <div className="grid bg-card content-center justify-items-start gap-3 p-4 md:p-8">

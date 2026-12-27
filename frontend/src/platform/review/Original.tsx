@@ -120,7 +120,7 @@ export function Texts({ item, above, unused = [], tapped, onAdd }: Props) {
                 <button
                   type="button"
                   aria-expanded={chosen === locator}
-                  className="min-h-11 w-full rounded-lg px-2 py-1 text-left wrap-anywhere hover:bg-hover"
+                  className="presses min-h-11 w-full rounded-lg px-2 py-1 text-left wrap-anywhere hover:bg-hover motion-safe:transition"
                   onClick={() => setChosen(chosen === locator ? null : locator)}
                 >
                   {text}

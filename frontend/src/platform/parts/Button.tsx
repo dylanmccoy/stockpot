@@ -2,7 +2,7 @@ import { Button as BaseButton } from "@base-ui/react/button";
 import { cva, type VariantProps } from "class-variance-authority";
 
 const button = cva(
-  "max-w-full items-center justify-center text-center font-semibold data-disabled:cursor-not-allowed motion-safe:transition motion-safe:not-data-disabled:active:scale-95",
+  "max-w-full items-center justify-center text-center font-semibold data-disabled:cursor-not-allowed presses motion-safe:transition",
   {
     variants: {
       look: {
@@ -33,7 +33,7 @@ const button = cva(
         /** The one press that a page is for. */
         big: "inline-flex min-h-14 min-w-11 gap-2 rounded-lg px-5 py-2 text-lg",
         icon: "inline-flex size-11 flex-none rounded-lg text-xl",
-        inline: "inline-flex min-h-7",
+        inline: "inline-flex min-h-7 whitespace-normal",
         link: "inline-flex min-h-11 min-w-11 rounded-lg px-2",
       },
       off: {

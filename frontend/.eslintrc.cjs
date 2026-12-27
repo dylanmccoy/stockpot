@@ -1,6 +1,14 @@
 /* https://google.github.io/styleguide/tsguide.html
    ESLint config for the Google TypeScript Style Guide's enforceable rules.
    Prettier owns formatting; React Hooks adds framework-specific correctness. */
+const ONLY = ["describe", "it", "test"].map((object) => ({
+  object,
+  property: "only",
+}));
+const BOXES = ["alert", "confirm", "prompt"];
+const ASK =
+  "Ask with Dialog or Question from the parts, and say something with say().";
+
 module.exports = {
   root: true,
   parser: "@typescript-eslint/parser",
@@ -24,12 +32,7 @@ module.exports = {
     eqeqeq: "error",
     "no-debugger": "error",
     "no-eval": "error",
-    "no-restricted-properties": [
-      "error",
-      { object: "describe", property: "only" },
-      { object: "it", property: "only" },
-      { object: "test", property: "only" },
-    ],
+    "no-restricted-properties": ["error", ...ONLY],
     "no-var": "error",
     "prefer-arrow-callback": "error",
     "prefer-const": "error",
@@ -62,6 +65,30 @@ module.exports = {
     "no-empty": ["error", { allowEmptyCatch: true }],
   },
   overrides: [
+    {
+      // The browser's own boxes stop the whole page, and an app on the Home Screen may never show them.
+      files: ["src/platform/**/*.{ts,tsx}"],
+      rules: {
+        "no-restricted-globals": [
+          "error",
+          ...BOXES.map((name) => ({ name, message: ASK })),
+        ],
+        "no-restricted-properties": [
+          "error",
+          ...ONLY,
+          ...[
+            "window",
+            "globalThis",
+            "self",
+            "top",
+            "parent",
+            "frames",
+          ].flatMap((object) =>
+            BOXES.map((property) => ({ object, property, message: ASK })),
+          ),
+        ],
+      },
+    },
     {
       files: ["src/platform/**/*.{ts,tsx}"],
       excludedFiles: ["src/platform/api.ts", "**/*.test.{ts,tsx}"],
