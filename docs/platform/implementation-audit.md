@@ -88,6 +88,7 @@ The counts include the screen rules at the end of each screen ticket.
 | [U20](tickets/U20.md) · The cook's own page | Guided | 17 | List every control and message first. Checks that are not saved keep their words, and a poll moves nothing. |
 | [U21](tickets/U21.md) · What could mislead a cook | Guided | 20 | Reproduce each row first. One Escape or Back closes one sheet, and only a read is cut off. |
 | [U22](tickets/U22.md) · The app on an iPhone | Guided | 21 | Try the swipe back in WebKit before the criteria are settled. The server keeps its limits for photos. |
+| [B17](tickets/B17.md) · Five faults before the candidate | Guided | 9 | Write each failing case first. Never guess which old line a new one is, and compare all saved pages. |
 
 ## Developer tools
 

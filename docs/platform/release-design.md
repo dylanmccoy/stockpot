@@ -16,10 +16,11 @@ Dylan approved this design and its tickets on 2026-12-23. [Roadmap rows](tickets
 | 6 | [B15](tickets/B15.md), [U05B](tickets/U05B.md), [U06A](tickets/U06A.md), [U06B](tickets/U06B.md), [U07](tickets/U07.md), [U08A](tickets/U08A.md), [U09A](tickets/U09A.md), [U10](tickets/U10.md), [U17B](tickets/U17B.md) | U05A gave each its own file on the recipe page |
 | 7 | [U08B](tickets/U08B.md), [U09B](tickets/U09B.md), [U11B](tickets/U11B.md), [U12](tickets/U12.md), [U13](tickets/U13.md) |  |
 | 8 | [U11A](tickets/U11A.md), [U17C](tickets/U17C.md), [U19](tickets/U19.md), [U20](tickets/U20.md), [U21](tickets/U21.md), [U22](tickets/U22.md) | U12 takes `CookReviewPanel` out of the plan panel first |
-| 9 | [U18](tickets/U18.md) | Then R01B1 |
+| 9 | [U18](tickets/U18.md) | Then B17 |
+| 10 | [B17](tickets/B17.md) | Then R01B1 |
 
 - [H02](tickets/H02.md) waits for [H06](tickets/H06.md), [H07](tickets/H07.md), B01 and B12, and for nothing else here.
-- [R01B1](tickets/R01B1.md) waits for U18, B13 and B14.
+- [R01B1](tickets/R01B1.md) waits for U18, B13, B14 and B17.
 - The waves are a guide. “Depends on” in each ticket decides what can start.
 - Two tickets that edit `RecipePage.tsx`, `CookSession.tsx`, `ChangeWhatIUse.tsx`, `MealEditor.tsx`, `recipes.py`, `owned_jobs.py` or the theme do not run at the same time. Compare the Files sections before starting one.
 - Only B01 changes tables. A builder who finds another value with nowhere to go stops and says so while H02 is still open.
