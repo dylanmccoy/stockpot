@@ -9,6 +9,7 @@ from difflib import SequenceMatcher
 from functools import lru_cache
 from math import isqrt
 import re
+import textwrap
 import unicodedata
 from typing import NamedTuple
 
@@ -124,6 +125,11 @@ def _covers(whole, parts, start):
         size += 1
     share = covered / whole.total() if size > 1 else 0
     return (size, share) if share >= LIKE_WORDS else (0, 0)
+
+
+def fitting(text):
+    """The text as one line, or as several when it is too long for one. No word is lost."""
+    return [text] if len(text) <= LONGEST else textwrap.wrap(text, LONGEST, break_on_hyphens=False)
 
 
 def pairs(data, visible):

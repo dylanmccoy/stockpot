@@ -22,6 +22,7 @@ import { usePoll } from "../usePoll";
 import { ReasonCheck, type Ways } from "./Check";
 import {
   closeBox,
+  fitting,
   fromOriginal,
   lineOf,
   openLine,
@@ -248,7 +249,11 @@ export function ImportReview({
         ...now.document,
         [field]: [
           ...now.document[field],
-          { id: fromOriginal(locator), text, group: null },
+          ...fitting(text).map((line) => ({
+            id: fromOriginal(locator),
+            text: line,
+            group: null,
+          })),
         ],
       },
     }));

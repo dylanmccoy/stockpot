@@ -8,12 +8,15 @@ import socket
 import ssl
 import threading
 import time
+import unicodedata
 import zlib
 from urllib.parse import parse_qsl, quote, urljoin, urlsplit, urlunsplit
 
 from platform_app.capture import MAX_BYTES, SECRET_NAME
 
 
+# What IDNA makes of a host can hold a backslash or a space, as from "good.com＼x.example".
+HOST = re.compile(r"[a-z0-9._:-]+")
 SIGNED_QUERY = re.compile(r"^(?:sig|signature|credential|accesskey|key|sas|x-amz-.+|x-goog-.+|se|sp|sv)$", re.I)
 
 
@@ -30,9 +33,10 @@ def destination(url):
             raise ValueError()
         host = parsed.hostname.encode("idna").decode("ascii").lower().rstrip(".")
         port = parsed.port if parsed.port is not None else (443 if parsed.scheme == "https" else 80)
-        if not host or "%" in host or port != (443 if parsed.scheme == "https" else 80):
+        if not HOST.fullmatch(host) or port != (443 if parsed.scheme == "https" else 80):
             raise ValueError()
-        if any(SECRET_NAME.search(key) or SIGNED_QUERY.search(key) for key, _ in parse_qsl(parsed.query)):
+        names = ["".join(key.split()) for key, _ in parse_qsl(parsed.query)]  # "api key" is one too.
+        if any(SECRET_NAME.search(name) or SIGNED_QUERY.search(name) for name in names):
             raise ValueError()
     except (ValueError, UnicodeError) as exc:
         raise FetchError("Use a public HTTP(S) URL without credentials or private tokens.") from exc
@@ -40,6 +44,23 @@ def destination(url):
     path = quote(parsed.path or "/", safe="/%:@!$&'()*+,;=-._~")
     query = quote(parsed.query, safe="%/?@!$&'()*+,;=:-._~")
     return urlunsplit((parsed.scheme, authority, path, query, "")), host, port
+
+
+def redirected(url, location):
+    """Where a page at `url` sends us, with accents and spaces as a browser reads them. The caller checks it like any address."""
+    try:
+        # http.client reads a header as Latin-1. A site that sends its accents as they are writes UTF-8.
+        location = location.encode("latin-1").decode("utf-8")
+    except UnicodeError:
+        pass
+    location = location.strip(" ")
+    # `urljoin` would drop some of these without a word.
+    if any(unicodedata.category(char) in ("Cc", "Zl", "Zp") for char in location):
+        raise FetchError("The page sent an invalid redirect. Paste it instead.")
+    try:
+        return urljoin(url, location.replace(" ", "%20"))
+    except ValueError as exc:
+        raise FetchError("The page sent an invalid redirect. Paste it instead.") from exc
 
 
 def public_address(value):
@@ -173,10 +194,7 @@ def fetch_public(url, *, timeout=15, max_bytes=MAX_BYTES, redirects=4):
                 location = response.getheader("Location")
                 if not location or hop == redirects:
                     raise FetchError("The page redirected too many times. Paste it instead.")
-                try:
-                    url = urljoin(url, location)
-                except ValueError as exc:
-                    raise FetchError("The page sent an invalid redirect. Paste it instead.") from exc
+                url = redirected(url, location)
                 continue
             if response.status != 200:
                 raise FetchError("The page is blocked or unavailable. Paste it instead.")
