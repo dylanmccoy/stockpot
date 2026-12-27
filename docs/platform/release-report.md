@@ -15,18 +15,18 @@ One report for all release slices. Each one adds its own section. Only [R01D](ti
 
 | | Commit | Location |
 | --- | --- | --- |
-| **Candidate** | `33a31aa77bf01ad955f57bb8b1dbc5041012f13e` | `~/.cache/stockpot/queue/candidate-4`, with the built page |
+| **Candidate** | `3cf0f79b93ee5558403dcc0551e0513fdcbcc690` | `~/.cache/stockpot/queue/candidate-5`, with the built page |
 | **Prior build** | `86ca75a713b9f47bf28cdf8249c65d063c7077ea`, an [earlier candidate](#earlier-candidates) | `~/.cache/stockpot/queue/R01B-2/candidate`, with the built page |
 
-- Both are detached worktrees. The candidate is [#493](https://github.com/dylanmccoy/stockpot/pull/493), which changed product code itself.
+- Both are detached worktrees. The candidate is [#494](https://github.com/dylanmccoy/stockpot/pull/494), which changed product code itself.
 - The prior build is an earlier candidate and not the commit before the last ticket, because that build has evidence of its own.
 - The gap sweep was done at `013cb976` on 2026-12-26. Since then U18, B17 and the fixes [below](#earlier-candidates) merged.
 - Both builds have database version 1, with the identity `fbf061440672fca93164161ed04cb3383f5e48945155bb7dba084a9fc958097f`. Each opened a file that the other had written to.
-- **CI of the candidate on main** · Passed: [CI](https://github.com/dylanmccoy/stockpot/actions/runs/52132949471), [Checks](https://github.com/dylanmccoy/stockpot/actions/runs/52132949495). Typecheck passed. Vitest: 3,934 passed in 189 files. Full platform browser suite with 4 workers: 1,209 passed, 2 skipped.
+- **CI of the candidate on main** · @CI5@
 
 ### What holds for R01B1 and R01B2
 
-Their sections below, [Configuration](#configuration) and both of their handoffs belong to `86ca75a7`. There, “candidate” means that build and “prior build” means `6ef3ab1f`. The [limitations](#limitations) were tried on it too. They were not repeated in full: from `86ca75a7` to `1079a0bc` only eight files of the product changed, and [three more](#repeated-on-33a31aa7) up to the candidate, all below `frontend/src`. The rest are tests and docs. No table, deploy or lock file changed. These two ran again on `1079a0bc`:
+Their sections below, [Configuration](#configuration) and both of their handoffs belong to `86ca75a7`. There, “candidate” means that build and “prior build” means `6ef3ab1f`. The [limitations](#limitations) were tried on it too. They were not repeated in full: from `86ca75a7` to `1079a0bc` only eight files of the product changed, [three more](#repeated-on-33a31aa7) up to `33a31aa7`, all below `frontend/src`, and [four](#repeated-on-3cf0f79b) up to the candidate, all in how the server reads an ingredient line. The rest are tests and docs. No table, deploy or lock file changed. These two ran again on `1079a0bc`:
 
 | Check, with `86ca75a7` as the prior build | Result |
 | --- | --- |
@@ -35,9 +35,27 @@ Their sections below, [Configuration](#configuration) and both of their handoffs
 
 Neither needed `--one-build-only asked`, because both builds write that field.
 
+### Repeated on `3cf0f79b`
+
+From `33a31aa7` to the candidate, four product files changed: 20 lines added, 8 removed. The built page is the same, byte for byte (`5cc7a21f…`). No table, deploy file or lock file changed.
+
+| File below `backend/platform_app` | Change |
+| --- | --- |
+| `text_repair.py` | “1 onion (, chopped)” is read as “1 onion, chopped”, and saved so by an import |
+| `ingredient_parser.py`, `ingredient_backup.py`, `line_parts.py` | Read a line that way too. “Minced or pressed” is one food. The version of the rules goes from 10 to 11 |
+
+| Check of the change | Result |
+| --- | --- |
+| `read-lines.py`, `compare-lines.py`: 8,000 texts read by both builds, 6,414 of them from the recipes of all test databases | No text of a recipe is read differently. The 43 that differ are pieces of test code with `()` |
+| `old-db.py`: three databases of `33a31aa7`, opened by the candidate, with a restarted cook, a meal and an import | Each saved revision is unchanged. Every reply is the same but for its time, and for the amount of the line with the stray comma, which is now known. Editing the title reads nothing again, and editing a line reads only that line |
+
+[R01C2](#cooking-and-devices) ran on this candidate as a whole. For R01C1:
+
+@C1TEXT@
+
 ### Repeated on `33a31aa7`
 
-From `1079a0bc` to the candidate, three product files changed: 17 lines added, 2 removed.
+From `1079a0bc` to `33a31aa7`, the [candidate before](#earlier-candidates), three product files changed: 17 lines added, 2 removed.
 
 | File below `frontend/src/platform` | Change |
 | --- | --- |
@@ -47,7 +65,7 @@ From `1079a0bc` to the candidate, three product files changed: 17 lines added, 2
 
 No product file of the backend, table, deploy file, lock file or dataset changed. So these stay valid from `1079a0bc`: the late answer after SIGKILL, the evaluation, the 14 backend test files, the handoff script, and the household update and back.
 
-What opens a dialog, sheet, menu or question ran again for R01C1 on 2026-12-27, with the tests of `33a31aa7`, Chromium 151.0.7922.34 and the built page `5cc7a21f…`. [R01C2](#cooking-and-devices) ran on this candidate as a whole.
+What opens a dialog, sheet, menu or question ran again for R01C1 on 2026-12-27, with the tests of `33a31aa7`, Chromium 151.0.7922.34 and the built page `5cc7a21f…`. R01C2 also ran on it as a whole.
 
 | Command | Exit | Result |
 | --- | --- | --- |
@@ -66,6 +84,12 @@ What opens a dialog, sheet, menu or question ran again for R01C1 on 2026-12-27, 
 The folders are below `~/.cache/stockpot/queue/R01C1/`: `runs/c4`, `runs/c4-beside-2`, `runs/c3-beside-2` on `1079a0bc`, and `first-failures/c4-walk-beside-console`.
 
 ### Earlier candidates
+
+**`33a31aa77bf01ad955f57bb8b1dbc5041012f13e`** was the fourth, in `~/.cache/stockpot/queue/candidate-4`. Every check of R01C2 passed on it, and [CI](https://github.com/dylanmccoy/stockpot/actions/runs/52132949471) too. Dylan imported a recipe of a real site on it, which showed one fault:
+
+| Fault found on it | Fixed in |
+| --- | --- |
+| [R01C2-G11](followups.md#bugs-and-gaps) · A stray comma in a note hid the food of a line | [#494](https://github.com/dylanmccoy/stockpot/pull/494) |
 
 **`1079a0bc09b8085f83a7e888a06af7de5f605a37`** was the third, in `~/.cache/stockpot/queue/candidate-3`. All checks of R01C1 ([#488](https://github.com/dylanmccoy/stockpot/pull/488)) passed on it. [R01C2](tickets/R01C2.md) found two faults:
 
@@ -110,14 +134,14 @@ The lock files name every other package. From the root of the candidate:
 
 ```sh
 sha256sum backend/uv.lock frontend/package-lock.json backend/tests/fixtures/selection_p20.json
-git rev-parse 33a31aa7:backend/tests/fixtures
+git rev-parse 3cf0f79b:backend/tests/fixtures
 ```
 
 | Input | Digest |
 | --- | --- |
 | `backend/uv.lock` | `c899d7a4833e1eaaa2acb4005b34f3a9db855f52b898081815b765b89972149e` |
 | `frontend/package-lock.json` | `c9e7e96b41f24501b410a6e80a6ca4670fbe99f8f96922ee9c6a3cce0ee029c6` |
-| Datasets, all of `backend/tests/fixtures` | Git tree `9a476622d9343268e3d7cc3bea0035b4cb3252be` |
+| Datasets, all of `backend/tests/fixtures` | Git tree `4490f87fa53649077e93c9afc179f96dc110f6be` |
 | `selection_p20.json`, the dataset that this slice ran | `e5b75274323feb827eb7c3ee4b3d763e30b34b80bb7d1db1f7b7bad496368312` |
 | The page of the first import | `d422d8e4ff9f94e509d8e3afaa2329d63cd8a7decfff825141a8252f4e0b6395` |
 
@@ -793,8 +817,8 @@ NEW=<sha> CHECKOUT=<checkout of main> bash scripts/update.sh <folder>
 
 ### Handoff to R01C2
 
-- **Candidate** · `33a31aa77bf01ad955f57bb8b1dbc5041012f13e`, in `~/.cache/stockpot/queue/candidate-4`. Use it read-only.
-- **Same candidate** · The [command](tickets/R01.md#candidate-rules) from `33a31aa7` to `origin/main` and to the branch of R01C2 named no file on 2026-12-27.
+- **Candidate** · `3cf0f79b93ee5558403dcc0551e0513fdcbcc690`, in `~/.cache/stockpot/queue/candidate-5`. Use it read-only.
+- **Same candidate** · The [command](tickets/R01.md#candidate-rules) from `3cf0f79b` to `origin/main` and to the branch of R01C2 named no file on 2026-12-27.
 - **Engineering scenarios** · All eight are pending. None ran here.
 
 | Not run here | Note |
@@ -807,7 +831,7 @@ NEW=<sha> CHECKOUT=<checkout of main> bash scripts/update.sh <folder>
 
 ## Cooking and devices
 
-[R01C2](tickets/R01C2.md), on 2026-12-27, on the [candidate](#candidate) `33a31aa77bf01ad955f57bb8b1dbc5041012f13e`. @VERDICT@ Three product faults were found on the way: [R01C2-G3, G4 and G5](#faults-found-by-r01c2). Each is fixed in this candidate. The [verdict](tickets/R01D.md) is open: R01C2 checked its own journeys, and R01D repeats them on its own.
+[R01C2](tickets/R01C2.md), on 2026-12-27, on the [candidate](#candidate) `3cf0f79b93ee5558403dcc0551e0513fdcbcc690`. @VERDICT@ Four product faults were found on the way: [R01C2-G3, G4, G5 and G11](#faults-found-by-r01c2). Each is fixed in this candidate. The [verdict](tickets/R01D.md) is open: R01C2 checked its own journeys, and R01D repeats them on its own.
 
 ### Where these ran
 
@@ -824,7 +848,7 @@ NEW=<sha> CHECKOUT=<checkout of main> bash scripts/update.sh <folder>
 
 ### Eight scenarios
 
-“All” is phone, tablet and desktop in Chromium. The tests are in `frontend/platform-e2e`, from `0f2ef70a`.
+“All” is phone, tablet and desktop in Chromium. The tests are in `frontend/platform-e2e`, from `45e7ab5e`.
 
 | Scenario | Criteria | Test | Size | Expected and observed |
 | --- | --- | --- | --- | --- |
@@ -915,8 +939,9 @@ An empty page without the app was tried with the same keys (`blank.mjs`, `blank-
 | [R01C2-G3](followups.md#bugs-and-gaps) · the second tap of a double tap acted on what had come under the finger | `86ca75a7` | Two alarms ring, tap “Stop” of the upper one twice | Fixed in [#491](https://github.com/dylanmccoy/stockpot/pull/491) |
 | [R01C2-G4](followups.md#bugs-and-gaps) · a tap beside a question over a sheet pressed what lay behind it. “Save photo” replaced the saved photo for good | `1079a0bc` | Change picture, choose another photo, ×, then tap “Save photo” behind “Close without saving?” | Fixed in [#493](https://github.com/dylanmccoy/stockpot/pull/493) |
 | [R01C2-G5](followups.md#bugs-and-gaps) · the focus ring went away after an arrow key on radio buttons, in WebKit | `1079a0bc` | Tab to an answer under Tools, then ArrowUp | Fixed in [#493](https://github.com/dylanmccoy/stockpot/pull/493) |
+| [R01C2-G11](followups.md#bugs-and-gaps) · a stray comma in the note of an ingredient hid its food | `33a31aa7` | Import a page whose data says `1 medium onion (, chopped)` | Fixed in [#494](https://github.com/dylanmccoy/stockpot/pull/494) |
 
-Fast and stray taps ran again on this candidate, on phone, tablet and desktop in Chromium and on the phone in WebKit:
+Fast and stray taps ran on `33a31aa7`, whose built page is the same, on phone, tablet and desktop in Chromium and on the phone in WebKit:
 
 | Script | Result |
 | --- | --- |
@@ -1046,6 +1071,7 @@ For whoever uses this release.
 - **A second tap can still act now and then** · In the recipe editor, a double tap on “Remove this food” or “Remove term” takes two. Look before you save. With several alarms, wait a moment between two taps on “Stop” ([R01C2-G6](followups.md#bugs-and-gaps)).
 - **A very quick tap can do nothing** · Within 0.7 s, on something that has just appeared at the same place. Tap again.
 - **“+” of a recipe without servings** · On a phone it moves after the first tap. Look where it is before you tap again ([R01C2-G7](followups.md#bugs-and-gaps)).
+- **“Nothing to check” is not “every food is known”** · An import says it when it saved the recipe without a question. A line whose food the app does not know is “Not sure” in the recipe. Open the recipe and choose the food there.
 - **Safari was not tried on a phone** · The household uses Chrome on an iPhone. Both are built on the same engine, but swipes back, the bars of the browser, the sound of a timer and the app on the Home Screen can differ. Try them once before anybody uses Safari.
 - **“amount unknown · 2 eggs”** · In the diagram of a linked recipe on a phone. The amount behind it counts ([R01C2-G8](followups.md#bugs-and-gaps)).
 
@@ -1054,7 +1080,7 @@ For whoever uses this release.
 | [E03A1-G3](followups.md#bugs-and-gaps) | The check of a diagram can refuse an amount that the recipe does give, such as “60 g of Irish butter”. Change the step to plain words, such as “Use 60 g butter, then the rest.” |
 | [E03A1-G5](followups.md#bugs-and-gaps) | When a step says “1 cup flour” and the ingredient is in grams, the check of a diagram refuses the share, even if the app knows what a cup weighs. Write the grams in the step, as in “Use 120 g flour, then the rest.” |
 | [E03A1-G6](followups.md#bugs-and-gaps) | A suggested diagram can misread an amount: “Melt 60 g butter. Keep back 20 g.” becomes 60 g and 40 g. Compare the amounts with the steps before you approve it. |
-| [E03B2-G2](followups.md#bugs-and-gaps) | If pictures are turned on while the local AI cannot see them, it may invent what a picture says. Pictures are off unless the operator turns them on. Compare each number with the picture. |
+| [E03B2-G2](followups.md#bugs-and-gaps) | If pictures are turned on while the local AI cannot see them, it may invent what a picture says. Local AI and pictures are off by default. At the switch both are on, by the choice of Dylan. Compare each number with the picture. |
 | [B04-G1](followups.md#bugs-and-gaps) | Text that was removed for good can stay in unused parts of the database file and in backups. No page shows it. Keep both private. |
 | [T04-G1](followups.md#bugs-and-gaps) | An imported page can lack steps, ingredients or section names, or have lines that are no part of the recipe. Most such imports wait for a check, but [some losses go unnoticed](tickets/B03B.md#what-no-rule-sees). Compare a new recipe with its page before you cook it. |
 | [T05-G1](followups.md#bugs-and-gaps) | Unusual wording can be read wrong: “2 bowls strawberries” becomes 2 of “bowls strawberries”, and “1 and 1/2 onions” becomes 1. Open the ingredient and correct its amount and food. |
