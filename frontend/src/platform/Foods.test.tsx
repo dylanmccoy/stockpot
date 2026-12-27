@@ -1,6 +1,7 @@
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test, vi } from "vitest";
+import firstFood from "../../../backend/tests/fixtures/first_food.json";
 import { App } from "./App";
 import type { Line, Recipe } from "./api";
 import { inTurn, lost, refuse, renderPanel, sent, serve } from "./fakeServer";
@@ -336,6 +337,46 @@ test("a food chosen for a line saves as the recipe editor saves it", async () =>
     needs_review: false,
     requirements: [{ choices: [{ food: "Zaatar", food_id: "z" }] }],
   });
+});
+
+test("a first food keeps what the line says of it, here and in the editor", async () => {
+  // The server's tests save the same line and look at its stock.
+  const { text, food, reading: read, saved } = firstFood;
+  const [need] = read.requirements;
+  const word = need.choices[0].food;
+  const beans = line("soup0", text);
+  const routes = {
+    "GET /catalog/attention": {
+      recipes: [open("soup", "Soup", [text, [word]])],
+    },
+    "GET /recipes/soup": recipe("soup", "Soup", beans),
+    [ASKED]: lineAt("soup1"),
+    "POST /ingredients/interpret": read,
+    ["GET /catalog/search?q=" + encodeURIComponent(word)]: found({
+      ...zaatar,
+      ...food,
+    }),
+    [SAVE]: recipe("soup", "Soup", beans),
+  };
+  const { user, calls } = visit("/foods", routes);
+  await user.click(await screen.findByRole("button", { name: word }));
+  const select = { name: "Select " + food.name };
+  await user.click(await screen.findByRole("button", select));
+  await screen.findByText(/^Black beans is now the food for/);
+  const [{ body }] = sent(calls, SAVE);
+  const { ingredients } = body.document as Recipe["document"];
+  expect(ingredients[0].interpretation).toMatchObject(saved);
+
+  const apply = vi.fn();
+  serve(routes);
+  renderPanel(<IngredientReview line={beans} onApply={apply} />);
+  await user.click(button("Review interpretation"));
+  await user.click(await screen.findByText("Choose from your foods"));
+  await user.click(button("Find foods"));
+  await user.click(await screen.findByRole("button", select));
+  expect(screen.queryByText(/The food or amount changed/)).toBeNull();
+  await user.click(button("Apply interpretation"));
+  expect(apply.mock.calls[0][0]).toEqual(ingredients[0].interpretation);
 });
 
 test("a substitution asks first and saves both amounts", async () => {

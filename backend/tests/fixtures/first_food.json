@@ -1,0 +1,99 @@
+{
+  "about": "A line without a food as the server reads it, and what choosing its first food on a page sends to save. The parser version is left out.",
+  "text": "1 (15 oz) can low sodium black beans, drained and rinsed",
+  "food": {
+    "id": "food:black-beans",
+    "name": "Black beans",
+    "form": ""
+  },
+  "reading": {
+    "needs_review": false,
+    "source_text": "1 (15 oz) can low sodium black beans, drained and rinsed",
+    "requirements": [
+      {
+        "id": null,
+        "choices": [
+          {
+            "id": null,
+            "food": "low sodium black beans",
+            "food_id": null,
+            "substitution": null,
+            "satisfaction": null,
+            "selection_evidence": null,
+            "amount": {
+              "kind": "measured",
+              "value": "1",
+              "min": null,
+              "max": null,
+              "unit": "can",
+              "approximate": false
+            },
+            "package": {
+              "kind": "measured",
+              "value": "15",
+              "min": null,
+              "max": null,
+              "unit": "oz",
+              "approximate": false
+            },
+            "size": null,
+            "preparation": [
+              "drained and rinsed"
+            ],
+            "form_constraint": null,
+            "purpose": null,
+            "notes": null
+          }
+        ],
+        "optional": false,
+        "divided": false
+      }
+    ],
+    "unresolved": []
+  },
+  "saved": {
+    "needs_review": false,
+    "source_text": "1 (15 oz) can low sodium black beans, drained and rinsed",
+    "requirements": [
+      {
+        "id": null,
+        "choices": [
+          {
+            "id": null,
+            "food": "Black beans",
+            "food_id": "food:black-beans",
+            "substitution": null,
+            "satisfaction": null,
+            "selection_evidence": null,
+            "amount": {
+              "kind": "measured",
+              "value": "1",
+              "min": null,
+              "max": null,
+              "unit": "can",
+              "approximate": false
+            },
+            "package": {
+              "kind": "measured",
+              "value": "15",
+              "min": null,
+              "max": null,
+              "unit": "oz",
+              "approximate": false
+            },
+            "size": null,
+            "preparation": [
+              "drained and rinsed"
+            ],
+            "form_constraint": null,
+            "purpose": null,
+            "notes": null
+          }
+        ],
+        "optional": false,
+        "divided": false
+      }
+    ],
+    "unresolved": []
+  }
+}
