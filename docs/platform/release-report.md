@@ -73,7 +73,7 @@ Every path was unused before. All data is synthetic. Ports are on `127.0.0.1` on
 
 ## Installation, restart and recovery
 
-[R01B1](tickets/R01B1.md), run on 2026-12-27 from 04:57 UTC. “Fixture” is `uv run python -m tests.test_platform_r01b1`, with the arguments under [Handoff](#handoff-to-r01b2). The [full transcripts](https://github.com/dylanmccoy/stockpot/pull/475) are in comments of the pull request.
+[R01B1](tickets/R01B1.md), run on 2026-12-27 from 04:57 UTC. “Fixture” is `uv run python -m tests.test_platform_r01b1`, with the arguments under [Handoff](#handoff-to-r01b2). The [transcripts](https://github.com/dylanmccoy/stockpot/pull/475) are in comments of the pull request, without lists of packages. The backup of [Recovery](#recovery) was made after the restart and before the second cook.
 
 | Check | Result |
 | --- | --- |
@@ -194,7 +194,8 @@ The app keeps this schedule itself: `run` of [`deploy/platform.sh`](operations.m
 | --- | --- | --- |
 | `install --checkout <candidate> --commit 6ef3ab1f…` | 0 | `state: stopped` |
 | `restore --archive <the backup from Recovery>` | 0 | A database with the records of the first cook |
-| `run`, with `STOCKPOT_BACKUP_TIME=00:34`, then `start` | 0 | `state: running` at 23:58:53, and one backup at once, because there was none yet. That one does not count |
+| `run`, with `STOCKPOT_BACKUP_TIME=00:34` | Runs | `keeping … running` |
+| `start` | 0 | `state: running` at 23:58:53, and one backup at once, because the restored database had none yet. That one does not count |
 | `status`, after 00:34 | 0 | `backup: …/platform-20261227T053400493146Z.manifest.json` |
 | `cat run/backup.json` | 0 | `"tried"` and `"good"` at `2026-12-27T00:34:00-05:00`, `"problem": null` |
 | `verify` of that backup | 0 | `version: 1`, `build: 6ef3ab1f…`. It has the recipe, both bought items and the cook |
@@ -304,7 +305,7 @@ For whoever uses this release.
 | [T04-G1](followups.md#bugs-and-gaps) | An imported page can lack steps, ingredients or section names, or have lines that are no part of the recipe. Most such imports wait for a check, but [some losses go unnoticed](tickets/B03B.md#what-no-rule-sees). Compare a new recipe with its page before you cook it. |
 | [T05-G1](followups.md#bugs-and-gaps) | Unusual wording can be read wrong: “2 bowls strawberries” becomes 2 of “bowls strawberries”, and “1 and 1/2 onions” becomes 1. Open the ingredient and correct its amount and food. |
 | [Credentials](import.md) | A page that is pasted or uploaded is refused when it seems to hold a password or key, as about 13% of public pages do. Import its link, or paste only its text. |
-| [U22-G1](followups.md#bugs-and-gaps) | Two very quick swipes back can leave a page without the question about an unsaved photo. After a sheet is closed, Forward does nothing once. Save a photo before you go back. |
+| [U22-G1](followups.md#bugs-and-gaps) | Two very quick swipes back can leave a page without the question about an unsaved photo. On an iPhone, a swipe back can leave the page when a sheet has opened by itself. After a sheet is closed, Forward does nothing once, or no longer goes where it went before. Save a photo before you go back. |
 | [U18-G1](followups.md#bugs-and-gaps) | In one automated test, “Cook” did not open the cook after its choices had changed on another phone. Nobody could repeat it. If nothing opens, reload the page and look for the cook before you press again. |
 | [F02-G2](followups.md#bugs-and-gaps) | Now and then a page froze in an automated test. The cause is unknown, and nobody has seen it on a device. Reload the page. |
 | [H03-G1](followups.md#bugs-and-gaps) | Four things wait for the switch from v1: the real private address, the start by Windows, a start with nobody signed in, and the way back to v1. Keep v1 installed until they pass. |
@@ -314,7 +315,9 @@ Tried on the candidate, and still true:
 - E03A1-G3 and E03A1-G5, with the advice in each.
 - E03A1-G6, as far as the check goes: it accepts 60 g and 40 g for that step. No model made the suggestion.
 - Both examples of T05-G1.
-- A pasted page with a password field is refused, and its text alone is not. The 13% was not measured again.
+- A pasted page with a password field is refused, and its text alone, pasted as plain text, is not. Text that itself holds a password is refused too. The 13% was not measured again.
 - Pictures are off without a setting.
+
+**First failure** · The first run of these checks stopped before any of them, because the script registered with the wrong code. The rerun is what the list says.
 
 The rest is taken from the register.
