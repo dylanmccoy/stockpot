@@ -50,7 +50,7 @@ export function Faces({
           aria-pressed={face === each}
           onClick={() => onFace(face === each ? undefined : each)}
           className={
-            "relative grid content-start justify-items-center gap-2 rounded-xl border-3 px-1 py-3 text-center text-sm font-bold disabled:cursor-not-allowed md:px-2 md:py-4 md:text-lg motion-safe:transition motion-safe:active:scale-95 " +
+            "relative grid content-start justify-items-center gap-2 rounded-xl border-3 px-1 py-3 text-center text-sm font-bold disabled:cursor-not-allowed md:px-2 md:py-4 md:text-lg presses motion-safe:transition " +
             (face === each
               ? "border-accent bg-notice"
               : "border-transparent bg-soft enabled:hover:bg-notice")

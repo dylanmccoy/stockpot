@@ -465,7 +465,7 @@ function Finder({
                 <button
                   type="button"
                   onClick={() => onPick(pick)}
-                  className="flex min-h-14 w-full items-center gap-3 py-1 text-left hover:bg-hover"
+                  className="presses flex min-h-14 w-full items-center gap-3 py-1 text-left hover:bg-hover motion-safe:transition"
                 >
                   <span className="w-12 flex-none">{drawing}</span>
                   <span className="grid">

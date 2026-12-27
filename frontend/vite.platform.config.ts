@@ -7,13 +7,13 @@ const proxy = {
   "/api": process.env.PLATFORM_API_TARGET || "http://127.0.0.1:8019",
 };
 
-/** Puts the sheets of the old screens in a layer below the parts (parts/theme.css). U18 ends it. */
-const oldSheets: Plugin = {
-  name: "old-sheets",
+/** Puts the sheets beside the components in a layer below the parts (parts/theme.css). */
+const sharedSheets: Plugin = {
+  name: "shared-sheets",
   enforce: "pre",
   transform: (code, id) =>
     /\/src\/platform\/[^/]+\.css$/.test(id)
-      ? { code: `@layer old {\n${code}\n}`, map: null }
+      ? { code: `@layer shared {\n${code}\n}`, map: null }
       : undefined,
 };
 
@@ -50,7 +50,7 @@ const pages: Plugin = {
 export default defineConfig(({ mode }) => ({
   // Vite would answer any other address with index.html, which is v1.
   appType: "mpa",
-  plugins: [pages, oldSheets, tailwindcss(), react(), fontLicence],
+  plugins: [pages, sharedSheets, tailwindcss(), react(), fontLicence],
   build: {
     outDir: "dist-platform",
     rollupOptions: {

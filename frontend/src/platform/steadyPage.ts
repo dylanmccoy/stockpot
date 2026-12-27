@@ -121,6 +121,19 @@ export const focusInPlace = (to: HTMLElement | null | undefined) =>
 export const pressOver = () => press?.over;
 
 /**
+ * Where the top of an element is on the screen, or will be once nothing moves it. A card that the
+ * mouse raised and a button that is pressed count as they lie at rest.
+ */
+function restingTop(node: Element) {
+  const { top, height } = node.getBoundingClientRect();
+  const size = parseFloat(getComputedStyle(node).scale) || 1;
+  const card = node.closest("[data-opens]");
+  // “0px -4px”, or “none”.
+  const raised = card && getComputedStyle(card).translate?.split(" ")[1];
+  return top - (height / size - height) / 2 - (parseFloat(raised || "") || 0);
+}
+
+/**
  * Keeps the control last used, or else the topmost one in view, or else the topmost words, where
  * it is on the screen when the page changes. It replaces the browser's own anchoring, which Safari
  * lacks. Only one may be active at a time, since both would set the height of the page.
@@ -148,8 +161,7 @@ export function useSteadyPage(reading: string | null, first?: string) {
         getComputedStyle(node).visibility === "visible"
       );
     };
-    const place = (node: Element) =>
-      node.getBoundingClientRect().top + window.scrollY;
+    const place = (node: Element) => restingTop(node) + window.scrollY;
     let kept: { node: Element; place: number } | null = null;
     let scroll = 0;
     let room = 0;
@@ -274,11 +286,11 @@ export function drawInPlace(change: () => void, room: HTMLElement | null) {
     box.top < window.innerHeight &&
     !used.closest("[data-stays]");
   const kept = inView ? used : atTop();
-  const before = kept?.getBoundingClientRect().top ?? 0;
+  const before = kept ? restingTop(kept) : 0;
   if (room) room.style.paddingTop = "";
   flushSync(change);
   if (!kept?.getClientRects().length) return;
-  const away = () => kept.getBoundingClientRect().top - before;
+  const away = () => restingTop(kept) - before;
   if (Math.abs(away()) >= 1)
     window.scrollBy({ top: away(), behavior: "instant" });
   if (room && away() <= -1) room.style.paddingTop = -away() + "px";

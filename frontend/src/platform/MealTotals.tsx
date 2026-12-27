@@ -211,9 +211,7 @@ function Worked({
         </>
       )}
       {!!plan.prepared_stock.length && (
-        <div data-old>
-          <PreparedBalances balances={plan.prepared_stock} />
-        </div>
+        <PreparedBalances balances={plan.prepared_stock} />
       )}
       {adjusted.map((dish) => (
         <More

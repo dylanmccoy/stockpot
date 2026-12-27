@@ -4,9 +4,8 @@ import { useLayoutEffect } from "react";
 let asking = 0;
 
 /**
- * Lets the page follow the device's light or dark setting while this screen is open. Call it in a
- * screen once nothing on it uses an old sheet outside `data-old`, because those cannot be read on a
- * dark page.
+ * Lets the page follow the device's light or dark setting while this screen is open. Every screen
+ * calls it once.
  */
 export function useDeviceTheme() {
   useLayoutEffect(() => {

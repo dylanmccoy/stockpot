@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import {
   readPrivateDraft,
   removePrivateDraft,
@@ -6,11 +6,12 @@ import {
 } from "./draftStorage";
 import type { Job } from "./api";
 import { useMode } from "./mode";
+import { Button } from "./parts/Button";
+import { Problem } from "./parts/Section";
 import { RegenerateStage } from "./RegenerateStage";
 import { tabToken } from "./signIn";
 import { errorText, isFinal, usePanelRequest } from "./usePanelRequest";
 import { usePoll } from "./usePoll";
-import "./LocalCheckPanel.css";
 
 type Span = { locator: number; text: string };
 type Task = "source-selection" | "supplemental-notes";
@@ -206,8 +207,10 @@ function Comparison({ stage }: { stage: Stage }) {
         </li>
       ));
   return (
-    <table className="check-comparison">
-      <caption>Conflicting selections</caption>
+    <table className="w-full table-fixed border-collapse [&_:is(td,th)]:border [&_:is(td,th)]:border-line [&_:is(td,th)]:p-2 [&_:is(td,th)]:text-left [&_:is(td,th)]:align-top [&_ul]:list-disc [&_ul]:pl-5">
+      <caption className="pb-1 text-left font-semibold">
+        Conflicting selections
+      </caption>
       <thead>
         <tr>
           <th scope="col">Extraction</th>
@@ -248,6 +251,7 @@ export function LocalCheckPanel({
   paused?: boolean;
 }) {
   const stored = `check-extension:${importId}`;
+  const about = useId();
   const { dev } = useMode();
   const [check, setCheck] = useState<Check | null>(null);
   const [loadError, setLoadError] = useState("");
@@ -367,34 +371,40 @@ export function LocalCheckPanel({
             {(!current ||
               (RETRYABLE.includes(current.state) && !unsendable(current))) && (
               <>
-                <button
-                  type="button"
+                <Button
                   disabled={busy || !!reason}
+                  focusableWhenDisabled
+                  aria-describedby={reason ? about + task : undefined}
                   onClick={() => start(task)}
                 >
                   {current ? again : first}
-                </button>
-                {dev && reason && <p>{reason}</p>}
+                </Button>
+                {dev && reason && <p id={about + task}>{reason}</p>}
               </>
             )}
-            {!dev && !underway && reason && <p>{DONE[task]}</p>}
+            {!dev && !underway && reason && (
+              <p id={about + task}>{DONE[task]}</p>
+            )}
             {dev &&
               !underway &&
               !pending &&
               guards?.exhausted.map((budget) => (
-                <button
+                <Button
                   key={budget}
-                  type="button"
                   disabled={busy}
+                  focusableWhenDisabled
                   onClick={() => propose(task, budget)}
                 >
                   Extend {LABELS[task]} {budgetName(budget)}
-                </button>
+                </Button>
               ))}
           </>
         )}
         {dev && pending && guards && open && (
-          <section aria-label={`Confirm ${LABELS[task]} extension`}>
+          <section
+            aria-label={`Confirm ${LABELS[task]} extension`}
+            className="grid justify-items-start gap-2"
+          >
             <p>
               Adds {amount(pending.budget, guards.extension[pending.budget])} to
               the {LABELS[task]} only. Attempts, calls and measured time are
@@ -407,16 +417,15 @@ export function LocalCheckPanel({
                   ? "Nothing is sent while another limit is reached."
                   : `Confirming also queues the ${LABELS[task]} again, which sends ${typeof current?.card === "number" ? "saved text of this recipe card, and the text around it if needed," : "this source text"} to the local AI queue on this computer.`}
             </p>
-            <button
-              type="button"
+            <Button
+              look="main"
               disabled={busy}
+              focusableWhenDisabled
               onClick={() => void extend(pending)}
             >
               Confirm {LABELS[task]} {budgetName(pending.budget)} extension
-            </button>
-            <button type="button" onClick={keepStopped}>
-              Keep {LABELS[task]} stopped
-            </button>
+            </Button>
+            <Button onClick={keepStopped}>Keep {LABELS[task]} stopped</Button>
           </section>
         )}
       </>
@@ -424,10 +433,14 @@ export function LocalCheckPanel({
   }
 
   return (
-    <section className="local-check" aria-label="Local AI check">
-      <h3>Local AI check</h3>
-      {loadError && <p role="alert">{loadError}</p>}
-      {error && <p role="alert">{error}</p>}
+    <section
+      data-ui
+      aria-label="Local AI check"
+      className="grid min-w-0 justify-items-start gap-3 wrap-anywhere"
+    >
+      <h3 className="text-lg font-bold">Local AI check</h3>
+      {loadError && <Problem>{loadError}</Problem>}
+      {error && <Problem>{error}</Problem>}
       {check && !check.configured && (
         <p>
           {off
@@ -466,13 +479,13 @@ export function LocalCheckPanel({
       )}
       {actions("source-selection", stage)}
       {owed && (
-        <button
-          type="button"
+        <Button
           disabled={busy}
+          focusableWhenDisabled
           onClick={() => void cancel(stage)}
         >
           Cancel local AI check
-        </button>
+        </Button>
       )}
       {stage && !owed && open && regenerable(check?.guards, stage) && (
         <RegenerateStage
@@ -483,8 +496,11 @@ export function LocalCheckPanel({
         />
       )}
       {stage?.result && !stage.result.abstained && (
-        <section aria-label="Local AI comparison">
-          <h4>Local AI comparison</h4>
+        <section
+          aria-label="Local AI comparison"
+          className="grid w-full gap-2 [&_:is(ol,ul)]:pl-6 [&_ol]:list-decimal [&_ul]:list-disc"
+        >
+          <h4 className="font-bold">Local AI comparison</h4>
           <p>Suggestion only. Your draft is unchanged.</p>
           {stage.stale && <p>Made from an earlier version of this review.</p>}
           {stage.state !== "complete" && (
@@ -492,7 +508,9 @@ export function LocalCheckPanel({
           )}
           {stage.result.recipes.map((recipe, index) => (
             <div key={index}>
-              <h5>{recipe.title?.text ?? "Untitled selection"}</h5>
+              <h5 className="font-semibold">
+                {recipe.title?.text ?? "Untitled selection"}
+              </h5>
               <p>Ingredients</p>
               <ul>
                 {recipe.ingredients.map((line) => (
@@ -511,8 +529,11 @@ export function LocalCheckPanel({
         </section>
       )}
       {check && (check.configured || notes) && (
-        <section aria-label="Supplemental notes">
-          <h4>Supplemental notes</h4>
+        <section
+          aria-label="Supplemental notes"
+          className="grid w-full justify-items-start gap-2"
+        >
+          <h4 className="font-bold">Supplemental notes</h4>
           <p>
             Advice picked from the page. It is not part of the recipe steps.
           </p>
@@ -522,7 +543,7 @@ export function LocalCheckPanel({
           )}
           {notes?.result &&
             (notes.result.notes.length ? (
-              <ul>
+              <ul className="list-disc pl-6">
                 {notes.result.notes.map((line) => (
                   <li key={line.locator}>{line.text}</li>
                 ))}
@@ -532,13 +553,13 @@ export function LocalCheckPanel({
             ))}
           {actions("supplemental-notes", notes)}
           {notesOwed && (
-            <button
-              type="button"
+            <Button
               disabled={busy}
+              focusableWhenDisabled
               onClick={() => void cancel(notes)}
             >
               Cancel supplemental notes
-            </button>
+            </Button>
           )}
           {notes &&
             !notesOwed &&

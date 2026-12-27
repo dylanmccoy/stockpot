@@ -123,6 +123,7 @@ function Cards({
         <li
           key={recipe.id}
           id={"recipe-" + recipe.id}
+          data-turns
           hidden={!shown.has(recipe)}
           className="not-[[hidden]]:grid"
         >
@@ -147,7 +148,10 @@ function OneCard({ recipe, food }: { recipe: ShownRecipe; food: string }) {
       className="[contain-intrinsic-height:auto_14rem] [content-visibility:auto] md:[contain-intrinsic-height:auto_17rem]"
     >
       <div className="h-28 overflow-hidden md:h-40">
-        <DishDrawing words={drawing} className="ml-[16%] w-full max-w-none" />
+        <DishDrawing
+          words={drawing}
+          className="turns ml-[16%] w-full max-w-none"
+        />
       </div>
       <div className="grid gap-1 p-3 max-md:px-[min(0.625rem,2.6vw)]">
         <h2 className="text-lg leading-snug wrap-anywhere">

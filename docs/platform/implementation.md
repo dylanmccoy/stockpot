@@ -375,7 +375,7 @@ Each page has an address and a file in [pages](../../frontend/src/platform/pages
 [api.ts](../../frontend/src/platform/api.ts) `request<T>("/recipes")` for
 JSON. It adds `/api` and the session token. Use the route's [generated types](#types-of-the-api) where it has them,
 handle `RequestError`, and use the existing sign-out path on 401.
-Build a new or finished screen from the [theme and parts](../../frontend/src/platform/parts/AGENTS.md). An old screen keeps its styles in a `.css` file beside it and shared ones in `platform.css`. [A test](../../frontend/src/platform/styles.test.ts) refuses a class borrowed from another component's file, and any color outside the theme. Follow the [interaction contract](spec.md#interaction-contract).
+Build a new or finished screen from the [theme and parts](../../frontend/src/platform/parts/AGENTS.md). Only paper and kitchen view have a `.css` file beside the component, and `platform.css` holds what those share with the screens. [A test](../../frontend/src/platform/styles.test.ts) refuses a class borrowed from another component's file, a class that nothing uses, and any color outside the theme. Follow the [interaction contract](spec.md#interaction-contract).
 
 Retain the payload and operation ID across a lost response. Give a changed
 submission a new ID. Preserve edits on conflict, distinguish failed refresh

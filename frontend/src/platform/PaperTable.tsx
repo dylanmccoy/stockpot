@@ -260,7 +260,7 @@ export function PaperTable({
     <section aria-label="Diagram" className="engineering-table-section">
       <h3>Diagram</h3>
       {scaled && !scope && <p>Amounts for scale {scale ?? "1"}.</p>}
-      <div className="engineering-table-scroll">
+      <div>
         <table className="engineering-table">
           <caption className="visually-hidden">
             Phases run left to right. Each row is one ingredient; a tall cell

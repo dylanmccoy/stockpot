@@ -13,7 +13,7 @@
   .print-sheet .print-section > thead > tr > th {
     break-inside: avoid;
     padding: 8pt 0 2pt;
-    border-bottom: 1pt solid #444;
+    border-bottom: 1pt solid var(--color-paper-line);
     text-align: start;
   }
 

@@ -1,5 +1,5 @@
 import { fireEvent, screen, within } from "@testing-library/react";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { refuse } from "../fakeServer";
 import {
   address,
@@ -329,11 +329,13 @@ test("why a press is not possible", async () => {
 });
 
 test("midnight with an open sheet", async () => {
+  // A whole evening would be thousands of polls.
+  vi.setSystemTime(new Date(2026, 11, 23, 23, 59));
   const { asked } = kitchen({ ideas: IDEAS });
   await open();
   await press("Add to Thursday");
   await press(/^Curry/, screen.getByRole("dialog"));
-  await pass(12 * 3600);
+  await pass(90);
   const heading = (day: string) => document.getElementById("day-" + day);
   expect(heading(TODAY)).toBeNull();
   expect(heading(on(24))).toHaveTextContent("Today");

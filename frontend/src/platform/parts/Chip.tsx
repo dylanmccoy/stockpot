@@ -16,7 +16,7 @@ export function Chip({
       {...props}
       aria-pressed={chosen}
       className={
-        "inline-flex min-h-11 min-w-11 flex-none items-center justify-center gap-2 rounded-round border px-4 disabled:cursor-not-allowed disabled:border-dashed motion-safe:transition motion-safe:active:scale-95 " +
+        "inline-flex min-h-11 min-w-11 flex-none items-center justify-center gap-2 rounded-round border px-4 disabled:cursor-not-allowed disabled:border-dashed presses motion-safe:transition " +
         (chosen
           ? "border-ink bg-ink text-page"
           : "border-edge enabled:hover:bg-hover disabled:text-quiet")

@@ -1,4 +1,8 @@
 import { useEffect, useRef, useState } from "react";
+import { Button } from "./parts/Button";
+import { Select } from "./parts/Field";
+import { More } from "./parts/More";
+import { Problem } from "./parts/Section";
 import { readableText } from "./readableAmount";
 import { type Line, type Recipe } from "./api";
 import type { Amount } from "./IngredientReview";
@@ -132,7 +136,8 @@ export function QuickQuantity({
   const shown = amount ? readableText(amountLabel(amount)) : "Quantity";
   return (
     <div
-      className="quick-quantity"
+      data-ui
+      className="grid justify-items-start gap-2"
       onKeyDown={(e) => {
         if (open && e.key === "Escape") {
           e.preventDefault();
@@ -142,10 +147,8 @@ export function QuickQuantity({
         }
       }}
     >
-      <button
+      <Button
         ref={controlButton}
-        type="button"
-        className="quantity-control"
         aria-expanded={open}
         aria-label={`${shown} · Convert quantity for ${line.text} (ingredient ${index + 1})`}
         onClick={() => {
@@ -156,36 +159,39 @@ export function QuickQuantity({
         }}
       >
         {shown} · Convert
-      </button>
+      </Button>
       {open && (
         <section
           ref={controls}
           aria-label={"Quick conversion for ingredient " + (index + 1)}
           aria-busy={busy}
+          className="grid w-full gap-2 border-l-2 border-accent pl-3"
         >
           <p>Original · {line.text}</p>
-          <label>
-            Quick display units
-            <select
-              value={mode}
-              onChange={(e) => void convert(e.target.value as UnitMode, {})}
-            >
-              <option value="original">Original</option>
-              <option value="metric">Metric</option>
-              <option value="us">US</option>
-            </select>
-          </label>
+          <Select
+            label="Quick display units"
+            className="max-w-text"
+            value={mode}
+            onChange={(e) => void convert(e.target.value as UnitMode, {})}
+          >
+            <option value="original">Original</option>
+            <option value="metric">Metric</option>
+            <option value="us">US</option>
+          </Select>
           {busy && <p role="status">Converting quantity…</p>}
-          {error && <p role="alert">{error}</p>}
+          {error && <Problem>{error}</Problem>}
           {stale ? (
-            <button type="button" onClick={onRefresh}>
+            <Button className="justify-self-start" onClick={onRefresh}>
               Refresh recipe
-            </button>
+            </Button>
           ) : (
             error && (
-              <button type="button" onClick={() => void convert(mode, units)}>
+              <Button
+                className="justify-self-start"
+                onClick={() => void convert(mode, units)}
+              >
                 Retry conversion
-              </button>
+              </Button>
             )
           )}
           {(busy || error) && !!values.length && <p>Previous result</p>}
@@ -195,7 +201,7 @@ export function QuickQuantity({
             );
             const choice = req?.choices.find((c) => c.id === value.id);
             return (
-              <div key={value.id}>
+              <div key={value.id} className="grid gap-2">
                 <p>
                   {i > 0 &&
                     values[i - 1].requirement_id === value.requirement_id &&
@@ -205,7 +211,7 @@ export function QuickQuantity({
                   {value.optional && " · Optional"}
                 </p>
                 {!!value.additional?.length && (
-                  <ul>
+                  <ul className="list-disc pl-5">
                     {value.additional.map((a, j) => (
                       <li key={j}>
                         {a.purpose} · {readableText(a.text)}
@@ -214,29 +220,31 @@ export function QuickQuantity({
                   </ul>
                 )}
                 {!!value.units.length && (
-                  <label>
-                    Quick unit for {value.food} (choice {i + 1})
-                    <select
-                      value={units[value.id] ?? ""}
-                      onChange={(e) => {
-                        const next = { ...units };
-                        if (e.target.value) next[value.id] = e.target.value;
-                        else delete next[value.id];
-                        void convert(mode, next);
-                      }}
-                    >
-                      <option value="">Display default</option>
-                      {value.units.map((unit) => (
-                        <option key={unit}>{unit}</option>
-                      ))}
-                    </select>
-                  </label>
+                  <Select
+                    label={`Quick unit for ${value.food} (choice ${i + 1})`}
+                    className="max-w-text"
+                    value={units[value.id] ?? ""}
+                    onChange={(e) => {
+                      const next = { ...units };
+                      if (e.target.value) next[value.id] = e.target.value;
+                      else delete next[value.id];
+                      void convert(mode, next);
+                    }}
+                  >
+                    <option value="">Display default</option>
+                    {value.units.map((unit) => (
+                      <option key={unit}>{unit}</option>
+                    ))}
+                  </Select>
                 )}
-                <details>
-                  <summary>
-                    Measurement evidence
-                    {value.resolution && " · " + value.resolution.status}
-                  </summary>
+                <More
+                  title={
+                    <>
+                      Measurement evidence
+                      {value.resolution && " · " + value.resolution.status}
+                    </>
+                  }
+                >
                   <p>
                     Source · {readableText(amountLabel(choice?.amount))} ·{" "}
                     {choice?.basis ?? "consumption"}
@@ -247,7 +255,7 @@ export function QuickQuantity({
                   </p>
                   {value.resolution?.reason && <p>{value.resolution.reason}</p>}
                   {!!value.resolution?.evidence?.length && (
-                    <ul>
+                    <ul className="list-disc pl-5">
                       {value.resolution.evidence.map((e, j) => (
                         <li key={j}>
                           {e.source} ·{" "}
@@ -259,7 +267,7 @@ export function QuickQuantity({
                       ))}
                     </ul>
                   )}
-                </details>
+                </More>
               </div>
             );
           })}

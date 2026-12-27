@@ -132,7 +132,7 @@ function Things({
               type="button"
               data-ui
               onClick={() => onShow(doubt)}
-              className="min-h-11 w-full rounded-lg px-2 py-2 text-left hover:bg-hover"
+              className="presses min-h-11 w-full rounded-lg px-2 py-2 text-left hover:bg-hover motion-safe:transition"
             >
               {at && <b className="font-bold">{at}: </b>}
               <span className="underline underline-offset-4">

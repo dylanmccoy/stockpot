@@ -4,12 +4,11 @@ Every new screen is made of these parts. To see them all, run `npx vite --config
 
 ## A new or finished screen
 
-1. Call `useDeviceTheme()` from [useDeviceTheme.ts](useDeviceTheme.ts) in the screen. Only then does it follow a dark device. Do it once nothing on the screen uses an old sheet, apart from panels in `data-old` (step 4).
+1. Call `useDeviceTheme()` from [useDeviceTheme.ts](useDeviceTheme.ts) in the screen. Only then does it follow a dark device.
 2. Render `<Toaster />` once, near the root. `say(words, undo)` works from anywhere.
-3. Put `data-ui` on the outermost element. Inside it, plain elements lose the browser's look and the old sheets'. Each part brings its own.
-4. Put `data-old` around an old panel inside such a screen. It keeps its look, and stays light on a dark page.
-5. Remove the screen's old `.css` file, its line in `OLD_COLORS` and its lines in `KNOWN`, both in [styles.test.ts](../styles.test.ts).
-6. Test it with [looks.ts](../../../platform-e2e/looks.ts): `expectReadable`, `expectTouchable` and `expectNoSideways`.
+3. Put `data-ui` on the outermost element. Inside it, plain elements lose the browser's look. Each part brings its own.
+4. Give it no `.css` file. The sheets that are left are for paper, kitchen view and what those share with the screens.
+5. Test it with [looks.ts](../../../platform-e2e/looks.ts): `expectReadable`, `expectTouchable` and `expectNoSideways`.
 
 ## Theme
 
@@ -23,7 +22,18 @@ Every new screen is made of these parts. To see them all, run `npx vite --config
 - **Motion** · Write `motion-safe:` before anything that moves. The test refuses it without.
 - **Phone and desktop** · `md:` starts at 44rem.
 
-**Layers** · `theme`, `old`, `parts`, `utilities`. A later one wins, whatever the selector. The [build](../../../vite.platform.config.ts) puts every sheet directly in `src/platform/` in `old`. An old `!important` still wins.
+**Layers** · `theme`, `shared`, `parts`, `utilities`. A later one wins, whatever the selector. The [build](../../../vite.platform.config.ts) puts every sheet directly in `src/platform/` in `shared`. Its `!important` still wins.
+
+**Small touches** · Each is short, takes no press and does nothing for less motion. What a mouse does is only for a device that has one, because an iPhone keeps a tapped thing in `:hover`.
+
+| Touch | How |
+| --- | --- |
+| A button shrinks under a press | `presses` with `motion-safe:transition` on every `<button>`. A test refuses one without. If it takes the presses of a whole card or row, put `presses-inside` on what is in it |
+| A card that opens something rises | `opens` on a [Card](Card.tsx) that fills an `<li>` |
+| A dish turns | `turns` on the [DishDrawing](../dish/DishDrawing.tsx), `data-turns` on what the mouse is on |
+| A pot simmers, or pops its lid once | [Pot](../dish/Pot.tsx), beside words that say the same |
+
+A page that moves under a late reply is measured as if nothing moved, by `restingTop` in [steadyPage.ts](../steadyPage.ts).
 
 ## Parts
 

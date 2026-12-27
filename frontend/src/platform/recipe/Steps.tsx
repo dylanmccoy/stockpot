@@ -56,9 +56,13 @@ export function Steps({
             type="button"
             aria-label={"Go to step " + number}
             onClick={() => now || place.onGo(step)}
-            data-number={number}
-            className={circle + " " + WHOLE}
-          />
+            className={"flex-none self-start rounded-round " + WHOLE}
+          >
+            <span
+              data-number={number}
+              className={"presses-inside motion-safe:transition " + circle}
+            />
+          </button>
         ) : (
           <span data-number={number} className={circle} />
         )}

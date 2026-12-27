@@ -79,18 +79,36 @@ it("finds a class from another component's stylesheet", () => {
   expect(borrowed([...css], [...tsx])).toEqual(["Other row", "Other panel"]);
 });
 
-// From before this check. Remove a line once its class moves to platform.css. Add one only for
-// a print or kitchen rule about another component's part, which has to stay in its sheet.
+// Only for a print or kitchen rule about another component's part, which has to stay in its sheet.
 const KNOWN = [
-  "PaperTable engineering-table-scroll",
+  // RecipePrintSheet starts a page between the sections of a diagram, which only a printed one has.
   "PaperTable engineering-table-section",
+  // MealPrintSheet keeps these words on the page of the first step they are about.
   "RecipeProse as-written",
 ];
 
 it("keeps shared classes in platform.css", () => {
   // Vitest can hand over a stylesheet as an empty file.
-  expect(sheets.filter(([, text]) => !styled(text).length)).toEqual([]);
+  expect(sheets.filter(([, text]) => !text.includes("{"))).toEqual([]);
   expect(borrowed(sheets, components).sort()).toEqual(KNOWN);
+});
+
+/** The classes of the shared sheet that no component has, in a `className` or as another string. */
+const unused = (css: string, tsx: typeof components) =>
+  [...new Set(styled(css))].filter(
+    (name) =>
+      !tsx.some(([, text]) => new RegExp(`["\\s\`]${name}["\\s\`]`).test(text)),
+  );
+
+it("every class of platform.css is used", () => {
+  expect(
+    unused(".a { top: 0 } .b, .c:hover { top: 0 }", [
+      ["A", '<p className="x a" /> // .b'],
+      ["B", "c"],
+    ]),
+  ).toEqual(["b", "c"]);
+  const [, shared] = sheets.find(([name]) => name === "platform")!;
+  expect(unused(shared, components)).toEqual([]);
 });
 
 // Colors come from parts/theme.css, which has a light and a dark value for each.
@@ -189,17 +207,11 @@ it("refuses a color outside the theme", () => {
   ).toEqual(["A.css 3", "B.tsx 3", "C.tsx 1", "E.tsx 6", "x.html 1"]);
 });
 
-// The old screens' colors, one line per file in the order of the alphabet. A file's own ticket
-// removes its line. If you change an old sheet, correct its number. Add no line.
-const OLD_COLORS = ["MealPrintSheet.css 1", "platform.css 7"];
-
-it("the list of old files is exact and sorted", () => {
-  const files = OLD_COLORS.map((line) => line.split(" ")[0]);
-  expect(files).toEqual([...new Set(files)].sort());
-  expect(counted(everything)).toEqual(OLD_COLORS);
+it("the colours of the theme are the only ones", () => {
+  expect(counted(everything)).toEqual([]);
 });
 
-/** Panels that are made of the parts, outside their folders and beside those that are not yet. */
+/** Panels that are made of the parts, outside their folders. */
 const NEW_PANELS = [
   "AccountPanel",
   "BundleImport",
@@ -232,6 +244,7 @@ const NEW_PANELS = [
   "IngredientReview",
   "InterchangePanel",
   "KitchenControls",
+  "LocalCheckPanel",
   "LocalConversionPanel",
   "LocalRequest",
   "MealEditor",
@@ -239,13 +252,16 @@ const NEW_PANELS = [
   "MealTotals",
   "MeasurementEvidencePanel",
   "MeasurementPanel",
+  "PlanBatches",
   "Points",
   "PreferencesPanel",
+  "PreparedStock",
   "PromoteGroup",
   "PromptExchangePanel",
   "QualificationReport",
   "Question",
   "QueuedRun",
+  "QuickQuantity",
   "RecipeEditor",
   "RecipeLibrary",
   "RefreshPanel",
@@ -348,4 +364,69 @@ it("parts and pages have no sheet of their own", () => {
   expect(
     Object.keys(everything).filter((path) => /^\.\/.+\/.*\.css$/.test(path)),
   ).toEqual([]);
+});
+
+it("no old look", () => {
+  const old = Object.entries(everything).filter(([, text]) =>
+    /data-old|@layer old/.test(text),
+  );
+  expect(old.map(([path]) => path)).toEqual([]);
+});
+
+/** The start of each `<button>` that says nothing of a press. */
+const still = (tsx: string) =>
+  tsx
+    .split("<button")
+    .slice(1)
+    .map((rest) => rest.slice(0, rest.search(/<\/button>|\/>/)))
+    .filter((button) => !/presses/.test(button));
+
+it("every button shrinks under a press", () => {
+  expect(
+    still('<button className="presses p-1">A</button><button>B</button>'),
+  ).toHaveLength(1);
+  expect(
+    parts.flatMap(([path, tsx]) =>
+      path.includes("fixture") ? [] : still(tsx).map(() => path),
+    ),
+  ).toEqual([]);
+});
+
+it("no browser confirm box", () => {
+  const require = createRequire(import.meta.url);
+  const { overrides, parserOptions } = require("../../.eslintrc.cjs") as {
+    overrides: Array<{ files: string[]; rules: Record<string, unknown> }>;
+    parserOptions: { ecmaVersion: number; sourceType: string };
+  };
+  // It comes without types.
+  const { Linter } = require("eslint") as {
+    Linter: new () => { verify: (code: string, config: object) => object[] };
+  };
+  const { rules } = overrides.find(
+    ({ files, rules }) =>
+      files[0] === "src/platform/**/*.{ts,tsx}" &&
+      rules["no-restricted-globals"],
+  )!;
+  const { ecmaVersion, sourceType } = parserOptions;
+  const refused = (code: string) =>
+    new Linter().verify(code, {
+      rules,
+      env: { browser: true, es2022: true },
+      parserOptions: { ecmaVersion, sourceType },
+    }).length;
+  for (const code of [
+    'confirm("x")',
+    'window.confirm("x")',
+    'globalThis["alert"]("x")',
+    'self.prompt("x")',
+    "const { confirm } = window",
+    "const ask = confirm",
+  ])
+    expect(refused(code), code).toBe(1);
+  for (const code of [
+    "const confirm = () => 1; confirm()",
+    "function confirm() {} confirm()",
+    "const say = { alert: 1 }; say.alert",
+  ])
+    expect(refused(code), code).toBe(0);
 });

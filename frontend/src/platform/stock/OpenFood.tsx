@@ -282,7 +282,7 @@ function Levels({ food, corrections, onLook }: Fix) {
             aria-disabled={held || undefined}
             onClick={() => !held && set(value)}
             className={
-              "grid min-h-12 place-content-center justify-items-center rounded-lg border px-1 text-center text-xs font-semibold aria-disabled:cursor-not-allowed aria-disabled:border-dashed " +
+              "presses grid min-h-12 place-content-center justify-items-center rounded-lg border px-1 text-center text-xs font-semibold aria-disabled:cursor-not-allowed aria-disabled:border-dashed motion-safe:transition " +
               (marked === value
                 ? "border-ink bg-ink text-page"
                 : "border-edge bg-card not-aria-disabled:hover:bg-hover")

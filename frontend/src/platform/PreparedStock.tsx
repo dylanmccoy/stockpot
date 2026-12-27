@@ -1,8 +1,10 @@
-import { AmountBox } from "./AmountBox";
+import { useId } from "react";
+import { Button } from "./parts/Button";
+import { Checkbox } from "./parts/Checkbox";
+import { AmountInput, Select } from "./parts/Field";
 import type { ComponentChoice } from "./PlanBatches";
 import { readable, typedAmount } from "./readableAmount";
 import { recorded } from "./stockLevels";
-import "./PreparedStock.css";
 
 export type Sourcing = "make" | "buy" | "make_all";
 type Recorded = {
@@ -113,8 +115,9 @@ export function UseSupply({
           ),
       )
     : [];
+  const about = useId();
   return (
-    <div className="prepared-use">
+    <div className="grid gap-2">
       <p>
         Stored {readable(supply.stored, supply.unit)} {supply.unit} · Buy{" "}
         {readable(supply.bought, supply.unit)} {supply.unit} · Make{" "}
@@ -136,87 +139,87 @@ export function UseSupply({
         </p>
       ))}
       {supply.held !== "0" && (
-        <p>
-          {readable(supply.held, supply.unit)} {supply.unit} is held for this
-          use but not needed.{" "}
-          <button
-            type="button"
-            onClick={() => onPreview({ stock_amount: undefined })}
-          >
+        <div className="grid justify-items-start gap-2">
+          <p>
+            {readable(supply.held, supply.unit)} {supply.unit} is held for this
+            use but not needed.
+          </p>
+          <Button onClick={() => onPreview({ stock_amount: undefined })}>
             Allocate automatically for {name}
-          </button>
-        </p>
+          </Button>
+        </div>
       )}
       {editable && (
         <>
-          <label>
-            Source for {name}
-            <select
-              value={sourcing}
-              onChange={(e) => {
-                const next = e.target.value as Sourcing;
-                onPreview({
-                  sourcing: next === "make" ? undefined : next,
-                  ...(next === "make_all" ? { stock_amount: undefined } : {}),
-                });
-              }}
-            >
-              {Object.entries(SOURCES).map(([value, label]) => (
-                <option
-                  key={value}
-                  value={value}
-                  disabled={value === "buy" && !food}
-                >
-                  {label}
-                </option>
-              ))}
-            </select>
-          </label>
+          <Select
+            label={`Source for ${name}`}
+            className="max-w-text"
+            value={sourcing}
+            onChange={(e) => {
+              const next = e.target.value as Sourcing;
+              onPreview({
+                sourcing: next === "make" ? undefined : next,
+                ...(next === "make_all" ? { stock_amount: undefined } : {}),
+              });
+            }}
+          >
+            {Object.entries(SOURCES).map(([value, label]) => (
+              <option
+                key={value}
+                value={value}
+                disabled={value === "buy" && !food}
+              >
+                {label}
+              </option>
+            ))}
+          </Select>
           {!food && <p>Link a food to this output in {recipe} to buy it.</p>}
           {food && sourcing !== "make_all" && supply.coverage !== "always" && (
-            <label>
-              From stock for {name} ({supply.unit})
-              <AmountBox
-                value={choice?.stock_amount}
-                placeholder="Automatic"
-                inputMode="decimal"
-                maxLength={32}
-                onEdit={(amount) =>
-                  onChange({ stock_amount: amount || undefined })
-                }
-              />
-            </label>
+            <AmountInput
+              label={`From stock for ${name} (${supply.unit})`}
+              className="max-w-text"
+              value={choice?.stock_amount}
+              placeholder="Automatic"
+              maxLength={32}
+              onEdit={(amount) =>
+                onChange({ stock_amount: amount || undefined })
+              }
+            />
           )}
           {yieldUnit && (
-            <label>
-              Extra to make for {name} ({yieldUnit})
-              <AmountBox
-                value={choice?.extra_amount}
-                inputMode="decimal"
-                maxLength={32}
-                onEdit={(amount) =>
-                  onChange({
-                    extra_amount: amount || undefined,
-                    ...(amount ? {} : { retained_food_id: undefined }),
-                  })
-                }
-              />
-            </label>
+            <AmountInput
+              label={`Extra to make for ${name} (${yieldUnit})`}
+              className="max-w-text"
+              value={choice?.extra_amount}
+              maxLength={32}
+              onEdit={(amount) =>
+                onChange({
+                  extra_amount: amount || undefined,
+                  ...(amount ? {} : { retained_food_id: undefined }),
+                })
+              }
+            />
           )}
           {yieldUnit && food && (
-            <label className="prepared-keep">
-              <input
-                type="checkbox"
+            <div>
+              <Checkbox
                 checked={!!choice?.retained_food_id}
                 disabled={!choice?.extra_amount}
+                aria-describedby={choice?.extra_amount ? undefined : about}
                 onChange={(e) =>
                   onChange({
                     retained_food_id: e.target.checked ? food.id : undefined,
                   })
                 }
-              />{" "}
-              Plan to keep the extra as {food.name}, for {name}
-            </label>
+              >
+                Plan to keep the extra as {food.name}, for {name}
+              </Checkbox>
+              {!choice?.extra_amount && (
+                <p id={about} className="text-sm text-quiet">
+                  First say how much extra to make.
+                </p>
+              )}
+            </div>
           )}
         </>
       )}
@@ -230,13 +233,13 @@ export function PreparedBalances({
   balances: PreparedBalance[];
 }) {
   return (
-    <section aria-label="Prepared stock">
-      <h5>Prepared stock</h5>
-      <p>
+    <section aria-label="Prepared stock" className="grid gap-1">
+      <h5 className="pt-2 text-lg font-bold">Prepared stock</h5>
+      <p className="text-sm text-quiet">
         Planned only. Nothing is taken from or added to stock until you record
         it.
       </p>
-      <ul>
+      <ul className="grid gap-1">
         {balances.map((b) => (
           <li key={[b.food_id, b.unit, b.state, b.basis].join("\n")}>
             {b.food} · {readable(b.recorded, b.unit)} {b.unit} {b.basis}{" "}

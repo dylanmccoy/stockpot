@@ -48,7 +48,10 @@ export function IngredientLine({
           type="button"
           aria-haspopup="dialog"
           onClick={(event) => onOpen(event.currentTarget)}
-          className={room + "rounded-md text-left hover:bg-hover"}
+          className={
+            room +
+            "presses rounded-md text-left hover:bg-hover motion-safe:transition"
+          }
         >
           {words}
         </button>

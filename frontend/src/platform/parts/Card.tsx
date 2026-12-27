@@ -18,9 +18,9 @@ const card = cva("relative overflow-hidden rounded-xl", {
       pink: "bg-tint-pink",
       amber: "bg-tint-amber",
     },
-    /** It holds a CardLink or a CardButton, so all of it can be pressed. A button, checkbox or other link in it still takes its own press. */
+    /** It holds a CardLink or a CardButton, so all of it can be pressed. It fills an `<li>`, and rises while a mouse is on that. A button, checkbox or other link in it still takes its own press. */
     opens: {
-      true: "[&_:is(button,label,a):not([data-card-link])]:relative [&_:is(button,label,a):not([data-card-link])]:z-10 [&_[data-card-link]]:outline-none has-focus-visible:outline-3 has-focus-visible:outline-offset-2 has-focus-visible:outline-focus motion-safe:transition motion-safe:hover:-translate-y-1 motion-safe:hover:shadow-lift",
+      true: "[&_:is(button,label,a):not([data-card-link])]:relative [&_:is(button,label,a):not([data-card-link])]:z-10 [&_[data-card-link]]:outline-none has-focus-visible:outline-3 has-focus-visible:outline-offset-2 has-focus-visible:outline-focus motion-safe:transition motion-safe:raised:-translate-y-1 motion-safe:raised:shadow-lift",
       false: "",
     },
   },
@@ -35,7 +35,12 @@ export function Card({
   ...props
 }: ComponentProps<"div"> & { tone?: Tone; opens?: boolean }) {
   return (
-    <div data-ui {...props} className={card({ tone, opens, className })} />
+    <div
+      data-ui
+      data-opens={opens || undefined}
+      {...props}
+      className={card({ tone, opens, className })}
+    />
   );
 }
 
@@ -54,13 +59,18 @@ export function CardLink({
 }
 
 /** The same for a card that opens something on this page. */
-export const CardButton = (
-  props: Omit<ComponentProps<"button">, "className" | "type">,
-) => (
+export const CardButton = ({
+  children,
+  ...props
+}: Omit<ComponentProps<"button">, "className" | "type">) => (
   <button
     {...props}
     type="button"
     data-card-link
     className={"text-left " + WHOLE}
-  />
+  >
+    <span className="presses-inside block motion-safe:transition">
+      {children}
+    </span>
+  </button>
 );

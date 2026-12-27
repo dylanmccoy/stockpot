@@ -14,14 +14,16 @@ import {
   readableText,
   typedAmount,
 } from "./readableAmount";
+import { Button } from "./parts/Button";
+import { Card } from "./parts/Card";
+import { Checkbox } from "./parts/Checkbox";
+import { Input, Select } from "./parts/Field";
 import {
-  PreparedBalances,
   UseSupply,
   type PreparedBalance,
   type Sourcing,
   type Supply,
 } from "./PreparedStock";
-import "./PlanBatches.css";
 
 export type PlanSelection = {
   choice_id: string;
@@ -184,8 +186,8 @@ export function PlanBatches({
 }: {
   plan: PlanExpansion;
   choices: ComponentChoice[];
-  /** The dish of a meal these belong to. Every control then carries its name. */
-  dish?: string;
+  /** The dish of a meal these belong to. Every control carries its name. */
+  dish: string;
   /** Whether the dish or its meal changed after these amounts were worked out. */
   outdated?: boolean;
   /** Keep the edit for the next preview or save. */
@@ -198,24 +200,21 @@ export function PlanBatches({
   const batches = plan.batches ?? [];
   if (!uses.length && !plan.expansion?.problem) return null;
   const names = pathNames(uses);
-  const inDish = dish ? " in " + dish : "";
+  const inDish = " in " + dish;
   const name = (path: string[]) =>
     (names.get(key(path)) ?? "Linked recipe") + inDish;
-  const Heading = dish ? "h5" : "h4";
   const chosen = (path: string[]) => choiceAt(choices, path);
 
   return (
-    <section aria-label={"Linked recipes" + inDish}>
-      <Heading>Linked recipes</Heading>
-      <p>
-        {dish
-          ? "What these recipes need is part of the meal totals."
-          : "The ingredients of batches made fresh for linked recipes are not in stock readiness, and recording a cook does not take them from stock. Portions from prepared stock are taken when you record the cook. Portions you choose to buy go on the shopping list with the rest."}
+    <section aria-label={"Linked recipes" + inDish} className="grid gap-3">
+      <h5 className="pt-2 text-lg font-bold">Linked recipes</h5>
+      <p className="text-quiet">
+        What these recipes need is part of the meal totals.
       </p>
       {outdated && (
-        <p className="meal-flag">
-          Out of date: these amounts are from before the last change.
-        </p>
+        <Card tone="notice" className="px-4 py-3">
+          <p>Out of date: these amounts are from before the last change.</p>
+        </Card>
       )}
       {plan.expansion?.problem && (
         <p role="status">
@@ -223,7 +222,7 @@ export function PlanBatches({
           shown.
         </p>
       )}
-      <ul>
+      <ul className="grid gap-4">
         {uses.map((use) => {
           const at = name(use.path);
           const changedHead = use.flags.includes("changed");
@@ -237,8 +236,14 @@ export function PlanBatches({
             );
           const settled = use.supply?.unresolved === "0";
           return (
-            <li key={key(use.path)}>
-              <strong>{at}</strong> · Needs {amountNeeded(use)}
+            <li
+              key={key(use.path)}
+              className="grid gap-2 border-t border-line pt-3"
+            >
+              <p>
+                <strong className="font-bold">{at}</strong> · Needs{" "}
+                {amountNeeded(use)}
+              </p>
               {!settled &&
                 use.flags.map((flag) => (
                   <p key={flag}>Not expanded · {FLAGS[flag] ?? flag}</p>
@@ -252,13 +257,13 @@ export function PlanBatches({
                 </p>
               )}
               {changedHead && use.reviewed && use.current ? (
-                <dl className="component-revisions">
+                <dl className="grid gap-3 md:grid-cols-2">
                   {[
                     ["Last reviewed", use.reviewed] as const,
                     ["Current", use.current] as const,
                   ].map(([label, shown]) => (
                     <div key={label}>
-                      <dt>
+                      <dt className="text-sm text-quiet">
                         {label} · Revision {shown.number}
                       </dt>
                       <dd>
@@ -278,9 +283,8 @@ export function PlanBatches({
                 )
               )}
               {changedHead && use.current?.output && (
-                <div>
-                  <button
-                    type="button"
+                <div className="flex flex-wrap gap-2">
+                  <Button
                     onClick={() =>
                       onPreview(
                         withVersion(choices, use, use.current!.revision_id),
@@ -288,9 +292,8 @@ export function PlanBatches({
                     }
                   >
                     Use current revision for {at}
-                  </button>
-                  <button
-                    type="button"
+                  </Button>
+                  <Button
                     onClick={() =>
                       onMessage(
                         "Kept the reviewed revision for " +
@@ -300,7 +303,7 @@ export function PlanBatches({
                     }
                   >
                     Keep reviewed revision for {at}
-                  </button>
+                  </Button>
                 </div>
               )}
               {use.supply && (
@@ -325,51 +328,48 @@ export function PlanBatches({
                 />
               )}
               {use.batch_id && (
-                <label>
-                  <input
-                    type="checkbox"
-                    checked={isSeparate(choices, use)}
-                    onChange={(e) =>
-                      onPreview(
-                        withChoice(choices, pinOf(use), () => ({
-                          separate: e.target.checked,
-                        })),
-                      )
-                    }
-                  />{" "}
+                <Checkbox
+                  checked={isSeparate(choices, use)}
+                  onChange={(e) =>
+                    onPreview(
+                      withChoice(choices, pinOf(use), () => ({
+                        separate: e.target.checked,
+                      })),
+                    )
+                  }
+                >
                   Make a separate batch for {at}
-                </label>
+                </Checkbox>
               )}
               {(use.batch_id || (use.supply && suppliable)) && (
-                <label>
-                  Measurement context for {at} (optional)
-                  <input
-                    value={chosen(use.path)?.measurement_context ?? ""}
-                    maxLength={300}
-                    onChange={(e) =>
-                      onChange(
-                        withChoice(choices, pinOf(use), () => ({
-                          measurement_context: e.target.value,
-                        })),
-                      )
-                    }
-                  />
-                </label>
+                <Input
+                  label={`Measurement context for ${at} (optional)`}
+                  className="max-w-text"
+                  value={chosen(use.path)?.measurement_context ?? ""}
+                  maxLength={300}
+                  onChange={(e) =>
+                    onChange(
+                      withChoice(choices, pinOf(use), () => ({
+                        measurement_context: e.target.value,
+                      })),
+                    )
+                  }
+                />
               )}
             </li>
           );
         })}
       </ul>
-      {!dish && !!plan.prepared_stock?.length && (
-        <PreparedBalances balances={plan.prepared_stock} />
-      )}
       {batches.map((batch) => {
         const used = batch.paths.map(name).join(", ");
         // One food can be in several batches of a dinner.
-        const inBatch = dish ? " for " + used : "";
+        const inBatch = " for " + used;
         return (
-          <fieldset key={batch.batch_id}>
-            <legend>
+          <fieldset
+            key={batch.batch_id}
+            className="grid gap-2 rounded-xl border border-line p-4"
+          >
+            <legend className="px-1 font-bold">
               {batch.title} batch for {used}
             </legend>
             {batch.problem ? (
@@ -394,7 +394,7 @@ export function PlanBatches({
                 {kept.food}
               </p>
             ))}
-            <ul>
+            <ul className="grid gap-3">
               {batch.inputs.map((input) => {
                 const selection =
                   chosen(batch.paths[0])?.selections[input.requirement_id] ??
@@ -408,17 +408,19 @@ export function PlanBatches({
                   );
                 const shown = input.pending ? input.proposed : input;
                 return (
-                  <li key={input.requirement_id}>
-                    {!input.included && "Omitted · "}
-                    {shown?.estimated && "Approximately "}
-                    {shown?.display && readableText(shown.display)} {input.food}
-                    {input.optional && " · Optional"}
-                    {input.set_by_recipe && " · Set by the recipe"}
+                  <li key={input.requirement_id} className="grid gap-2">
+                    <p>
+                      {!input.included && "Omitted · "}
+                      {shown?.estimated && "Approximately "}
+                      {shown?.display && readableText(shown.display)}{" "}
+                      {input.food}
+                      {input.optional && " · Optional"}
+                      {input.set_by_recipe && " · Set by the recipe"}
+                    </p>
                     {input.pending && (
-                      <p>
-                        Waiting for your confirmation{" "}
-                        <button
-                          type="button"
+                      <div className="grid justify-items-start gap-2">
+                        <p>Waiting for your confirmation</p>
+                        <Button
                           onClick={() =>
                             onPreview(
                               forBatch(
@@ -436,42 +438,36 @@ export function PlanBatches({
                             readableText(input.proposed.display)}{" "}
                           {input.food}
                           {inBatch}
-                        </button>
-                      </p>
+                        </Button>
+                      </div>
                     )}
-                    <label>
-                      Scaling for {input.food}
-                      {inBatch}
-                      <select
-                        value={selection.scale_mode}
-                        onChange={(e) =>
-                          set({
-                            scale_mode: e.target
-                              .value as PlanSelection["scale_mode"],
-                          })
-                        }
-                      >
-                        <option value="normal">
-                          {input.recipe_scaling
-                            ? "Use the recipe’s scaling"
-                            : "Use batch scale"}
-                        </option>
-                        <option value="fixed">Keep original amount</option>
-                        <option value="custom">Custom multiplier</option>
-                      </select>
-                    </label>
+                    <Select
+                      label={`Scaling for ${input.food}${inBatch}`}
+                      className="max-w-text"
+                      value={selection.scale_mode}
+                      onChange={(e) =>
+                        set({
+                          scale_mode: e.target
+                            .value as PlanSelection["scale_mode"],
+                        })
+                      }
+                    >
+                      <option value="normal">
+                        {input.recipe_scaling
+                          ? "Use the recipe’s scaling"
+                          : "Use batch scale"}
+                      </option>
+                      <option value="fixed">Keep original amount</option>
+                      <option value="custom">Custom multiplier</option>
+                    </Select>
                     {selection.scale_mode === "custom" && (
-                      <label>
-                        Custom multiplier for {input.food}
-                        {inBatch}
-                        <input
-                          value={selection.custom_factor}
-                          maxLength={20}
-                          onChange={(e) =>
-                            set({ custom_factor: e.target.value })
-                          }
-                        />
-                      </label>
+                      <Input
+                        label={`Custom multiplier for ${input.food}${inBatch}`}
+                        className="max-w-text"
+                        value={selection.custom_factor}
+                        maxLength={20}
+                        onChange={(e) => set({ custom_factor: e.target.value })}
+                      />
                     )}
                   </li>
                 );
@@ -479,8 +475,8 @@ export function PlanBatches({
             </ul>
             {!!batch.unresolved.length && (
               <>
-                <p>Unresolved needs</p>
-                <ul>
+                <p className="font-semibold">Unresolved needs</p>
+                <ul className="grid gap-1">
                   {batch.unresolved.map((line, i) => (
                     <li key={line.ingredient_id ?? i}>
                       {line.text}

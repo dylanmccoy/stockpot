@@ -184,7 +184,7 @@ function OneCell({
       type="button"
       aria-expanded={open}
       onClick={() => onOpen(food.id)}
-      className="grid min-h-11 w-full content-start gap-x-3 gap-y-0.5 py-2 text-left md:grid-cols-[1fr_auto] md:items-baseline"
+      className="presses grid min-h-11 w-full content-start gap-x-3 gap-y-0.5 py-2 text-left motion-safe:transition md:grid-cols-[1fr_auto] md:items-baseline"
     >
       <span className="font-semibold wrap-anywhere">{foodTitle(food)}</span>{" "}
       <span

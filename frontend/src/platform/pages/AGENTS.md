@@ -33,16 +33,6 @@ Chef mode hides the technical tools. That is about looks. The server answers the
 - Tools at the very end of a page move nothing when they come late, so such a page needs no `useModeOnPage()`. [Recipes.tsx](Recipes.tsx) does this.
 - In tests, `register(page)` turns dev mode on and `register(page, { chef: true })` does not. `renderPanel` shows a panel in dev mode unless its last argument is `"chef"`.
 
-## Finish an old screen
-
-An old screen sits in [Old](Old.tsx). It keeps its look and stays light, and so does the menu above it.
-
-1. Replace `Old` with `<main data-ui>` and a `Band`. An `h1` in the old panel goes, because the `Band` has the title.
-2. Put each panel that is not new yet in `<div data-old>`. It stays light on a dark page.
-3. Call `useDeviceTheme()` once nothing outside `data-old` uses an old sheet. Then the page and the menu follow the device.
-4. A component that old screens share, such as the food picker, can be made of parts too. Put `data-ui` on its outermost element. It then looks the same everywhere.
-5. Remove the old sheet, as in [the parts guide](../parts/AGENTS.md#a-new-or-finished-screen).
-
 ## What is shared
 
 | Need | Where |

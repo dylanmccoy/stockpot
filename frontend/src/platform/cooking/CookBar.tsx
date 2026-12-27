@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
+import { Pot } from "../dish/Pot";
 import { dinnerName } from "../mealApi";
 import { Button, buttonLook } from "../parts/Button";
 import { Menu, MenuItem } from "../parts/Menu";
@@ -53,6 +54,8 @@ function TimerChip({ cook, timer }: { cook: Cook; timer: CookTimer }) {
   const { label, duration_seconds } = timer;
   const ended = hasEnded(timer, now());
   const paused = timer.deadline_at === null;
+  // One that had ended before this page saw it is no news.
+  const [pops, setPops] = useState(!ended);
   const left = secondsLeft(timer, now());
   const [open, setOpen] = useState<TimerAction | null>(null);
   const [lost, setLost] = useState<TimerAction | null>(null);
@@ -102,6 +105,11 @@ function TimerChip({ cook, timer }: { cook: Cook; timer: CookTimer }) {
     >
       {ended ? (
         <>
+          <Pot
+            does={pops ? "pop" : undefined}
+            onRest={() => setPops(false)}
+            className="w-9"
+          />
           <div>
             <p role="alert" className="leading-snug font-bold">
               {label} is done
@@ -112,7 +120,7 @@ function TimerChip({ cook, timer }: { cook: Cook; timer: CookTimer }) {
             type="button"
             aria-label={"Stop " + label}
             onClick={() => void press("acknowledge")}
-            className="min-h-11 min-w-11 rounded-lg bg-bar px-5 py-2 font-semibold text-on-bar"
+            className="presses min-h-11 min-w-11 rounded-lg bg-bar px-5 py-2 font-semibold text-on-bar motion-safe:transition"
           >
             Stop
           </button>
@@ -122,19 +130,23 @@ function TimerChip({ cook, timer }: { cook: Cook; timer: CookTimer }) {
           trigger={
             <button
               type="button"
-              className="relative min-h-11 max-w-full overflow-hidden rounded-lg bg-bar-button px-3 py-1 text-left"
+              className="presses relative min-h-11 max-w-full rounded-lg bg-bar-button px-3 py-1 text-left motion-safe:transition"
             >
               <span
                 aria-hidden
-                className="absolute inset-y-0 left-0 bg-on-bar/25"
-                style={{
-                  width:
-                    Math.min(
-                      100,
-                      Math.max(0, 100 - (left / duration_seconds) * 100),
-                    ) + "%",
-                }}
-              />
+                className="absolute inset-0 overflow-hidden rounded-lg"
+              >
+                <span
+                  className="block h-full bg-on-bar/25"
+                  style={{
+                    width:
+                      Math.min(
+                        100,
+                        Math.max(0, 100 - (left / duration_seconds) * 100),
+                      ) + "%",
+                  }}
+                />
+              </span>
               <span className="relative block text-xs">{label}</span>{" "}
               <span className="relative block text-lg leading-snug font-bold tabular-nums">
                 {clockTime(Math.max(0, left))}

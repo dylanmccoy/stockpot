@@ -30,7 +30,7 @@ export function TabList({
         <BaseTabs.Tab
           key={value}
           value={value}
-          className="min-h-11 rounded-lg px-4 font-semibold not-data-active:hover:bg-hover data-active:bg-ink data-active:text-page data-active:underline data-active:decoration-2 data-active:underline-offset-4 motion-safe:transition"
+          className="min-h-11 rounded-lg px-4 font-semibold not-data-active:hover:bg-hover data-active:bg-ink data-active:text-page data-active:underline data-active:decoration-2 data-active:underline-offset-4 presses motion-safe:transition"
         >
           {name}
         </BaseTabs.Tab>
