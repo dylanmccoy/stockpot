@@ -442,6 +442,20 @@ def test_an_odd_comma_in_a_note_hides_no_food(alice, line):
     assert foods(made) == foods(create(alice, ODD_NOTES[line], key="plain"))
 
 
+@pytest.mark.parametrize("line,way", [
+    ("2 cloves garlic, minced or pressed", "minced or pressed"), ("2 cloves garlic (, minced or pressed)", "minced or pressed"),
+    ("2 cloves garlic, pressed or minced", "pressed or minced"), ("2 cloves pressed or minced garlic", "pressed or minced")])
+def test_pressed_is_a_way_to_cut_garlic(alice, line, way):
+    made = create(alice, line)
+    assert foods(made) == [[["food:garlic"]]]
+    assert reading(made)["requirements"][0]["choices"][0]["preparation"] == [way]
+
+
+def test_pressed_tofu_reads_as_before():
+    assert said("8 oz pressed tofu") == one("pressed tofu", "8", "oz")
+    assert said("pressed or silken tofu") == ([[("pressed", None, None), ("silken tofu", None, None)]], [])
+
+
 @pytest.mark.parametrize("line", ["flour (1,5 kg)", "milk (,5 l)", "milk (, 5 l)", "milk (, ½ l)", "2 cups milk (warm)", "(, chopped)", "Bake.\n( ) Cool."])
 def test_other_brackets_stay(line):
     assert repaired(line) == line

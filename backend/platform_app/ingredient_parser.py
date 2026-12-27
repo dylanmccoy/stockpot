@@ -149,7 +149,7 @@ WHAT_FOR = re.compile(rf"(?P<food>.*?[^\s,])\s+(?P<purpose>(?:(?:and|plus|with)\
 # How full the cup is. It leaves the food as it is, and so does the warmth of butter.
 PACKED = re.compile(r"((?:(?:firmly|gently|lightly|loosely|tightly|well)[\s-]+)?packed|melted|softened)\s+(?=\S)", re.I)
 # Two ways to cut one food, as in "shredded or julienned carrots", or two sizes of it. "Dried or fresh" may be two foods.
-_WAY = rf"(?:(?:{'|'.join(HOW)})\s+)?(?:chopped|crumbled|cubed|diced|grated|halved|julienned|minced|quartered|shaved|shredded|sliced|slivered|torn)"
+_WAY = rf"(?:(?:{'|'.join(HOW)})\s+)?(?:chopped|crumbled|cubed|diced|grated|halved|julienned|minced|pressed|quartered|shaved|shredded|sliced|slivered|torn)"
 _SIZE = r"(?:small|medium|large|extra[\s-]large|jumbo)"
 EITHER_WAY = re.compile(rf"(?<!\S)(?:{_WAY}\s+or\s+{_WAY}|(?P<size>{_SIZE}\s+or\s+{_SIZE}))(?=\s+[^\W\d])(?!\s+or\b)", re.I)
 EITHER_WAY_AFTER = re.compile(rf"(?<=,)\s*{_WAY}\s+or\s+{_WAY}\s*(?=,|$)", re.I)
