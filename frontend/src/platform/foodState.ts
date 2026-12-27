@@ -67,6 +67,7 @@ function asSold(did: string) {
     .split(" ")
     .filter((word) => !AT_HOME.includes(word))
     .join(" ")
+    .replace(/\band( and)+\b/g, "and")
     .replace(/^and | and$/g, "");
   const none = cut
     .split(" ")
@@ -76,7 +77,8 @@ function asSold(did: string) {
 
 /**
  * Where the server keeps what was typed: a cut that is made at home and a size are no part of which
- * balance it is, and a can of diced tomatoes is one of its own. `stocked_food.py` owns this rule, and both read the same cases in their tests.
+ * balance it is, and a can of diced tomatoes is one of its own. `stocked_food.py` owns this rule, and
+ * both read the same cases in their tests.
  */
 export function stockedAs<
   Typed extends { unit: string; state: string; basis: string },

@@ -387,7 +387,9 @@ class _Counted:
         food = food_scope({"food": share.food, "food_id": share.food_id})
         # Lines that agree on what is done at home are counted as they say it, and others as the plain food.
         alike = len({key(each.asked_state) for each in shares}) == 1
-        state = share.asked_state if alike and (food, key(share.asked_state)) in self.units else share.state
+        # A unit that was saved without a state is of a can of sliced olives too.
+        states = [share.asked_state] * alike + [share.state, stocked_food.in_stock(share.asked_state, share.unit, usable=share.usable, packed=False)]
+        state = next((each for each in states if (food, key(each)) in self.units), share.state)
         unit = self.units.get((food, key(state)))
         # A cup is not one size everywhere, so recipes that disagree on it have no common total in cups.
         sizes = {unit_info(unit, each.convention) for each in shares} if unit else ()

@@ -141,7 +141,7 @@ def choice_label(choice):
     food = choice["food"]
     amount = choice["amount"]["sum"][0] if choice["amount"].get("sum") else choice["amount"]
     state = in_words(state_of(choice, amount.get("unit"), food)).strip()
-    if state and not food.casefold().startswith(state.casefold() + " "):
+    if state and state.casefold() not in food.casefold().split() and not food.casefold().startswith(state.casefold() + " "):
         return state + " " + food
     return food
 

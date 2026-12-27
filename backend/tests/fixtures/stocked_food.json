@@ -37,6 +37,7 @@
     ["can", "drained and rinsed before measuring", "", "", ""],
     ["can", "drained diced before measuring", "", "diced", ""],
     ["can", "diced and drained before measuring", "", "diced", ""],
+    ["can", "peeled and rinsed and diced before measuring", "", "peeled and diced", ""],
     ["can", "sliced", "", "sliced", ""],
     ["g", "sliced", "", "sliced", ""],
     ["can", "drained", "", "drained", ""]

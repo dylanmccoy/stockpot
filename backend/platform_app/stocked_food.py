@@ -41,13 +41,13 @@ def place(unit: Any, state: str | None, basis: str | None, *, usable: bool = Fal
     return Place(unit, in_stock(state, unit, usable=usable), basis_in_stock(basis, unit))
 
 
-def in_stock(state: str | None, unit: str | None, *, usable: bool = False, packed: bool = False) -> str:
+def in_stock(state: str | None, unit: str | None, *, usable: bool = False, packed: bool | None = None) -> str:
     """The state that a food measured in this unit has in stock and on a shopping list.
 
     Whatever is done at home goes. A volume keeps what was done before it was measured: nobody knows how much of the
     plain food a cup of chopped onion is without its weight. A container keeps it too, in words, as one buys a can of
-    diced tomatoes. `packed` says that of an amount from a container. A number, a weight or no unit at all is of the
-    plain food.
+    diced tomatoes. `packed` says whether an amount is from one, when the unit does not. A number, a weight or no unit
+    at all is of the plain food.
 
     A `usable` amount never is: 200 g of drained beans is not 200 g from the can. Its state then names another thing,
     “drained”, and only the time goes.
@@ -64,40 +64,41 @@ def in_stock(state: str | None, unit: str | None, *, usable: bool = False, packe
             return ""
         if volume or not _is_cut(stage, BEFORE):
             return stage
-        return _as_sold(stage) if packed or unit in CONTAINERS else ""
+        return _as_sold(stage) if (unit in CONTAINERS if packed is None else packed) else ""
 
     return "; ".join(filter(None, map(kept, stages)))
 
 
 def state_of(choice: dict, unit: str | None, name: str = "") -> str:
     """`in_stock` for a choice of a line, which can come from a container and count by weight. `name` is of its food."""
-    usable = choice.get("basis") == "usable"
-    state = in_stock(choice.get("state"), unit, usable=usable, packed=is_packed(choice))
-    return state if usable else beside(state, name)
+    return in_stock(choice.get("state"), unit, usable=choice.get("basis") == "usable", packed=is_packed(choice, name))
 
 
-def is_packed(choice: dict) -> bool:
-    """Whether a choice is of containers, which a person can also write as “cans” or “boxes”."""
+def is_packed(choice: dict, name: str = "") -> bool:
+    """Whether a choice is of containers of a cut food. A person can also write them as “cans” or “boxes”.
+
+    Not where the name of the food has a cut: “Canned diced tomatoes” are not diced once more.
+    """
     unit = key((choice.get("amount") or {}).get("unit") or "")
-    return bool(choice.get("package")) or not CONTAINERS.isdisjoint((unit, unit.removesuffix("s"), unit.removesuffix("es")))
+    container = choice.get("package") or not CONTAINERS.isdisjoint((unit, unit.removesuffix("s"), unit.removesuffix("es")))
+    return bool(container) and not _names_a_cut(name)
 
 
-def beside(state: str, name: str) -> str:
-    """The state without its cut where the name of the food has one: “Canned diced tomatoes” are not diced once more."""
-    if _NAMED.isdisjoint(key(name).split()):
-        return state
+def of_container(state: str, unit: str | None, name: str) -> str:
+    """The state of a balance or list line, as `is_packed` has it. An older one of “Canned diced tomatoes” says diced again."""
+    words = key(state).split()
+    twice = unit in CONTAINERS and _names_a_cut(name) and CUTS.issuperset(words) and not _AT_HOME.issuperset(words)
+    return "" if twice else state
 
-    def says_more(stage):
-        words = key(stage).removesuffix(BEFORE).removesuffix(AFTER).split()
-        return not CUTS.issuperset(words) or _AT_HOME.issuperset(words)
 
-    return "; ".join(filter(says_more, state.split("; ")))
+def _names_a_cut(name: str) -> bool:
+    return not _NAMED.isdisjoint(key(name).split())
 
 
 def _as_sold(stage: str) -> str:
     """The cut that a food is sold with, such as “thinly sliced”, or nothing where it was only drained or washed."""
     words = " ".join(word for word in key(stage).removesuffix(BEFORE).split() if word not in _AT_HOME)
-    cut = words.removeprefix("and ").removesuffix(" and")
+    cut = re.sub(r"^and | and$", "", re.sub(r"\band( and)+\b", "and", words))
     return "" if {*HOW, "and"}.issuperset(cut.split()) else _DONE.get(cut, cut)
 
 

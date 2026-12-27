@@ -138,7 +138,7 @@ def _show(c, household, rows):
             WHERE f.id IN (SELECT value FROM json_each(:ids))""", ids=encode(sorted({*live.values()}))).mappings()}
     return [{
         "id": row["id"], "version": row["version"], "name": row["name"], "food": food,
-        "amount": row["amount"], **place._asdict(), "state": stocked_food.beside(place.state, food["name"] if food else ""),
+        "amount": row["amount"], **place._asdict(), "state": stocked_food.of_container(place.state, place.unit, food["name"] if food else ""),
         **{name: row[name] for name in ("package_size", "packages")},
         **{name: bool(row[name]) for name in ("amount_edited", "food_edited", "uncertain", "optional")},
         "recipe": {"id": row["recipe_id"], "revision_id": row["revision_id"], "title": row["title"]} if row["recipe_id"] else None,

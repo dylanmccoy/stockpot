@@ -7,6 +7,7 @@ import pytest
 from platform_app import groceries, preferences
 from platform_app.database import write_transaction
 from platform_app.ingredient_parser import interpret
+from platform_app.plan_lines import choice_label
 from platform_app.preference_subjects import subject_key
 from platform_app.stocked_food import CUTS, in_words, place
 from tests.platform_fixtures import cook_session, dish_of, platform, recipe
@@ -263,6 +264,28 @@ def test_a_name_that_has_the_cut_says_it_once(client, text, unit):
     assert "diced Canned" not in json.dumps(shown)
     count(client, DICED, "3000", unit)
     assert status(client, made) == "ready"
+
+
+@pytest.mark.parametrize("text, unit, state", [
+    ("400 g canned diced tomatoes", "g", "chopped"), ("1 cup drained and chopped canned diced tomatoes", "ml", "")])
+def test_a_name_that_has_a_cut_hides_no_other_state(client, text, unit, state):
+    count(client, DICED, "5000", unit, state=state)
+    assert told(client, text) == "unsure"
+
+
+def test_a_label_says_a_cut_once():
+    def label(food, state):
+        return choice_label({"food": food, "state": state, "amount": {"value": "1", "unit": "cup"}})
+
+    assert label("Canned diced tomatoes", "dice before measuring") == "Canned diced tomatoes"
+    assert label("onion", BEFORE) == "chopped onion"
+
+
+def test_a_unit_saved_for_the_food_is_of_its_cut_cans_too(client):
+    done(client.post("/api/measurements/accounting", json={
+        "operation_id": "ounces", "food": "black olives", "food_id": OLIVES, "state": "", "basis": "consumption", "unit": "oz"}))
+    [need] = plan(client, [dish_of(written(client, "1 can (8 oz) sliced black olives"))])["needs"]
+    assert (need["state"], need["accounting"]["unit"], need["accounting"]["needed"]) == ("sliced", "oz", ["8", "8"])
 
 
 def test_older_cans_of_a_name_that_has_the_cut_still_count(platform, client):
