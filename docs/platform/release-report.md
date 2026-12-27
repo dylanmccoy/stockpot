@@ -1108,7 +1108,7 @@ With the [nine rows of U18](tickets/U18.md#what-the-iphone-has-shown), every ste
 
 | Run of the whole suite | Workers | Result |
 | --- | --- | --- |
-| `c4-one.sh`, development bundle, in five parts | 1 | @ONE@ |
+| `c4-one.sh`, development bundle, in five parts | 1 | Exit 0 each: 249, 246, 248, 248 and 248 passed, together 1,239. 2 skipped |
 | [CI of the candidate](#candidate) | 4 | 1,211 passed, 2 skipped. In attempt 1 `u18` “the rebuilt panels” failed, a [fault of the test](#a-test-that-failed-once) |
 
 No page froze in either, so [F02-G2](followups.md#bugs-and-gaps) has no new case. The skipped tests are “policy skip” of `p07b`. They need the policy `uncertain`, and ran apart. “Cook counts again” after a refusal ([U18-G1](followups.md#bugs-and-gaps)) held in both.
