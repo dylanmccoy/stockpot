@@ -40,14 +40,14 @@ def plain(value):
         return ""
     if not MARKUP.search(value):
         return repaired(value.strip())[:LINE_LIMIT].strip()
-    return repaired(BeautifulSoup(part_fractions(value, line=True), "html.parser").get_text(" ", strip=True))[:LINE_LIMIT].strip()
+    return repaired(BeautifulSoup(part_fractions(value, spaced=True), "html.parser").get_text(" ", strip=True))[:LINE_LIMIT].strip()
 
 
 def step_lines(value, *, alone=False):
     """One line, or several when the text is too long for one or, if it is `alone`, holds several steps. No word is lost."""
     if not alone and len(value) <= LINE_LIMIT and not MARKUP.search(value) and not BULLET.match(value):
         return [text] if (text := repaired(value.strip())) else []
-    soup = BeautifulSoup(part_fractions(value, line=True), "html.parser")
+    soup = BeautifulSoup(part_fractions(value, spaced=True), "html.parser")
     text = repaired(soup.get_text(" ", strip=True))
     if not soup.find(True) and BULLET.match(source := repaired(soup.get_text())):
         found = [line for each in re.split(r"\n\s*(?=[*•]\s)", source) if (line := " ".join(BULLET.sub("", each).split()))]

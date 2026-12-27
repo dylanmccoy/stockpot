@@ -247,7 +247,10 @@ def upstream_changed(baseline, incoming):
     return any(canonical(baseline, field) != canonical(incoming, field) for field in FIELDS)
 
 
-def _does_not_fit(why, advice):
+def _refuse_diagram(why, taken, fields):
+    """The refusal of a merge that a diagram does not survive. `fields` of the taken ones have to stay as they are."""
+    keep = " and ".join({"convention": "measurements"}.get(field, field) for field in fields if field in taken)
+    advice = "Keep your diagram." if "engineering" in taken else f"Keep your {keep}, or change the diagram first."
     return refuse(422, "diagram_does_not_fit", f"{why} Nothing was saved. {advice}")
 
 
@@ -262,10 +265,10 @@ def apply_fields(household, incoming, taken):
     if lost:
         lines = [f"“{line if len(line) <= 80 else line[:79] + '…'}”" for gone in lost.values() for line in gone]
         more = f" and {len(lines) - 5} more" if len(lines) > 5 else ""
-        whose, advice = (("The new diagram", "Keep your diagram.") if "engineering" in taken else
-                         ("Your diagram", f"Keep your {' and '.join(lost)}, or change the diagram first."))
-        raise _does_not_fit(f"{whose} uses {', '.join(lines[:5])}{more}, "
-                            "and it is not clear which line that is after these changes.", advice)
+        whose = "The new diagram" if "engineering" in taken else "Your diagram"
+        which = "which line that is" if len(lines) == 1 else "which lines those are"
+        raise _refuse_diagram(f"{whose} uses {', '.join(lines[:5])}{more}, and it is not clear {which} after these changes.",
+                              taken, lost)
     return merged
 
 
@@ -496,10 +499,9 @@ def merge(engine, actor, import_id, payload):
             if not isinstance(exc.detail, dict) or exc.detail.get("code") != "diagram_does_not_fit":
                 raise
             # Its own words are for whoever edits the diagram.
-            raise _does_not_fit(
+            raise _refuse_diagram(
                 "The finished diagram does not fit the order of the steps or the amounts after these changes.",
-                "Keep your diagram." if "engineering" in taken else
-                "Keep your ingredients and steps, or change the diagram first.") from exc
+                taken, ("convention", *LINES)) from exc
         execute(connection, "UPDATE imports SET state = 'approved', recipe_id = :recipe WHERE id = :id",
                 recipe=recipe_id, id=import_id)
         changed = saved["revision_id"] != recipe["revision_id"]

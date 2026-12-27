@@ -96,12 +96,13 @@ def check_secrets(value, media_type):
         raise HoldsCredential("Source contains a credential assignment. Remove it before capture.")
 
 
-def part_fractions(html, *, line=False):
+def part_fractions(html, *, spaced=False):
     """Write a raised fraction after a whole number as "1 1/2". Its tags follow it, so the markup stays balanced.
 
-    With `line` a space may stand between them. In a whole page that would join parts that only stand side by side.
+    With `spaced`, for one line of page data, a space may stand between them. In a whole page that would join parts
+    that only stand side by side.
     """
-    return (SPACED_FRACTION if line else RAISED_FRACTION).sub(
+    return (SPACED_FRACTION if spaced else RAISED_FRACTION).sub(
         lambda found: f" {found['top']}/{found['bottom']}" + "".join(re.findall(r"<[^<>]*>", found[0])), html)
 
 

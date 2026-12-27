@@ -4,38 +4,60 @@ A refresh or a regeneration reads every line anew. A line with the same words is
 ID and the links that a diagram has to it.
 """
 
-from collections import defaultdict
+from collections import Counter, defaultdict
 
 LINES = {"ingredients": "ingredient_groups", "steps": "instruction_groups"}
 
 
-def _by_words(document, field):
-    """The lines by their words, each with the title that it stands under."""
+def _headed(document, field):
+    """Each line with the title that it stands under, or None."""
     titles = {group["id"]: group["title"] for group in document.get(LINES[field], [])}
-    found = defaultdict(list)
-    for line in document.get(field, []):
-        found[line["text"]].append((titles.get(line.get("group")), line))
-    return found
+    return [(titles.get(line.get("group")), line) for line in document.get(field, [])]
 
 
-def _headings(lines):
-    return {title for alike in lines.values() for title, _ in alike}
+def _parts(lines):
+    """How often each part has which words."""
+    found = defaultdict(Counter)
+    for title, line in lines:
+        found[title][line["text"]] += 1
+    return dict(found)
 
 
-def _pairs(own, new, before, after):
-    """Pairs of lines that all have the same words. Where it is not clear which one is meant there is no pair.
+def _came(title, before, after):
+    """The lines that a part has now beyond those it had."""
+    return after[title] - before.get(title, Counter())
 
-    `before` and `after` are all headings of either side. A line under a part that both have may be a new one, beside
-    the old one that got other words. Only a heading that took the place of another says nothing.
+
+def _homes(part, words, before, after):
+    """The headings under which that part of the old version stands now: where most of its other lines came to."""
+    others = Counter({each: count for each, count in before[part].items() if each != words})
+    held = {title: ((after[title] if title == part else _came(title, before, after)) & others).total() for title in after}
+    most = max(held.values())
+    found = {title for title, count in held.items() if most and count == most}
+    if part in after:
+        return found | {part}
+    return found or after.keys() - before.keys() or after.keys()
+
+
+def _pairs(own, new):
+    """Pairs of lines with the same words, and only where it is clear which one is meant.
+
+    Under one heading they pair in their order. One that now stands elsewhere is the old one, unless the part it came
+    from has a line too many. That can be the old one in other words, and then this one is new.
     """
-    if len(own) == len(new) == 1 and own[0][0] not in after and new[0][0] not in before:
-        return [(own[0][1], new[0][1])]
-    found = []
-    for title in {title for title, _ in own}:
-        mine, theirs = ([line for under, line in side if under == title] for side in (own, new))
-        if len(mine) == len(theirs):
-            found += zip(mine, theirs, strict=True)
-    return found
+    before, after = _parts(own), _parts(new)
+    extra = Counter(line["text"] for _, line in new) - Counter(line["text"] for _, line in own)
+    for words in {line["text"] for _, line in own} & {line["text"] for _, line in new}:
+        mine, theirs = ([each for each in side if each[1]["text"] == words] for side in (own, new))
+        for title in before.keys() & after.keys():
+            if before[title][words] == after[title][words]:
+                here, there = ([line for under, line in side if under == title] for side in (mine, theirs))
+                yield from zip(here, there, strict=True)
+                mine, theirs = ([each for each in side if each[0] != title] for side in (mine, theirs))
+        if len(mine) == len(theirs) == 1:
+            (part, line), (now, other) = mine[0], theirs[0]
+            if not any(_came(title, before, after) & extra for title in _homes(part, words, before, after) - {now}):
+                yield line, other
 
 
 def _links(document):
@@ -54,16 +76,13 @@ def keep(household, incoming):
     """Give each incoming line with the words of a household line the ID of that one, also in the incoming diagram."""
     ids = {}
     for field in LINES:
-        own, new = _by_words(household, field), _by_words(incoming, field)
-        before, after = _headings(own), _headings(new)
-        for words in own.keys() & new.keys():
-            for mine, line in _pairs(own[words], new[words], before, after):
-                ids[line["id"]] = mine["id"]
-                line["id"] = mine["id"]
-                reading = mine.get("interpretation") or {}
-                # Without it the line would look like one whose food somebody removed.
-                if reading.get("automatic") and not line.get("interpretation"):
-                    line["interpretation"] = reading
+        for mine, line in list(_pairs(_headed(household, field), _headed(incoming, field))):
+            ids[line["id"]] = mine["id"]
+            line["id"] = mine["id"]
+            reading = mine.get("interpretation") or {}
+            # Without it the line would look like one whose food somebody removed.
+            if reading.get("automatic") and not line.get("interpretation"):
+                line["interpretation"] = reading
     for part, key in _links(incoming):
         part[key] = ids.get(part[key], part[key])
 

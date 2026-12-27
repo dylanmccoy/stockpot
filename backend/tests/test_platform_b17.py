@@ -5,6 +5,7 @@ import json
 import pytest
 from sqlalchemy import text
 
+from platform_app import kept_lines
 from platform_app.cards import extract_cards
 from tests import test_platform_p07 as p07
 from tests.test_platform_p07 import (CAKE, LONGER, METRIC, SOUP, URL, card, checked, household_edit, merge, observations,
@@ -285,6 +286,52 @@ def headed(document):
 SALT = "1 tsp salt"
 
 
+def parts(written):
+    """“Dough: 1 tsp salt, flour | : milk” as a document. Nothing before the colon is no heading."""
+    document = {"ingredient_groups": [], "ingredients": []}
+    for part in written.split(" | "):
+        title, lines = part.split(":")
+        if title:
+            document["ingredient_groups"].append({"id": title, "title": title})
+        document["ingredients"] += [{"id": f"{title or '-'}/{text}", "text": text, "group": title or None}
+                                    for text in lines.strip().split(", ")]
+    return document
+
+
+@pytest.mark.parametrize("before, after, gone", [
+    # Nothing on the page is new, so every line is the old one.
+    (": sugar, eggs, lemon", ": sugar, eggs | Serve: lemon", []),
+    ("Cake: sugar, eggs, lemon", "Cake: sugar, eggs | Serve: lemon", []),
+    (": sugar, eggs | Serve: lemon", ": sugar, eggs, lemon", []),
+    ("Dough: 1 salt, flour | Filling: eggs", "Dough: flour | Filling: eggs, 1 salt", []),
+    ("Dough: 1 salt, flour | Filling: 1 salt, eggs", "Base: 1 salt, flour | Filling: 1 salt, eggs", []),
+    # What is new stands in a part that the line did not come from.
+    (": sugar, eggs, 1 salt", "Cake: sugar, eggs, 1 salt | Frosting: icing, cream", []),
+    ("Dough: 1 salt, flour | Filling: eggs", "Base: 1 salt, flour | Filling: eggs, vanilla", []),
+    (": sugar, eggs, butter, lemon", "Cake: sugar, eggs, butter | Serve: lemon, cream", []),
+    ("Dough: 1 salt, flour | Filling: eggs | Top: cream", "Dough: flour | Filling: eggs, 1 salt | Top: cream, sugar", []),
+    # The part that it came from has a line too many. That can be the old one in other words.
+    ("Dough: 1 salt, flour | Filling: eggs", "Dough: 2 salt, flour | Filling: eggs, 1 salt", ["Dough/1 salt"]),
+    ("Dough: sugar, eggs, butter, 1 salt", "Base: sugar, eggs, butter, 2 salt | Filling: 1 salt, milk", ["Dough/1 salt"]),
+    ("Dough: 2 flour, 1 salt", "Base: 3 flour, 2 salt | Filling: 1 salt, milk", ["Dough/2 flour", "Dough/1 salt"]),
+    ("Dough: 1 salt", "Base: 2 salt | Filling: 1 salt, milk", ["Dough/1 salt"]),
+    ("Dough: 1 salt, flour | Filling: 2 salt, eggs", "Dough: 2 salt, flour | Filling: 2 salt, eggs, 1 salt", ["Dough/1 salt"]),
+    ("Dough: 1 salt, flour | Filling: 1 salt, eggs", "Dough: 2 salt, flour | Filling: 1 salt, eggs | Top: 1 salt, cream",
+     ["Dough/1 salt"]),
+    (": sugar, 1 salt, butter", "Dough: sugar, 2 salt | Filling: butter, 1 salt", ["-/1 salt", "-/butter"]),
+])
+def test_which_lines_are_still_the_old_ones(before, after, gone):
+    own, new = parts(before), parts(after)
+    for line in new["ingredients"]:
+        line["id"] = "temp:" + line["id"]
+    kept_lines.keep(own, new)
+    kept = [line["id"] for line in new["ingredients"] if not line["id"].startswith("temp:")]
+    assert len(set(kept)) == len(kept)
+    words = {line["id"]: line["text"] for line in own["ingredients"]}
+    assert all(words[line["id"]] == line["text"] for line in new["ingredients"] if line["id"] in words)
+    assert [line["id"] for line in own["ingredients"] if line["id"] not in kept] == gone
+
+
 @pytest.mark.parametrize("complete", [True, False])
 @pytest.mark.parametrize("names", [("Dough", "Filling"), ("Base", "Filling"), ("Dough", "Top")])
 def test_a_line_that_now_stands_in_another_part_is_no_proof(world, complete, names):
@@ -370,8 +417,8 @@ REST = ("150 g flour", "5 g yeast", "1 dl milk", "1 tsp salt")
      "Your diagram uses “Bake for 30 minutes”, and it is not clear which line that is after these changes. "
      "Nothing was saved. Keep your steps, or change the diagram first."),
     (method("250 g sugar", "3 eggs", WORDS[2], *REST, steps=("Beat it", "Bake for 40 minutes")),
-     "Your diagram uses “200 g sugar”, “2 eggs”, “Bake for 30 minutes”, and it is not clear which line that is after "
-     "these changes. Nothing was saved. Keep your ingredients and steps, or change the diagram first."),
+     "Your diagram uses “200 g sugar”, “2 eggs”, “Bake for 30 minutes”, and it is not clear which lines those are "
+     "after these changes. Nothing was saved. Keep your ingredients and steps, or change the diagram first."),
 ])
 def test_a_lost_link_saves_nothing(world, complete, after, said):
     client, app, remote, people = world
@@ -397,11 +444,11 @@ def read_as_200_g(document):
     draws(totals=[(0, "200", "g")])(document)
 
 
-@pytest.mark.parametrize("first, draw, after", [
-    ("200 g sugar", draws(), method(*WORDS, steps=reversed(STEPS))),
-    ("a bag of sugar", read_as_200_g, method("a bag of sugar", *WORDS[1:], SALT, steps=STEPS)),
+@pytest.mark.parametrize("first, draw, after, field", [
+    ("200 g sugar", draws(), method(*WORDS, steps=reversed(STEPS)), "steps"),
+    ("a bag of sugar", read_as_200_g, method("a bag of sugar", *WORDS[1:], SALT, steps=STEPS), "ingredients"),
 ])
-def test_a_finished_diagram_that_no_longer_fits_says_so_in_plain_words(world, first, draw, after):
+def test_a_finished_diagram_that_no_longer_fits_says_so_in_plain_words(world, first, draw, after, field):
     """Every line is still there. But the steps stand in another order, or the amount that the cook read is gone."""
     client, _, remote, people = world
     alice = people["alice"]
@@ -411,7 +458,7 @@ def test_a_finished_diagram_that_no_longer_fits_says_so_in_plain_words(world, fi
     refused = merge(client, alice, check, {field: "incoming" for field in check["preview"]["conflicts"]})
     assert (refused.status_code, refused.json()["detail"]) == (422, {"code": "diagram_does_not_fit", "message": (
         "The finished diagram does not fit the order of the steps or the amounts after these changes. "
-        "Nothing was saved. Keep your ingredients and steps, or change the diagram first.")})
+        f"Nothing was saved. Keep your {field}, or change the diagram first.")})
     assert current(client, alice, recipe) == recipe
 
 
@@ -423,6 +470,16 @@ def test_a_long_line_without_a_space_is_named_too(world):
     recipe = household_edit(client, alice, recipe, draws())
     check, _ = checked(client, alice, remote, recipe, method(*WORDS, steps=[step + "。"]))
     assert f"“{step[:79]}…”" in merge(client, alice, check).json()["detail"]["message"]
+
+
+def test_many_lost_lines_are_counted(world):
+    client, _, remote, people = world
+    alice = people["alice"]
+    recipe = saved_card(client, alice, remote, 0, method(*WORDS, *REST, steps=STEPS))
+    recipe = household_edit(client, alice, recipe, draws())
+    check, _ = checked(client, alice, remote, recipe, method(*(line + ", sifted" for line in (*WORDS, *REST)), steps=STEPS))
+    said = merge(client, alice, check).json()["detail"]["message"]
+    assert "“150 g flour”, “5 g yeast” and 2 more, and it is not clear which lines those are" in said
 
 
 def test_a_link_lost_before_does_not_block(world):

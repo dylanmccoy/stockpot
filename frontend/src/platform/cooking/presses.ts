@@ -98,7 +98,8 @@ export function settled(
 
 /** Whether the timer of a press would have ended by now, so that nobody needs it any more. */
 export function timerIsOver({ kind, body, pressedAt }: Press) {
-  const timer = (kind === "timer" ? body : body.timer) as NewTimer | undefined;
+  const timer = (kind === "timer" ? body : body.timer) as
+    Pick<NewTimer, "duration_seconds"> | undefined;
   return (
     !!timer &&
     pressedAt !== undefined &&
