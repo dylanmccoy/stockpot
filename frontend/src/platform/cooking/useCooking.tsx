@@ -31,6 +31,7 @@ import {
   saidOfCook,
   saidOfMeal,
   settled,
+  timerIsOver,
   START,
   urlOf,
   type NewTimer,
@@ -272,7 +273,9 @@ export function CookingProvider({ children }: { children: ReactNode }) {
           (press) =>
             [
               press,
-              press.arrived || settled(press, found, planned.get(press.name)),
+              press.arrived ||
+                settled(press, found, planned.get(press.name)) ||
+                timerIsOver(press),
             ] as const,
         )
         .filter(([, answer]) => answer);
@@ -403,12 +406,15 @@ export function CookingProvider({ children }: { children: ReactNode }) {
       setSending([...inFlight.current]);
       say(recipe, "");
       const waiting = latest().find((each) => each.name === name);
-      let made: Press = waiting ?? {
-        ...{ name, recipe, kind, path: press.path, timer: press.timer },
-        body: { ...fields, operation_id: crypto.randomUUID() },
-        before: latestCooks.current.flatMap((cook) =>
-          cook.timers.map((timer) => timer.id),
-        ),
+      let made: Press = {
+        ...(waiting ?? {
+          ...{ name, recipe, kind, path: press.path, timer: press.timer },
+          body: { ...fields, operation_id: crypto.randomUUID() },
+          before: latestCooks.current.flatMap((cook) =>
+            cook.timers.map((timer) => timer.id),
+          ),
+        }),
+        pressedAt: Date.now(),
       };
       try {
         for (;;) {

@@ -80,6 +80,11 @@ export function SignIn({
             {registrationOpen &&
               " Without one, the registration code starts a household of your own."}
           </p>
+          {/* The rules of `Credentials` in accounts.py. */}
+          <p>
+            A username has 3 to 50 characters: A to Z, a to z, 0 to 9, dot (.),
+            hyphen (-) or underscore (_). A password has 8 to 128 characters.
+          </p>
           <Input
             label="Join code"
             className="w-full"

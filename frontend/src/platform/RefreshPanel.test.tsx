@@ -644,3 +644,31 @@ it.each([
   await slow.answer({ outcome: "kept", recipe: null });
   await waitFor(() => expect(buttons(false).map(off)).toEqual([false, false]));
 });
+
+it("a diagram that no longer fits keeps the choices", async () => {
+  const why =
+    "Your diagram uses “200 g sugar”, and it is not clear which line that is after these changes. Nothing was saved. Keep your ingredients, or change the diagram first.";
+  const onChange = vi.fn();
+  const calls = serve({
+    [LOAD]: { proposal },
+    [MERGE]: inTurn(
+      refuse(422, { code: "diagram_does_not_fit", message: why }),
+      merged,
+    ),
+  });
+  renderPanel(<RefreshPanel {...props} onChange={onChange} />);
+  await screen.findByRole("form", { name: "Changes from the web page" });
+  fireEvent.click(screen.getAllByLabelText("Take the web page")[0]);
+  fireEvent.click(screen.getByRole("button", { name: "Apply the changes" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent(why);
+  expect(onChange).not.toHaveBeenCalled();
+  // What it asks for is one press away, and the steps still come from the page.
+  expect(screen.getAllByLabelText("Take the web page")[0]).toBeChecked();
+  fireEvent.click(screen.getAllByLabelText("Keep yours")[0]);
+  fireEvent.click(screen.getByRole("button", { name: "Apply the changes" }));
+  await waitFor(() => expect(onChange).toHaveBeenCalled());
+  expect(sent(calls, MERGE).map(({ body }) => body.choices)).toMatchObject([
+    { ingredients: "incoming", steps: "incoming" },
+    { ingredients: "household", steps: "incoming" },
+  ]);
+});

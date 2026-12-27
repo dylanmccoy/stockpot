@@ -540,7 +540,6 @@ def test_refresh_follows_the_card_and_not_its_position(world):
 
 @pytest.mark.parametrize("index, before, after, title", [
     (0, [CAKE], [METRIC], "Cake"),
-    (0, [CAKE], [SOUP], "Soup"),  # One card on both sides needs no match, so the cook sees what changed.
     (0, [CAKE], [SOUP, METRIC], "Cake"),
     (0, [CAKE], [LONGER, SOUP], "Cake"),
     (0, [CAKE, SOUP], [METRIC, SOUP], "Cake"),
@@ -558,6 +557,7 @@ def test_refresh_compares_the_recipes_own_card(world, index, before, after, titl
 
 
 @pytest.mark.parametrize("before, after", [
+    ([CAKE], [SOUP]),
     ([CAKE], [SOUP, card("Bread", "Flour")]),
     ([CAKE, SOUP], [SOUP]),
     ([CAKE, VEGAN], [VEGAN]),

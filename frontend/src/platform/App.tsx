@@ -153,7 +153,8 @@ function SignedOut({
         register ? "/register" : "/login",
         "POST",
         {
-          username,
+          // A phone types a space after a name that it suggests. No name has one.
+          username: username.trim(),
           password,
           ...(register?.joinCode && { join_code: register.joinCode }),
         },

@@ -84,3 +84,16 @@ test.each([
     });
   },
 );
+
+test.each([true, false])(
+  "the rules show before a press, with registration open: %s",
+  async (open) => {
+    health(says(open));
+    render(<SignIn busy={false} onSignIn={vi.fn()} />);
+    if (open) await screen.findByLabelText("Registration code");
+    // As `Credentials` in accounts.py. test_platform_b17.py holds the server to it.
+    expect(screen.getByRole("region", { name: "New here" })).toHaveTextContent(
+      "A username has 3 to 50 characters: A to Z, a to z, 0 to 9, dot (.), hyphen (-) or underscore (_). A password has 8 to 128 characters.",
+    );
+  },
+);

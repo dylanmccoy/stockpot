@@ -1979,6 +1979,41 @@ test("a join code registers without the registration code, also with Enter", asy
   expect(localStorage.getItem(SHARED)).toBe("carol");
 });
 
+test.each([
+  ["signs in", "Sign in", "/login", {}],
+  ["registers", "Register", "/register", {}],
+  ["joins", "Register", "/register", { join_code: "7k3m" }],
+])(
+  "someone %s · a space around the name is not sent, one in the password is",
+  async (what, name, path, code) => {
+    const calls = serve({
+      [`POST ${path}`]: inTurn(
+        refuse(401, { code: "invalid_credentials", message: "Not accepted" }),
+        { token: "phone" },
+      ),
+      "GET /recipe-summaries": { recipes: [] },
+    });
+    sessionStorage.clear();
+    const user = userEvent.setup();
+    render(<App />);
+    await user.type(screen.getByLabelText("Username"), " phone ");
+    await user.type(screen.getByLabelText("Password"), " pass word ");
+    if (what === "joins")
+      await user.type(screen.getByLabelText("Join code"), "7k3m");
+    await user.click(await screen.findByRole("button", { name }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Not accepted");
+    // What was typed is still there to press again.
+    expect(screen.getByLabelText("Username")).toHaveValue(" phone ");
+    expect(screen.getByLabelText("Password")).toHaveValue(" pass word ");
+    await user.click(screen.getByRole("button", { name }));
+    await screen.findByRole("button", { name: "New recipe" });
+    const sent = calls.filter((call) => call.path === path);
+    expect(sent.map((call) => call.body)).toEqual(
+      Array(2).fill({ username: "phone", password: " pass word ", ...code }),
+    );
+  },
+);
+
 test("signing out clears this browser before the server answers", async () => {
   startSignIn("alice");
   let answer: (value: unknown) => void = () => {};

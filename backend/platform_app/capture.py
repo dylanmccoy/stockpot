@@ -12,11 +12,14 @@ BLOCKS = {"h1", "h2", "h3", "h4", "h5", "h6", "p", "li", "div", "section", "br",
 CELLS = {"td", "th", "dt", "dd"}
 IGNORED = {"script", "style", "nav", "footer", "header", "aside", "form", "iframe",
            "svg", "template", "noscript"}
-# A raised numerator, its slash and its denominator straight after a digit. Bounded, so a hostile page stays cheap.
+# A raised numerator, its slash and its denominator. Bounded, so a hostile page stays cheap.
 INLINE = r"(?:</?(?:sup|sub|span|a|b|i|em|strong|small|font)\b[^<>]*>\s*){0,4}"
-RAISED_FRACTION = re.compile(
-    rf"(?<=\d){INLINE}<sup\b[^<>]*>\s*{INLINE}(?P<top>[1-9]\d?)\s*{INLINE}"
-    rf"(?:[/\u2044\u2215]|&(?:frasl|sol|#47|#8260|#x2f|#x2044);)\s*{INLINE}(?P<bottom>\d{{1,2}})(?!\d)", re.I)
+RAISED = (
+    rf"{INLINE}<sup\b[^<>]*>\s*{INLINE}(?P<top>[1-9]\d?)\s*{INLINE}"
+    rf"(?:[/\u2044\u2215]|&(?:frasl|sol|#47|#8260|#x2f|#x2044);)\s*{INLINE}(?P<bottom>\d{{1,2}})(?!\d)")
+RAISED_FRACTION = re.compile(rf"(?<=\d){RAISED}", re.I)
+# In a line of page data the whole number and the fraction can have a space between them. A line break may part two lines.
+SPACED_FRACTION = re.compile(rf"(?<=\d)(?:[^\S\r\n]|&(?:nbsp|#160|#xa0);)*{RAISED}", re.I)
 
 
 SECRET_NAME = re.compile(r"(?:password|passwd|secret|csrf|xsrf|token|api[-_]?key|authorization|session[-_]?id)", re.I)
@@ -93,9 +96,13 @@ def check_secrets(value, media_type):
         raise HoldsCredential("Source contains a credential assignment. Remove it before capture.")
 
 
-def part_fractions(html):
-    """Write a raised fraction after a whole number as "1 1/2". Its tags follow it, so the markup stays balanced."""
-    return RAISED_FRACTION.sub(
+def part_fractions(html, *, spaced=False):
+    """Write a raised fraction after a whole number as "1 1/2". Its tags follow it, so the markup stays balanced.
+
+    With `spaced`, for one line of page data, a space may stand between them. In a whole page that would join parts
+    that only stand side by side.
+    """
+    return (SPACED_FRACTION if spaced else RAISED_FRACTION).sub(
         lambda found: f" {found['top']}/{found['bottom']}" + "".join(re.findall(r"<[^<>]*>", found[0])), html)
 
 
