@@ -5,6 +5,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
@@ -13,6 +14,7 @@ import { carbonara } from "./connections.fixture";
 import type { Document, Line } from "./api";
 import type { Choice } from "./IngredientReview";
 import { held, inTurn, lost, refuse, sent, serve, signOut } from "./fakeServer";
+import { RecipeProse } from "./RecipeProse";
 import { BREAD, readBefore, readLine, setByHand } from "./reading.fixture";
 
 const PATH = "/recipes/soup";
@@ -476,3 +478,150 @@ test("the saved recipe takes the place of my draft on request", async () => {
   expect(screen.queryByRole("alert")).toBeNull();
   expect(JSON.stringify({ ...sessionStorage })).not.toContain("2 eggs");
 });
+
+test("a reason that is too long is named, also in a draft from an earlier visit", async () => {
+  const page = await editor([{ id: "i1", text: "1 egg" }]);
+  const reason = () => screen.getByLabelText(/^Revision reason/);
+  expect(reason()).toHaveAttribute("maxlength", "500");
+  // Before the box had a limit it took more, and this tab kept that.
+  fireEvent.change(reason(), { target: { value: "x".repeat(501) } });
+  await page.reload();
+  expect(reason()).toHaveValue("x".repeat(501));
+  await page.press(SAVE);
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "The revision reason has at most 500 characters, and this one has 501.",
+  );
+  expect(reason()).toHaveFocus();
+  expect(reason()).toBeInvalid();
+  expect(reason()).toBeVisible();
+  expect(page.writes()).toEqual([]);
+  fireEvent.change(reason(), { target: { value: "x".repeat(500) } });
+  await page.press(SAVE);
+  await waitFor(() => expect(page.writes()).toHaveLength(1));
+  expect(page.writes()[0]).toMatchObject({ reason: "x".repeat(500) });
+});
+
+const USE = {
+  ...{ id: "use1", label: "Sauce", recipe_id: "x", revision_id: "x1" },
+  ...{ output_id: "o1", amount: "1", unit: "g" },
+};
+test.each<[string, Partial<Document>, string]>([
+  ["diagram", { engineering: carbonara().engineering }, "The saved diagram"],
+  ["output", { outputs: [{ id: "o9", label: "Stock" }] }, "“Stock”"],
+  ["linked recipe", { components: [USE] }, "“Sauce”"],
+])(
+  "a draft that changed only the title keeps the %s that someone else saved",
+  async (_, theirs, named) => {
+    window.history.replaceState(null, "", PATH + "/edit");
+    const document = { ...soup.document, engineering: null };
+    const first = { ...soup, document };
+    const second = {
+      ...soup,
+      ...{ revision_id: "soup2", number: 2 },
+      document: { ...document, ...theirs },
+    };
+    const calls = serve({
+      "GET /recipe-summaries": { recipes: [] },
+      ["GET " + PATH]: inTurn(first, second),
+      ["PUT " + PATH]: inTurn(stale, saved),
+      "POST /components/review": { links: [] },
+      "GET /preferences/interface": { version: 1, mode: "chef" },
+      "GET /preferences/recipe-view": { version: 0, format: "traditional" },
+    });
+    render(<App />);
+    fireEvent.change(await screen.findByLabelText("Title"), {
+      target: { value: "Onion soup" },
+    });
+    await userEvent.click(screen.getByRole("button", { name: SAVE }));
+    // It says so before the press.
+    expect(
+      await screen.findByRole("list", { name: "If you keep your draft" }),
+    ).toHaveTextContent(named);
+    await userEvent.click(screen.getByRole("button", { name: KEEP }));
+    await userEvent.click(screen.getByRole("button", { name: SAVE }));
+    await waitFor(() => expect(sent(calls, "PUT " + PATH)).toHaveLength(2));
+    const { body } = sent(calls, "PUT " + PATH)[1];
+    expect(body).toMatchObject({
+      base_revision: "soup2",
+      document: { title: "Onion soup", ...theirs },
+    });
+  },
+);
+
+const WORDS = ["Preheat the oven.", "Fry onions.", "Bake it.", "Serve warm."];
+test.each<
+  [
+    string,
+    NonNullable<Document["instruction_groups"]>,
+    Array<string | null>,
+    [string, string],
+    string[],
+  ]
+>([
+  [
+    "a section for the last step only",
+    [],
+    [null, null, null, null],
+    ["Serve warm.", "To serve"],
+    [...WORDS.slice(0, 3), "To serve", WORDS[3]],
+  ],
+  [
+    "the first section renamed",
+    [
+      { id: "a", title: "Prep" },
+      { id: "b", title: "Cook" },
+    ],
+    ["a", "b", "b", "b"],
+    ["Preheat the oven.", "Before"],
+    ["Before", WORDS[0], "Cook", ...WORDS.slice(1)],
+  ],
+])(
+  "the page and the paper keep the order and numbers of the steps · %s",
+  async (_, groups, of, [step, section], shown) => {
+    window.history.replaceState(null, "", PATH + "/edit");
+    const document: Document = {
+      ...{ version: 1, title: "Pie", ingredients: [] },
+      instruction_groups: groups,
+      steps: WORDS.map((text, i) => ({ id: "s" + i, text, group: of[i] })),
+    };
+    let now = { ...soup, document };
+    serve({
+      "GET /recipe-summaries": { recipes: [] },
+      ["GET " + PATH]: () => now,
+      ["PUT " + PATH]: (body: Record<string, unknown>) =>
+        (now = saved(body) as typeof now),
+      "GET /preferences/interface": { version: 1, mode: "chef" },
+      "GET /preferences/recipe-view": { version: 0, format: "traditional" },
+    });
+    render(<App />);
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Details of " + step }),
+    );
+    fireEvent.change(screen.getByLabelText("Section (optional)"), {
+      target: { value: section },
+    });
+    await userEvent.click(screen.getByRole("button", { name: SAVE }));
+    await screen.findByRole("button", { name: "More actions" });
+    const steps = screen.getByRole("region", { name: "Steps" });
+    const texts = (parts: Iterable<Element>) =>
+      [...parts].map((part) => part.textContent);
+    expect(texts(steps.querySelectorAll("h3, li"))).toEqual(shown);
+    expect(
+      within(steps)
+        .getAllByRole("listitem")
+        .map((li) =>
+          li.querySelector("[data-number]")!.getAttribute("data-number"),
+        ),
+    ).toEqual(["1", "2", "3", "4"]);
+    cleanup();
+    const { container } = render(
+      <RecipeProse document={now.document} scaled={null} scale="1" />,
+    );
+    expect(texts(container.querySelectorAll("h3, ol li"))).toEqual(shown);
+    expect(
+      [...container.querySelectorAll("ol")].flatMap((list) =>
+        [...list.children].map((_, i) => list.start + i),
+      ),
+    ).toEqual([1, 2, 3, 4]);
+  },
+);

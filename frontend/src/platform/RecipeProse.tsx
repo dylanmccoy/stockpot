@@ -10,6 +10,7 @@ import {
   type ScaledInput,
 } from "./EngineeringTable";
 import { toNumber } from "./readableAmount";
+import { sectionsOf } from "./recipeDocument";
 
 export type RecipeFormatName = "traditional" | "engineering";
 export const FORMAT_LABEL: Record<RecipeFormatName, string> = {
@@ -34,10 +35,10 @@ export type ProseProps = {
   level?: 2 | 3 | 4 | 5;
 };
 
-/** Ingredient or step lines under their group titles, as the recipe page lists them. */
+/** Ingredient or step lines in the order of the recipe under their section titles, as the recipe page lists them. */
 function Lines({
   lines,
-  groups = [],
+  groups,
   ordered,
   level,
   render,
@@ -50,36 +51,17 @@ function Lines({
 }) {
   const List = ordered ? "ol" : "ul";
   const Title = `h${level + 1}` as "h3";
-  const known = new Set(groups.map((g) => g.id));
-  const sections = [
-    ...groups.map((g) => ({
-      id: g.id,
-      title: g.title,
-      lines: lines.filter((l) => l.group === g.id),
-    })),
-    {
-      id: null,
-      title: null,
-      lines: lines.filter((l) => !l.group || !known.has(l.group)),
-    },
-  ];
-  return (
-    <>
-      {sections.map(
-        (section) =>
-          (section.title !== null || section.lines.length > 0) && (
-            <div key={section.id ?? "ungrouped"}>
-              {section.title !== null && <Title>{section.title}</Title>}
-              <List>
-                {section.lines.map((line, i) => (
-                  <li key={line.id ?? i}>{render(line)}</li>
-                ))}
-              </List>
-            </div>
-          ),
-      )}
-    </>
-  );
+  return sectionsOf(lines, groups).map(({ title, from, lines }) => (
+    <div key={from} className={!title && from ? "section-end" : undefined}>
+      {title && <Title>{title}</Title>}
+      {/* Its number is the one that the recipe page shows. */}
+      <List {...(ordered && from ? { start: from + 1 } : {})}>
+        {lines.map((line, i) => (
+          <li key={line.id ?? i}>{render(line)}</li>
+        ))}
+      </List>
+    </div>
+  ));
 }
 
 const PlanLine = ({ text }: { text: string }) => (

@@ -366,6 +366,7 @@ export function RecipeDraft({
       recipe={edited}
       draft={draft.value}
       latest={draft.latest}
+      base={draft.base?.document ?? null}
       busy={busy}
       stored={draft.stored}
       error={error}

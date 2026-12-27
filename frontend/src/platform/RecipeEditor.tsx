@@ -6,13 +6,14 @@ import {
   type ReactNode,
 } from "react";
 import type { Document, Recipe } from "./api";
-import { factsText, groupTitle } from "./recipeDocument";
+import { factsText, groupTitle, keepingWords } from "./recipeDocument";
 import { ComponentLinks } from "./ComponentLinks";
 import { DiagramConnections } from "./DiagramConnections";
 import { LayoutDiscards } from "./DiagramLayout";
 import {
   FACTS,
   problemOf,
+  REASON,
   type EditorDraft,
   type LineField,
   type Problem,
@@ -21,6 +22,7 @@ import { Lines, useLineKeys, type Place } from "./editor/Lines";
 import { useReadLine } from "./editor/useReading";
 import { EngineeringEditor } from "./EngineeringEditor";
 import { useMode } from "./mode";
+import { Points } from "./Points";
 import { Button } from "./parts/Button";
 import { Card } from "./parts/Card";
 import { Input, Select } from "./parts/Field";
@@ -33,6 +35,8 @@ type Props = {
   draft: EditorDraft;
   /** A newer saved revision the draft must be compared with. */
   latest: Recipe | null;
+  /** The recipe that the draft was made from. */
+  base: Document | null;
   busy: boolean;
   /** Whether the draft is kept in this tab. */
   stored: boolean;
@@ -86,6 +90,7 @@ export function RecipeEditor({
   recipe,
   draft,
   latest,
+  base,
   busy,
   stored,
   error,
@@ -208,6 +213,7 @@ export function RecipeEditor({
         {latest && (
           <Latest
             recipe={latest}
+            keeping={base ? keepingWords(document, latest.document, base) : []}
             onKeepDraft={onKeepDraft}
             onTakeSaved={onTakeSaved}
           />
@@ -327,6 +333,9 @@ export function RecipeEditor({
           </Select>
           <Input
             label="Revision reason (optional)"
+            name="reason"
+            maxLength={REASON}
+            error={wrongAt("reason")}
             hint="Why you change it. The history of the recipe shows it."
             value={draft.reason}
             onChange={(e) => onChange({ reason: e.target.value })}
@@ -340,10 +349,13 @@ export function RecipeEditor({
 /** Someone else saved first, so the cook picks which recipe goes on. */
 function Latest({
   recipe: { document },
+  keeping,
   onKeepDraft,
   onTakeSaved,
 }: {
   recipe: Recipe;
+  /** What happens to the parts that this card does not show if the draft is kept. */
+  keeping: string[];
   onKeepDraft: () => void;
   onTakeSaved: () => void;
 }) {
@@ -371,6 +383,16 @@ function Latest({
         If you keep your draft, all of your ingredients and steps take the place
         of those shown here. If you use the saved recipe, your draft goes.
       </p>
+      {keeping.length > 0 && (
+        <div>
+          <p>If you keep your draft, also:</p>
+          <Points label="If you keep your draft">
+            {keeping.map((words) => (
+              <li key={words}>{words}</li>
+            ))}
+          </Points>
+        </div>
+      )}
       <div className="flex flex-wrap gap-2">
         <Button look="main" onClick={onKeepDraft}>
           Keep my draft against this revision

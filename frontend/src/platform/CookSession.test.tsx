@@ -233,6 +233,32 @@ async function open(
   return { calls, props, user: userEvent.setup(), ...view };
 }
 
+test("a dish keeps the order of its recipe where only some steps have a section", async () => {
+  const words = ["Preheat", "Mix", "Knead", "Bake"];
+  const document = {
+    ...mash.document,
+    instruction_groups: [{ id: "g", title: "Make the dough" }],
+    steps: words.map((text, i) => ({
+      id: "s" + i,
+      text,
+      group: i === 1 || i === 2 ? "g" : null,
+    })),
+  };
+  await open({
+    [READ]: session({}, { dishes: [dish("one", { ...mash, document })] }),
+  });
+  const steps = screen.getAllByRole("region", { name: "Steps" })[0];
+  const boxes = within(steps).getAllByRole("checkbox");
+  words.forEach((text, i) =>
+    expect(boxes[i]).toHaveAccessibleName(
+      new RegExp(`^Step ${i + 1} of .*${text}`),
+    ),
+  );
+  const title = within(steps).getByRole("heading", { name: "Make the dough" });
+  expect(title.parentElement!.textContent).toMatch(/Mix.*Knead/);
+  expect(title.parentElement).not.toHaveTextContent(/Preheat|Bake/);
+});
+
 test("a dish without a graph shows its scaled amount beside the pinned line", async () => {
   await open({});
   expect(screen.getByText("For 2 batches")).toBeVisible();

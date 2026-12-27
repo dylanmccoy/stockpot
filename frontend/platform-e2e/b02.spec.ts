@@ -89,6 +89,121 @@ test("a conflict shows the other cook's numbers and keeps the typed one", async 
   expect(await stored(page, saved.id)).toEqual([6, 60]);
 });
 
+test("a diagram, output and link that someone else saved stay with a draft of the title", async ({
+  signedInPage: page,
+}) => {
+  const sauce = await call<{
+    id: string;
+    revision_id: string;
+    document: { outputs: Array<{ id: string }> };
+  }>(page, "POST", "/recipes", {
+    document: {
+      title: "Sauce",
+      ingredients: [],
+      steps: [],
+      outputs: [{ label: "Sauce", yield: { amount: "1", unit: "l" } }],
+    },
+  });
+  type Saved = {
+    id: string;
+    revision_id: string;
+    document: {
+      ingredients: Array<{ id: string; text: string }>;
+      steps: Array<{ id: string; text: string }>;
+    };
+  };
+  const saved = (await soup(page, {
+    steps: [{ text: "Simmer" }, { text: "Serve" }],
+  })) as Saved;
+  const { ingredients, steps } = saved.document;
+  const theirs = (serve: string) => ({
+    ...saved.document,
+    outputs: [{ label: "Soup" }],
+    components: [
+      {
+        ...{ label: "Sauce", recipe_id: sauce.id, amount: "1", unit: "l" },
+        revision_id: sauce.revision_id,
+        output_id: sauce.document.outputs[0].id,
+        action_id: "simmer",
+      },
+    ],
+    engineering: {
+      complete: true,
+      totals: [],
+      actions: [
+        {
+          ...{ id: "simmer", label: "Simmer", step_id: steps[0].id },
+          inputs: [{ source: "ingredient", source_id: ingredients[0].id }],
+          outputs: [{ id: "hot", label: "Hot soup" }],
+        },
+        {
+          ...{ id: "serve", label: serve, step_id: steps[1].id },
+          inputs: [{ source: "output", source_id: "hot" }],
+        },
+      ],
+    },
+  });
+  const read = () =>
+    call<{ revision_id: string; document: ReturnType<typeof theirs> }>(
+      page,
+      "GET",
+      "/recipes/" + saved.id,
+    );
+  const conflict = async (change: () => Promise<void>, serve: string) => {
+    await fromMenu(page, "Edit recipe");
+    await change();
+    const { revision_id, document } = await read();
+    await call(page, "PUT", "/recipes/" + saved.id, {
+      base_revision: revision_id,
+      document: {
+        ...document,
+        engineering: theirs(serve).engineering,
+        ...(document.outputs?.length ? {} : theirs(serve)),
+      },
+    });
+    const other = await read();
+    await button(page, "Save recipe").click();
+    const keeping = page.getByRole("list", { name: "If you keep your draft" });
+    await expect(keeping).toBeVisible();
+    return { other: other.document, keeping };
+  };
+
+  const title = page.getByLabel("Title", { exact: true });
+  const first = await conflict(() => title.fill("Onion soup"), "Serve");
+  await expect(first.keeping).toContainText("The saved diagram stays.");
+  await expect(first.keeping).toContainText("“Sauce”");
+  await page.screenshot({ path: shots + "keep-diagram.png", fullPage: true });
+  await button(page, "Keep my draft against this revision").click();
+  await button(page, "Save recipe").click();
+  await recipeLoaded(page);
+  expect((await read()).document).toMatchObject({
+    title: "Onion soup",
+    engineering: first.other.engineering,
+    outputs: first.other.outputs,
+    components: first.other.components,
+  });
+
+  // Without the last step that diagram is not finished any more, which it says before the press.
+  const second = await conflict(async () => {
+    await button(page, "Details of Serve").click();
+    await button(page, "Remove: Serve").click();
+  }, "Serve hot");
+  await expect(second.keeping).toContainText(
+    "is unfinished then, so the recipe shows as text: your draft lacks “Serve”",
+  );
+  await page.screenshot({
+    path: shots + "keep-unfinished.png",
+    fullPage: true,
+  });
+  await button(page, "Keep my draft against this revision").click();
+  await button(page, "Save recipe").click();
+  await recipeLoaded(page);
+  expect((await read()).document.engineering).toEqual({
+    ...second.other.engineering,
+    complete: false,
+  });
+});
+
 test.describe("on a phone", () => {
   test.use({ viewport: SCREENS.phone, hasTouch: true, isMobile: true });
 
