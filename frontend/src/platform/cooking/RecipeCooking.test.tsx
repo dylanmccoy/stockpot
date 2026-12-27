@@ -632,12 +632,77 @@ test("choices that another device changed", async () => {
   expect(page()).toHaveTextContent(
     "Nothing started. Your saved choices had changed. This page loads them as they are now. Look, and press Cook again.",
   );
+  await pass(0.5);
   expect(panel()).toBeNull();
   await press("Cook");
   expect(plans(sent())).toEqual([
     { version: 1, base_revision: "rev1" },
     { version: 2, base_revision: "rev1" },
   ]);
+  expect(panel()).toHaveTextContent("Step 1 of 8");
+});
+
+test("a double tap on Cook starts no choices that nobody has seen", async () => {
+  const { sent, world } = await kitchen({
+    plan: saved(1),
+    routes: {
+      "POST /cook-sessions": (body: { plan: { version: number } }) =>
+        body.plan.version === 2
+          ? starts({ world }, at(1))
+          : refuse(409, { code: "cooking_plan_changed", version: 2 }),
+    },
+  });
+  world.plan = saved(2);
+  await press("Cook");
+  await pass(0.2);
+  await press("Cook");
+  await pass(2);
+  const old = { version: 1, base_revision: "rev1" };
+  expect(plans(sent())).toEqual([old, old]);
+  expect(panel()).toBeNull();
+  await press("Cook");
+  expect(panel()).toHaveTextContent("Step 1 of 8");
+});
+
+test("Cook counts again before the list of cooks has answered a refusal", async () => {
+  const list = held();
+  const second = held();
+  let slow = false;
+  const { sent, world } = await kitchen({
+    plan: saved(1),
+    routes: {
+      "GET /cook-sessions": () =>
+        slow
+          ? list.route({})
+          : {
+              cook_sessions: world.cooks,
+              read_at: new Date().toISOString(),
+            },
+      "POST /cook-sessions": (body: { plan: { version: number } }) => {
+        if (body.plan.version === 2) return second.route(body);
+        slow = true;
+        return refuse(409, { code: "cooking_plan_changed", version: 2 });
+      },
+    },
+  });
+  world.plan = saved(2);
+  await press("Cook");
+  expect(page()).toHaveTextContent("Look, and press Cook again.");
+  await pass(0.5);
+  await press("Cook");
+  expect(plans(sent())).toEqual([
+    { version: 1, base_revision: "rev1" },
+    { version: 2, base_revision: "rev1" },
+  ]);
+  // The first press ends now, and the second one is still on its way.
+  slow = false;
+  await list.answer({ cook_sessions: [], read_at: new Date().toISOString() });
+  await pass(2);
+  fireEvent.click(button("Starting…"));
+  await pass(0.1);
+  expect(sent()).toHaveLength(2);
+  await second.answer(() => starts({ world }, at(1)));
+  await pass(0.1);
   expect(panel()).toHaveTextContent("Step 1 of 8");
 });
 
@@ -655,6 +720,7 @@ test("choices that another device made for a newer recipe load that recipe too",
   expect(onReload).not.toHaveBeenCalled();
   world.plan = { ...saved(2), revision_id: "rev2", current_revision: "rev2" };
   await press("Cook");
+  await pass(0.5);
   expect(onReload).toHaveBeenCalledOnce();
 });
 
@@ -673,6 +739,7 @@ test("a recipe that was edited since the page showed it", async () => {
   expect(page()).toHaveTextContent(
     "Nothing started. Someone changed the recipe.",
   );
+  await pass(0.5);
   expect(onReload).toHaveBeenCalledOnce();
   expect(sent()).toHaveLength(1);
 });

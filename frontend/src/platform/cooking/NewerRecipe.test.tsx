@@ -106,7 +106,7 @@ const last = (sent: Array<{ body: Record<string, unknown> }>) =>
 test("the recipe comes after the amounts", async () => {
   const { sent, arrive } = await changedElsewhere();
   await press("Cook");
-  await pass(0.1);
+  await pass(0.5);
   expect(page()).toHaveTextContent(EARLIER);
   await arrive();
   expect(page()).toHaveTextContent("Better curry");
@@ -126,6 +126,7 @@ test("the recipe comes before the amounts, and the servings stay", async () => {
     "GET /recipe-summaries/r1?scale=1": slow.route,
   });
   await press("Cook");
+  await pass(0.5);
   await arrive();
   await slow.answer(summaryOf({ scale: "2", revision_id: "rev1" }));
   await pass(1);
@@ -142,6 +143,7 @@ test("the recipe comes before the amounts, and the servings stay", async () => {
 test("the recipe cannot be loaded at first", async () => {
   const { arrive } = await changedElsewhere();
   await press("Cook");
+  await pass(0.5);
   await arrive(refuse(503, "Too busy."));
   expect(page()).toHaveTextContent(EARLIER);
   await press("Load the latest recipe");
