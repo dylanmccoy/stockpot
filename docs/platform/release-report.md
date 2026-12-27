@@ -84,7 +84,7 @@ Every path was unused before. All data is synthetic. Ports are on `127.0.0.1` on
 | Handoff script: candidate, prior build | 9245, 9246 | `handoff/live/`, `handoff/prior-copy/` |
 | Household installation that is updated | 9247 | `update2/household/data/` |
 | Household installation on a full disk | 9248 | On a disk in memory, gone since |
-| R01B2: stand-in queue, apps, household installation | 9250, 9251 to 9256, 9255 | `run2/`, `house/`, `off/` |
+| R01B2: stand-in queue, apps, household installation | 9250; 9251, 9253, 9254 and 9256; 9255 | `run2/`, `house/`, `off/` |
 
 | Setting | Value |
 | --- | --- |
@@ -191,7 +191,7 @@ With the app on 9240 running. Commands are `uv run python -m platform_app.admin 
 
 ### Prior build
 
-As in [Go back to an earlier build](install.md#go-back-to-an-earlier-build), from `backend/` of the prior build.
+As in [Go back to an earlier build](install.md#go-back-to-an-earlier-build), from `backend/` of the prior build. The fixture ran from the branch of this report, because `--one-build-only` is new there, and the last `restore` from the candidate.
 
 | Command | Exit | Result |
 | --- | --- | --- |
@@ -223,8 +223,8 @@ The app keeps this schedule itself: `run` of [`deploy/platform.sh`](operations.m
 | `restore --archive <the backup from Recovery>` | 0 | A database with the records of the first cook |
 | `run`, with `STOCKPOT_BACKUP_TIME=05:52` | Runs | `keeping … running` |
 | `start` | 0 | `state: running` at 05:15:25, and one backup at once, because the restored database had none yet. That one does not count |
-| `status`, after 05:52 | 0 | `backup: …/@SCHED.manifest.json` |
-| `cat run/backup.json` | 0 | `"tried"` and `"good"` at `@SCHEDTIME`, `"problem": null` |
+| `status`, after 05:52 | 0 | `backup: …/platform-20261227T105200312460Z.manifest.json` |
+| `cat run/backup.json` | 0 | `"tried"` and `"good"` at `2026-12-27T05:52:00-05:00`, `"problem": null` |
 | `verify` of that backup | 0 | `version: 1`, `build: 86ca75a7…`. It has the recipe, both bought items and the cook |
 | `stop --all` | 0 | Nothing runs any more |
 
@@ -232,7 +232,7 @@ A backup that is due within half an hour of the last one waits until that time i
 
 ### Update and back
 
-A household installation of the prior build, on 9247 with throwaway paths, with the records of its first cook. Commands are those of [Household operation](operations.md). One session was opened before the update and used after each step.
+A household installation of the prior build, on 9247 with throwaway paths. Its records are the backup in `~/.cache/stockpot/queue/R01B1/handoff/archives/`, which the prior build made after its first cook. Commands are those of [Household operation](operations.md). One session was opened before the update and used after each step.
 
 | Command | Exit | Result |
 | --- | --- | --- |
@@ -251,16 +251,18 @@ A household installation of the prior build, on 9247 with throwaway paths, with 
 
 So an installation made with the earlier candidate gets all of [#479](https://github.com/dylanmccoy/stockpot/pull/479) only after `stop --all` or a restart of Linux.
 
+**First failure** · The first run listed no processes, because the script did not find them. Everything else passed. These tables are the rerun, on a new installation.
+
 ### Full disk and failed updates
 
-**Full disk** · A household installation on a disk of 2.5 GB in memory, which was then filled up. The last block of each log was filled too. `kill -9` hit the app, and later its supervisor. Each look came 25 s after that.
+**Full disk** · A household installation on a disk of 2.5 GB in memory, with the same backup. The disk was then filled up. The last block of each log was filled too. `kill -9` hit the app, and later its supervisor. Each look came 25 s after that.
 
 | Moment | Prior build `6ef3ab1f` | Candidate |
 | --- | --- | --- |
 | The disk is full | Saved records can be read. A save gets 500 | The same. The 500 now says “Something went wrong on the server.” |
 | `backup` | Exit 1, “database or disk is full” | The same |
 | `kill -9` of the app | **`run`, the supervisor and the app are gone** | The app is back. Records can be read, and a save gets 500 |
-| `kill -9` of the supervisor | Already gone | Both are back |
+| `kill -9` of the supervisor | Already gone | Both are back. `status` still shows the old start time of the app, until there is room |
 | Room again | Nothing runs | A save and a `backup` succeed without a restart by hand |
 
 **Failed updates** · On the candidate, with `run` of the candidate.
@@ -276,8 +278,8 @@ So an installation made with the earlier candidate gets all of [#479](https://gi
 
 | Command, from `backend/` | Exit | Result |
 | --- | --- | --- |
-| `uv run pytest -n 6 --dist worksteal tests/test_platform_r01b1.py tests/test_platform_f03.py tests/test_platform_persistence_contract.py tests/test_platform_p05.py tests/test_platform_p18.py tests/test_platform_p19.py` | 0 | 126 passed |
-| `uv run pytest -n 6 --dist worksteal tests/test_platform_h03.py`, the household deployment | 0 | 98 passed |
+| `uv run pytest -n 6 --dist worksteal -rf -o addopts= tests/test_platform_r01b1.py tests/test_platform_f03.py tests/test_platform_persistence_contract.py tests/test_platform_p05.py tests/test_platform_p18.py tests/test_platform_p19.py` | 0 | 126 passed |
+| `uv run pytest -n 6 --dist worksteal -rf -o addopts= tests/test_platform_h03.py`, the household deployment | 0 | 98 passed |
 | `uv run python -m platform_app.selection_benchmark tests/fixtures/selection_p20.json` | 0 | 5 of 5 as expected |
 
 The tests ran in the branch of this report, and the benchmark on the candidate. The product code of the branch is that of the candidate: `git diff --stat 86ca75a7 HEAD -- backend frontend deploy` names only `test_platform_r01b1.py`.
@@ -289,7 +291,7 @@ The tests ran in the branch of this report, and the benchmark on the candidate. 
 | Busy or interrupted queue, damaged backups, repeated requests, separate households | [R01B2](tickets/R01B2.md) |
 | Whole journeys in a browser, evaluation | [R01C1](tickets/R01C1.md) |
 | Cooking, tablets, WebKit, accessibility | [R01C2](tickets/R01C2.md) |
-| The Windows task, the private address, a start with nobody signed in, the way back to v1 | The [switch from v1](operations.md#switch-from-v1) |
+| The Windows task, the private address, a start with nobody signed in | The [switch from v1](operations.md#switch-from-v1) |
 
 ### Handoff to R01B2
 
@@ -512,7 +514,7 @@ By the tests. The first row is a new installation. The other two are restored co
 
 | Command, from `backend/` | Exit | Result |
 | --- | --- | --- |
-| `uv run pytest -n 6 --dist worksteal tests/test_platform_r01b2.py tests/test_platform_r01a.py tests/test_platform_p05.py tests/test_platform_p25.py tests/test_platform_preferences.py tests/test_platform_p18.py` | 0 | 151 passed |
+| `uv run pytest -n 6 --dist worksteal -rf -o addopts= tests/test_platform_r01b2.py tests/test_platform_r01a.py tests/test_platform_p05.py tests/test_platform_p25.py tests/test_platform_preferences.py tests/test_platform_p18.py` | 0 | 151 passed |
 | `uv run python -m platform_app.selection_benchmark tests/fixtures/selection_p20.json` | 0 | 5 of 5 as expected |
 | All backend tests, in CI on the candidate | 0 | 11,422 passed: 11,375 in the five `backend` shards of [CI](https://github.com/dylanmccoy/stockpot/actions/runs/52093048863) and 47 in `backend-checks` of [Checks](https://github.com/dylanmccoy/stockpot/actions/runs/52093048786) |
 
@@ -586,6 +588,6 @@ Tried on the candidate, and still true:
 - A pasted page with a password field is refused, and its text alone, pasted as plain text, is not. Text that itself holds a password is refused too. The 13% was not measured again.
 - Pictures are off without a setting.
 
-**First failure** · The first run of these checks stopped before any of them, because the script registered with the wrong code. The rerun is what the list says.
+**First failure, on the earlier candidate** · The first run stopped before any of these checks, because the script registered with the wrong code. On this candidate they ran once.
 
 The rest is taken from the register.
