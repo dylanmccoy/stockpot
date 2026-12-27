@@ -5,13 +5,14 @@ import re
 from typing import TypeGuard
 import unicodedata
 
-from platform_app.catalog_values import same_but_for_number
+from platform_app.catalog_seed import FOODS, NAMES
+from platform_app.catalog_values import key, same_but_for_number
 from platform_app.ingredient_models import Amount, Choice, Interpretation, Requirement
 from platform_app.purposes import DOING, PURPOSE
 from platform_app.text_repair import with_plain_notes
 from platform_app.units import ALIASES, unit_info
 
-VERSION = "ingredient-rules-11"
+VERSION = "ingredient-rules-12"
 # Written where a page could not be read. It may hide a number, so nothing beside it is exact.
 UNREADABLE = "[unreadable]"
 GLYPHS = {"½": "1/2", "¼": "1/4", "¾": "3/4", "⅓": "1/3", "⅔": "2/3", "⅛": "1/8"}
@@ -138,6 +139,15 @@ SIZED = [re.compile(rf"^({NUMBER})\s*\(\s*({NUMBER})[\s-]*{SIZE_UNIT}\s*\)\s*{CO
          re.compile(rf"^(\d+)\s+(\d+(?:\.\d+)?)-{SIZE_UNIT}\s+{CONTAINER}\s+(.*)$", re.I | re.S)]
 # "2 cans 400g chickpeas" puts the size after the container. The groups match the patterns above.
 SIZED_AFTER = re.compile(rf"^(?P<count>{NUMBER})\s+(?P<container>{CONTAINER})\s+(?P<size>{NUMBER})[\s-]*(?P<unit>{SIZE_UNIT})\s+(?P<food>.*)$", re.I | re.S)
+# "1 can (15 oz) black beans" and "2 cans (14 oz each) tomatoes" put it in brackets there.
+SIZE_BEHIND = re.compile(rf"^(?P<count>\d+)\s+(?P<container>{CONTAINER})\s*\(\s*(?P<size>{NUMBER})[\s-]*(?P<unit>{SIZE_UNIT})(?P<each>\s+each)?\s*\)\s*(?P<food>[^\s,].*)$", re.I | re.S)
+# One stick holds what the brackets say. "2 sticks (1 cup)" says it of both, and a stick of celery may be measured chopped.
+STICK_HOLDS = re.compile(rf"^1\s+stick\s*\(\s*({NUMBER})\s*(cup|tbsps?|tablespoons?)\.?\s*\)\s*((?:[^\W\d]+\s+)*(?:butter|margarine|shortening)(?!\w).*)$", re.I | re.S)
+HELD_SIZE = re.compile(rf"\b(?:{CONTAINER}|stick)\s*\(", re.I)
+# "Olive or canola oil" says "oil" of both. Wine and cider are drinks of their own, beside a vinegar too.
+SHARED_LAST = frozenset("oil stock broth juice vinegar".split())
+OWN_DRINK = re.compile(r"\b(?:wine|cider)$", re.I)
+CATALOG = {key(name): food[0] for food in FOODS for name in (food[1], *NAMES.get(food[0], ()))}
 SEASONING = r"(?:(?:kosher|sea|table|flaky|coarse|coarsely|fine|finely|black|white|fresh|freshly|ground|cracked)\s+)*(?:salt|pepper)"
 SEASONINGS = re.compile(rf"({SEASONING})\s+(?:and|&)\s+({SEASONING})(\s+to\s+taste|\s+as\s+needed)?", re.I)
 # Signs of a second amount or food, as in "a pound and a half of beef" or "1 bag of 6 lemons".
@@ -462,6 +472,33 @@ def _without_length(part):
     return " ".join(said["length"].split()), f"1 {food}" if one else food
 
 
+def _share_last_word(choices, parts):
+    """Give "olive" its oil in "olive or canola oil", when that names one starter food and nothing says how else to read it."""
+    last = choices[-1]
+    words = last.food.split()
+    if words[-1].casefold() not in SHARED_LAST or last.amount.kind != "unspecified":
+        return
+    for choice, part in zip(choices[:-1], parts):
+        named = {CATALOG[key(name)]: name for start in range(1, len(words)) if key(name := f"{choice.food} {' '.join(words[start:])}") in CATALOG}
+        info = unit_info(choice.amount.unit, "us_customary")
+        poured = choice.amount.kind == "unspecified" or choice.amount.kind == "measured" and info and info[1] == "volume"
+        if (len(named) == 1 and poured and "," not in part.strip(" ,") and not (choice.preparation or choice.purpose or OWN_DRINK.search(choice.food))
+                and not {*key(choice.food).split()} <= {*key(last.food).split()}):
+            [choice.food] = named.values()
+
+
+def _size_of_each(said):
+    """Whether a size behind a container is that of one. "2 packages (16 oz)" and "2 cans (28 oz)" may be both together.
+
+    Two cans of 14 or 15 oz (400 g) are read as that each, because half of it is hardly sold.
+    """
+    if said["each"] or said["count"] == "1":
+        return True
+    info = unit_info(UNITS[said["unit"].casefold().rstrip(".")], "us_customary")
+    return bool(said["count"] == "2" and said["container"].casefold() == "cans" and info and info[1] == "mass"
+                and 380 < Fraction(fraction(said["size"])) * info[2] < 450)
+
+
 def _share_amount(choices, sized):
     """Give "plain yogurt" its cup in "1 cup buttermilk or plain yogurt".
 
@@ -515,6 +552,9 @@ def _choice(text) -> Choice | None:
     after = SIZED_AFTER.match(text)
     if after and not ANOTHER.search(after["food"].split(",")[0]):
         text = f"{after['count']} ({after['size']} {after['unit']}) {after['container']} {after['food']}"
+    behind = SIZE_BEHIND.match(text)
+    if behind and _size_of_each(behind) and not ANOTHER.search(behind["food"].split(",")[0]):
+        text = f"{behind['count']} ({behind['size']} {behind['unit']}) {behind['container']} {behind['food']}"
     packed = next(filter(None, (pattern.match(text) for pattern in SIZED)), None)
     if packed:
         if ANOTHER.search(packed[5].split(",")[0]) and (packed.re is SIZED[2] or _counted(packed[4].casefold(), packed[4][-1] in "sS")):
@@ -524,6 +564,8 @@ def _choice(text) -> Choice | None:
             text = f"{packed[1]} {packed[4]} {packed[5]}"
         except (ValueError, ZeroDivisionError):
             return None
+    elif stick := STICK_HOLDS.match(text):
+        package, text = Amount(value=fraction(stick[1]), unit=LINE_UNITS[stick[2].casefold()]), f"1 stick {stick[3]}"
     amount = None
     if UNCLEAR.match(text):
         raise ValueError("The first number may not be an amount")
@@ -696,6 +738,10 @@ def _interpret(text: str) -> Interpretation:
         if any(choice is None for choice in choices):
             return Interpretation(unresolved=[text])
         readable = [choice for choice in choices if choice]
+        # "1 package (3 oz) shrimp or crab boil" may be one food. Only an amount of its own proves the other one.
+        if len(readable) > 1 and HELD_SIZE.search(working) and not all(map(_measured_food, readable)):
+            return Interpretation(unresolved=[text])
+        _share_last_word(readable, parts)
         _share_amount(readable, sized)
         requirements.append(Requirement(choices=readable, optional=optional, divided=divided))
     return Interpretation(requirements=requirements, unresolved=unresolved[:30])
