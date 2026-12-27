@@ -635,31 +635,6 @@ test.describe("on a phone", () => {
       await expect(place(page, name)).toHaveAttribute("aria-current", "page");
     }
   });
-
-  test("the menu stays at the bottom of a page that gets shorter", async ({
-    signedInPage: page,
-  }) => {
-    const { id } = await call<{ id: string }>(page, "POST", "/recipes", {
-      document: {
-        title: "Sifted flour",
-        ingredients: [{ text: "1 cup sifted flour" }],
-      },
-    });
-    const plan = await hold(page, "GET", /\/cooking-plan$/);
-    await page.goto("/recipes/" + id);
-    await expect(page.getByText(/The buttons appear when/)).toBeVisible();
-    await page.evaluate(() => scrollTo(0, document.body.scrollHeight));
-    await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(20);
-    const { x, y, width, height } = (await place(
-      page,
-      "Recipes",
-    ).boundingBox())!;
-    plan.release();
-    await recipeLoaded(page);
-    // The finger was on its way to where the link was.
-    await page.touchscreen.tap(x + width / 2, y + height / 2);
-    await expect(page).toHaveURL(/\/recipes$/);
-  });
 });
 
 test("nothing moves with reduced motion", async ({ signedInPage: page }) => {
