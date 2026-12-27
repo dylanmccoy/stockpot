@@ -21,6 +21,7 @@ export const curry: Document = {
   title: "Weeknight curry",
   servings: null,
   total_minutes: null,
+  ...{ convention: null, engineering: null, outputs: [], components: [] },
   ingredient_groups: [],
   ingredients: lines(
     "i",

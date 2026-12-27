@@ -235,6 +235,7 @@ const full = (): Document => ({
     i ? step : { ...step, optional: true },
   ),
   outputs: [{ id: "o", label: "Soup" }],
+  components: [],
 });
 
 test("saves an untouched recipe exactly as it was", async () => {
@@ -545,6 +546,7 @@ test("what cannot be matched is not guessed, and what went stays named after a r
 /** Lines A to D, of which the diagram uses B as an input, C as a total and the only step. */
 const abcd = (): Document => ({
   ...{ version: 1, title: "Soup", servings: null, total_minutes: null },
+  ...{ convention: null, instruction_groups: [], outputs: [], components: [] },
   ingredient_groups: [{ id: "g", title: "Late" }],
   ingredients: ["a", "b", "c", "d"].map((id) => ({
     ...readBefore(id, "1 cup " + id),
