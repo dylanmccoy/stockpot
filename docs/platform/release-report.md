@@ -8,8 +8,8 @@ One report for all release slices. Each one adds its own section. Only [R01D](ti
 | --- | --- |
 | [R01B1](tickets/R01B1.md) · installation, restart, recovery | Every check passed on 2026-12-27. No product fault found |
 | [R01B2](tickets/R01B2.md) · busy queue, staged restore, replay, isolation | Every check passed on 2026-12-27. No product fault found |
-| [R01C1](tickets/R01C1.md) · import, shopping, evaluation | Every check passed on 2026-12-27. Eleven product faults found, five of them fixed in the candidate. The [rest](#faults-that-stay-open) are small and open |
-| [R01C2](tickets/R01C2.md) · cooking and devices | Every check passed on 2026-12-27. Eleven product faults found, six of them fixed in the candidate. The [rest](#faults-that-stay-open) are small and open |
+| [R01C1](tickets/R01C1.md) · import, shopping, evaluation | Every check passed on 2026-12-27. Eleven product faults found, five of them fixed in the candidate. The [rest](#faults-that-stay-open) are open |
+| [R01C2](tickets/R01C2.md) · cooking and devices | Every check passed on 2026-12-27. Eleven product faults found, six of them fixed in the candidate. The [rest](#faults-that-stay-open) are open |
 | [R01D](tickets/R01D.md) | Open |
 
 ## Candidate
@@ -941,7 +941,7 @@ CANDIDATE=<sha> PRIOR=<sha> HANDOFF=<folder of old-archive.sh> CHECKOUT=<checkou
 
 ### Eight scenarios
 
-“All” is phone, tablet and desktop in Chromium. The tests are in `frontend/platform-e2e`, from `5e4d00c0`. Five files changed after that, only in how they press and choose. They [ran again](#changed-tests).
+“All” is phone, tablet and desktop in Chromium. The tests are in `frontend/platform-e2e`, from `5e4d00c0`. Five of them and their helper `keyboard.ts` changed after that, only in how they press and choose. They [ran again](#changed-tests).
 
 | Scenario | Criteria | Test | Size | Expected and observed |
 | --- | --- | --- | --- | --- |
@@ -1016,7 +1016,7 @@ One worker, without CI: the tests by touch, `u18`, `u22`, `r01c2` and the scenar
 
 Left out, because this WebKit cannot do it: “copy a prompt and paste an answer”, by touch and by keyboard, which reads the clipboard with a permission that WebKit does not know. “everything by touch at 390 px” of `u05b`, which pinches through the debugger of Chromium. And the PDFs.
 
-`webkit-left.py` compared the list of all tests with what passed. No other test by touch is missing. The browser never crashed.
+`webkit-left.py` compared the list of all tests with what passed. No other test with “by touch” in its name is missing. Tests that tap without saying so, such as “a swipe” of `u13`, did not run in WebKit. The browser never crashed.
 
 `npm run test:e2e:webkit` alone misses `r01c2`, `e01`, `e02a1`, `e02a3` and a touch test of `e05b`, because it goes by “by touch” in the name. They ran by name.
 
@@ -1039,7 +1039,7 @@ An empty page without the app was tried with the same keys (`blank.mjs`, `blank-
 After these runs the review found presses that were not what the test said. Only tests changed, in `aa9568c7`:
 
 - `r01c2` and `e02b1` · A list is changed with the arrow keys. `r01c2` had set it by script in the test by keyboard.
-- `e02a2`, `e03a3` and `e03b2` · More of each test by touch is tapped. Some steps had pressed Enter, or ticked by script. `e03a3` still makes its recipe with Enter before the part that it checks.
+- `e02a2`, `e03a3` and `e03b2` · More of each test by touch is tapped. Some steps had pressed Enter, or ticked by script. Before the part that they check, `e03a3` still makes its recipe with Enter, and `e02a2` opens it and sets 2× so.
 
 Each of the five files ran again on the built page of the candidate, at every size:
 
@@ -1116,7 +1116,7 @@ Dylan went through these steps on 2026-12-27, on the [phone above](#where-these-
 - What changed since then on the page is words and boxes:
   - The words for the state of a food, two titles on Shopping, and “(optional)” once instead of twice on Finish.
   - Which two balances of stock count as one.
-  - The box “Food state” in the editor and under the measurements of a food. It keeps a state that it does not know.
+  - The box for the state of a food: in Stock, in the editor and under the measurements of a food. It keeps a state that it does not know.
 - No CSS changed, and nothing for gestures, history, saving and restoring drafts, photos, timers, sound, kitchen view or print.
 - “We eat at” did not change. Its file on the server did, for package sizes only.
 - The pasted link uses the changed reading, so scripts repeated that step on this candidate with an invented page. Pasted into Search, the link gives a card with “1 thing to check”, on the phone in Chromium and in WebKit (`link.mjs`). R01C1 went on from there: split, save, shopping and stock ([`walk-comma`](#a-households-first-two-weeks)).
