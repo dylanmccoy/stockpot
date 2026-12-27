@@ -14,7 +14,7 @@ import math
 from fastapi import HTTPException
 from pydantic import Field, model_validator
 
-from platform_app import component_batches, cook_plan, food_redirects, meals, preferences, stock, stock_check
+from platform_app import component_batches, cook_plan, food_redirects, meals, preferences, stock, stock_check, stocked_food
 from platform_app.catalog_values import key
 from platform_app.measurement_evidence import choice_conversion, food_scope
 from platform_app.persistence import encode
@@ -319,7 +319,7 @@ class _Counted:
             least, most = _missing(row, needed)
             self._add(_Share(
                 {**group.source, "requirement_id": line["id"], "original": line["original"], "optional": line["optional"]},
-                asked.get("food_id"), asked["food"], unit, asked.get("state") or "", asked.get("size") or "",
+                asked.get("food_id"), asked["food"], *stocked_food.place(unit, asked.get("state"), asked.get("size")),
                 asked.get("basis") == "usable", needed,
                 None if row["allocated"] is None else Fraction(row["allocated"]),
                 least, most, row["status"], estimated, row, convention))

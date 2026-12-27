@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { stateField, typedState } from "../foodState";
 import { ChoicePicker } from "../ChoicePicker";
 import type { Amount, Choice, Interpretation } from "../IngredientReview";
 import { clearFoodEvidence, requestedOf, withFood } from "../lineFood";
@@ -292,9 +293,11 @@ function EvidenceFields({
         <Input
           maxLength={100}
           label={isYield ? "State, such as drained" : "State of the food"}
-          value={evidence.state ?? ""}
+          value={stateField(evidence.state ?? "")}
           error={fault("state")}
-          onChange={(e) => onChange({ ...evidence, state: e.target.value })}
+          onChange={(e) =>
+            onChange({ ...evidence, state: typedState(e.target.value) })
+          }
         />
         {!isYield && (
           <Select
@@ -688,8 +691,10 @@ function ChoiceFields({
           <Input
             label="State, such as cooked"
             maxLength={100}
-            value={choice.state ?? ""}
-            onChange={(e) => change({ ...choice, state: e.target.value })}
+            value={stateField(choice.state ?? "")}
+            onChange={(e) =>
+              change({ ...choice, state: typedState(e.target.value) })
+            }
           />
           <Input
             label="Purpose"

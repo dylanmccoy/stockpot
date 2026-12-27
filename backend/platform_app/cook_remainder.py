@@ -60,7 +60,7 @@ class Remainder:
             self.portions.append(Portion(line.view["original"], food_id))
         elif line.row and stocked.mode(food_id) == "quantity":
             [source] = line.row["deduction_resources"]
-            self.portions.append(Portion(stocked.foods[food_id]["name"], food_id, draw_down.BalanceKey(*source["key"])._replace(food_id=food_id),
+            self.portions.append(Portion(stocked.foods[food_id]["name"], food_id, draw_down.balance_of(source)._replace(food_id=food_id),
                                          Fraction(line.row["requested"]) / Fraction(source["factor"])))
         else:
             # To buy, always on hand at Start, or no longer counted. How the food is tracked now decides.

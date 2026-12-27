@@ -16,7 +16,7 @@ from typing import Annotated, Literal, TypedDict
 from fastapi import Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
-from platform_app import cook_plan, food_redirects, grocery_meals, meal_plan, operations, preferences, stock
+from platform_app import cook_plan, food_redirects, grocery_meals, meal_plan, operations, preferences, stock, stocked_food
 from platform_app.catalog import visible
 from platform_app.database import one, read_transaction
 from platform_app.food_uses import EDITABLE, Pick, Use, reading
@@ -128,6 +128,9 @@ def read(c, actor, identity):
     current_defaults = defaults(c, actor["household_id"])
     tracking = stock.tracking_preferences(c, actor["household_id"])
     for line in lines:
+        # A list keeps what it was made with, and an earlier version also kept what is done at home, or a size.
+        if line.get("state") or line.get("basis"):
+            _, line["state"], line["basis"] = stocked_food.place(line.get("unit"), line.get("state"), line.get("basis"))
         if line.get("food_id") in tracking.redirects:
             line["food_id"] = food_redirects.resolve(tracking.redirects, line["food_id"])
             line["food"] = visible(c, "foods", line["food_id"], actor["household_id"])["name"]
@@ -150,11 +153,13 @@ def read(c, actor, identity):
 def defaults(c, household):
     """The saved package size that counts for each food that is not retired, by food, unit, state and basis."""
     sizes = preferences.read(c, {"household_id": household}, "purchase.size")
-    places = {subject: parse_subject(subject, "purchase", 4) for subject in sizes.saved}
-    return {(food, unit, state, basis): {"household_id": household, "food_id": food, "unit": unit, "state": state,
-                                         "basis": basis, "size": sizes.saved_value(subject),
-                                         "version": sizes.saved_version(subject)}
-            for subject, (food, unit, state, basis) in places.items()}
+    found = {}
+    for subject, food, unit, state, basis in stocked_food.plain_last(
+            [(subject, *parse_subject(subject, "purchase", 4)) for subject in sizes.saved], lambda each: each[2:]):
+        place = stocked_food.place(unit, state, basis)
+        found[food, *place] = {"household_id": household, "food_id": food, **place._asdict(),
+                               "size": sizes.saved_value(subject), "version": sizes.saved_version(subject)}
+    return found
 
 
 def stored_defaults(c, household) -> dict[tuple[str, str, str, str], dict]:
@@ -172,6 +177,7 @@ def save_default(c, actor, food_id: str, unit, state, basis, size, version, oper
     amount = positive(size, shown, factor=factor)
     if amount > 10**12:  # A line can still show a size from before this limit.
         raise HTTPException(422, "Enter a positive bounded quantity")
+    _, state, basis = stocked_food.place(normalized, state, basis)
     key = dict(h=actor["household_id"], f=food_id, u=normalized, s=state, b=basis)
     row = defaults(c, actor["household_id"]).get((food_id, normalized, state, basis))
     current = row["version"] if row else 0
@@ -180,8 +186,8 @@ def save_default(c, actor, food_id: str, unit, state, basis, size, version, oper
     if row and F(row["size"]) == amount:
         return {"food_id": food_id, "unit": normalized, "state": state, "basis": basis, "size": str(amount), "version": current}
     execute(c, """INSERT INTO purchase_defaults(household_id,food_id,unit,state,basis,size,version)
-        VALUES (:h,:f,:u,:s,:b,:size,1) ON CONFLICT(household_id,food_id,unit,state,basis)
-        DO UPDATE SET size=excluded.size,version=version+1""", **key, size=str(amount))
+        VALUES (:h,:f,:u,:s,:b,:size,:version) ON CONFLICT(household_id,food_id,unit,state,basis)
+        DO UPDATE SET size=excluded.size,version=version+1""", **key, size=str(amount), version=current + 1)
     saved = defaults(c, actor["household_id"])[food_id, normalized, state, basis]
     result = {"food_id": food_id, "unit": normalized, "state": state, "basis": basis, "size": str(amount), "version": saved["version"]}
     record(c, "grocery:" + operation, "purchase.size." + food_id + "." + normalized + "." + state + "." + basis,

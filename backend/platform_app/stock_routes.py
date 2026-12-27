@@ -5,7 +5,7 @@ from typing import Annotated, Literal, TypedDict
 from fastapi import Depends, Query
 from pydantic import Field
 
-from platform_app import food_redirects, groceries, stock, stock_packages, stock_settings
+from platform_app import food_redirects, groceries, stock, stock_packages, stock_settings, stocked_food
 from platform_app.database import read_transaction
 from platform_app.persistence import encode, execute
 
@@ -145,6 +145,7 @@ def install(app, authenticate, engine):
             said = stock.said(reversed(changes))
             # `first_id` only joins the entries of one change for an undo.
             return {"changes": [{**{name: value for name, value in r.items() if name != "first_id"},
+                                 **stocked_food.place(r["unit"], r["state"], r["basis"])._asdict(),
                                  **dict(zip(("before_said", "after_said"), said[r["id"]]))} for r in changes]}
 
     @app.post("/api/stock/change", responses={200: {"model": stock.StockChanged}})

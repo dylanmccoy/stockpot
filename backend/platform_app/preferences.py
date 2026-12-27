@@ -21,7 +21,7 @@ from typing import Literal, NamedTuple, NotRequired, TypedDict
 
 from fastapi import HTTPException
 
-from platform_app import food_redirects, learning_evidence
+from platform_app import food_redirects, learning_evidence, stocked_food
 from platform_app.catalog import live_relations, stands_in, visible
 from platform_app.catalog_values import default_tracking
 from platform_app.database import one
@@ -397,10 +397,11 @@ def read(connection, actor, capability):
 def purchase_sizes(connection, actor):
     """Package sizes to shop by, as {(food, unit, state, basis): {size, version, origin, reason}}."""
     sizes = read(connection, actor, "purchase.size")
-    return {tuple(parse_subject(subject, "purchase", 4)): {
+    known = [(parse_subject(subject, "purchase", 4), subject, entry) for subject, entry in sizes.known().items()]
+    return {(food, *stocked_food.place(*where)): {
                 "size": entry["value"], "version": sizes.saved_version(subject), "reason": entry["reason"],
                 "origin": entry["origin"].removeprefix("explicit_")}
-            for subject, entry in sizes.known().items()}
+            for (food, *where), subject, entry in stocked_food.plain_last(known, lambda each: tuple(each[0][1:]))}
 
 
 def accounting_units(connection, actor):

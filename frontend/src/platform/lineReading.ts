@@ -1,4 +1,5 @@
 import type { Document, Line } from "./api";
+import { stateWords } from "./foodState";
 import { sameValue } from "./draftMerge";
 import type { Amount, Choice, Interpretation } from "./IngredientReview";
 import { clearFoodEvidence, multiplyAmount } from "./lineFood";
@@ -100,7 +101,8 @@ function inWords(field: Field, choice: Choice, old: Choice): string[] {
   if (field === "basis") return ["what the amount is measured of"];
   if (field === "unit_kind") return ["what the unit counts"];
   return added.map((each) => {
-    if (typeof each === "string") return each;
+    if (typeof each === "string")
+      return field === "state" ? stateWords(each) : each;
     const { amount, purpose } = each as { amount?: Amount; purpose?: string };
     return [
       amountLabel(amount ?? (each as Amount)),

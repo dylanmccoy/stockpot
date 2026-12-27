@@ -34,6 +34,7 @@ from platform_app.preference_subjects import CAPABILITIES, split_subject
 from platform_app.refusals import refuse
 from platform_app.stale import stale_edit
 from platform_app.stock import Presence
+from platform_app.stocked_food import in_words
 
 Identity = Annotated[str, StringConstraints(min_length=1, max_length=128)]
 WORDS = get_args(Presence)
@@ -198,7 +199,7 @@ class _Split(food_merge_undo.Work):
         if presence or Fraction(now["value"]):
             had = {side: [was[food] for food in foods if food in was] for side, foods in ((source, self.sources), (survivor, self.survivors))}
             question = self.questions[self._ask(
-                "balance", encode(place), " · ".join(filter(None, place)), self.pair, **{name: shown[name] for name in ("unit", "state", "basis")},
+                "balance", encode(place), " · ".join(filter(None, (place[0], in_words(place[1]), place[2]))), self.pair, **{name: shown[name] for name in ("unit", "state", "basis")},
                 now=now["value"], estimated=now["estimated"], needs_count=now["needs_count"],
                 had={side: food_merge_undo.amount_of(dict(enumerate(rows)))["value"] if rows else None for side, rows in had.items()},
                 **food_merge_undo.latest(changes))]

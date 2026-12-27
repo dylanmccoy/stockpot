@@ -6,6 +6,7 @@ from platform_app import food_redirects
 from platform_app.ingredient_models import requirements
 from platform_app.persistence import execute
 from platform_app.preference_subjects import PERSONAL_UNITS, unit_of
+from platform_app.stocked_food import in_words
 
 BASES = {"purchase": "as bought", "consumption": "as eaten", "usable": "ready to use"}
 ACTIVITIES = {"cooking": "when cooking", "shopping": "when shopping", "inventory": "in stock"}
@@ -77,14 +78,14 @@ class Names:
         if kind == "purchase":
             food, _, state, basis = parts
             named = self._foods.get(food)
-            return named and _said(named, state, BASES.get(basis, basis))
+            return named and _said(named, in_words(state), BASES.get(basis, basis))
         if kind == "accounting":
             food, state, basis = parts
             named = self._food(food)
-            return named and _said(named, state, BASES[basis])
+            return named and _said(named, in_words(state), BASES[basis])
         food, state, form, basis, _, _, source, target = parts
         named = self._food(food)
-        return named and _said(named, state, form, BASES[basis], f"from {MEASURES[source]} to {MEASURES[target]}")
+        return named and _said(named, in_words(state), form, BASES[basis], f"from {MEASURES[source]} to {MEASURES[target]}")
 
     def value(self, subject, value):
         if value is None:

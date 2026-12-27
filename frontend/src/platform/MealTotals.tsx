@@ -1,4 +1,5 @@
 import type { ComponentProps, ReactNode } from "react";
+import { stateWords } from "./foodState";
 import type { Contribution, MealPreview, Need, Totals } from "./mealApi";
 import { pathNames } from "./PlanBatches";
 import { PreparedBalances } from "./PreparedStock";
@@ -237,7 +238,9 @@ function NeedRow({
   from: (share: Contribution) => string;
 }) {
   const told = need.accounting ?? need;
-  const detail = [need.state, need.basis].filter(Boolean).join(", ");
+  const detail = [stateWords(need.state), need.basis]
+    .filter(Boolean)
+    .join(", ");
   return (
     <li className="border-t border-line py-3">
       <p>

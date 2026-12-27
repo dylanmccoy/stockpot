@@ -1,4 +1,5 @@
 import { stockAction } from "./stockLevels";
+import { stateWords } from "./foodState";
 import { oneOf, sum } from "./FoodMerge";
 import { RecordRow } from "./foods/Records";
 
@@ -147,7 +148,7 @@ export const stockIn = ({
 }: Pick<Balance, "unit" | "state" | "basis">) =>
   [
     unit === "presence" ? "Stock without an amount" : "Stock in " + unit,
-    state,
+    stateWords(state),
     basis,
   ]
     .filter(Boolean)

@@ -1,4 +1,5 @@
 import type { Reply } from "../api";
+import { stateWords } from "../foodState";
 import { isMeasure, unitFor, unitNamed } from "../recipe/amountWords";
 import {
   exact,
@@ -225,17 +226,18 @@ export function titleOf(items: Item[]): string {
   const { parts, some } = partsOf(items);
   if (!parts.length)
     return spaced(
-      items.every((item) => item.state === first.state) && first.state,
+      items.every((item) => item.state === first.state) &&
+        stateWords(first.state),
       name,
     );
   const words = parts.map(({ value, unit, state }, i) => {
     const amount = packed ? itemAmount(first) : amountText(value, unit);
-    if (i) return spaced(amount, state);
+    if (i) return spaced(amount, stateWords(state));
     const counted = unit === "unit" || unit === "dozen";
     // Of packages, what one of them holds.
     const each = packed ? exact(first.package_size!) : value;
     const many = counted && (unit === "dozen" || isMore(each));
-    return spaced(amount, state, many ? plural(name) : name);
+    return spaced(amount, stateWords(state), many ? plural(name) : name);
   });
   return [...words, some && "some"].filter(Boolean).join(" + ");
 }

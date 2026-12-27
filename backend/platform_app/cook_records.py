@@ -62,7 +62,7 @@ def _prepared(recipe_id, plan):
             source, = line.row["deduction_resources"]
             rows.append({**line.row, **named(line.path), "prepared": True, "explicit": line.explicit,
                          "deduction_priority": -1,
-                         "estimated_stock": draw_down.BalanceKey(*source["key"]) in estimated})
+                         "estimated_stock": draw_down.balance_of(source) in estimated})
         else:
             not_taken.append({**named(line.path), "food": line.view["food"], "unit": line.view["unit"],
                               "requested": line.view["requested"], "reason": line.reason})

@@ -1,0 +1,324 @@
+"""What is done to a food at home, and its size, never make it another food in stock or on a shopping list (R01C1-G3, R01C1-G4)."""
+import json
+
+import pytest
+
+from platform_app import groceries
+from platform_app.database import write_transaction
+from platform_app.stocked_food import in_words, place
+from tests.platform_fixtures import cook_session, dish_of, platform, recipe
+from tests.test_platform_b10b import undone
+from tests.test_platform_e04c import count
+from tests.test_platform_e05b import choice, line, picked, plan
+from tests.test_platform_e09a import complete, recorded, refused, review
+from tests.test_platform_h07 import done, listed, tick
+from tests.test_platform_h07 import add as type_in
+from tests.test_platform_h08 import add, stored
+from tests.test_platform_h09 import buy, history, on_hand, receive
+from tests.test_platform_h09 import undo as undo_purchase
+from tests.test_platform_p13b2 import Kitchen
+from tests.test_platform_stock_spellings import change, saved_apart, undo
+
+ONION, CARROT, GARLIC, EGG, PARMESAN = ("food:" + name for name in ("onion", "carrot", "garlic", "egg", "parmesan"))
+AFTER, BEFORE = "chop after measuring", "chop before measuring"
+PLAIN = ("unit", "", "")
+
+
+@pytest.fixture
+def client(platform):
+    return platform.register()
+
+
+def written(client, *lines):
+    """A recipe with these lines, as the rules read them."""
+    title = " and ".join(lines)
+    return recipe(client, title, {"title": title, "convention": "us_customary", "ingredients": [{"text": each} for each in lines]})
+
+
+def status(client, made):
+    return done(client.get(f"/api/recipe-summaries/{made['id']}"))["status"]
+
+
+def told(client, text):
+    """What the recipe list says of a recipe with this line."""
+    return status(client, written(client, text))
+
+
+def wants(items):
+    return [(item["food"]["id"], item["amount"], item["unit"], item["state"], item["basis"], item["status"]) for item in items]
+
+
+def weighs(client, food, state, grams, unit="cup", **fields):
+    done(client.post("/api/measurements/evidence", json={
+        "operation_id": f"{food} {state} {unit}", "food": food.removeprefix("food:"), "food_id": food, "form": "fresh", "state": state,
+        "convention": "us_customary", "basis": "consumption", "source": "Kitchen scale", "certainty": "exact", "context": "general", "provenance": "measured",
+        "from_amount": {"value": "1", "unit": unit}, "to_amount": {"value": grams, "unit": "g"}, **fields}))
+
+
+def cooked(client, made):
+    session = cook_session(client, [dish_of(made, id="dish")])
+    return recorded(client, session, review(client, session))
+
+
+# The rule
+
+
+@pytest.mark.parametrize("unit, state, basis, kept", [
+    ("unit", AFTER, "", ("", "")),
+    ("unit", BEFORE, "", ("", "")),
+    ("clove", "mince before measuring", "", ("", "")),
+    ("g", BEFORE, "", ("", "")),
+    ("cup", AFTER, "", ("", "")),
+    ("cup", BEFORE, "", (BEFORE, "")),
+    ("ml", BEFORE + "; drain after measuring", "", (BEFORE, "")),
+    ("unit", "peeled and diced before measuring", "", ("", "")),
+    ("unit", "cooked; " + BEFORE, "", ("cooked", "")),
+    ("unit", "chopped", "", ("chopped", "")),
+    (None, BEFORE, "", ("", "")),
+    ("unit", "", "large", ("", "")),
+    ("unit", "", "Extra-Large or jumbo", ("", "")),
+    ("unit", "", "medium-sized", ("", "")),
+    ("clove", "", "small", ("", "")),
+    ("jar", "", "large", ("", "large")),
+    ("can", AFTER, "400 g", ("", "400 g")),
+    ("unit", "", "500 g", ("", "500 g")),
+    ("unit", "", "large pack", ("", "large pack")),
+])
+def test_only_what_names_another_thing_to_have_is_kept(unit, state, basis, kept):
+    found = place(unit, state, basis)
+    assert found == (unit, *kept)
+    assert place(*found) == found
+
+
+@pytest.mark.parametrize("state, words", [
+    ("", ""), ("cooked", "cooked"), (BEFORE, "chopped"), (AFTER, "chopped after measuring"),
+    ("cooked; finely chopped before measuring", "cooked; finely chopped"),
+])
+def test_a_state_in_words(state, words):
+    assert in_words(state) == words
+
+
+# Readiness
+
+
+@pytest.mark.parametrize("text, food, amount, unit", [
+    ("1 onion, chopped", ONION, "1", "unit"),
+    ("1 chopped onion", ONION, "1", "unit"),
+    ("1 medium onion", ONION, "1", "unit"),
+    ("1 large onion, finely chopped", ONION, "1", "unit"),
+    ("2 minced garlic cloves", GARLIC, "2", "clove"),
+    ("2 large garlic cloves, minced", GARLIC, "2", "clove"),
+    ("2 large eggs", EGG, "2", "unit"),
+    ("3 large eggs, beaten", EGG, "3", "unit"),
+    ("200 g grated parmesan", PARMESAN, "200", "g"),
+])
+def test_a_cut_or_sized_line_is_met_by_the_plain_food(client, text, food, amount, unit):
+    made = written(client, text)
+    assert status(client, made) == "missing"
+    assert wants(add(client, made)) == [(food, amount, unit, "", "", "missing")]
+    count(client, food, amount, unit)
+    assert status(client, made) == "ready"
+    cooked(client, made)
+    assert on_hand(client, food) == {(unit, "", ""): "0"}
+
+
+@pytest.mark.parametrize("basis", ["large", "small", "Medium"])
+def test_six_eggs_are_six_eggs(platform, client, basis):
+    saved_apart(platform, "6", EGG, unit="unit", basis=basis)
+    assert on_hand(client, EGG) == {PLAIN: "6"}
+    assert [told(client, text) for text in ("6 eggs", "6 large eggs", "6 small eggs", "7 large eggs")] == [*["ready"] * 3, "missing"]
+
+
+def test_too_little_is_missing_and_not_unsure(client):
+    count(client, ONION, "1", "unit")
+    assert wants(add(client, written(client, "3 onions, chopped"))) == [(ONION, "2", "unit", "", "", "missing")]
+
+
+def test_a_volume_of_cut_food_without_a_weight_stays_as_written(client):
+    made = written(client, "2 cups chopped onion")
+    assert (status(client, made), [(item["unit"], item["state"]) for item in add(client, made)]) == ("missing", [("ml", BEFORE)])
+    count(client, ONION, "1000", "g")
+    assert status(client, made) == "unsure"
+    assert told(client, "2 cups onion, chopped") == "unsure"
+
+
+def two_cups(client, **told):
+    """A recipe with 2 cups of chopped onion, for which its author says more."""
+    return recipe(client, "Soup", {"title": "Soup", "ingredients": [
+        line("2 cups chopped onion", choice("onion", ONION, "2", "cup", state=BEFORE, **told))]})
+
+
+def test_a_weight_that_the_recipe_gives_is_of_the_plain_food(client):
+    made = two_cups(client, equivalents=[{"amount": {"value": "320", "unit": "g"}}])
+    assert wants(add(client, made)) == [(ONION, "320", "g", "", "", "missing")]
+    count(client, ONION, "1000", "g")
+    assert status(client, made) == "ready"
+    cooked(client, made)
+    assert on_hand(client, ONION) == {("g", "", ""): "680"}
+
+
+def in_plan(client, made):
+    """What a dinner takes with the household's own measurements, and what it still needs."""
+    [row] = plan(client, [dish_of(made, selections=picked(made, 0, 0, measurement_context="general"))])["rows"]
+    return row["unit"], row["allocated"], row["shortfall"]
+
+
+def test_a_weight_that_the_household_measured_is_of_the_plain_food(client):
+    made = written(client, "2 cups chopped onion")
+    weighs(client, ONION, BEFORE, "160")
+    count(client, ONION, "1000", "g")
+    assert in_plan(client, made) == ("g", "320", "0")
+
+
+def test_the_weight_of_a_cut_food_becomes_a_count_of_the_plain_one(client):
+    made = written(client, "2 cups chopped onion")
+    weighs(client, ONION, BEFORE, "160")
+    count(client, ONION, "4", "unit")
+    assert in_plan(client, made)[1] == "0"
+    weighs(client, ONION, "", "80", unit="unit")
+    assert in_plan(client, made) == ("unit", "4", "0")
+
+
+@pytest.mark.parametrize("text", ["1 large onion", "1 onion, chopped"])
+def test_a_measured_onion_is_found_by_weight(client, text):
+    count(client, ONION, "150", "g")
+    made = written(client, text)
+    assert status(client, made) == "unsure"
+    weighs(client, ONION, "", "150", unit="unit")
+    assert in_plan(client, made) == ("g", "150", "0")
+
+
+@pytest.mark.parametrize("state", ["cooked", "frozen", "chopped"])
+def test_a_state_that_names_another_thing_stays_apart(client, state):
+    count(client, CARROT, "5", "unit", state=state)
+    assert (told(client, "2 carrots"), told(client, "2 carrots, chopped")) == ("unsure", "unsure")
+    assert on_hand(client, CARROT) == {("unit", state, ""): "5"}
+
+
+def test_packages_stay_apart(client):
+    count(client, EGG, "1", "package", basis="500 g")
+    count(client, EGG, "1", "package", basis="large")
+    assert set(on_hand(client, EGG)) == {("package", "", "500 g"), ("package", "", "large")}
+
+
+# Buying, cooking and undo
+
+
+def test_chopped_plain_and_sliced_onions_are_bought_and_cooked_as_onions(client):
+    recipes = [written(client, text) for text in ("1 onion, chopped", "1 onion", "1 onion, sliced")]
+    items = add(client, *recipes)
+    assert {(item["unit"], item["state"], item["basis"]) for item in items} == {PLAIN}
+    ticked = [done(tick(client, item, key="tick " + item["id"])) for item in items]
+    buy(client, *ticked)
+    assert on_hand(client, ONION) == {PLAIN: "3"}
+    assert [status(client, each) for each in recipes] == ["ready"] * 3
+    record = cooked(client, recipes[0])
+    assert on_hand(client, ONION) == {PLAIN: "2"}
+    undone(client, record)
+    assert on_hand(client, ONION) == {PLAIN: "3"}
+
+
+def test_eggs_of_any_size_go_from_one_dozen(client):
+    count(client, EGG, "12", "unit")
+    two, three = written(client, "2 large eggs"), written(client, "3 large eggs, beaten")
+    record = cooked(client, two)
+    assert on_hand(client, EGG) == {PLAIN: "10"}
+    undone(client, record)
+    assert on_hand(client, EGG) == {PLAIN: "12"}
+    assert add(client, two, three) == []
+
+
+# What was saved before
+
+
+def test_a_balance_saved_with_a_cut_is_part_of_the_plain_food(platform, client):
+    saved_apart(platform, "3", ONION, unit="unit", state=AFTER)
+    assert on_hand(client, ONION) == {PLAIN: "3"}
+    assert told(client, "3 onions") == "ready"
+    count(client, ONION, "5", "unit", version=1)
+    assert on_hand(client, ONION) == {PLAIN: "5"}
+
+
+def test_what_was_bought_beside_the_plain_food_adds_up(platform, client):
+    count(client, ONION, "1", "unit")
+    saved_apart(platform, "3", ONION, unit="unit", state=AFTER)
+    saved_apart(platform, "2", ONION, unit="unit", basis="medium")
+    assert on_hand(client, ONION) == {PLAIN: "6"}
+    assert told(client, "6 onions") == "ready"
+    cooked(client, written(client, "5 onions, chopped"))
+    assert on_hand(client, ONION) == {PLAIN: "1"}
+
+
+def test_a_change_of_an_older_balance_can_be_undone(platform, client):
+    entry = saved_apart(platform, "3", ONION, unit="unit", state=AFTER, basis="large")
+    [shown] = history(client, ONION)
+    assert (shown["state"], shown["basis"]) == ("", "")
+    done(undo(client, entry, 1, food=ONION))
+    assert on_hand(client, ONION).get(PLAIN, "0") == "0"
+
+
+def test_an_older_line_of_the_list_is_bought_as_the_plain_food(platform, client):
+    [item] = type_in(client, {"name": "Onion", "food_id": ONION, "amount": "2", "unit": "unit"})
+    with write_transaction(platform.app.state.engine) as connection:
+        connection.exec_driver_sql("UPDATE shopping_items SET state=?, basis='medium'", (AFTER,))
+    [item] = listed(client)["items"]
+    assert (item["state"], item["basis"]) == ("", "")
+    [again] = add(client, written(client, "3 onions, sliced"), key="again")
+    assert (again["state"], again["basis"]) == ("", "")
+    purchase = buy(client, done(tick(client, item)))
+    assert on_hand(client, ONION) == {PLAIN: "2"}
+    done(undo_purchase(client, purchase))
+    assert on_hand(client, ONION) == {PLAIN: "0"}
+    assert [row["state"] for row in stored(platform)][:1] == [AFTER]
+
+
+def test_older_reviews_take_from_the_plain_food(platform):
+    """A cook reviewed before this release names its balance with the state that the reader wrote."""
+    kitchen = Kitchen(platform)
+    client = kitchen.client
+    count(client, ONION, "4", "unit")
+    made = written(client, "1 onion, chopped")
+    session = cook_session(client, [dish_of(made, id="dish")])
+    alone, meal = kitchen.review(made, kitchen.confirmed(made)), review(client, session)
+    with platform.app.state.engine.begin() as db:
+        for table, column, new, old in (("cook_reviews", "snapshot", '"unit","",""', f'"unit","{AFTER}",""'),
+                                        ("meal_cook_reviews", "review", '"state":""', f'"state":"{AFTER}"')):
+            db.exec_driver_sql(f"UPDATE {table} SET {column}=replace({column}, ?, ?)", (new, old))
+            assert AFTER in db.exec_driver_sql(f"SELECT {column} FROM {table}").scalar_one()
+    # A dinner asks for another look when what it takes reads differently.
+    refused(complete(client, session, meal), 409, "stock_changed")
+    recorded(client, session, review(client, session, "again"), operation="recorded again")
+    assert on_hand(client, ONION) == {PLAIN: "3"}
+    kitchen.send("/cook-records", {"review_id": alone["id"]})
+    assert on_hand(client, ONION) == {PLAIN: "2"}
+
+
+def test_the_plain_package_size_wins_over_an_older_one(platform):
+    kitchen = Kitchen(platform)
+    for state, size in (("", "500"), ("sliced before measuring", "300")):
+        kitchen.default(ONION, size, "ml", state=state)
+    with platform.app.state.engine.begin() as db:
+        # Both were saved for grams, under what the reader wrote.
+        db.exec_driver_sql("UPDATE purchase_defaults SET unit='g'")
+    with platform.app.state.engine.connect() as db:
+        household = db.exec_driver_sql("SELECT household_id FROM users").scalar_one()
+        found = {key[1:]: row["size"] for key, row in groceries.defaults(db, household).items()}
+    assert found == {("g", "", ""): "500"}
+
+
+def test_a_size_saved_for_a_cut_food_is_of_the_plain_one(client):
+    def save(state, size, version):
+        return done(client.post("/api/groceries/purchase-defaults", json={
+            "operation_id": size, "food_id": ONION, "unit": "g", "state": state, "basis": "", "size": size, "version": version}))
+    assert (save(AFTER, "400", 0)["state"], save("", "500", 1)["version"]) == ("", 2)
+
+
+def test_a_merge_adds_up_what_was_cut(platform):
+    kitchen = Kitchen(platform)
+    source, survivor = kitchen.pair()
+    kitchen.stock(source, "2", "unit")
+    saved_apart(platform, "3", source, unit="unit", state=AFTER)
+    kitchen.stock(survivor, "4", "unit")
+    kitchen.merge(source, survivor)
+    assert on_hand(kitchen.client, survivor) == {PLAIN: "9"}
+    assert not any(row["stale"] for row in kitchen.rows_of(survivor))

@@ -13,12 +13,12 @@ from fractions import Fraction
 from functools import partial
 from itertools import groupby
 import re
-from typing import Annotated, Literal, NotRequired, TypedDict, get_args
+from typing import Annotated, Any, Literal, NotRequired, TypedDict, get_args
 
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
-from platform_app import catalog, food_redirects, operations, preferences
+from platform_app import catalog, food_redirects, operations, preferences, stocked_food
 from platform_app.catalog import visible
 from platform_app.catalog_values import key
 from platform_app.database import one
@@ -125,8 +125,19 @@ def tidy(words):
     return " ".join(words.split())
 
 
+def _as_kept(unit, state, basis):
+    place = stocked_food.place(unit, state, basis)
+    return {"state": tidy(place.state), "basis": tidy(place.basis)}
+
+
 def place_of(row):
     """Which balance of its food a row or entry is of. Recipes compare states and packages without case and spaces too."""
+    place = stocked_food.place(row["unit"], row["state"], row["basis"])
+    return place.unit, key(place.state), key(place.basis)
+
+
+def typed_as(row):
+    """`place_of`, apart from a row that says what is done at home, or a size. That one holds more of the same food."""
     return row["unit"], key(row["state"]), key(row["basis"])
 
 
@@ -134,11 +145,11 @@ def _held(rows):
     """The stored rows of one balance as it stands, spelled as the first of them.
 
     Before spellings were one balance, a food could get two amounts for the same thing. Nobody knows whether the later one
-    was more of it or a new count, so both together need a count.
+    was more of it or a new count, so both together need a count. What was bought for “1 onion, chopped” was more of it.
     """
-    holding = [row["food_id"] for row in rows if row["unit"] != "presence" and row["value"] != "0"]
+    holding = [(row["food_id"], typed_as(row)) for row in rows if row["unit"] != "presence" and row["value"] != "0"]
     now = combined(rows)
-    return {**now, "state": tidy(now["state"]), "basis": tidy(now["basis"]),
+    return {**now, **_as_kept(now["unit"], now["state"], now["basis"]),
             "stale": int(now["stale"] or len(holding) > len(set(holding)))}
 
 
@@ -332,8 +343,8 @@ def write(c, actor, p, exact=None, tracking=None, checked=False):
         if targets[0]["mode"] != mode or targets[0]["action"] not in ("add", "remove", "recalibrate"):
             raise HTTPException(409, "This change cannot be reversed in the current mode")
     else:
-        state, basis = tidy(p.state), tidy(p.basis)
         unit = canonical("1", p.unit)[1] if mode == "quantity" else "presence"
+        state, basis = _as_kept(unit, p.state, p.basis).values()
     if unit == "presence" and (state or basis):
         raise HTTPException(422, "Presence has no quantity state or package basis")
     place = dict(unit=unit, state=state, basis=basis)
@@ -936,8 +947,8 @@ def fullness(c, household, held, redirects):
     """
     sizes = preferences.read(c, {"household_id": household}, "purchase.size").saved
     packages = {}
-    for subject, (size, _) in sizes.items():
-        food, place = split_subject("purchase.size", subject)
+    saved: list[Any] = [(split_subject("purchase.size", subject), size) for subject, (size, _) in sizes.items()]
+    for (food, place), size in stocked_food.plain_last(saved, lambda each: each[0][1]):
         packages[food, place_of(dict(zip(("unit", "state", "basis"), place)))] = Fraction(size)
 
     def package(food, place):

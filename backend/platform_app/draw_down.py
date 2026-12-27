@@ -12,7 +12,7 @@ from typing import NamedTuple
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
-from platform_app import food_redirects, stock
+from platform_app import food_redirects, stock, stocked_food
 from platform_app.measurements import trusted_estimates
 
 
@@ -47,6 +47,12 @@ def stored_sources(resources, order=None):
     ordered = resources if order is None else [resources[index] for index in order]
     return [{"key": list(resource["key"]), "factor": str(resource["factor"]),
              "conversion": resource["conversion"], "estimated": resource["estimated"]} for resource in ordered]
+
+
+def balance_of(source):
+    """The balance that a stored source names. One from an earlier version can still say what is done at home, or a size."""
+    food_id, *where = source["key"]
+    return BalanceKey(food_id, *stocked_food.place(*where))
 
 
 def proposed(rows):
@@ -158,7 +164,7 @@ def _deduct(connection, actor, row, effect, requested, approved, operation_id, r
     redirects = food_redirects.saved(connection, actor["household_id"])
     wanted = food_redirects.resolve(redirects, row["food_id"])
     for source in row.get("deduction_resources", []):
-        key, factor = BalanceKey(*source["key"]), Fraction(source["factor"])
+        key, factor = balance_of(source), Fraction(source["factor"])
         if factor <= 0 or food_redirects.resolve(redirects, key.food_id) != wanted:
             continue
         balance = stock.balance(connection, actor["household_id"], *key)
