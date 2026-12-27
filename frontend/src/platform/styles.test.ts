@@ -93,22 +93,23 @@ it("keeps shared classes in platform.css", () => {
   expect(borrowed(sheets, components).sort()).toEqual(KNOWN);
 });
 
-/** The classes of the shared sheet that no component has, in a `className` or as another string. */
-const unused = (css: string, tsx: typeof components) =>
-  [...new Set(styled(css))].filter(
-    (name) =>
-      !tsx.some(([, text]) => new RegExp(`["\\s\`]${name}["\\s\`]`).test(text)),
-  );
+/** The classes of the shared sheet that no component has in a `className`. */
+function unused(css: string, tsx: typeof components) {
+  const names = new Set(tsx.flatMap(([, text]) => used(text)));
+  return [...new Set(styled(css))].filter((name) => !names.has(name));
+}
 
 it("every class of platform.css is used", () => {
   expect(
-    unused(".a { top: 0 } .b, .c:hover { top: 0 }", [
+    unused(".a { top: 0 } .b, .c:hover { top: 0 } .d { top: 0 }", [
       ["A", '<p className="x a" /> // .b'],
-      ["B", "c"],
+      // A variable and words in a text are no use of a class.
+      ["B", 'const { c } = now; <p title="d">The c is over</p>'],
     ]),
-  ).toEqual(["b", "c"]);
+  ).toEqual(["b", "c", "d"]);
   const [, shared] = sheets.find(([name]) => name === "platform")!;
   expect(unused(shared, components)).toEqual([]);
+  expect(unused(".session { border: 0 }", components)).toEqual(["session"]);
 });
 
 // Colors come from parts/theme.css, which has a light and a dark value for each.

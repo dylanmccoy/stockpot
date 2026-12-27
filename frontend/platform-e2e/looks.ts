@@ -111,12 +111,14 @@ export const covered = (page: Page, selector: string) =>
         const style = getComputedStyle(box);
         if (position === "absolute" && style.position === "static") continue;
         position = style.position;
+        // It cuts off inside its border, and beside a scroll bar that takes room.
         const edge = box.getBoundingClientRect();
+        const [x, y] = [edge.left + box.clientLeft, edge.top + box.clientTop];
         if (
           (style.overflowX !== "visible" &&
-            (left <= edge.left - 1 || right >= edge.right + 1)) ||
+            (left <= x - 1 || right >= x + box.clientWidth + 1)) ||
           (style.overflowY !== "visible" &&
-            (top <= edge.top - 1 || bottom >= edge.bottom + 1))
+            (top <= y - 1 || bottom >= y + box.clientHeight + 1))
         )
           return true;
       }

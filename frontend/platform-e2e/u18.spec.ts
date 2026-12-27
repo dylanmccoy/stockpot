@@ -891,6 +891,13 @@ test("what is covered", async ({ page }) => {
   expect(await inBox("left:0;top:61px")).toBe(true);
   expect(await inBox("left:-1px;top:0")).toBe(true);
   expect(await inBox("left:101px;top:0")).toBe(true);
+  // The border of the box is no part of what shows.
+  const bordered = (top: number) =>
+    shown(
+      `<div class="box" style="border: 2px solid"><button id="it" style="margin-top:${top}px">A</button></div>`,
+    );
+  expect(await bordered(0)).toBe(false);
+  expect(await bordered(-1)).toBe(true);
   expect(await under("left:0;top:0;width:100px;height:300px")).toBe(false);
   expect(await under("left:100px;top:139px;width:100px;height:9px")).toBe(true);
   expect(await under("left:100px;top:92px;width:100px;height:9px")).toBe(true);

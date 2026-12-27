@@ -303,4 +303,20 @@ export function drawInPlace(change: () => void, room: HTMLElement | null) {
   if (Math.abs(away()) >= 1)
     window.scrollBy({ top: away(), behavior: "instant" });
   if (room && away() <= -1) room.style.paddingTop = -away() + "px";
+  longer = page?.style.minHeight ? page : null;
 }
+
+/** The page that `drawInPlace` made longer. */
+let longer: HTMLElement | null | undefined;
+
+/** Takes that back as far as the reader has scrolled up from it, so no empty end stays. */
+function shorten() {
+  const height = parseFloat(longer?.style.minHeight ?? "");
+  if (!longer || !height) return;
+  const { scrollHeight, clientHeight } = document.documentElement;
+  const below = scrollHeight - window.scrollY - clientHeight;
+  if (below >= 1)
+    longer.style.minHeight = height > below ? height - below + "px" : "";
+}
+if (typeof window !== "undefined")
+  window.addEventListener("scroll", shorten, { passive: true });

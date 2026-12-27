@@ -319,10 +319,15 @@
 }
 
 /* A button gets smaller under a press. Its edge still takes the press, because what lies there
-   when it ends has to be the same button. */
+   when it ends has to be the same button. One that opens a menu does so as the mouse goes down. Safari
+   ends the press then, so it stays small under the mouse while its menu is open. */
 @utility presses {
   @media (prefers-reduced-motion: no-preference) {
-    &:active:not(:disabled, [data-disabled], [aria-disabled="true"]) {
+    &:is(:active, [data-popup-open]:hover):not(
+        :disabled,
+        [data-disabled],
+        [aria-disabled="true"]
+      ) {
       scale: 95%;
 
       &::after {
