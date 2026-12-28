@@ -205,14 +205,42 @@ def list_evidence(connection, actor, food=None):
             if not e["superseded"] and (food is None or key(e["food"]) == key(food))]
 
 
+class EvidenceByFood:
+    """Measurements to convert with, by the ID of their food, or by the name of what has none."""
+
+    def __init__(self, by_food, by_name):
+        self._by_food, self._by_name = by_food, by_name
+
+    def of_food(self, food_id):
+        return self._by_food.get(food_id)
+
+    def of_name(self, name):
+        return self._by_name.get(name)
+
+    def about(self, choice):
+        """Those that can be about a choice, as `matches_food` compares them."""
+        food_id = choice.get("food_id")
+        return (self.of_food(food_id) if food_id else self.of_name(key(choice.get("food") or ""))) or ()
+
+
+def _about(records, choice):
+    """The measurements that can be about a choice, from a list or `EvidenceByFood`."""
+    return records.about(choice) if isinstance(records, EvidenceByFood) else records
+
+
 def usable_evidence(connection, actor):
     """The measurements to convert with, each for the food that its own food stands for now.
 
     The choice to convert needs that food too. `food_redirects.live_document` gives it.
     """
     redirects = food_redirects.saved(connection, actor["household_id"])
-    return [food_redirects.live_choice(redirects, entry) for entry in list_evidence(connection, actor)
-            if not entry.get("unassigned")]
+    by_food, by_name = {}, {}
+    for entry in list_evidence(connection, actor):
+        if not entry.get("unassigned"):
+            entry = food_redirects.live_choice(redirects, entry)
+            food_id = entry.get("food_id")
+            (by_food if food_id else by_name).setdefault(food_id or key(entry.get("food") or ""), []).append(entry)
+    return EvidenceByFood(by_food, by_name)
 
 
 def _check_food(connection, household, payload):
@@ -336,6 +364,11 @@ def scalar_ratio(a):
 
 def food_scope(food):
     return "id:" + food["food_id"] if food.get("food_id") else "name:" + key(food.get("food") or "")
+
+
+def food_of_scope(scope):
+    """The food ID in a `food_scope`, or None for something without a food."""
+    return scope.removeprefix("id:") if scope.startswith("id:") else None
 
 
 def matches_food(record, choice):
@@ -518,7 +551,7 @@ def choice_conversion(choice, target, convention, records, basis="consumption", 
     choice = {**choice, "amount": amount}
     state = choice.get("state") or ""
     facts = choice_evidence(choice)
-    for record in records:
+    for record in _about(records, choice):
         if not matches_food(record, choice) or record["provenance"] == "accepted_estimate":
             continue
         # Older interpretations may record preparation without its measurement stage.
@@ -591,7 +624,7 @@ def available_units(choice, records):
             units.append(eq["amount"]["unit"])
     if choice.get("yield") and choice["yield"]["amount"].get("unit"):
         units.append(choice["yield"]["amount"]["unit"])
-    for r in records:
+    for r in _about(records, choice):
         if matches_food(r, choice) and r["provenance"] != "accepted_estimate":
             units.extend([r["from_amount"]["unit"], r["to_amount"]["unit"]])
     return list(dict.fromkeys(units))

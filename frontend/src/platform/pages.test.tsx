@@ -51,7 +51,7 @@ test("a fault in one page leaves the menu working", async () => {
   const { user } = visit("/recipes/soup", {
     // An answer that the page cannot show.
     "GET /recipe-summaries": inTurn(
-      { recipes: [null] },
+      { recipes: [{}] },
       BASE["GET /recipe-summaries"],
     ),
   });

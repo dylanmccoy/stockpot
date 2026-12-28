@@ -8,6 +8,7 @@ import {
 } from "react";
 import { useLocation, useNavigationType } from "react-router-dom";
 import type { Reply } from "../api";
+import { sameValue } from "../draftMerge";
 import { useMode } from "../mode";
 import { Band } from "../parts/Band";
 import { Button } from "../parts/Button";
@@ -35,9 +36,10 @@ import {
 import { without } from "../recipes/pastes";
 import { keepEqual, useImports } from "../recipes/useImports";
 import { useSavedToast } from "../recipes/SavedToast";
-import { useSteadyLoad } from "../recipes/useSteadyLoad";
-import { byTitle, type ImportLink, type ShownRecipe } from "../recipes/words";
+import { PartlyRead, useSteadyLoad } from "../recipes/useSteadyLoad";
+import { byTitle, type CardRecipe, type ImportLink } from "../recipes/words";
 import { useFocusLost } from "../useFocusLost";
+import { countAsUsed } from "../steadyPage";
 import { usePanelRequest } from "../usePanelRequest";
 import { useGo, usePageTitle } from "./address";
 import { useVisit } from "./visit";
@@ -45,26 +47,74 @@ import { useVisit } from "./visit";
 /** The browser puts the page somewhere too, and new cards settle, before this many frames are over. */
 const PLACE_FRAMES = 3;
 
-/** The recipes in the order of their titles. The ones from the last visit show until the new ones are in. */
+/**
+ * The list as a reply gives it, in the order of the titles. A card keeps what is known of the food
+ * of the same revision, and its drawing if that is the same, because making one takes long.
+ */
+function inOrder(before: CardRecipe[] | null, reply: CardRecipe[]) {
+  const known = new Map(before?.map((recipe) => [recipe.id, recipe]));
+  const recipes = reply.map((recipe): CardRecipe => {
+    const old = known.get(recipe.id);
+    if (!old) return recipe;
+    const drawing = sameValue(old.drawing, recipe.drawing)
+      ? old.drawing
+      : recipe.drawing;
+    return !recipe.status &&
+      old.status &&
+      old.revision_id === recipe.revision_id
+      ? { ...old, ...recipe, status: old.status, drawing }
+      : { ...recipe, drawing };
+  });
+  return keepEqual(before, recipes.sort(byTitle), ({ id }) => id);
+}
+
+/** A check that failed says nothing of the food now, so no older line may stand for it. */
+const unchecked = (recipes: CardRecipe[]) =>
+  recipes.map((recipe): CardRecipe => ({ ...recipe, status: undefined }));
+
+/**
+ * The recipes in the order of their titles. The ones from the last visit show until the new ones are in.
+ * Their cards come first and what each lacks after that. That second reply has the cards as well, so
+ * the page never joins two states of the household.
+ */
 function useRecipes(at: string, room: RefObject<HTMLElement | null>) {
   const { library } = useVisit();
-  const loaded = useSteadyLoad<ShownRecipe[]>(
-    async (read, before) => {
-      const reply = await read<Reply<"SummaryList">>("/recipe-summaries");
-      return (
-        reply &&
-        keepEqual(before, [...reply.recipes].sort(byTitle), ({ id }) => id)
-      );
+  const stockOnly = useRef(false);
+  const loaded = useSteadyLoad<CardRecipe[]>(
+    async (read, before, show) => {
+      let cards = stockOnly.current ? before : null;
+      stockOnly.current = false;
+      if (!cards)
+        try {
+          const reply = await read<Reply<"CardList">>("/recipe-cards");
+          if (!reply) return null;
+          cards = inOrder(before, reply.recipes);
+          show(cards);
+        } catch {
+          // The next reply has all of it, and says why if it fails too.
+        }
+      try {
+        const reply = await read<Reply<"SummaryList">>("/recipe-summaries");
+        return reply && inOrder(cards ?? before, reply.recipes);
+      } catch (e) {
+        if (cards) throw new PartlyRead(unchecked(cards), e);
+        if (before) show(unchecked(before));
+        throw e;
+      }
     },
     // Pressing Recipes again looks again.
     { key: at, room, initial: library.current.recipes },
   );
-  const { data: recipes } = loaded;
+  const { data: recipes, partly, retry: readAgain } = loaded;
+  const retry = () => {
+    stockOnly.current = partly;
+    void readAgain();
+  };
   useEffect(() => {
     // Once it is on the page, so one that the page cannot show is not kept.
     library.current.recipes = recipes;
   }, [recipes, library]);
-  return { ...loaded, recipes };
+  return { ...loaded, recipes, retry };
 }
 
 /**
@@ -72,7 +122,7 @@ function useRecipes(at: string, room: RefObject<HTMLElement | null>) {
  * it. Then the list is read again, once for each, because an archived recipe is never in it.
  */
 function useSavedRecipes(
-  recipes: ShownRecipe[] | null,
+  recipes: CardRecipe[] | null,
   links: ImportLink[] | null,
   again: () => void,
 ) {
@@ -92,22 +142,25 @@ function useSavedRecipes(
 
 /**
  * Back finds the page where it was left. The browser knows only how far down that was, and the
- * cards above get their real height once someone sees them.
+ * cards above get their real height once someone sees them. It returns the recipe to go to.
  */
 function usePlace(at: string, ready: boolean) {
   const { library } = useVisit();
-  const start = useRef({ back: useNavigationType() === "POP", ready });
-  useLayoutEffect(() => {
+  const back = useNavigationType() === "POP";
+  const [first] = useState(() => {
     const { place } = library.current;
-    const { back, ready } = start.current;
+    return back && ready && place?.at === at ? place : null;
+  });
+  useLayoutEffect(() => {
     let frame = 0;
-    if (back && ready && place?.at === at) {
+    if (first?.at === at) {
       let left = PLACE_FRAMES;
       const put = () => {
-        const card = window.document.getElementById(place.id);
+        const card = window.document.getElementById(first.id);
         if (!card) return;
+        countAsUsed(card);
         const { top } = card.getBoundingClientRect();
-        window.scrollBy({ top: top - place.top, behavior: "instant" });
+        window.scrollBy({ top: top - first.top, behavior: "instant" });
         if (left--) frame = requestAnimationFrame(put);
       };
       put();
@@ -122,7 +175,8 @@ function usePlace(at: string, ready: boolean) {
         ? { at, id: card.id, top: card.getBoundingClientRect().top }
         : null;
     };
-  }, [at, library]);
+  }, [at, library, first]);
+  return first?.id.replace("recipe-", "");
 }
 
 export function Recipes() {
@@ -141,8 +195,8 @@ export function Recipes() {
   library.current.search = search;
   library.current.show = show;
 
-  const { recipes, problem, again, retry } = useRecipes(at, room);
-  usePlace(at, !!recipes);
+  const { recipes, problem, partly, again, retry } = useRecipes(at, room);
+  const first = usePlace(at, !!recipes);
   const imports = useImports({ at, room, onRecipes: again });
   const { put, keep, showPastes, look } = imports;
   useSavedRecipes(recipes, imports.links, again);
@@ -271,9 +325,12 @@ export function Recipes() {
       <div className="mx-auto grid max-w-page gap-4 px-4 py-5 md:px-6">
         <RecipeLibrary
           recipes={recipes}
+          checking={!problem}
+          failed={partly}
           search={words}
           show={show}
           onShow={setShow}
+          first={first}
           room={room}
           actions={
             <>
@@ -299,7 +356,15 @@ export function Recipes() {
           />
           {!recipes && !problem && <Loading words="Loading your recipes…" />}
           {problem && (
-            <Failed title="Your recipes could not load." onRetry={retry}>
+            <Failed
+              title={
+                partly
+                  ? "Your stock could not be checked."
+                  : "Your recipes could not load."
+              }
+              quiet={partly}
+              onRetry={retry}
+            >
               <p>{problem}</p>
             </Failed>
           )}

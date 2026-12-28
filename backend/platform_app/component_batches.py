@@ -11,6 +11,7 @@ from fractions import Fraction
 from functools import cached_property
 import hashlib
 import json
+from typing import Any
 
 from fastapi import HTTPException
 
@@ -18,9 +19,10 @@ from platform_app import components, food_redirects, preferences, prepared_stock
 from platform_app.catalog import visible
 from platform_app.catalog_values import key as catalog_key
 from platform_app.ingredient_models import requirements
-from platform_app.measurement_evidence import choice_conversion, usable_evidence
+from platform_app.measurement_evidence import choice_conversion, food_of_scope, food_scope, usable_evidence
 from platform_app.measurements import unit_info
 from platform_app.persistence import encode, execute
+from platform_app.questions import Asked
 from platform_app.plan_lines import Selection, factor, held_by_steps, held_scale, recipe_inputs, resolve_plan
 from platform_app.stale import stale_edit
 
@@ -110,6 +112,10 @@ class _Use:
         return bool(set(self.flags) - {"incompatible"})
 
 
+# What a household knows of a food that it never heard of: nothing in stock, no redirect and no unit to count it in.
+_UNKNOWN_FOOD = stock_check.KnownFood(), None, None
+
+
 class Household:
     """Cached, household-scoped reads for one or many plans. Recipes come with the foods they stand for now.
 
@@ -122,7 +128,8 @@ class Household:
         self.redirects = food_redirects.saved(connection, actor["household_id"])
         self._documents, self._states = {}, {}
         # Every recipe and the revisions that a link can reach, once `read_all` has loaded them.
-        self._recipes, self._revisions = None, {}
+        self._recipes: Any = None
+        self._revisions: Any = {}
 
     @cached_property
     def stocked(self):
@@ -165,6 +172,50 @@ class Household:
         self.counted_in  # Read before the first plan, like the rest.
         for food in self.stocked.foods.values():
             self.stocked.mode(food["id"])
+
+    def current(self):
+        """Each recipe that is not archived with its current revision, in the order of the recipe list. After `read_all`."""
+        for identity in sorted(self._recipes):
+            recipe = self._recipes[identity]
+            if not recipe["archived"]:
+                yield {"id": identity, "revision_id": recipe["head_id"],
+                       "document": self._revisions[identity, recipe["head_id"]]["document"]}
+
+    def answers(self):
+        """What this household says to each kind of question that `asking` leads to, or None. After `read_all`."""
+        counted = {}
+        for (food, state), unit in self.counted_in.items():
+            counted.setdefault(food, {})[state] = unit
+
+        def food(food_id):
+            found = self.stocked.about(food_id), self.redirects.get(food_id), counted.get(food_scope({"food_id": food_id}))
+            return None if found == _UNKNOWN_FOOD else found
+
+        def recipe(identity):
+            found = self._recipes.get(identity)
+            return found and (found["head_id"], found["archived"])
+        return {"food": food, "recipe": recipe, "counted": counted.get, "measured": self.stocked.evidence.of_name,
+                # A revision never changes, so all there is to know is whether it is there.
+                "revision": lambda place: True if place in self._revisions else None}
+
+    def asking(self, ask):
+        """This household for who judges one recipe. It gets every answer from `ask` and has no database."""
+        def about(food_id):
+            return ask("food", food_id) or _UNKNOWN_FOOD
+
+        def counted_in(place):
+            # Everything about one food is one question, or each recipe would keep several times as many.
+            scope, state = place
+            food_id = food_of_scope(scope)
+            units = about(food_id)[2] if food_id else ask("counted", scope)
+            return units and units.get(state)
+        other, redirects = copy(self), Asked(lambda food_id: about(food_id)[1])
+        stocked = self.stocked.asking(lambda food_id: about(food_id)[0], lambda name: ask("measured", name), redirects)
+        vars(other).update(
+            connection=None, _documents={}, _states={}, stocked=stocked, records=stocked.evidence, redirects=redirects,
+            counted_in=Asked(counted_in), _recipes=Asked(lambda identity: ask("recipe", identity) and self._recipes[identity]),
+            _revisions=Asked(lambda place: ask("revision", place) and self._revisions[place]))
+        return other
 
     def recipe(self, recipe_id):
         """The current revision of a recipe and whether it is archived, or None."""

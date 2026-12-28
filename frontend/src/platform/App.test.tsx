@@ -62,6 +62,8 @@ function stubFetch(answer: (url: string, init: RequestInit) => unknown) {
       ? layout
       : (nothingSaved(url) ?? ALWAYS[method + " " + url.replace(/^\/api/, "")]);
   vi.stubGlobal("fetch", (url: string, init: RequestInit) => {
+    // Then the queued reply to the second read fills the page.
+    if (url === "/api/recipe-cards") return Promise.resolve(refuse(503));
     const body = apart(url, init?.method);
     return body
       ? Promise.resolve({ ok: true, status: 200, json: async () => body })

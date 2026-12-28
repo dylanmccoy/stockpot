@@ -1,23 +1,35 @@
-import { memo, useMemo, useRef, type ReactNode, type Ref } from "react";
+import {
+  memo,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+  type Ref,
+} from "react";
 import { dishTone } from "./dish/colors";
 import { DishDrawing } from "./dish/DishDrawing";
 import { useLinkTo } from "./pages/address";
 import { Card, CardLink } from "./parts/Card";
 import { Chip, Chips } from "./parts/Chip";
-import { FOOD_LINE, useFoodLines } from "./recipes/useFoodLines";
+import { FOOD_LINE, useFoodLines, WORDS } from "./recipes/useFoodLines";
+import { useNearCards } from "./recipes/useNearCards";
 import {
+  CHECKING,
   historyText,
   minutesText,
+  NOT_CHECKED,
   plainLetters,
-  type ShownRecipe,
+  type CardRecipe,
 } from "./recipes/words";
 
 const QUICK_MINUTES = 30;
+/** The chip that needs to know what each recipe lacks. */
+const NOW = "now";
 const CHIPS: Array<
-  [id: string, name: string, fits: (recipe: ShownRecipe) => boolean]
+  [id: string, name: string, fits: (recipe: CardRecipe) => boolean]
 > = [
   ["", "All", () => true],
-  ["now", "Can make now", ({ status }) => status === "ready"],
+  [NOW, "Can make now", ({ status }) => status === "ready"],
   [
     "quick",
     `${QUICK_MINUTES} min or less`,
@@ -28,22 +40,31 @@ const CHIPS: Array<
 
 /** Tells whether a title holds every word that was typed. */
 export function useSearch(search: string) {
+  // With 2,500 titles, reading each again would take a slow phone half of its time for a letter.
+  const [read] = useState(() => new Map<string, string>());
   return useMemo(() => {
     const words = plainLetters(search).split(/\s+/).filter(Boolean);
     return (title: string) => {
-      const letters = plainLetters(title);
+      const letters = read.get(title) ?? plainLetters(title);
+      read.set(title, letters);
       return words.every((word) => letters.includes(word));
     };
-  }, [search]);
+  }, [search, read]);
 }
 
 type Props = {
   /** In the order of their titles. Null while they are on their way. */
-  recipes: ShownRecipe[] | null;
+  recipes: CardRecipe[] | null;
+  /** Whether the answer for the recipes without one is on its way. Otherwise it could not be read. */
+  checking: boolean;
+  /** Whether what the recipes lack could not be read, which the page then tells. */
+  failed: boolean;
   search: string;
   /** The chosen chip. */
   show: string;
   onShow: (show: string) => void;
+  /** The id of the recipe that Back goes to. */
+  first?: string;
   /** Beside the chips. */
   actions: ReactNode;
   /** Stands above everything that can change by itself. See `drawInPlace`. */
@@ -55,9 +76,12 @@ type Props = {
 /** The recipes that can be cooked, with their numbers by kind. */
 export function RecipeLibrary({
   recipes,
+  checking,
+  failed,
   search,
   show,
   onShow,
+  first,
   actions,
   room,
   children,
@@ -68,7 +92,11 @@ export function RecipeLibrary({
     [recipes, matches],
   );
   const fits = (CHIPS.find(([id]) => id === show) ?? CHIPS[0])[2];
-  const shown = useMemo(() => new Set(found.filter(fits)), [found, fits]);
+  const shown = useMemo(() => found.filter(fits), [found, fits]);
+  const unknown = !!recipes?.some(({ status }) => !status);
+  /** The number of a chip. Of one that nobody knows it is empty and not 0. */
+  const count = (id: string, fits: (recipe: CardRecipe) => boolean) =>
+    recipes && !(unknown && id === NOW) ? found.filter(fits).length : "";
   return (
     <>
       <div>
@@ -76,7 +104,20 @@ export function RecipeLibrary({
           <Chips label="Show" className="max-md:w-full md:grow">
             {CHIPS.map(([id, name, fits]) => (
               <Chip key={id} chosen={show === id} onClick={() => onShow(id)}>
-                {name} {recipes && found.filter(fits).length}
+                <span className="whitespace-nowrap">
+                  {name}{" "}
+                  <span
+                    // Its number comes later than the others, and may move nothing then.
+                    className="inline-block tabular-nums"
+                    style={
+                      id === NOW
+                        ? { minWidth: `${recipes?.length ?? 0}`.length + "ch" }
+                        : undefined
+                    }
+                  >
+                    {count(id, fits)}
+                  </span>
+                </span>
               </Chip>
             ))}
           </Chips>
@@ -84,76 +125,103 @@ export function RecipeLibrary({
         </div>
         <div ref={room} />
       </div>
+      <p role="status" className="sr-only">
+        {failed
+          ? "Your stock could not be checked."
+          : unknown && checking && "Checking your stock…"}
+      </p>
       {children}
       {!!recipes?.length && (
         <>
           <p role="status" className="empty:hidden">
-            {!shown.size && "No recipe matches. Try another word or filter."}
+            {unknown && show === NOW
+              ? checking
+                ? "Your stock is still being checked. What you can make now shows up here."
+                : "Your stock could not be checked, so nobody knows what you can make now."
+              : !shown.length &&
+                "No recipe matches. Try another word or filter."}
           </p>
-          <RecipeCards recipes={recipes} shown={shown} />
+          <RecipeCards
+            recipes={recipes}
+            shown={shown}
+            unknown={checking ? CHECKING : NOT_CHECKED}
+            first={first}
+          />
         </>
       )}
     </>
   );
 }
 
-/**
- * Every recipe stays on the page, and those that are not `shown` are hidden. Making 300 drawings
- * again when a search is cleared would take a slow phone a quarter of a second.
- */
+/** The recipes that are `shown`. The page has the cards near the reader, and room for the others. */
 const RecipeCards = memo(Cards);
 function Cards({
   recipes,
   shown,
+  unknown,
+  first,
 }: {
-  recipes: ShownRecipe[];
-  shown: Set<ShownRecipe>;
+  recipes: CardRecipe[];
+  shown: CardRecipe[];
+  /** What a card says while nobody knows what the recipe lacks. */
+  unknown: string;
+  first?: string;
 }) {
   const grid = useRef<HTMLUListElement>(null);
-  const lines = useFoodLines(recipes, grid);
+  const lines = useFoodLines(recipes, unknown, grid);
+  const parts = useNearCards(shown, grid, first);
   return (
     // Fewer columns where more would leave no room for the words, as with large text. On a phone
     // the margins and paddings do not grow with the text, because it needs that room.
     <ul
       ref={grid}
       aria-label="Recipes"
-      className="relative mx-[calc(min(1rem,5vw)-1rem)] grid grid-cols-[repeat(auto-fill,minmax(min(100%,10.75rem),1fr))] gap-3 md:mx-0 md:grid-cols-[repeat(auto-fill,minmax(min(100%,max(13rem,22%)),1fr))] md:gap-5"
+      className="relative [overflow-anchor:none] mx-[calc(min(1rem,5vw)-1rem)] grid grid-cols-[repeat(auto-fill,minmax(min(100%,10.75rem),1fr))] gap-3 md:mx-0 md:grid-cols-[repeat(auto-fill,minmax(min(100%,max(13rem,22%)),1fr))] md:gap-5"
     >
-      {recipes.map((recipe) => (
-        <li
-          key={recipe.id}
-          id={"recipe-" + recipe.id}
-          data-turns
-          hidden={!shown.has(recipe)}
-          className="not-[[hidden]]:grid"
-        >
-          <RecipeCard recipe={recipe} food={lines.get(recipe.id) ?? ""} />
-        </li>
-      ))}
+      {parts.flatMap(({ key, block, start, cards, height }) =>
+        cards.length
+          ? cards.map((recipe, i) => (
+              <li
+                key={recipe.id}
+                id={"recipe-" + recipe.id}
+                data-block={block}
+                data-turns
+                aria-setsize={shown.length}
+                aria-posinset={start + i + 1}
+                className="grid"
+              >
+                <RecipeCard recipe={recipe} food={lines.get(recipe.id) ?? ""} />
+              </li>
+            ))
+          : [
+              <li
+                key={key}
+                data-block={block}
+                aria-hidden
+                className="col-span-full"
+                style={{ height }}
+              />,
+            ],
+      )}
     </ul>
   );
 }
 
 const RecipeCard = memo(OneCard);
-function OneCard({ recipe, food }: { recipe: ShownRecipe; food: string }) {
+function OneCard({ recipe, food }: { recipe: CardRecipe; food: string }) {
   const { id, title, drawing, status, total_minutes } = recipe;
   const link = useLinkTo("/recipes/" + id);
   const minutes = minutesText(total_minutes);
   const history = historyText(recipe);
   return (
-    // The browser skips a card that is not on the screen, and guesses its height until then.
-    <Card
-      opens
-      tone={dishTone(drawing)}
-      className="[contain-intrinsic-height:auto_14rem] [content-visibility:auto] md:[contain-intrinsic-height:auto_17rem]"
-    >
+    <Card opens tone={dishTone(drawing)}>
       <div className="h-28 overflow-hidden md:h-40">
         <DishDrawing
           words={drawing}
           className="turns ml-[16%] w-full max-w-none"
         />
       </div>
-      <div className="grid gap-1 p-3 max-md:px-[min(0.625rem,2.6vw)]">
+      <div className={WORDS}>
         <h2 className="text-lg leading-snug wrap-anywhere">
           <CardLink {...link}>{title}</CardLink>
         </h2>
@@ -172,13 +240,21 @@ function OneCard({ recipe, food }: { recipe: ShownRecipe; food: string }) {
             FOOD_LINE,
             status === "ready" && "text-good",
             // These words cannot be fewer, so on a phone they come close to the edge.
-            status === "unsure" &&
-              "max-md:-mr-2 max-md:text-xs max-md:tracking-title",
+            status === "unsure" && "max-md:-mr-2",
           ]
             .filter(Boolean)
             .join(" ")}
         >
-          {food}
+          <span
+            // Smaller letters in a line as high as the others, because this answer comes after the card.
+            className={
+              status === "unsure"
+                ? "max-md:text-xs max-md:tracking-title"
+                : undefined
+            }
+          >
+            {food}
+          </span>
         </p>
       </div>
     </Card>

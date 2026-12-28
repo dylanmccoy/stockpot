@@ -10,7 +10,7 @@ import {
 } from "react";
 import type { Recipe } from "../api";
 import type { Unsettled } from "../BundleImport";
-import type { ShownRecipe } from "../recipes/words";
+import type { CardRecipe } from "../recipes/words";
 import type { Change } from "../stock/useCorrections";
 
 type Shown = {
@@ -32,7 +32,7 @@ type Shown = {
 type Library = {
   search: string;
   show: string;
-  recipes: ShownRecipe[] | null;
+  recipes: CardRecipe[] | null;
   /** The recipe at the top of the screen and how far down that was, on which visit of the page. */
   place: { at: string; id: string; top: number } | null;
   /** Reads the page on screen again, for a request that ended after its own page was left. */
