@@ -128,6 +128,16 @@ def visible(connection, table, identity, household):
     return dict(row)
 
 
+def the_food_named(connection, household, name):
+    """The food in use that has exactly this name, or None if none or several have it."""
+    redirects = food_redirects.saved(connection, household)
+    found = execute(connection, """SELECT id FROM foods WHERE normalized=:name AND (household_id IS NULL OR household_id=:h)
+        UNION SELECT food_id FROM food_aliases WHERE normalized=:name AND (household_id IS NULL OR household_id=:h)""",
+                    name=key(name), h=household).scalars()
+    foods = {food_redirects.resolve(redirects, food) for food in found}
+    return visible(connection, "foods", foods.pop(), household) if len(foods) == 1 else None
+
+
 def names_for(connection, household, redirects, food_id):
     """Every name a choice of this food may use: its own, its aliases' and those of each food merged with it."""
     return set(execute(connection, """SELECT normalized FROM foods WHERE id IN (SELECT value FROM json_each(:foods))

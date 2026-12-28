@@ -8,10 +8,10 @@ import re
 from typing import Annotated, Any, Literal, NotRequired, TypedDict
 
 from fastapi import HTTPException
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from platform_app import food_redirects, operations, split_answers
-from platform_app.catalog import names_for, visible
+from platform_app import food_redirects, operations, split_answers, typical_weights
+from platform_app.catalog import names_for, the_food_named, visible
 from platform_app.catalog_values import key
 from platform_app.ingredient_models import Amount, requirements
 from platform_app.persistence import encode, execute, uid
@@ -25,6 +25,8 @@ Basis = Literal["purchase", "consumption", "usable"]
 Certainty = Literal["exact", "estimated"]
 Provenance = Literal["measured", "reviewed_reference", "derived", "accepted_estimate"]
 UnitKind = Literal["item", "package"]
+# Names a weight of `typical_weights` among the evidence of a conversion. A saved measurement has a random ID.
+TYPICAL = "typical-weight"
 
 
 class ObservationInput(BaseModel):
@@ -36,7 +38,8 @@ class ObservationInput(BaseModel):
     form: str = Field(default="", max_length=100)
     convention: Convention
     basis: Basis = "consumption"
-    context: str = Field(min_length=1, max_length=300)
+    # Only a plan that names it uses the measurement. Without one it counts in every recipe.
+    context: str = Field(default="", max_length=300)
     source: str = Field(min_length=1, max_length=300)
     from_amount: Amount
     to_amount: Amount
@@ -45,6 +48,12 @@ class ObservationInput(BaseModel):
     unit_kind: UnitKind | None = None
     package_size: Amount | None = None
     supersedes: str | None = Field(default=None, max_length=128)
+
+    @field_validator("context")
+    @classmethod
+    def named(cls, value: str) -> str:
+        """Blanks name nothing. A measurement with them would count nowhere, as nobody could name it."""
+        return value if value.strip() else ""
 
     @model_validator(mode="after")
     def scalar(self):
@@ -206,16 +215,23 @@ def list_evidence(connection, actor, food=None):
 
 
 class EvidenceByFood:
-    """Measurements to convert with, by the ID of their food, or by the name of what has none."""
+    """Measurements to convert with, by the ID of their food, or by the name of what has none.
 
-    def __init__(self, by_food, by_name):
-        self._by_food, self._by_name = by_food, by_name
+    `typical` has the weights of `typical_weights` by food. Nothing here uses them unless it asks for them.
+    """
+
+    def __init__(self, by_food, by_name, typical=None):
+        self._by_food, self._by_name, self._typical = by_food, by_name, typical
 
     def of_food(self, food_id):
         return self._by_food.get(food_id)
 
     def of_name(self, name):
         return self._by_name.get(name)
+
+    def typical(self, food_id) -> typical_weights.Weights | None:
+        """What a cup of this food typically weighs, by how it is measured."""
+        return self._typical.of(food_id) if self._typical else None
 
     def about(self, choice):
         """Those that can be about a choice, as `matches_food` compares them."""
@@ -240,7 +256,11 @@ def usable_evidence(connection, actor):
             entry = food_redirects.live_choice(redirects, entry)
             food_id = entry.get("food_id")
             (by_food if food_id else by_name).setdefault(food_id or key(entry.get("food") or ""), []).append(entry)
-    return EvidenceByFood(by_food, by_name)
+            # A typed name is of the food that has it too, or no recipe with that food would use what someone weighed.
+            if not food_id and not entry.get("context") and (food := the_food_named(connection, actor["household_id"], entry["food"])):
+                named = {**entry, "food_id": food["id"], "form": entry.get("form") or food["form"]}
+                by_food.setdefault(food["id"], []).append(named)
+    return EvidenceByFood(by_food, by_name, typical_weights.TypicalWeights(redirects))
 
 
 def _check_food(connection, household, payload):
@@ -388,7 +408,7 @@ def proportional_ratio(a, b):
     return ratios[0] if ratios[0] == ratios[1] else None
 
 
-def token(unit, convention):
+def _token(unit, convention):
     info = unit_info(unit, convention)
     return (info[1], info[2]) if info else ("opaque:" + key(unit or ""), F(1))
 
@@ -416,14 +436,18 @@ def resolve(amount, target, convention, evidence, *, state="", basis="consumptio
         return {"status": "unavailable", "reason": "A single measured amount is required"}
     if not amount.get("unit") or not target:
         return {"status": "unavailable", "reason": "A source and target unit are required"}
-    src, sf = token(amount.get("unit"), convention)
-    dst, df = token(target, convention)
+    src, sf = _token(amount.get("unit"), convention)
+    dst, df = _token(target, convention)
     details = {}
     edges = {}
 
     def applies(e):
         return (key(e.get("state", "")) == key(state) and e.get("basis", "consumption") == basis
-                and e.get("convention") in (None, "", convention) and e.get("context") in (None, "", context))
+                and (e.get("anywhere") or e.get("convention") in (None, "", convention)) and e.get("context") in (None, "", context))
+
+    def token(unit, e=None):
+        # A cup that was weighed in one kitchen is that cup in every recipe, whichever cup the recipe has.
+        return _token(unit, e["convention"] if e and e.get("anywhere") and e.get("convention") else convention)
 
     def bounds_of(e):
         a, b = e["from_amount"], e["to_amount"]
@@ -435,7 +459,7 @@ def resolve(amount, target, convention, evidence, *, state="", basis="consumptio
         return None
 
     def measures(e):
-        return {token(e[name].get("unit"), convention)[0] for name in ("from_amount", "to_amount")}
+        return {token(e[name].get("unit"), e)[0] for name in ("from_amount", "to_amount")}
 
     # What was saved for the state as it is written here goes before the same measures under another spelling.
     written = [measures(e) for e in evidence if e.get("state", "") == state and applies(e) and bounds_of(e)]
@@ -443,8 +467,8 @@ def resolve(amount, target, convention, evidence, *, state="", basis="consumptio
         if not applies(e) or not (bounds := bounds_of(e)) or e.get("state", "") != state and measures(e) in written:
             continue
         a, b = e["from_amount"], e["to_amount"]
-        ak, af = token(a.get("unit"), convention)
-        bk, bf = token(b.get("unit"), convention)
+        ak, af = token(a.get("unit"), e)
+        bk, bf = token(b.get("unit"), e)
         identity = e.get("id", str(index))
         details[identity] = {"id": identity, "source": e.get("source", "recipe package"),
             "certainty": e.get("certainty", "exact"), "context": e.get("context", ""),
@@ -546,12 +570,44 @@ def choice_evidence(choice):
 
 
 def choice_conversion(choice, target, convention, records, basis="consumption", context=""):
-    """Convert one choice without counting its alternative representations twice."""
+    """Convert one choice without counting its alternative representations twice.
+
+    What the recipe states and what was measured for a plan that names `context` counts first, and only then what the
+    household measured for every recipe. Two of the same rank that disagree are a conflict, and nothing after them settles it.
+    """
+    found = [record for record in _about(records, choice) if matches_food(record, choice)]
+    result = _choice_conversion(choice, target, convention, [each for each in found if each.get("context")], basis, context)
+    everywhere = [{**each, "anywhere": True} for each in found if not each.get("context")]
+    if result["status"] == "unavailable" and everywhere:
+        return _choice_conversion(choice, target, convention, everywhere, basis, context)
+    return result
+
+
+def typical_conversion(choice, target, convention, weight, basis="consumption", context=""):
+    """`choice_conversion` with what a cup of its food typically weighs, a `Weight`. Ask it only when nothing else tells.
+
+    The result is an estimate, and its `evidence` starts with `TYPICAL` where the weight was used.
+    """
+    plain = {**choice, "state": "", "preparation": []}
+    unit = weight.unit if convention == "us_customary" else "US " + weight.unit
+    return _choice_conversion(plain, target, convention, [{
+        "id": TYPICAL, "food": choice.get("food"), "food_id": choice.get("food_id"), "form": choice.get("form_constraint") or "",
+        "state": "", "basis": "consumption", "context": "", "convention": "us_customary", "anywhere": True, "source": weight.source,
+        "from_amount": {"value": weight.amount, "unit": unit}, "to_amount": {"value": weight.grams, "unit": "g"},
+        "certainty": "estimated", "provenance": "reviewed_reference"}], basis, context)
+
+
+def is_typical(conversion):
+    """Whether a conversion rests on a typical weight."""
+    return any(each["id"] == TYPICAL for each in conversion.get("evidence") or ())
+
+
+def _choice_conversion(choice, target, convention, records, basis, context):
     amount = normalize_sum(choice.get("amount") or {}, convention)
     choice = {**choice, "amount": amount}
     state = choice.get("state") or ""
     facts = choice_evidence(choice)
-    for record in _about(records, choice):
+    for record in records:
         if not matches_food(record, choice) or record["provenance"] == "accepted_estimate":
             continue
         # Older interpretations may record preparation without its measurement stage.
@@ -571,8 +627,8 @@ def choice_conversion(choice, target, convention, records, basis="consumption", 
                 size, recorded = choice.get("package"), record.get("package_size")
                 if not size or not recorded or not size.get("value") or not recorded.get("value"):
                     continue
-                sk, sf = token(size.get("unit"), convention)
-                rk, rf = token(recorded.get("unit"), convention)
+                sk, sf = _token(size.get("unit"), convention)
+                rk, rf = _token(recorded.get("unit"), convention)
                 if sk != rk or F(size["value"]) * sf != F(recorded["value"]) * rf:
                     continue
         facts.append({**record, "priority": {"measured": 2, "reviewed_reference": 3, "derived": 4}[record["provenance"]]})

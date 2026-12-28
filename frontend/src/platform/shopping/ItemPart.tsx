@@ -483,6 +483,10 @@ function asShown(item: Item, fields: Fields): Item {
     amount: packed ? null : fields.amount.trim() || null,
     package_size: packed ? fields.size.trim() : null,
     packages: packed ? Number(fields.packages) : null,
+    // What someone types is no estimate.
+    ...(["amount", "unit", "packages"].some(
+      (name) => name in changesOf(item, fields),
+    ) && { estimated: undefined }),
   };
 }
 

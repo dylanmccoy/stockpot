@@ -191,7 +191,8 @@ def test_a_line_keeps_its_meaning(kitchen, case):
         amounts = [(item["unit"], Fraction(item["shortfall"])) for item in found if item["shortfall"] is not None]
         if case["result"] == "read" and re.match(r"\d", need["amount"]) and all(
                 unit in SIZES or unit in COUNTED for _, _, unit in parts(need["amount"])):
-            assert amounts == [to_buy(need, 2)]
+            # A cut food is bought by its typical weight.
+            assert amounts == [to_buy({**need, "amount": need.get("weighs", need["amount"])}, 2)]
         else:
             assert all(item["uncertain"] for item in found)
             assert amounts == [], "An amount nobody read is on the shopping list"

@@ -34,6 +34,22 @@ describe("the title of a line", () => {
     expect(of("Garlic", ["2", "clove"])).toBe("2 cloves garlic");
   });
 
+  test("says about for an estimate, alone and in a sum", () => {
+    const flour = (amount: string, more = {}) =>
+      item("Flour", { amount, unit: "g", ...more });
+    const guess = flour("150", { estimated: true });
+    expect(titleOf([guess])).toBe("about 150 g flour");
+    expect(headingOf([guess])).toBe("About 150 g flour");
+    expect(titleOf([guess, flour("300")])).toBe("about 450 g flour");
+    const cooked = flour("50", { state: "cooked" });
+    expect(titleOf([guess, cooked])).toBe("about 150 g flour + 50 g cooked");
+    const [line] = linesOf([
+      { ...guess, ticked: false },
+      { ...flour("300", { id: "b" }), ticked: true },
+    ]);
+    expect(openText(line)).toBe("about 150 g not ticked yet");
+  });
+
   test("adds up what can be added, exactly", () => {
     expect(of("Wheat flour", ["500", "g"], ["1", "kg"])).toBe(
       "1.5 kg wheat flour",

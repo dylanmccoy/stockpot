@@ -37,6 +37,7 @@ from tests.test_platform_t01 import model_of
 from tests import platform_fixtures as fixtures, test_platform_b09 as b09
 
 LEMON, CREAM, HEAVY_CREAM, GARLIC = "food:lemon", "food:cream", "food:heavy-cream", "food:garlic"
+FLOUR, WHEAT = "food:all-purpose-flour", "food:whole-wheat-flour"
 SCALED = {"scale", "plan_version"}  # What one recipe says and the list does not.
 
 
@@ -237,6 +238,41 @@ def a_zero_that_somebody_counts(library):
     count(library.alice.client, library.foods["cookies"], "0", version=2)
 
 
+def a_cake(library, held="313"):
+    """A recipe that a typical weight answers, and one that another food than it names answers."""
+    count(library.alice.client, FLOUR, held)
+    written(library.alice.client, "Cake", "2 cups all-purpose flour")
+    written(library.alice.client, "Pancakes", "2 cups flour")
+
+
+@change("stock_balances stock_changes", "Cake Pancakes", before=a_cake)
+def a_balance_that_gets_too_close_to_a_typical_weight(library):
+    library.alice.change(FLOUR, "remove", "1")
+
+
+@change("measurement_evidence", "Cake Pancakes", before=lambda library: a_cake(library, "250"))
+def a_measurement_for_every_recipe(library):
+    """Of the food at home, which only satisfies the line of the pancakes."""
+    measurement(library.alice.client, {"id": FLOUR, "name": "All-purpose flour"}, context="", to_amount={"value": "100", "unit": "g"})
+
+
+def a_merged_flour(library):
+    a_cake(library, "0")
+    [library.foods["bag"]] = library.alice.named("Bag of flour", category="category:pantry")
+    library.merged = library.alice.merge(FLOUR, library.foods["bag"])
+    library.alice.buy(library.foods["bag"], "313")
+
+
+@change("food_redirects food_merges", "Cake Pancakes", before=a_cake)
+def a_merge_of_two_foods_with_other_weights(library):
+    library.alice.merge(WHEAT, FLOUR)
+
+
+@change("stock_balances food_redirects", "Cake Pancakes", before=a_merged_flour)
+def a_split_of_a_food_with_a_typical_weight(library):
+    library.alice.split(library.merged, library.alice.shares(library.merged, "0", "313"))
+
+
 # Measurements
 
 
@@ -253,11 +289,8 @@ def a_corrected_measurement(library):
 
 @change("measurement_evidence", "Bread")
 def a_measurement_without_a_context(library):
-    """The form asks for one, and a recipe as it is written gives none. So this is the only kind that changes the list."""
-    a_measurement(library)
-    with sqlite3.connect(library.path) as db:
-        db.execute("""INSERT INTO measurement_evidence SELECT 'plain', household_id, actor_id, json_set(payload, '$.id', 'plain', '$.context', '')
-            FROM measurement_evidence""")
+    """A recipe as it is written names none, so this is the only kind that changes the list."""
+    measurement(library.alice.client, {"id": library.foods["rye"], "name": "Rye flour"}, context="")
 
 
 @change("measurement_preferences")
