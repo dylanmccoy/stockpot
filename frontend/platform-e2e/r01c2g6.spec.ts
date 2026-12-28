@@ -166,10 +166,15 @@ test("a purchase whose answer came after a reload keeps its place", async ({
 }) => {
   await bought(page);
   const undo = "**/received-purchases/*/undo";
-  await page.route(undo, (route) => route.abort());
+  // Each read of the list that works sends the undo again, and one sent during the reload got past the
+  // block. So the list does not answer either until the page is new.
+  const list = "**/api/shopping-list";
+  for (const each of [undo, list])
+    await page.route(each, (route) => route.abort());
   await back(page, NAMES[1]).tap();
   await expect(page.getByText(/last change .* is not saved yet/)).toBeVisible();
   await page.reload();
+  await page.unroute(list);
   await page.getByText("Bought lately").tap();
   await expect(back(page, NAMES[1])).toBeVisible();
   await page.unroute(undo);
