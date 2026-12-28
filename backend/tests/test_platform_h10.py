@@ -120,8 +120,9 @@ class Sleeper(Household):
         begun = state.get("begun") or {}
         moved = {day: (date.fromisoformat(day) - timedelta(days=1)).isoformat()
                  for day in [state["night"], *begun.get("nights", [])]}
-        begun = {**begun, "nights": [moved[day] for day in begun.get("nights", [])]}
-        self.write_state({**state, "night": moved[state["night"]], "begun": begun})
+        if begun:
+            state["begun"] = {**begun, "nights": [moved[day] for day in begun["nights"]]}
+        self.write_state({**state, "night": moved[state["night"]]})
 
     def state(self):
         return json.loads((self.home / "run/nightly.json").read_text())
@@ -1051,7 +1052,7 @@ def test_a_rollback_that_goes_back_does_no_harm_later(household, github, checkou
         "def from_environment():\n", "def from_environment():\n    if os.environ.get('STOCKPOT_PLATFORM_REGISTRATION_CODE') and "
         f"os.path.exists({str(ruined)!r}):\n        raise SystemExit(9)\n")}, base=checkout.first)
     household.update(broken_)
-    good = then({"frontend/page": "good\n"})
+    good = then({"frontend/page": "good\n"}, base=checkout.first)
     household.update(good)
     ruined.touch()
     household.do("rollback", code=1)

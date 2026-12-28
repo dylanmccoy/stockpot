@@ -252,7 +252,7 @@ STOCKPOT_NIGHTLY_PATH=<the folder of uv>:<the folder of node>
 STOCKPOT_NIGHTLY=on
 ```
 
-**Turn it off** · Set `STOCKPOT_NIGHTLY=off`. A night that runs then stops before it touches the app. If it has stopped the app already, it finishes within a minute.
+**Turn it off** · Set `STOCKPOT_NIGHTLY=off`. A night that runs then stops before it touches the app. If it has stopped the app already, it finishes, as a rule within a minute.
 
 **Before a rollback to a release without this section**, take out every line that starts with `STOCKPOT_NIGHTLY` or `STOCKPOT_BACKUP_COPIES`. An older release refuses an operator file with settings that it does not know.
 
