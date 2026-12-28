@@ -173,6 +173,8 @@ export function ChatHelp({
 }) {
   const { shown: text, change } = answer;
   const [open, setOpen] = useState(!!text);
+  /** What is inside stays once it was opened. */
+  const [seen, setSeen] = useState(open);
   const { run, busy, error, setError } = usePanelRequest();
   const reason = useId();
   const stops = why || (text.trim() ? "" : "Paste the answer first.");
@@ -182,37 +184,42 @@ export function ChatHelp({
       open={open}
       onToggle={(event) => {
         // The one inside opens by itself.
-        if (event.target === event.currentTarget)
-          setOpen(event.currentTarget.open);
+        if (event.target !== event.currentTarget) return;
+        setOpen(event.currentTarget.open);
+        if (event.currentTarget.open) setSeen(true);
       }}
     >
-      <Request path={path} wanted={open} sends={sends} />
-      <TextArea
-        label="The answer of the chat"
-        hint="Paste all of it. What is not the recipe is left out."
-        rows={4}
-        className="max-w-text"
-        value={text}
-        readOnly={busy}
-        onChange={(event) => {
-          const { value } = event.target;
-          setError("");
-          change(() => value);
-        }}
-      />
-      <div className="grid justify-items-start gap-2">
-        <Button
-          busy={busy && "Reading the answer…"}
-          disabled={!!stops}
-          focusableWhenDisabled
-          aria-describedby={stops ? reason : undefined}
-          onClick={() => void run(() => onUse(text))}
-        >
-          Use this answer
-        </Button>
-        {stops && <p id={reason}>{stops}</p>}
-        {error && <Problem>{error}</Problem>}
-      </div>
+      {seen && (
+        <>
+          <Request path={path} wanted={open} sends={sends} />
+          <TextArea
+            label="The answer of the chat"
+            hint="Paste all of it. What is not the recipe is left out."
+            rows={4}
+            className="max-w-text"
+            value={text}
+            readOnly={busy}
+            onChange={(event) => {
+              const { value } = event.target;
+              setError("");
+              change(() => value);
+            }}
+          />
+          <div className="grid justify-items-start gap-2">
+            <Button
+              busy={busy && "Reading the answer…"}
+              disabled={!!stops}
+              focusableWhenDisabled
+              aria-describedby={stops ? reason : undefined}
+              onClick={() => void run(() => onUse(text))}
+            >
+              Use this answer
+            </Button>
+            {stops && <p id={reason}>{stops}</p>}
+            {error && <Problem>{error}</Problem>}
+          </div>
+        </>
+      )}
     </More>
   );
 }

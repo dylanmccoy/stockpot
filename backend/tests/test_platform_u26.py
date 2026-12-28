@@ -173,6 +173,70 @@ def test_words_inside_a_longer_text_prove_nothing(platform, line):
     assert [each[1] for each in told(seen, "not_in_original")] == [line]
 
 
+@pytest.mark.parametrize("line,wrong", [
+    (".5 tsp salt", "5 tsp salt"), ("1 t pepper", "1 T pepper"), ("½ T pepper", "½ t pepper"), ("2% milk", "2 milk"),
+    ('2" ginger', "2 ginger"), ("1 1/2 cups sugar", "1 - 1/2 cups sugar"),
+])
+def test_a_sign_that_changes_an_amount(platform, line, wrong):
+    alice = platform.register()
+    draft = opened(alice, card([line, "1 egg"], ["Mix all."]))
+    answer = "Recipe: Bread\nIngredients\n{}\n1 egg\nSteps\nMix all.\nEnd of recipe"
+    assert told(preview(alice, draft, answer.format(line)), "not_in_original", "answer_lacks") == []
+    assert [each[1] for each in told(preview(alice, draft, answer.format(wrong)), "not_in_original")] == [wrong]
+
+
+@pytest.mark.parametrize("step,wrong", [
+    ("Heat the oven to 200. Bake for 20 minutes.", "Heat the oven to 250. Bake for 20 minutes."),
+    ("Bake at 350 (175) for 20 minutes.", "Bake at 350 (200) for 20 minutes."),
+    ("Freeze at -18 °C.", "Freeze at 18 °C."),
+    ("Simmer for 20 – 25 minutes.", "Simmer for 20 – 45 minutes."),
+])
+def test_a_number_inside_a_step(platform, step, wrong):
+    alice = platform.register()
+    draft = opened(alice, card(["2 - 3 cloves garlic"], [step]))
+    answer = "Recipe: Bread\nIngredients\n- 2 - 3 cloves garlic\nSteps\n1. {}\nEnd of recipe"
+    seen = preview(alice, draft, answer.format(step))
+    assert (texts(seen["document"], "ingredients"), texts(seen["document"], "steps")) == (["2 - 3 cloves garlic"], [step])
+    assert told(seen, "not_in_original", "answer_lacks") == []
+    assert told(preview(alice, draft, answer.format(wrong)), "not_in_original") == [("not_in_original", wrong, step, ["page", "keep"])]
+
+
+def test_a_line_in_bold_or_with_a_colon_stays_a_line(platform):
+    alice = platform.register()
+    draft = opened(alice, card(["2 cups flour", "2 tbsp butter", "1 egg"], ["Add the salt:", "Mix."]))
+    seen = preview(alice, draft, "Recipe: Bread\nIngredients\n2 cups flour\n**2 tbsp butter**\n1 egg\nSteps\nAdd the salt:\nMix.\nEnd of recipe")
+    assert (texts(seen["document"], "ingredients"), texts(seen["document"], "steps")) == (
+        ["2 cups flour", "2 tbsp butter", "1 egg"], ["Add the salt:", "Mix."])
+    assert told(seen, "not_in_original", "answer_lacks") == []
+
+
+def test_a_line_more_often_than_the_original_has_it(platform):
+    alice = platform.register()
+    draft, answer = soup(alice), GOOD.replace("1/2 cup cream", "1/2 cup cream\n1/2 cup cream")
+    seen = preview(alice, draft, answer)
+    [doubt] = [each for each in seen["doubts"] if each["rule"] == "not_in_original"]
+    [first, second] = [line for line in seen["document"]["ingredients"] if "cream" in line["text"]]
+    assert (doubt["line_id"], doubt["page_text"], doubt["data_text"], doubt["answers"]) == (
+        second["id"], None, "1/2 cup cream", ["keep", "remove"])
+    assert approve(alice, draft, seen, answer, key="open").json()["detail"]["code"] == "answer_needed"
+    # Whichever of the two goes, the other one is that of the original.
+    for gone in (first, second):
+        document = {**seen["document"], "ingredients": [line for line in seen["document"]["ingredients"] if line != gone]}
+        now = alice.post(f"/api/imports/{draft['id']}/reasons", json={"document": document, "chat_answer": answer}).json()
+        assert doubt["id"] not in now["doubt_ids"]
+    done(approve(alice, draft, seen, answer, document=document))
+
+
+def test_steps_in_another_order(platform):
+    alice = platform.register()
+    draft, answer = soup(alice), GOOD.replace("\n".join(STEPS), "\n".join(reversed(STEPS)))
+    seen = preview(alice, draft, answer)
+    assert (seen["review_reasons"], seen["reason_lines"]) == (["steps_moved"], {"steps_moved": [seen["document"]["steps"][0]["id"]]})
+    back = {**seen["document"], "steps": seen["document"]["steps"][::-1]}
+    now = alice.post(f"/api/imports/{draft['id']}/reasons", json={"document": back, "chat_answer": answer}).json()
+    assert now["review_reasons"] == []
+
+
 def test_an_answer_settles_no_conflict_of_the_page(platform):
     alice = platform.register()
     draft = opened(alice, (FIXTURES / "chal_temp_conflict.html").read_bytes())
@@ -493,3 +557,11 @@ def test_a_hostile_page_and_answer_take_no_minutes(platform):
     started = time.perf_counter()
     preview(alice, draft, f"Recipe: x\nIngredients\n{lines}\nSteps\n{lines}\nEnd of recipe")
     assert time.perf_counter() - started < 10
+
+
+def test_signs_without_an_end_take_no_minutes(platform):
+    alice = platform.register()
+    signs = "__a " * 50_000 + "* a" * 20_000
+    started = time.process_time()
+    pasted(alice, ["Bread", "Ingredients", signs, "Steps", "Mix all.", "End of recipe"])
+    assert time.process_time() - started < 20

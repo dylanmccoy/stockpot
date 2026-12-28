@@ -1,4 +1,4 @@
-import type { ReactNode, Ref } from "react";
+import { useLayoutEffect, useRef, type ReactNode, type Ref } from "react";
 import { useAnswerText } from "../chat/ChatHelp";
 import { ChatText } from "../chat/ChatText";
 import { DishDrawing } from "../dish/DishDrawing";
@@ -57,6 +57,10 @@ export function TypeText({
   const { source } = saved;
   const answer = useAnswerText("image:" + source.id);
   const text = draft.value ?? "";
+  const latest = useRef(text);
+  useLayoutEffect(() => {
+    latest.current = text;
+  });
   const length = lengthOf(text);
   const elsewhere = draft.latest?.transcript;
   // After a lost reply the server may hold either text.
@@ -198,11 +202,8 @@ export function TypeText({
                     ? "Wait until the text is saved."
                     : ""
               }
-              current={() => text}
-              put={(next) => {
-                draft.change(next);
-                return () => draft.change(text);
-              }}
+              current={() => latest.current}
+              put={draft.change}
             />
           </div>
         </div>

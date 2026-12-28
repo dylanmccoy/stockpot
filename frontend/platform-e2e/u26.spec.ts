@@ -410,7 +410,8 @@ for (const [name, viewport, percent] of [
     await expect(inUse(page)).toBeVisible();
     await button(page, "Save recipe").click();
     await expect(page.getByRole("alert").first()).toBeVisible();
-    await page.keyboard.press("Home");
+    // Its message lies over the page.
+    await button(page, "Close message").click();
     await looks("answer");
     await page.goto("/images/" + photo);
     await large();

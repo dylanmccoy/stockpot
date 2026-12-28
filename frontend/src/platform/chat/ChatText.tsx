@@ -20,10 +20,9 @@ export function ChatText({
   /** Whether it is about the photo on the page. */
   photo?: boolean;
   why?: string;
-  /** What stands in the box now. */
+  /** What stands in the box at this moment, also when it is called late. */
   current: () => string;
-  /** Puts a text in the box and returns what brings back what stood there. */
-  put: (text: string) => () => void;
+  put: (text: string) => void;
 }) {
   const { read } = usePanelRequest();
   const [asked, setAsked] = useState<Asked | null>(null);
@@ -34,10 +33,15 @@ export function ChatText({
     });
     if (!reply) return;
     const act = () => {
-      say("The recipe of the answer is in the box.", put(reply.text));
+      const before = current();
+      put(reply.text);
+      say("The recipe of the answer is in the box.", () => {
+        if (current() === reply.text) put(before);
+        else say("You changed the text since, so it stays.");
+      });
     };
-    const before = current();
-    if (!before.trim() || before === reply.text) act();
+    const now = current();
+    if (!now.trim() || now === reply.text) act();
     else
       setAsked({
         title: "Replace the text in the box?",

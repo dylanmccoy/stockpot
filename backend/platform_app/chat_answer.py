@@ -28,10 +28,12 @@ _START = re.compile(r"recipe\s*:\s*(.*)", re.I)
 _END = "end of recipe"
 _FENCE = re.compile(r"(?:```|~~~).*")
 _TITLE_MARK = re.compile(r"#{1,6}\s+")
-_BULLET = re.compile(r"[-*•▪◦–]\s+(?:\[[ xX]?\]\s+)?")
+_BULLET = re.compile(r"^[-*•▪◦–]\s+(?:\[[ xX]?\]\s+)?")
 _ITALIC = re.compile(r"(?<![\w*])\*(?=[^\s*])([^*]*[^\s*])\*(?![\w*])")
-_BOLD = re.compile(r"(?<!_)__(?=[^\s_])(.*?[^\s_])__(?!_)")
-_NUMBER = re.compile(r"\d{1,3}[.)]\s+")
+_BOLD = re.compile(r"(?<!_)__(?=[^\s_])([^_]*[^\s_])__(?!_)")
+_NUMBER = re.compile(r"^\d{1,3}[.)]\s+")
+# Cheaper than reading a page of 20 MB as an answer.
+_MAY_END = re.compile(r"\bend\W+of\W+recipe\b", re.I)
 # Characters that change the order in which others show.
 _ORDER = re.compile("[\u202a-\u202e\u2066-\u2069\u200e\u200f]")
 
@@ -75,7 +77,7 @@ def _unmarked(line):
     """A line without the signs with which a chat dresses it, and whether they make it a title."""
     text = " ".join(_ORDER.sub("", seen("".join(char if ord(char) >= 32 else " " for char in line))).split())
     marked = _TITLE_MARK.match(text)
-    text = _BULLET.sub("", text[marked.end():] if marked else text, count=1)
+    text = _BULLET.sub("", text[marked.end():] if marked else text)
     bold = re.fullmatch(r"\*\*[^*]+\*\*:?", text)
     text = _BOLD.sub(r"\1", text.replace("**", ""))
     return _ITALIC.sub(r"\1", text).strip().strip("`").strip(), bool(marked or bold)
@@ -87,6 +89,8 @@ def heading(text):
 
 def bounds(lines):
     """Where a recipe in the whole form starts and ends in these lines, or None."""
+    if not any(_MAY_END.search(line) for line in lines):
+        return None
     plain = [_unmarked(line)[0] for line in lines]
     first = next((n for n, text in enumerate(plain) if heading(text)), len(plain))
     start = next((n for n in range(first, -1, -1) if n < len(plain) and _START.fullmatch(plain[n])), None)
@@ -135,7 +139,7 @@ def read(lines):
         elif field is None:
             ignored.append(place)
         else:
-            text = _NUMBER.sub("", text, count=1) or text
+            text = _NUMBER.sub("", text) or text
             names = marked or text.endswith(":")
             rows[field] += [Row(place, part, names) for part in card_lines.fitting(text)]
     if not rows["ingredients"] and not rows["steps"]:

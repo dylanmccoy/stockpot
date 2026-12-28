@@ -931,3 +931,26 @@ test("the answer about a photo goes into the box", async () => {
   await press("Undo");
   expect(text).toHaveValue("Mine");
 });
+
+test("what is typed while an answer is read stays", async () => {
+  const reading = held();
+  visit({
+    "GET /chat-request": { text: "Write down the recipe" },
+    "POST /chat-answers/preview": reading.route,
+  });
+  const text = await box();
+  await userEvent.click(
+    screen.getByText("Let ChatGPT or Claude read the photo"),
+  );
+  await userEvent.type(screen.getByLabelText("The answer of the chat"), "Mix");
+  await press("Use this answer");
+  await userEvent.type(text, "Mine");
+  await reading.answer({ text: "Recipe: Curry" });
+  expect(text).toHaveValue("Mine");
+  await userEvent.click(
+    await screen.findByRole("button", { name: "Replace it" }),
+  );
+  await userEvent.type(text, " and rice");
+  await press("Undo");
+  expect(text).toHaveValue("Recipe: Curry and rice");
+});

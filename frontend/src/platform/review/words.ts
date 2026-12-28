@@ -65,6 +65,8 @@ export function doubtText(
         ? "Only one part of the page has this line."
         : "The page does not show this line.";
     case "not_in_original":
+      if (data_text !== null)
+        return "The answer has this line more often than the original.";
       return page_text === null
         ? "This is not in the original."
         : "The original does not say this. It says:";
@@ -209,6 +211,12 @@ const REASONS: Record<string, Reason> = {
     words: "These numbers may count the steps, or be amounts.",
     place: "line",
     offers: ["unnumbered"],
+  },
+  steps_moved: {
+    words:
+      "The answer has the steps in another order than the original. Compare them.",
+    place: "steps",
+    offers: ["original"],
   },
   written_by_chat: {
     words:

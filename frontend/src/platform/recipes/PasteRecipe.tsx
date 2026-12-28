@@ -209,11 +209,7 @@ export function PasteRecipe({
               : ""
         }
         current={() => latest()[name]?.text ?? ""}
-        put={(next) => {
-          const before = latest()[name] ?? NO_DRAFT;
-          set(name, () => ({ text: next }));
-          return () => set(name, () => before);
-        }}
+        put={(next) => set(name, () => ({ text: next }))}
       />
       {error && <Problem>{error}</Problem>}
     </Sheet>

@@ -207,7 +207,16 @@ def preview_answer(engine, actor, view, text):
     document = read.document
     return {"document": document, "doubts": import_doubts.shown(read.doubts, document, document),
             "split_lines": import_doubts.split_lines(read.doubts, document), "left_out_lines": read.left_out,
-            "not_used": read.not_used, **_reasons_of(view, document, earlier, read.left_out)}
+            "not_used": read.not_used, **_reasons_with_order(view, document, earlier, read)}
+
+
+def _reasons_with_order(view, document, earlier, read):
+    """The reasons of a document made from an answer, with the steps that it has in another order than the original."""
+    told, moved = _reasons_of(view, document, earlier, read.left_out), chat_comparison.out_of_order(read.order, document)
+    # Who moves a step of a right answer knows it.
+    if not moved or not chat_comparison.out_of_order(read.order, read.document):
+        return told
+    return {"review_reasons": [*told["review_reasons"], "steps_moved"], "reason_lines": {**told["reason_lines"], "steps_moved": moved}}
 
 
 def _reasons_with_answer(engine, actor, view, document, text):
@@ -216,9 +225,9 @@ def _reasons_with_answer(engine, actor, view, document, text):
     edited = as_sent(normalize(document, view["document"]), document)
     # A line in doubt keeps its doubt when it moves.
     held = import_doubts.held([doubt for doubt in read.doubts if doubt.rule != import_doubts.NOT_IN_ORIGINAL], read.document,
-                              read.document, edited) + chat_comparison.unanswered(read.doubts, edited)
+                              read.document, edited) + chat_comparison.unanswered(read.doubts, read.document, edited)
     ids = {doubt.identity for doubt in held}
-    return {**_reasons_of(view, edited, earlier, read.left_out), "doubt_ids": [each.identity for each in read.doubts if each.identity in ids],
+    return {**_reasons_with_order(view, edited, earlier, read), "doubt_ids": [each.identity for each in read.doubts if each.identity in ids],
             "doubt_lines": import_doubts.doubt_lines(edited)}
 
 

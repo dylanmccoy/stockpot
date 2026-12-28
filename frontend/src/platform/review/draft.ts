@@ -183,6 +183,22 @@ export function stillLeftOut(
     );
   });
 }
+/** Its words with the signs that change an amount, as `_said` in chat_comparison.py reads them. */
+const said = (text: string) =>
+  plain(
+    text
+      .replace(/(?<=[\d\p{No}]\s?)T\b/gu, " tbsp")
+      .replace(/(?<=[\d\p{No}]\s?)t\b/gu, " tsp")
+      .replace(/(?<=\d)(?=\p{No})/gu, " ")
+      .normalize("NFKC")
+      .replace(/(?<!\d)\.(?=\d)/g, "0.")
+      .replace(/(?<=\d)[.,](?=\d)/g, " point ")
+      .replace(/(?<=\d)\s*[/⁄]\s*(?=\d)/g, " over ")
+      .replace(/(?<=\d)\s*[-−–]\s*(?=\d)/g, " to ")
+      .replace(/(?<!\d\s*)[-−–](?=\d)/g, " minus ")
+      .replace(/%/g, " percent ")
+      .replace(/(?<=\d)["″”]/g, " inch "),
+  );
 const madeFrom = (id: string) =>
   `temp:from:${sourceOf(id)}:${crypto.randomUUID()}`;
 export const addedFor = (doubt: Doubt) => "temp:" + doubt.id;
@@ -700,12 +716,25 @@ const held = (box: Box | null, doc: Document) =>
  * The doubt at the place where its words stand now, or null once they stand nowhere. The original
  * lacks them, so they need an answer also in another line or in the other list.
  */
-function whereItStands(doubt: Doubt, doc: Document, read: Document) {
-  const words = plain(lineOf(read, doubt.line_id)?.text ?? "");
-  const same = ({ text }: Line) => plain(text) === words;
+function whereItStands(doubt: Doubt, doc: Document, view: Import) {
+  const read = view.document;
+  const words = said(lineOf(read, doubt.line_id)?.text ?? "");
+  const same = (line: Line | undefined) => !!line && said(line.text) === words;
+  const all = ({ ingredients, steps }: Document) =>
+    [...ingredients, ...steps].filter(same).length;
+  // The original can have some of them, and then only one more than those is in doubt.
+  const doubted = view.doubts.filter(
+    ({ rule, line_id }) =>
+      rule === "not_in_original" && same(lineOf(read, line_id)),
+  ).length;
+  if (all(doc) <= all(read) - doubted) return null;
   const own = lineOf(doc, doubt.line_id);
-  const line =
-    own && same(own) ? own : [...doc.ingredients, ...doc.steps].find(same);
+  const line = same(own)
+    ? own
+    : // Another line that said the same from the start is not this one.
+      [...doc.ingredients, ...doc.steps].find(
+        (each) => same(each) && !same(lineOf(read, each.id)),
+      );
   return line
     ? { ...doubt, line_id: line.id!, field: fieldOf(doc, line.id!)! }
     : null;
@@ -715,7 +744,7 @@ export function unanswered(draft: Draft, view: Import) {
   const { document: doc, answers } = closeBox(draft);
   return view.doubts.flatMap((doubt) => {
     if (doubt.rule !== "not_in_original" || doubt.id in answers) return [];
-    return whereItStands(doubt, doc, view.document) ?? [];
+    return whereItStands(doubt, doc, view) ?? [];
   });
 }
 
@@ -754,7 +783,7 @@ export function stillOpen(draft: Draft, view: Import, now: Now | null) {
   const doubts = view.doubts.flatMap((doubt) => {
     if (doubt.id in draft.answers) return [];
     if (doubt.rule === "not_in_original")
-      return whereItStands(doubt, doc, view.document) ?? [];
+      return whereItStands(doubt, doc, view) ?? [];
     return settled(doubt) ? [] : doubt;
   });
   const reasons = view.review_reasons.flatMap((code) => {

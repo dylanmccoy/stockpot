@@ -2042,6 +2042,8 @@ const withChat = (
   routes = {},
   mode = "chef",
 ) => visit(item, { [ASK_PAGE]: REQUEST, [READ_ANSWER]: made, ...routes }, mode);
+/** The line of the answer. */
+const CREAM = { name: /^Edit\s*3 cups cream/ };
 const HELP = "Let ChatGPT or Claude read it";
 const openHelp = async () => {
   await ready();
@@ -2073,6 +2075,8 @@ test("the request while loading, failed and offline", async () => {
   expect(copy).toHaveAccessibleDescription(/^You are offline/);
   online.mockRestore();
   act(() => void window.dispatchEvent(new Event("online")));
+  // It loads again by itself then.
+  await load.answer(refuse(503, "The database is busy."));
   await press("Try again");
   await load.answer({ ...REQUEST, cut: true, removed_count: 2 });
   expect(copy).not.toHaveAttribute("aria-disabled", "true");
@@ -2131,7 +2135,7 @@ test("a closed import has no request", async () => {
 test("Save waits for the lines that the original lacks", async () => {
   const { calls } = withChat(imported(), reading([NEW_CREAM, NEW_SALT]));
   await useAnswer();
-  expect(await screen.findByText("3 cups cream")).toBeVisible();
+  expect(await screen.findByRole("button", CREAM)).toBeVisible();
   expect(
     screen.getByRole("list", { name: "If you save now" }),
   ).toHaveTextContent("2 lines need an answer first");
@@ -2240,7 +2244,7 @@ test("a check that ends later leaves the answer", async () => {
     target: { value: "Recipe: Dal" },
   });
   fireEvent.click(button("Use this answer"));
-  await screen.findByText("3 cups cream");
+  await screen.findByRole("button", CREAM);
   await act(() => vi.advanceTimersByTimeAsync(60_000));
   expect(count("1 thing")).toBeVisible();
   expect(group(/^The original does not say this/)).toBeVisible();
@@ -2275,7 +2279,7 @@ test("a newer version beside an answer", async () => {
   await userEvent.click(
     await screen.findByRole("button", { name: "Keep my edits" }),
   );
-  expect(screen.getByText("3 cups cream")).toBeVisible();
+  expect(screen.getByRole("button", CREAM)).toBeVisible();
   await press("Save recipe");
   await waitFor(() => expect(sent(calls, SAVE)).toHaveLength(2));
   const [first, second] = sent(calls, SAVE).map(({ body }) => body);
@@ -2290,7 +2294,7 @@ test("a newer version beside an answer", async () => {
 test("corrections wait while an answer is in use", async () => {
   withChat(imported(), reading(), { "GET /imports/i/check": QUIET }, "dev");
   await useAnswer();
-  await screen.findByText("3 cups cream");
+  await screen.findByRole("button", CREAM);
   await userEvent.click(screen.getByText("Tools"));
   expect(button("Save corrections")).toHaveAttribute("aria-disabled", "true");
   expect(button("Save corrections")).toHaveAccessibleDescription(
@@ -2313,5 +2317,46 @@ test("late replies are dropped", async () => {
   ).toBeNull();
   withChat(imported());
   await ready();
-  expect(screen.queryByText("3 cups cream")).toBeNull();
+  expect(screen.queryByRole("button", CREAM)).toBeNull();
+});
+
+test.each([
+  ["5 tsp salt", ".5 tsp salt", false],
+  ["1 T salt", "1 t salt", false],
+  ["1 1/2 cups salt", "1 - 1/2 cups salt", false],
+  ["5 cups salt", "5  Cups salt.", true],
+])("the line %s corrected to %s", async (old, corrected, open) => {
+  const { document: read, ...rest } = reading([
+    { ...NEW_SALT, line_id: "temp:a1" },
+  ]);
+  const ingredients = lines("temp:a", old);
+  withChat(imported(), { ...rest, document: { ...read, ingredients } });
+  await useAnswer();
+  await screen.findByRole("group", { name: /^This is not in the original/ });
+  await edit(/^Edit\s*\d.*salt/, corrected);
+  const asked = screen.queryByText(/an answer first/);
+  if (open) expect(asked).toBeVisible();
+  else expect(asked).toBeNull();
+});
+
+test("one of two lines that the original has once", async () => {
+  const { document: read, ...rest } = reading([
+    { ...NEW_SALT, page_text: null, data_text: "5 cups salt" },
+  ]);
+  const ingredients = lines("temp:a", "5 cups salt", "5 cups salt");
+  withChat(imported(), { ...rest, document: { ...read, ingredients } });
+  await useAnswer();
+  expect(
+    await screen.findByRole("group", {
+      name: /^The answer has this line more/,
+    }),
+  ).toBeVisible();
+  expect(screen.getByText(/an answer first/)).toBeVisible();
+  await userEvent.click(
+    screen.getAllByRole("button", { name: /^Edit\s*5 cups salt/ })[0],
+  );
+  await userEvent.type(screen.getByLabelText("Ingredient"), " and pepper");
+  await press("Done");
+  // The one that is left is that of the original.
+  expect(screen.queryByText(/an answer first/)).toBeNull();
 });

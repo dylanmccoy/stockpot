@@ -222,7 +222,8 @@ def _checked(original, checked, known):
     """
     found = []
     for field in FIELDS:
-        theirs = [line["text"] for line in (checked or {}).get(field, [])]
+        # The check can quote the last line of a recipe that a chat wrote.
+        theirs = [line["text"] for line in (checked or {}).get(field, []) if card_lines.key(line["text"]) != "endofrecipe"]
         lines = original[field]
         if not theirs:
             continue

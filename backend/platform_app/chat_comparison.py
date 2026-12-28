@@ -16,12 +16,16 @@ from platform_app.recipes import with_empty_fields
 from platform_app.text_repair import with_plain_notes
 
 GROUPS = {"ingredients": "ingredient_groups", "steps": "instruction_groups"}
-_TOKEN = re.compile(rf"{card_lines.NUMBER.pattern}|[^\W\d_]+")
+_TOKEN = re.compile(rf"{card_lines.NUMBER.pattern}|[^\W\d_]+|%|(?<=\d)[\"'″′”’]")
+# Signs that change an amount, in the words that `_said` then finds. In "1 T" and "1 t" only the case tells them apart.
+_AMOUNTS = ((re.compile(r"(?<=[\d¼-¾⅐-⅞])(\s?)T\b"), r"\1 tbsp"), (re.compile(r"(?<=[\d¼-¾⅐-⅞])(\s?)t\b"), r"\1 tsp"),
+            (re.compile(r"(?<!\d)\.(?=\d)"), "0."), (re.compile(r"(?<=\d)\s*[/⁄]\s*(?=\d)"), "/"),
+            (re.compile(r"(?<=[^\d\s])\s+[-−–](?=\d)|(?<=\()[-−–](?=\d)|(?:^|(?<=[^\d\s]))\s*[-−–](?=\d+\s*(?:°|º|deg))"), " minus "))
 _NUMBERED, _LABELLED = re.compile(r"^\d{1,2}\s+"), re.compile(r"^[^:]{1,80}:\s*")
-_COUNT = re.compile(r"\d{1,3}[.)]\s+")
+_COUNT = re.compile(r"^\d{1,3}[.)]\s+")
 _BESIDE = re.compile(r"\s*[|·•]\s*")  # "Total time: 35 minutes | Serves 4"
 # So that a hostile page cannot take minutes: places to start from, and lines to compare one line with.
-MOST_STARTS, MOST_ALIKE = 200, 30
+MOST_STARTS, MOST_ALIKE = 200, 10
 
 
 class Compared(NamedTuple):
@@ -29,6 +33,7 @@ class Compared(NamedTuple):
     doubts: list
     left_out: list  # The lines that the first reading left out and the answer too.
     not_used: list
+    order: list  # The IDs of the steps in the order of the recipe as it was read.
 
 
 def compare(view, text):
@@ -39,7 +44,7 @@ def compare(view, text):
     """
     texts = text.splitlines()
     answer = chat_answer.read(texts)
-    recipe, original = view["original_document"], Texts(_every_text(view))
+    recipe, original = view["original_document"], Texts(*_sources(view))
     document = import_doubts.named({"version": 1, "title": _title(view, answer), **_facts(view, answer, original),
                                     **_lines(answer, recipe, original)})
     match = _Match(document, recipe, original)
@@ -52,28 +57,55 @@ def compare(view, text):
     kept = recipe_facts.stated(document)
     unused = {place for place, (field, value) in answer.fact_places.items() if kept.get(field) != value}
     return Compared(document, import_doubts.in_order(found + import_doubts.of_lines(document), document, document), left_out,
-                    [" ".join(texts[place].split()) for place in sorted({*answer.ignored, *unused})])
+                    [" ".join(texts[place].split()) for place in sorted({*answer.ignored, *unused})],
+                    match.order())
 
 
-def unanswered(found, document):
-    """The doubts about words that the original lacks and that still stand in a document, wherever that is."""
-    standing = {_said(line["text"]) for field in FIELDS for line in document[field]}
-    return [doubt for doubt in found if doubt.rule == NOT_IN_ORIGINAL and _said(doubt.about[0]) in standing]
+def unanswered(found, read, document):
+    """The doubts about words that the original lacks, or has less often, and that still stand in a document, wherever
+    that is. `read` is the document that the answer made."""
+    before, now = (Counter(_said(line["text"]) for field in FIELDS for line in each[field]) for each in (read, document))
+    ids = {line["id"] for field in FIELDS for line in document[field]}
+    about = defaultdict(list)
+    for doubt in found:
+        if doubt.rule == NOT_IN_ORIGINAL:
+            about[_said(doubt.about[0])].append(doubt)
+    # Of lines that say the same, the one that is gone is the one that nobody asks about any more.
+    waiting = {doubt.identity for said, doubts in about.items()
+               for doubt in sorted(doubts, key=lambda doubt: doubt.lines[0] not in ids)[:max(now[said] - before[said] + len(doubts), 0)]}
+    return [doubt for doubt in found if doubt.identity in waiting]
+
+
+def out_of_order(order, document):
+    """The IDs of the steps that now stand before one that they came after. `order` is what they had in the original."""
+    places = {line["id"]: place for place, line in enumerate(document["steps"])}
+    here = [places[identity] for identity in order if identity in places]
+    return [document["steps"][place]["id"] for n, place in enumerate(here) if place < max(here[:n], default=-1)]
 
 
 def _said(text):
     """The numbers and words of a text in their order, whatever its signs and the spelling of units and fractions."""
-    text = with_plain_notes(_COUNT.sub("", text.strip(), count=1))
+    text = with_plain_notes(_COUNT.sub("", text.strip()))
+    for sign, words in _AMOUNTS:
+        text = sign.sub(words, text)
     return tuple(" ".join(found.split()) for found in _TOKEN.findall(card_lines.plain(unicodedata.normalize("NFC", text))))
 
 
 class Texts:
-    """Texts in their order, to find the one that says something, or some that say it one after the other."""
+    """Texts in their order, to find the one that says something, or some that say it one after the other.
 
-    def __init__(self, texts):
-        self.texts = texts
-        self.said = [_said(text) for text in texts]
+    `times` is how often they have each. A page, its data and the recipe as it was read say the same lines, so give each
+    of them as a source of its own. The one that says a line most often counts.
+    """
+
+    def __init__(self, *sources):
+        self.texts = [text for texts in sources for text in texts]
+        self.said = [_said(text) for text in self.texts]
         self.at, self._starts = defaultdict(list), defaultdict(list)
+        self.times: Counter = Counter()
+        said = iter(self.said)
+        for texts in sources:
+            self.times |= Counter(next(said) for _ in texts)
         for place, said in enumerate(self.said):
             if said:
                 self.at[said].append(place)
@@ -95,15 +127,14 @@ class Texts:
         return range(0)
 
 
-def _every_text(view):
-    """What the page shows, and behind it what its data says."""
+def _sources(view):
+    """What the page shows, what the recipe of it says as it was read, and what its data says."""
     candidate = import_decisions.chosen(view["evidence"]) or {}
-    texts = [span["text"] for span in view["evidence"].get("spans") or []]
-    for document in (view["original_document"], candidate.get("document") or {}):
-        texts += [line["text"] for field in FIELDS for line in document.get(field) or []]
-    for conflict in candidate.get("conflicts") or []:
-        texts += [*conflict["structured"], *conflict["visible"]]
-    return texts
+    conflicts = candidate.get("conflicts") or []
+    return [[span["text"] for span in view["evidence"].get("spans") or []],
+            *([line["text"] for field in FIELDS for line in document.get(field) or []]
+              for document in (view["original_document"], candidate.get("document") or {})),
+            *([text for conflict in conflicts for text in conflict[side]] for side in ("structured", "visible"))]
 
 
 def _title(view, answer):
@@ -130,7 +161,12 @@ def _titles(recipe):
 
 def _lines(answer, recipe, original):
     """The lines of an answer, each with the section that a line above it names. Only a name of the original is one."""
-    known = {_said(title) for title in _titles(recipe).values()} | original.at.keys()
+    known = {_said(title) for title in _titles(recipe).values()}
+    # What the recipe has as a line is one, also in bold or with a colon. A page can have the name of a section among its
+    # ingredients.
+    own = {_said(line["text"]) for field in FIELDS for line in recipe[field]
+           if field == "steps" or not line["text"].rstrip().endswith(":")}
+    known |= {said for said in original.at if said not in own and not any(char.isdigit() for word in said for char in word)}
     lines = {}
     for field in FIELDS:
         section, lines[field] = None, []
@@ -145,13 +181,18 @@ def _lines(answer, recipe, original):
 
 def proven(document, original):
     """The IDs of the lines that whole texts say: one, or some in a row. Lines in a row can also make up one text, such
-    as the steps of one paragraph."""
-    found = set()
+    as the steps of one paragraph. A text proves as many lines as there are of it."""
+    found, used = set(), Counter()
     for field in FIELDS:
         lines = document[field]
         now = Texts([line["text"] for line in lines])
-        found |= {line["id"] for line, said in zip(lines, now.said) if said in original.at or original.run(said)}
-        found |= {lines[place]["id"] for said in original.at for place in now.run(said)}
+        parts = {lines[place]["id"] for said in original.at for place in now.run(said)}
+        for line, said in zip(lines, now.said):
+            if line["id"] in parts or said not in original.at and original.run(said):
+                found.add(line["id"])
+            elif said in original.at and used[said] < original.times[said]:
+                used[said] += 1
+                found.add(line["id"])
     return found
 
 
@@ -189,6 +230,10 @@ class _Match:
 
     def document_says(self, said):
         return said in self.sections or any(said in now.at for now in self.now.values()) or bool(self._run(said))
+
+    def order(self):
+        steps = {line["id"] for line in self.lines["steps"]}
+        return [ids[0] for line in self.recipe["steps"] if (ids := self.became.get(line["id"])) and ids[0] in steps]
 
     def _match(self, recipe):
         before = {field: Texts([line["text"] for line in recipe[field]]) for field in FIELDS}
@@ -257,6 +302,9 @@ def _not_in_original(document, original, match):
     for field in FIELDS:
         for line in document[field]:
             if line["id"] in match.proven:
+                continue
+            if _said(line["text"]) in original.at:  # One more than the original has.
+                found.append(Doubt(NOT_IN_ORIGINAL, field, (line["id"],), None, None, (line["text"],), HELD, (line["text"],)))
                 continue
             others = (before[field], *(each for other, each in before.items() if other != field), unread)
             identity, text = next((near for lines in others if (near := lines.take(line["text"]))), (None, None))
