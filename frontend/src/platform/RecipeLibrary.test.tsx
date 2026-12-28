@@ -1324,7 +1324,7 @@ test("only one of the two reads answers", async () => {
   expect(sent(calls, CARDS)).toHaveLength(2);
 });
 
-test("cards without an answer say that the stock was not checked", async () => {
+test("cards without an answer say so", async () => {
   const stock = held();
   const { calls, user } = visit({
     [CARDS]: cards(...DAL_AND_SOUP),
