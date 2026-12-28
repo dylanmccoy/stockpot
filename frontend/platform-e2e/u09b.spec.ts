@@ -402,14 +402,22 @@ test("a late list moves nothing", async ({ page }) => {
   await expect(line).toBeVisible();
 });
 
+// One diagram for all of it, because the server takes long to make it.
 for (const [device, viewport] of Object.entries(SCREENS))
-  test.describe(device, () => {
-    test.use({ viewport });
-
-    test("light and dark on a phone and a desktop", async ({ page }) => {
-      await register(page, { chef: true });
-      const { recipe } = await check(page, "Shared sauce");
+  test(`each look · ${device}`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    await register(page, { chef: true });
+    const { recipe, path } = await check(page, "Shared sauce");
+    await test.step("contrast, focus, names and target sizes", async () => {
       await expectReadable(page);
+      await expectTouchable(page);
+      await button(page, change(3)).click();
+      await expectReadable(page);
+      await expectTouchable(page);
+      await button(page, "Accept").click();
+      await tabTo(page, button(page, "Reject"));
+    });
+    await test.step("light and dark on a phone and a desktop", async () => {
       const color = () =>
         page.evaluate(() => getComputedStyle(document.body).backgroundColor);
       await page.emulateMedia({ colorScheme: "light" });
@@ -420,16 +428,17 @@ for (const [device, viewport] of Object.entries(SCREENS))
       await expect(button(page, "Check it")).toBeVisible();
       await expectReadable(page);
     });
-
-    test("contrast, focus, names and target sizes", async ({ page }) => {
-      await register(page, { chef: true });
-      await check(page, "Shared sauce");
-      await expectTouchable(page);
-      await button(page, change(3)).click();
-      await expectReadable(page);
-      await expectTouchable(page);
-      await button(page, "Accept").click();
-      await tabTo(page, button(page, "Reject"));
+    await test.step("reduced motion", async () => {
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await page.goto(path);
+      await region(page, "1 thing to look at").getByRole("button").click();
+      await expect(step(page, 2)).toBeFocused();
+      const moving = await page.evaluate(
+        () =>
+          document.getAnimations().filter((a) => a.playState === "running")
+            .length,
+      );
+      expect(moving).toBe(0);
     });
   });
 
@@ -458,19 +467,6 @@ test("does not scroll sideways", async ({ page }) => {
   }
   await large(page);
   await expectNoSideways(page);
-});
-
-test("reduced motion", async ({ page }) => {
-  await page.emulateMedia({ reducedMotion: "reduce" });
-  await register(page, { chef: true });
-  await check(page, "Shared sauce");
-  await region(page, "1 thing to look at").getByRole("button").click();
-  await expect(step(page, 2)).toBeFocused();
-  const moving = await page.evaluate(
-    () =>
-      document.getAnimations().filter((a) => a.playState === "running").length,
-  );
-  expect(moving).toBe(0);
 });
 
 /** The whole journey, with one way to press. */

@@ -163,17 +163,17 @@ const LOOKS: Array<[name: string, show: (page: Page) => Promise<unknown>]> = [
     },
   ]),
 ];
-for (const [device, viewport] of Object.entries(SCREENS))
-  for (const [name, show] of LOOKS)
-    test(`contrast and target sizes · ${name} · ${device}`, async ({
-      page,
-    }) => {
-      await page.setViewportSize(viewport);
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      await show(page);
-      await expectReadable(page);
-      await expectTouchable(page);
-    });
+for (const [name, show] of LOOKS)
+  test(`contrast and target sizes · ${name}`, async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    for (const [device, viewport] of Object.entries(SCREENS))
+      await test.step(device, async () => {
+        await page.setViewportSize(viewport);
+        await show(page);
+        await expectReadable(page);
+        await expectTouchable(page);
+      });
+  });
 
 /** What has focus, and the contrast of its ring with what the ring is drawn on. */
 const focusRing = (page: Page) =>
