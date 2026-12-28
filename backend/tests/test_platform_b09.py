@@ -310,7 +310,7 @@ def many(name, food, low, high):
     (lambda c: track(c, BUTTER, "presence"), butter("100"), ("unsure", [], 0, ["100 g butter"])),
     (lambda c: presence(c, BUTTER, "out"), butter("100"), ("missing", ["Butter"], 1, [])),
     (lambda c: count(c, BUTTER, "500") and recount(c, BUTTER), butter("100"), ("unsure", [], 0, ["100 g butter"])),
-    (lambda c: count(c, BUTTER, "500"), cup(BUTTER, "butter"), ("unsure", [], 0, ["1 cup butter"])),
+    (lambda c: count(c, BUTTER, "500"), cup(BUTTER, "butter"), READY),
     (lambda c: count(c, BUTTER, "0"), butter("100"), ("missing", ["Butter"], 1, [])),
     (lambda c: None, butter("100"), ("missing", ["Butter"], 1, [])),
     (lambda c: count(c, BUTTER, "99"), butter("100"), ("missing", ["Butter"], 1, []))])

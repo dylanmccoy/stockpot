@@ -140,11 +140,12 @@ def test_too_little_is_missing_and_not_unsure(client):
 
 
 def test_a_volume_of_cut_food_without_a_weight_stays_as_written(client):
-    made = written(client, "2 cups chopped onion")
+    leek = "food:leek"
+    made = written(client, "2 cups chopped leek")
     assert (status(client, made), [(item["unit"], item["state"]) for item in add(client, made)]) == ("missing", [("ml", BEFORE)])
-    count(client, ONION, "1000", "g")
+    count(client, leek, "1000", "g")
     assert status(client, made) == "unsure"
-    assert told(client, "2 cups onion, chopped") == "unsure"
+    assert told(client, "2 cups leek, chopped") == "unsure"
 
 
 def two_cups(client, **told):
