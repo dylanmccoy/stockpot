@@ -1262,22 +1262,21 @@ Scripts are in `~/.cache/stockpot/queue/R01D/scripts`, output in `~/.cache/stock
 
 ### The iPhone on this candidate
 
-Dylan, 2026-12-28, about 00:27 EST, on the built page of `49c5323b`. The phone as he gave it the day before: iPhone 17 Pro, iOS 27.4, Chrome 159.0.8154.57.
+Dylan, 2026-12-28, EST, on the built page of `49c5323b`. The phone as he gave it the day before: iPhone 17 Pro, iOS 27.4, Chrome 159.0.8154.57.
 
-| Step | Answer | What the database of that copy shows |
+| Step | Answer | What the database and the requests show |
 | --- | --- | --- |
-| 1 · Low Power Mode and music, a timer of 1 minute: it rings, the screen stays on, the music comes back | “all 5 good” | Four timers of 1 minute, each stopped within 25 s of its end |
+| 1 · Low Power Mode and music, a timer of 1 minute: it rings, the screen stays on, the music comes back | “all 5 good” | 00:26 to 00:27: four timers of 1 minute, all stopped 2 s after the last one ended |
 | 2 · On silent: it rings | “all 5 good” | The same timers |
-| 3 · Locked for 2 minutes: on return the page says that it ended | **Not repeated**, by his decision: “Skip 3 and 4” | No timer was left for that long |
-| 4 · Another app for 2 minutes: no sound, and on return the page says that it ended | **Not repeated**, by the same decision | The same |
+| 3 · The phone locked: on return the page says that the timer ended | “both 3/4 worked” | No request for 57 s, 00:37:43 to 00:38:40. A timer ended after 28 s of it |
+| 4 · Another app: no sound, and on return the page says that it ended | “both 3/4 worked” | No request for 68 s, 00:38:52 to 00:40:00. A timer ended 10 s before the return |
 | 5 · “Take back” on the top purchase twice: only that one | “all 5 good” | One purchase taken back, two still bought |
 
-“all 5 good” came first. Asked about 3 and 4, because the times did not fit, he chose to skip them. On `33a31aa7` he had answered both with “[All good](#iphone)”.
+- “all 5 good” first covered 3 and 4 too, but no timer had been left alone for that long. Dylan first skipped them and then did them.
+- 2 minutes were asked for, and each absence was about 1. Which one was the lock is not recorded.
+- He also noticed that “the done ring plays when I start a new timer after doing each of step 3 / 4”. That is a fault of the app, [R01D-G4](followups.md#bugs-and-gaps), and a [limitation](#limitations).
 
-What scripts show for 3 and 4 on this candidate, with a fake audio that notes each tone. They cannot show what iOS does with the sound:
-
-- `frozen.mjs` stops the process of the page, as a locked phone does. No tone while it stands still, and on return “Rice is done”. It rings again only within the minute after the end. The same on `33a31aa7`.
-- `timers2.mjs` hides a page that goes on running, in Chromium and WebKit. It rings on time, and not for a timer that another device cancelled.
+Scripts with a fake audio, which notes each tone, show the same of the app: `frozen.mjs` stops the process of the page, as a locked phone does, and `timers2.mjs` hides a page that goes on running.
 
 ### What the second model found
 
@@ -1285,7 +1284,8 @@ It read the ten files itself, and ran 16 backend checks, P09 and 194 frontend te
 
 | It said | Settled |
 | --- | --- |
-| The iPhone answers no longer cover the timers | Agreed. Dylan repeated the steps with sound. For the two others it keeps its blocker, also after `frozen.mjs`. Only the phone can settle it |
+| The iPhone answers no longer cover the timers | Agreed. It blocked until Dylan had [repeated](#the-iphone-on-this-candidate) every step with a timer |
+| The ring at the start of the next timer is a limitation | Agreed. No alarm is missed, and the timer on the page is right. `stray.mjs` shows it with the real audio of Chromium |
 | “Take back” is cured. In the history of a food too | The same in my reruns, at every gap |
 | Two purchases within the same millisecond swap places when the newer one is taken back | Its test shows it. Two devices would have to buy at the same moment, and no second purchase was taken back. A [limitation](#limitations) |
 | Some rows moved on Meals and Recipes in `pages.mjs` | They were not the control that was used last, and moved as far on `3154fb97` |
@@ -1298,7 +1298,7 @@ It read the ten files itself, and ran 16 backend checks, P09 and 194 frontend te
 | --- | --- |
 | The seven [release rows](#release-rows) and the [eight scenarios](#eight-scenarios) | @@R01C2@@ |
 | Installation, restart, recovery, [busy queue](#busy-queue-staged-restore-replay-and-isolation) | Nothing they run through changed since `3154fb97`. Recovery and the race ran again |
-| [iPhone](#iphone) | Open for a locked phone and another app. The other timer steps were [repeated](#the-iphone-on-this-candidate), and the rest touches nothing that changed |
+| [iPhone](#iphone) | The timer steps were [repeated](#the-iphone-on-this-candidate). The rest touches nothing that changed |
 
 ### Verdict on `3154fb97`
 
@@ -1388,6 +1388,7 @@ For whoever uses this release.
 - **The same with two slower taps, about 0.9 s apart** · “Undo” of an import takes back a second one, and “Cancel code” cancels a second code. The first tick of a line at the bottom of the list can press “Put 1 thing in stock”, which then has an Undo. “By level” near its upper edge can set a food to “Out”. (R01C2-G6)
 - **A line of which only a part is ticked** · Tapped twice near its lower edge, it ticks the next line too. Tap that one once more. (R01C2-G6)
 - **The shopping list moves down once after it opens** · “Buy this too” comes a moment later and pushes the lines down by about 120 px, until you have pressed a line. Wait for it, or look at what you ticked. (R01D-G2)
+- **An old ring can play when you start a timer** · When you press “Stop” while it rings, or as the first thing after you come back to the page, the rest of the tones waits and plays with the next timer. Look at the countdown: the new timer runs as it should. (R01D-G4)
 - **A very quick tap can do nothing** · Within 0.7 s, on something that has just appeared at the same place. Tap again.
 - **“+” of a recipe without servings** · On a phone it moves after the first tap. Look where it is before you tap again ([R01C2-G7](followups.md#bugs-and-gaps)).
 - **“Nothing to check” is not “every food is known”** · An import says it when it saved the recipe without a question. A line whose food the app does not know is “Not sure” in the recipe. Open the recipe and choose the food there.
