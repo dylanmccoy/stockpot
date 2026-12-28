@@ -42,7 +42,9 @@ const HELD = {
   "what is missing": "/recipe-summaries/",
   "scaled steps": "/api/recipes/[^/]+\\?scale=",
 };
-const WIDTHS = [390, 768, 1280];
+// From 768 px up the page has the same rules for its layout, so one test looks at a wider one too.
+const WIDEST = 1280;
+const WIDTHS = [390, 768, WIDEST];
 
 function install([controls, limit]: [string, number]) {
   const real = window.fetch;
@@ -366,7 +368,7 @@ for (const width of WIDTHS)
   test.describe(`at ${width} px`, () => {
     test.use({ hasTouch: true });
 
-    for (const fail of [false, true])
+    for (const fail of width === WIDEST ? [false] : [false, true])
       test(`no control moves when a ${fail ? "failure" : "reply"} is late`, async ({
         page,
       }) => {
@@ -396,6 +398,8 @@ for (const width of WIDTHS)
             ).toBeGreaterThan(10);
           });
       });
+
+    if (width === WIDEST) return;
 
     test("past the time limit a late reply neither misplaces a tap nor moves the button used", async ({
       page,

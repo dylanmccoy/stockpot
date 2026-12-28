@@ -1,6 +1,6 @@
 import { expect } from "@playwright/test";
 import { pressEnter } from "./keyboard";
-import { openLibrary, devMode, test } from "./fixtures";
+import { openLibrary, test, register } from "./fixtures";
 import { saveImport } from "./imports";
 import { expectRevision, fromMenu, recipeLoaded } from "./loaded";
 
@@ -41,12 +41,7 @@ steps:
 test("import, validate, persist across reload, export, no-op save, cancel, and mobile check", async ({
   page,
 }) => {
-  await page.goto("/platform.html");
-  await page.getByLabel("Username").fill(`p08_${Date.now()}`);
-  await page.getByLabel("Password").fill("password123");
-  await page.getByLabel("Registration code").fill("p01-fixture");
-  await page.getByRole("button", { name: "Register" }).click();
-  await devMode(page);
+  await register(page);
   await page.getByText("⋯ Advanced import").click();
   await expect(
     page.getByRole("button", { name: "Import YAML / JSON" }),
@@ -137,12 +132,7 @@ test("add Sauce group in one edit, keep P02 import evidence, and round-trip ordi
   page,
 }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
-  await page.goto("/platform.html");
-  await page.getByLabel("Username").fill(`p08_sauce_${Date.now()}`);
-  await page.getByLabel("Password").fill("password123");
-  await page.getByLabel("Registration code").fill("p01-fixture");
-  await page.getByRole("button", { name: "Register" }).click();
-  await devMode(page);
+  await register(page);
 
   // Start from P02 paste import so the recipe has source_import_id
   await page.getByRole("button", { name: "Import recipe" }).click();

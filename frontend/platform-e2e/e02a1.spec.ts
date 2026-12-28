@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import { expect, type Locator, type Page } from "@playwright/test";
 import { apiUrl } from "./api-url";
 import { pressEnter } from "./keyboard";
@@ -9,7 +8,7 @@ import {
   recipeLoaded,
   saveChoices,
 } from "./loaded";
-import { openLibrary, devMode, test } from "./fixtures";
+import { openLibrary, test, register } from "./fixtures";
 
 const shots = process.env.E02A1_SHOTS;
 
@@ -116,14 +115,8 @@ function pancakes() {
   };
 }
 
-async function signUp(page: Page, name: string) {
-  await page.goto("/platform.html");
-  await page.getByLabel("Username").fill(name);
-  await page.getByLabel("Password").fill("password123");
-  await page.getByLabel("Registration code").fill("p01-fixture");
-  await pressEnter(page.getByRole("button", { name: "Register" }));
-  await expect(page.getByRole("button", { name: "New recipe" })).toBeEnabled();
-  await devMode(page);
+async function signUp(page: Page) {
+  await register(page);
   return page.evaluate(() => sessionStorage.getItem("platform-token"));
 }
 
@@ -175,7 +168,7 @@ for (const screen of [
       page,
       request,
     }) => {
-      const token = await signUp(page, `e02a1_${screen.name}_${randomUUID()}`);
+      const token = await signUp(page);
       const headers = { Authorization: "Bearer " + token };
       const created = await request.post(apiUrl + "/api/recipes", {
         headers,
@@ -378,7 +371,7 @@ test("a plain recipe stays prose and a draft offers a repair", async ({
   page,
   request,
 }) => {
-  const token = await signUp(page, "e02a1_plain_" + randomUUID());
+  const token = await signUp(page);
   const headers = { Authorization: "Bearer " + token };
   for (const [operation_id, document] of [
     [

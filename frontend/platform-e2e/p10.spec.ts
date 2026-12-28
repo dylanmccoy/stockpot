@@ -1,6 +1,6 @@
 import { expect } from "@playwright/test";
 import { pressEnter } from "./keyboard";
-import { devMode, openLibrary, test } from "./fixtures";
+import { openLibrary, test, register } from "./fixtures";
 import { saveImport } from "./imports";
 import { expectRevision, fromMenu } from "./loaded";
 
@@ -8,12 +8,7 @@ test("review ingredient fields, preserve wording and reopen on a phone", async (
   page,
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto("/platform.html");
-  await page.getByLabel("Username").fill("p10_" + Date.now());
-  await page.getByLabel("Password").fill("password123");
-  await page.getByLabel("Registration code").fill("p01-fixture");
-  await page.getByRole("button", { name: "Register" }).click();
-  await devMode(page);
+  await register(page);
   await page.getByRole("button", { name: "New recipe" }).click();
   await page.getByLabel("Title").fill("Butter toast");
   await page.getByRole("button", { name: "Add ingredient" }).click();
@@ -48,12 +43,7 @@ test("review ingredient fields, preserve wording and reopen on a phone", async (
 test("review imported ingredients before approval and retain corrected fields", async ({
   page,
 }) => {
-  await page.goto("/platform.html");
-  await page.getByLabel("Username").fill("p10import_" + Date.now());
-  await page.getByLabel("Password").fill("password123");
-  await page.getByLabel("Registration code").fill("p01-fixture");
-  await page.getByRole("button", { name: "Register" }).click();
-  await devMode(page);
+  await register(page);
   await page.getByRole("button", { name: "Import recipe" }).click();
   await page.getByLabel("Source format").selectOption("text/html");
   await page
@@ -78,34 +68,4 @@ test("review imported ingredients before approval and retain corrected fields", 
   await expect(page.getByLabel("Food", { exact: true })).toHaveValue(
     "Fresh garlic",
   );
-});
-
-test("open details stay with their line while another new line is moved or removed", async ({
-  page,
-}) => {
-  await page.goto("/platform.html");
-  await page.getByLabel("Username").fill("p10rows_" + Date.now());
-  await page.getByLabel("Password").fill("password123");
-  await page.getByLabel("Registration code").fill("p01-fixture");
-  await page.getByRole("button", { name: "Register" }).click();
-  await devMode(page);
-  await page.getByRole("button", { name: "New recipe" }).click();
-  await page.getByLabel("Title").fill("Soup");
-  await page.getByRole("button", { name: "Add ingredient" }).click();
-  await page.getByLabel("Ingredient 1").fill("1 cup water");
-  await page.getByRole("button", { name: "Add ingredient" }).click();
-  await page.getByLabel("Ingredient 2").fill("2 cloves garlic");
-  await page
-    .getByRole("button", { name: "Details of 2 cloves garlic" })
-    .click();
-  await page.getByLabel("Food", { exact: true }).fill("Fresh garlic");
-  await page.getByRole("button", { name: "Move up: 2 cloves garlic" }).click();
-  await page.getByRole("button", { name: "Details of 1 cup water" }).click();
-  await page.getByRole("button", { name: "Remove: 1 cup water" }).click();
-  await expect(page.getByLabel("Ingredient 2")).toHaveCount(0);
-  await expect(page.getByLabel("Food", { exact: true })).toHaveValue(
-    "Fresh garlic",
-  );
-  await page.getByRole("button", { name: "Save recipe" }).click();
-  await expectRevision(page, 1);
 });

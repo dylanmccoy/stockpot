@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import {
   expect,
   type APIRequestContext,
@@ -6,7 +5,7 @@ import {
   type Page,
 } from "@playwright/test";
 import { apiUrl } from "./api-url";
-import { test, openLibrary, devMode, tap } from "./fixtures";
+import { test, openLibrary, tap, register } from "./fixtures";
 import { pressEnter } from "./keyboard";
 import { expectCanEdit, fromMenu, settingsLoaded } from "./loaded";
 
@@ -80,14 +79,7 @@ type Saved = {
 };
 
 async function seed(page: Page, request: APIRequestContext, heat = true) {
-  const username = "fixture_" + randomUUID();
-  await page.goto("/platform.html");
-  await page.getByLabel("Username").fill(username);
-  await page.getByLabel("Password").fill("password123");
-  await page.getByLabel("Registration code").fill("p01-fixture");
-  await page.getByRole("button", { name: "Register" }).click();
-  await page.getByRole("button", { name: "New recipe" }).waitFor();
-  await devMode(page);
+  await register(page);
   const token = await page.evaluate(() =>
     sessionStorage.getItem("platform-token"),
   );
@@ -125,7 +117,7 @@ async function seed(page: Page, request: APIRequestContext, heat = true) {
         { headers },
       )
     ).json();
-  return { username, recipe, lines, headers, read, revisions, layout };
+  return { recipe, lines, headers, read, revisions, layout };
 }
 
 async function open(page: Page) {
@@ -183,7 +175,7 @@ test("a keyboard reader arranges, saves, resolves a conflict and resets", async 
   request,
   browser,
 }) => {
-  const { username, read, revisions, layout } = await seed(page, request);
+  const { headers, read, revisions, layout } = await seed(page, request);
   const before = await read();
   await open(page);
   await expect(rows(page)).toHaveText(AUTOMATIC);
@@ -236,7 +228,8 @@ test("a keyboard reader arranges, saves, resolves a conflict and resets", async 
     fullPage: true,
   });
 
-  const other = await secondDevice(browser, username);
+  const account = await request.get("/api/account", { headers });
+  const other = await secondDevice(browser, (await account.json()).username);
   await open(other.page);
   await expect(rows(other.page)).toHaveText(SWAPPED);
   await expect.poll(() => width(other.page, 3)).toBeCloseTo(320, 0);

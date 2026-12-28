@@ -1,6 +1,6 @@
 import { expect } from "@playwright/test";
 import { pressEnter } from "./keyboard";
-import { openRarer, devMode, openLibrary, test } from "./fixtures";
+import { openRarer, openLibrary, test, register } from "./fixtures";
 import { saveImport } from "./imports";
 import { fromMenu, recipeLoaded } from "./loaded";
 
@@ -8,12 +8,7 @@ test("refresh proposal keeps a household edit and applies only the source step c
   page,
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto("/platform.html");
-  await page.getByLabel("Username").fill("refresh_" + Date.now());
-  await page.getByLabel("Password").fill("password123");
-  await page.getByLabel("Registration code").fill("p01-fixture");
-  await pressEnter(page.getByRole("button", { name: "Register" }));
-  await devMode(page);
+  await register(page);
   await page.getByRole("button", { name: "Import recipe" }).click();
   await page
     .getByLabel("Public recipe URL")
@@ -68,12 +63,7 @@ test("competing ingredient edit is resolved by keyboard on a phone", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto("/platform.html");
-  await page.getByLabel("Username").fill("conflict_" + Date.now());
-  await page.getByLabel("Password").fill("password123");
-  await page.getByLabel("Registration code").fill("p01-fixture");
-  await pressEnter(page.getByRole("button", { name: "Register" }));
-  await devMode(page);
+  await register(page);
   await page.getByRole("button", { name: "Import recipe" }).click();
   await page
     .getByLabel("Public recipe URL")

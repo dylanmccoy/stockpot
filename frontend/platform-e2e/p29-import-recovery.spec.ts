@@ -1,17 +1,11 @@
-import { randomUUID } from "node:crypto";
 import { expect } from "@playwright/test";
-import { devMode, openLibrary, test } from "./fixtures";
+import { openLibrary, test, register } from "./fixtures";
 import { correctLine, openNewest, openTools, saveImport } from "./imports";
 
 test("an import correction committed before a lost response resumes safely", async ({
   page,
 }) => {
-  await page.goto("/platform.html");
-  await page.getByLabel("Username").fill("p29i_" + randomUUID());
-  await page.getByLabel("Password").fill("password123");
-  await page.getByLabel("Registration code").fill("p01-fixture");
-  await page.getByRole("button", { name: "Register" }).click();
-  await devMode(page);
+  await register(page);
   await page.getByRole("button", { name: "Import recipe" }).click();
   await page.getByLabel("Source format").selectOption("text/html");
   await page
@@ -59,12 +53,7 @@ test("an import correction committed before a lost response resumes safely", asy
 test("a rejected import correction can be repaired after reload", async ({
   page,
 }) => {
-  await page.goto("/platform.html");
-  await page.getByLabel("Username").fill("p29v_" + randomUUID());
-  await page.getByLabel("Password").fill("password123");
-  await page.getByLabel("Registration code").fill("p01-fixture");
-  await page.getByRole("button", { name: "Register" }).click();
-  await devMode(page);
+  await register(page);
   await page.getByRole("button", { name: "Import recipe" }).click();
   await page.getByLabel("Source format").selectOption("text/html");
   await page
