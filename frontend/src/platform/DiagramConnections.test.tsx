@@ -45,13 +45,13 @@ function setup(initial: Document = carbonara(), saved?: Document) {
   render(<Editor />);
   return { user: userEvent.setup(), doc: () => current };
 }
-const source = () => screen.getByLabelText("Connection source");
-const target = () => screen.getByLabelText("Connection target");
-const card = (name: string) =>
-  within(screen.getByRole("region", { name: "Edit connections" })).getByRole(
-    "group",
-    { name },
-  );
+// For each field it looks at, jsdom goes through the whole page for its label. The editor below
+// has many fields, so a search of the whole page took most of the time of these tests.
+const connections = () =>
+  within(screen.getByRole("region", { name: "Edit connections" }));
+const source = () => connections().getByLabelText("Connection source");
+const target = () => connections().getByLabelText("Connection target");
+const card = (name: string) => connections().getByRole("group", { name });
 const proposed = () =>
   screen.queryByRole("group", { name: "Proposed connection" });
 const inputs = (doc: Document, id: string) =>
@@ -176,7 +176,7 @@ test("a missing input is offered for replacement first", async () => {
   const { user, doc } = setup(broken, carbonara());
   await user.selectOptions(source(), "Sauce");
   await user.selectOptions(target(), "Toss spaghetti");
-  expect(screen.getByLabelText("Missing input")).toHaveValue("1");
+  expect(connections().getByLabelText("Missing input")).toHaveValue("1");
   await user.click(screen.getByRole("button", { name: "Apply connection" }));
   expect(inputs(doc(), "toss")).toEqual([
     { source: "output", source_id: "drained" },
@@ -191,7 +191,10 @@ test("an unreadable amount is refused", async () => {
   const { user, doc } = setup();
   await user.selectOptions(source(), "Black pepper");
   await user.selectOptions(target(), "Finish pasta");
-  await user.type(screen.getByLabelText("Connection amount (optional)"), "1/0");
+  await user.type(
+    connections().getByLabelText("Connection amount (optional)"),
+    "1/0",
+  );
   expect(screen.getByRole("alert")).toHaveTextContent(
     "Use a nonnegative number or fraction.",
   );
@@ -276,7 +279,7 @@ test("the rest of a line is connected as the rest, not as an amount", async () =
   const { user, doc } = setup(start);
   await user.selectOptions(source(), "80 g egg yolks");
   await user.selectOptions(target(), "Finish pasta");
-  await user.click(screen.getByLabelText("Connect the rest"));
+  await user.click(connections().getByLabelText("Connect the rest"));
   await user.click(screen.getByRole("button", { name: "Apply connection" }));
   expect(inputs(doc(), "finish")).toContainEqual({
     source: "ingredient",
