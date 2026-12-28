@@ -272,7 +272,7 @@ test("nothing fits", async () => {
   await shows("Dal", "Pilaf");
   await user.type(screen.getByRole("searchbox"), "soup");
   expect(
-    screen.getByText(
+    await screen.findByText(
       "No recipe with Butter matches. Try another word or filter.",
     ),
   ).toBeVisible();

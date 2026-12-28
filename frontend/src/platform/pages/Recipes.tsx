@@ -37,6 +37,7 @@ import { without } from "../recipes/pastes";
 import { keepEqual, useImports } from "../recipes/useImports";
 import { useSavedToast } from "../recipes/SavedToast";
 import { useUses } from "../recipes/useUses";
+import { useWords } from "../recipes/useWords";
 import { PartlyRead, useSteadyLoad } from "../recipes/useSteadyLoad";
 import { byTitle, type CardRecipe, type ImportLink } from "../recipes/words";
 import { useFocusLost } from "../useFocusLost";
@@ -115,8 +116,7 @@ function useRecipes(
       } catch (e) {
         if (!cards) onRead();
         if (cards) throw new PartlyRead(unchecked(cards), e);
-        if (before) show(unchecked(before));
-        throw e;
+        throw before ? new PartlyRead(unchecked(before), e, false) : e;
       }
     },
     // Pressing Recipes again looks again.
@@ -216,10 +216,18 @@ export function Recipes() {
     setSearch("");
     setShow("");
   });
+  const link = typedLink(search);
+  const typed = useWords(link || isLink(search) ? "" : search, room);
+  const { listRead: foodsAgain } = uses;
+  const { listRead: wordsAgain } = typed;
+  const listRead = useCallback(() => {
+    foodsAgain();
+    wordsAgain();
+  }, [foodsAgain, wordsAgain]);
   const { recipes, problem, partly, again, retry } = useRecipes(
     at,
     room,
-    uses.listRead,
+    listRead,
   );
   const first = usePlace(at, !!recipes);
   const imports = useImports({ at, room, onRecipes: again });
@@ -298,7 +306,6 @@ export function Recipes() {
     void again();
   }
 
-  const link = typedLink(search);
   function take(links: string[], left = 0) {
     setSearch("");
     imports.paste(links);
@@ -311,8 +318,7 @@ export function Recipes() {
     setSearch(url);
     box.current?.focus();
   }, []);
-  const words = link || isLink(search) ? "" : search;
-  const matches = useSearch(words);
+  const matches = useSearch(typed.words);
 
   return (
     <main data-ui>
@@ -352,7 +358,7 @@ export function Recipes() {
           recipes={recipes}
           checking={!problem}
           failed={partly}
-          search={words}
+          typed={typed}
           uses={uses}
           show={show}
           onShow={setShow}
@@ -411,6 +417,7 @@ export function Recipes() {
         {archived && (
           <ArchivedRecipes
             all={others}
+            byTitle={!!typed.words}
             matches={
               uses.picked.length && !uses.recipes
                 ? null

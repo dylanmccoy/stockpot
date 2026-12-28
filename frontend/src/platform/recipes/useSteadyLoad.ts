@@ -17,11 +17,15 @@ export type SteadyLoad<T> = Shown<T> & {
   retry: () => Promise<void>;
 };
 
-/** Only some of it could be read. `data` is what shows all the same, `why` the first failure. */
+/**
+ * It could not be read, or only some of it if `partly`. `data` is what shows all the same, `why` the
+ * first failure.
+ */
 export class PartlyRead<T> extends Error {
   constructor(
     readonly data: T,
     readonly why: unknown,
+    readonly partly = true,
   ) {
     super(errorText(why));
   }
@@ -69,18 +73,18 @@ export function useSteadyLoad<T>(
       };
       try {
         const data = await load(read, latest.current.data, (sofar) =>
-          // The server answers again, so an earlier problem is over until it fails once more.
+          // Someone calls this once a part of it is in, so an earlier problem is over for now.
           draw({ data: sofar, problem: "", partly: false }),
         );
         if (data === null) return null;
         draw({ data, problem: "", partly: false });
         return true;
       } catch (e) {
-        const partly = e instanceof PartlyRead;
-        const data = partly ? (e.data as T) : latest.current.data;
-        draw({ data, problem: errorText(e), partly });
+        const instead = e instanceof PartlyRead ? e : null;
+        const data = instead ? (instead.data as T) : latest.current.data;
+        draw({ data, problem: errorText(e), partly: !!instead?.partly });
         // The page has to know that the server did not answer.
-        throw partly ? e.why : e;
+        throw instead ? instead.why : e;
       }
     },
     { key },

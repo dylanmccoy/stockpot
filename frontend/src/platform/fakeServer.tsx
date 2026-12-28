@@ -110,6 +110,8 @@ export const ALWAYS: Record<string, unknown> = {
  * `GET /recipe-summaries` says and nothing before that.
  */
 const CARDS = "GET /recipe-cards";
+/** The search of ingredients and steps. Without a route of its own for these words it finds nothing. */
+const WORDS = "GET /recipe-words?q=";
 
 /** Lists that return summaries, with the route that reads one record. */
 const RECORD_ROUTES: Record<string, string> = {
@@ -139,6 +141,8 @@ export function serve(routes: Record<string, unknown>) {
       if (key in ALWAYS && !(key in routes))
         return new Response(JSON.stringify(ALWAYS[key]));
       if (key === CARDS && !(key in routes)) return refuse(503);
+      if (key.startsWith(WORDS) && !(key in routes))
+        return new Response(JSON.stringify({ recipes: [] }));
       calls.push({ method, path, body });
       if (!(key in routes) && !(key in listed))
         return refuse(500, "Unexpected request " + key);

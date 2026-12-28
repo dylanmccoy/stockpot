@@ -2900,6 +2900,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/recipe-words": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Recipes With Words
+         * @description The recipes with every typed word in their title, ingredients or steps, and the lines that have it.
+         */
+        get: operations["list_recipes_with_words_api_recipe_words_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/recipes": {
         parameters: {
             query?: never;
@@ -6776,6 +6796,16 @@ export interface components {
              */
             state: "curated" | "draft" | "approved";
         };
+        /**
+         * FoundRecipe
+         * @description Each line is a list of texts, and every second one of them has a typed word. No line has only words of the title.
+         */
+        FoundRecipe: {
+            /** Id */
+            id: string;
+            /** Lines */
+            lines: string[][];
+        };
         /** FrozenCase */
         FrozenCase: {
             /** Blocked */
@@ -10506,6 +10536,11 @@ export interface components {
              * @description Archived recipes too.
              */
             recipe_ids: string[];
+        };
+        /** RecipesWithWords */
+        RecipesWithWords: {
+            /** Recipes */
+            recipes: components["schemas"]["FoundRecipe"][];
         };
         /** Recognize */
         Recognize: {
@@ -21731,6 +21766,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ScaledSummary"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_recipes_with_words_api_recipe_words_get: {
+        parameters: {
+            query: {
+                q: string;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecipesWithWords"];
                 };
             };
             /** @description Validation Error */

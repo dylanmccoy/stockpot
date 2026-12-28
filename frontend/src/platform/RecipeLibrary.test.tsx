@@ -167,7 +167,9 @@ test("finds titles", async () => {
     expect(titles()).toEqual(found);
     if (!found.length)
       expect(
-        screen.getByText("No recipe matches. Try another word or filter."),
+        await screen.findByText(
+          "No recipe matches. Try another word or filter.",
+        ),
       ).toBeVisible();
   }
 });
@@ -1550,7 +1552,7 @@ test("More, archived recipes and families", async () => {
   expect(names(soups)).toEqual(["Old soup (archived)", "Soup", "Spicy soup"]);
   await user.type(box(), "stew");
   expect(names(archived)).toEqual(["Old stew (archived)"]);
-  expect(button("All 0")).toBeVisible();
+  expect(await screen.findByRole("button", { name: "All 0" })).toBeVisible();
 });
 
 test("signing out removes what this tab kept", async () => {
