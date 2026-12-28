@@ -23,15 +23,17 @@ const placeOf = async (control: Locator) => {
   await control.evaluate((node) => node.scrollIntoView({ block: "center" }));
   return middle(control);
 };
-/** Remembers where the row of a button is. The result checks that it has not moved on the screen. */
+/**
+ * Remembers where the row of a button is. The result checks that it has not moved on the screen. The
+ * page scrolls by whole pixels and a row can be half of one higher, so several changes can add up to
+ * a pixel or two. The smallest thing that comes and goes above the row is a line of 14 px.
+ */
 async function held(control: Locator) {
   const row = await control.evaluateHandle((node) => node.closest("li")!);
   const top = () => row.evaluate((node) => node.getBoundingClientRect().top);
   const before = await top();
   return () =>
-    expect
-      .poll(async () => Math.abs((await top()) - before))
-      .toBeLessThanOrEqual(1);
+    expect.poll(async () => Math.abs((await top()) - before)).toBeLessThan(4);
 }
 const back = (page: Page, name?: string) =>
   page.getByRole("button", { name: new RegExp("^Take back " + (name ?? "")) });
