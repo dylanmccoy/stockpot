@@ -186,7 +186,7 @@ describe("cans", () => {
           { state: "diced" },
         ),
       ]),
-    ).toBe("1 can (400 g) canned diced tomatoes");
+    ).toBe("1 can (400 g) diced tomatoes");
   });
 
   test("what is not ticked yet", () => {

@@ -301,6 +301,10 @@ function saysOnly(words: string[], amount: string[]) {
 const twice = (state: string, name: string) =>
   name.toLowerCase().split(" ").includes(state.toLowerCase());
 
+/** The name after its amount. “1 can (400 g)” says “canned” already. */
+const nameAfter = ({ unit, size }: Part, name: string) =>
+  size && ["can", "tin"].includes(unit) ? name.replace(/^canned /i, "") : name;
+
 /**
  * What a line asks for, such as “3 lemons” or “500 g dry rice + 200 g cooked”. Without an amount
  * it is a name, which `headingOf` starts with a capital.
@@ -330,7 +334,7 @@ export function titleOf(items: Item[]): string {
     return spaced(
       amount,
       !twice(said, name) && said,
-      many ? plural(name) : name,
+      nameAfter(part, many ? plural(name) : name),
     );
   });
   return [...words, some && "some"].filter(Boolean).join(" + ");

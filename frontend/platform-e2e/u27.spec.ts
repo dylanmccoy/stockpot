@@ -373,12 +373,15 @@ for (const [width, height] of [
       const beans = page.getByRole("checkbox", { name: /black beans$/ });
       await expect(beans).toBeVisible();
       mkdirSync("shots/u27/" + WHEN, { recursive: true });
-      const shot = (what: string, fullPage = false) =>
+      const shot = (what: string) =>
         page.screenshot({
           path: `shots/u27/${WHEN}/${what}-${width}-${colorScheme}.png`,
-          fullPage,
         });
-      await shot("list", true);
+      // The whole list on one screen, so that the menu below covers none of it.
+      const all = await page.evaluate(() => document.body.scrollHeight);
+      await page.setViewportSize({ width, height: Math.max(height, all) });
+      await shot("list");
+      await page.setViewportSize({ width, height });
       await button(page, /^Details of .* black beans$/).click();
       await expect(page.getByLabel("Name").first()).toBeVisible();
       await shot("details");
