@@ -6,7 +6,7 @@ Raise the version of a part when its content changes. Only equal versions are co
 """
 import asyncio
 from collections.abc import Callable
-from datetime import date, timedelta
+from datetime import timedelta
 import hashlib
 import json
 from pathlib import Path
@@ -84,20 +84,14 @@ def read(path: Path):
         for number, (household, person) in enumerate(people, 1):
             with write_transaction(engine) as connection:
                 token = accounts.start_session(connection, person, int(time.time()))["token"]
-            for name, found in asyncio.run(_read_all(app, token, _days(engine, household))):
+                days = planned_meals.days_with_plans(connection, household)
+            for name, found in asyncio.run(_read_all(app, token, days)):
                 rows = sorted(json.dumps(row, sort_keys=True) for row in found)  # Another order is no other content.
                 digest = hashlib.sha256("\n".join(rows).encode()).hexdigest()
                 lines.append((f"{name}/{PARTS[name].version}/{number}", f"{len(found)} {digest}"))
         return lines
     finally:
         engine.dispose()
-
-
-def _days(engine, household):
-    with read_transaction(engine) as connection:
-        found = execute(connection, "SELECT DISTINCT planned_on FROM planned_meals WHERE household_id = :household "
-                                    "ORDER BY 1", household=household).scalars().all()
-    return [date.fromisoformat(day) for day in found]
 
 
 async def _read_all(app, token, days):
