@@ -96,7 +96,10 @@ export function PickedFoods({
         </div>
       )}
       <p role="status" className="mt-3 empty:hidden">
-        {notFound && "This food was not found, so every recipe shows."}
+        {notFound &&
+          (picked.length
+            ? "One food was not found."
+            : "This food was not found, so every recipe shows.")}
       </p>
     </>
   );

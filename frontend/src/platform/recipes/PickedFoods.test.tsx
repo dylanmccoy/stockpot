@@ -410,6 +410,19 @@ test("taking the food of the address away", async () => {
   expect(asked(calls)).toEqual([]);
 });
 
+test("Back leads to the food page, also after another look at the list", async () => {
+  const { user } = visit(FOOD_PAGE, "/foods/food%3Abutter");
+  await user.click(
+    await screen.findByRole("link", { name: "Find recipes with Butter" }),
+  );
+  await shows("Dal", "Pilaf");
+  await press("Take away Butter");
+  await user.click(screen.getByRole("link", { name: "Recipes" }));
+  await shows("Dal", "Pilaf", "Soup");
+  await back();
+  await screen.findByRole("heading", { name: "Butter", level: 1 });
+});
+
 test("a merged food shows as the one that was kept, and goes with one press", async () => {
   const { calls } = visit(
     {
@@ -438,6 +451,64 @@ test("an unknown food in the address", async () => {
   expect(window.location.search).toBe("");
   await pick("Butter");
   expect(screen.queryByText(/was not found/)).toBeNull();
+});
+
+test.each([
+  ["the read for it alone", true],
+  ["the read for both", false],
+])(
+  "an unknown food in the address takes nothing else along · %s comes first",
+  async (_, alone) => {
+    const one = held();
+    const two = held();
+    visit(
+      {
+        "GET /recipe-foods?food_id=nope": one.route,
+        "GET /recipe-foods?food_id=nope&food_id=food%3Abutter": two.route,
+      },
+      "/recipes?food=nope",
+    );
+    await screen.findByText("Looking for recipes with this food…");
+    await pick("Butter");
+    await (alone ? one : two).answer(refuse(404));
+    expect(foods()).toContain("Butter");
+    await (alone ? two : one).answer(refuse(404));
+    await shows("Dal", "Pilaf");
+    expect(foods()).toEqual(["Butter"]);
+    expect(screen.getByText("One food was not found.")).toBeVisible();
+  },
+);
+
+test("a food picked before the recipes are in", async () => {
+  const cards = held();
+  visit({
+    "GET /recipe-cards": cards.route,
+    ["GET " + BUTTER]: inTurn(answer(["Butter"], "dal"), lost, {
+      ...answer(["Butter"], "dal"),
+    }),
+  });
+  await screen.findByText("Loading your recipes…");
+  await pick("Butter");
+  await act(async () => {});
+  expect(screen.getByText("Looking for recipes with Butter…")).toBeVisible();
+  expect(screen.queryByText(/No recipe/)).toBeNull();
+  await cards.answer({ recipes: ALL.map(cardOf) });
+  await shows("Dal");
+});
+
+test("a read that fails before the recipes are in", async () => {
+  const cards = held();
+  visit({
+    "GET /recipe-cards": cards.route,
+    ["GET " + BUTTER]: inTurn(lost, answer(["Butter"], "dal")),
+  });
+  await screen.findByText("Loading your recipes…");
+  await pick("Butter");
+  await screen.findByText("The server gave no answer.");
+  await press("Try again");
+  await screen.findByText("Looking for recipes with Butter…");
+  await cards.answer({ recipes: ALL.map(cardOf) });
+  await shows("Dal");
 });
 
 test("ten foods are as many as fit", async () => {

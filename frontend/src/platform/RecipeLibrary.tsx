@@ -125,7 +125,8 @@ export function RecipeLibrary({
   const waiting = unknown && show === NOW && !!used.length;
   function says() {
     if (usesProblem) return notRead;
-    if (!answered) return `Looking for recipes with ${names}…`;
+    if (picked.length && (!answered || !recipes))
+      return `Looking for recipes with ${names}…`;
     if (picked.length && !used.length)
       return `No recipe uses ${names}${picked.length > 1 ? " together" : ""}.`;
     if (waiting)
@@ -174,12 +175,10 @@ export function RecipeLibrary({
       </p>
       {children}
       {(recipes?.length || (!recipes && checking && !!picked.length)) && (
-        <p role="status" className={usesProblem ? "sr-only" : "empty:hidden"}>
-          {says()}
-        </p>
-      )}
-      {!!recipes?.length && (
         <>
+          <p role="status" className={usesProblem ? "sr-only" : "empty:hidden"}>
+            {says()}
+          </p>
           {usesProblem && (
             <Passing to={pickFood}>
               <Failed title={notRead} quiet onRetry={uses.retry}>
@@ -187,6 +186,10 @@ export function RecipeLibrary({
               </Failed>
             </Passing>
           )}
+        </>
+      )}
+      {!!recipes?.length && (
+        <>
           {!!picked.length && answered && !shown.length && !waiting && (
             <Passing to={pickFood}>
               <Button className="justify-self-start" onClick={uses.clear}>

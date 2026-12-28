@@ -45,7 +45,7 @@ export const nameOf = ({ name, form }: PickedFood) =>
 
 /**
  * The foods that the listed recipes have to use. They stay in this tab as the search does. An
- * address with `?food=` starts anew with that one, and `onLinked` tells so. Back to it does not.
+ * address with `?food=` starts anew with that one, and `onLinked` tells so. Back from a recipe does not.
  */
 export function useUses(
   room: RefObject<HTMLElement | null>,
@@ -78,6 +78,8 @@ export function useUses(
     renamePage("/recipes");
   }, []);
   const of = idsOf(asked);
+  const now = useRef(of);
+  now.current = of;
   const { data, problem, again, retry } = useSteadyLoad<Answer>(
     async (read, before, show) => {
       if (!of || !ready.current) return null;
@@ -94,8 +96,15 @@ export function useUses(
           }
         );
       } catch (e) {
-        if (ids.length === 1 && e instanceof RequestError && e.status === 404) {
-          change([]);
+        // Another choice of foods has its own answer.
+        if (now.current !== of) return null;
+        const known = asked.filter(({ name }) => name);
+        if (
+          known.length < asked.length &&
+          e instanceof RequestError &&
+          e.status === 404
+        ) {
+          change(known);
           setNotFound(true);
           return null;
         }
