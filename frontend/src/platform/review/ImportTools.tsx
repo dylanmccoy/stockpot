@@ -18,21 +18,25 @@ export function ImportTools({
   onCheck: ComponentProps<typeof LocalCheckPanel>["onCheck"];
   paused: boolean;
 }) {
-  const { newest, closed, newer, saveCorrections, busy } = review;
+  const { newest, closed, newer, saveCorrections, busy, draft } = review;
+  const answer = !!draft?.chat;
   const { source, original_document: first } = newest;
   return (
     <More title="Tools" className="border-t border-line pt-3">
       {!closed && !newer && (
         <div className="grid justify-items-start gap-1">
           <Button
-            disabled={busy}
+            disabled={busy || answer}
             focusableWhenDisabled
+            aria-describedby="save-corrections-about"
             onClick={() => void saveCorrections(onSaved)}
           >
             Save corrections
           </Button>
-          <p className="text-sm text-quiet">
-            Keeps them on the server and makes no recipe.
+          <p id="save-corrections-about" className="text-sm text-quiet">
+            {answer
+              ? "Not while a chat’s answer is in use. Save the recipe, or go back to the recipe before the answer."
+              : "Keeps them on the server and makes no recipe."}
           </p>
         </div>
       )}

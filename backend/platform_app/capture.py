@@ -4,9 +4,11 @@ import re
 from html.parser import HTMLParser
 from urllib.parse import parse_qsl, urlsplit
 
+from platform_app import chat_answer, recipe_facts
+
 MAX_BYTES = 20 * 1024 * 1024
 MAX_SPANS = 5000
-VERSION = "simple-blocks/2"
+VERSION = "simple-blocks/3"
 BLOCKS = {"h1", "h2", "h3", "h4", "h5", "h6", "p", "li", "div", "section", "br",
           "tr", "blockquote", "ul", "ol"}
 CELLS = {"td", "th", "dt", "dd"}
@@ -204,10 +206,11 @@ class Blocks(HTMLParser):
             self.parts.append(data)
 
 
-def extract(raw: bytes, media_type: str, *, check=True):
+def extract(raw: bytes, media_type: str, *, check=True, form=False):
     """Read a source. `check` refuses the credentials of the person who saved or pasted it.
 
     A page that the server fetched itself holds none: it asks without a login, as any visitor would.
+    In plain text a whole line such as "Serves 4" gives the servings. With `form` only "Servings: 4" does (U26-D3).
     """
     try:
         value = raw.decode("utf-8-sig", errors="strict")
@@ -230,13 +233,19 @@ def extract(raw: bytes, media_type: str, *, check=True):
         if len(lines) > MAX_SPANS:
             raise ValueError("Too many source lines")
         spans = [{"locator": i, "kind": "text", "text": line} for i, line in enumerate(lines)]
+        if chat_answer.is_form(lines):
+            return _written_by_chat(spans, lines)
     title = ""
     ingredients, steps = [], []
     field = None
     unused = []
+    facts = {}
     for span in spans:
         line = span["text"]
         label = line.lower().strip(" :")
+        if media_type == "text/plain" and (fact := recipe_facts.in_line(line, form=form)):
+            facts[span["locator"]] = fact
+            continue
         if label in {"ingredients", "ingredient"}:
             field = "ingredients"
             continue
@@ -265,6 +274,22 @@ def extract(raw: bytes, media_type: str, *, check=True):
         title = ""
     if len(ingredients) > 500 or len(steps) > 500:
         raise ValueError("Too many recipe lines")
+    agreed, apart = recipe_facts.agreed_lines(facts)
+    return _reading(spans, title, agreed, ingredients, steps, sorted([*unused, *apart]) if apart else unused)
+
+
+def _written_by_chat(spans, lines):
+    """A text in the form that a chat is asked for. Nothing here compared it with an original, so it says who wrote it."""
+    try:
+        answer = chat_answer.read(lines)
+    except chat_answer.NoRecipe:
+        answer = chat_answer.Answer("", {}, {}, [], [], list(range(len(lines))))
+    ingredients, steps = ([{"text": row.text, "locator": row.place} for row in rows] for rows in (answer.ingredients, answer.steps))
+    document, evidence = _reading(spans, answer.title, answer.facts, ingredients, steps, answer.ignored)
+    return document, {**evidence, "written_by_chat": True}
+
+
+def _reading(spans, title, facts, ingredients, steps, unused):
     warnings = []
     if not title:
         warnings.append("Title needs review")
@@ -272,7 +297,7 @@ def extract(raw: bytes, media_type: str, *, check=True):
         warnings.append("Ingredients are missing")
     if not steps:
         warnings.append("Steps are missing")
-    document = {"version": 1, "title": title or "Untitled import",
+    document = {"version": 1, "title": title or "Untitled import", **facts,
                 "ingredients": [{"text": item["text"]} for item in ingredients],
                 "steps": [{"text": item["text"]} for item in steps]}
     evidence = {"version": VERSION, "spans": spans, "ingredients": ingredients,

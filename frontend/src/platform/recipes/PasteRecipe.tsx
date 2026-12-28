@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Reply } from "../api";
+import { useAnswerText } from "../chat/ChatHelp";
+import { ChatText } from "../chat/ChatText";
 import { useVisit } from "../pages/visit";
 import { Button } from "../parts/Button";
 import { Sheet } from "../parts/Dialog";
@@ -71,6 +73,7 @@ export function PasteRecipe({
   const { shown, latest, set } = drafts;
   const name = draftName(about);
   const { text } = shown[name] ?? NO_DRAFT;
+  const answer = useAnswerText("text:" + name);
   const { upload, run, busy, error, setError } = usePanelRequest();
   const [file, setFile] = useState<File | null>(null);
   const fileKey = useRef<{ file: File; key: string } | null>(null);
@@ -126,6 +129,7 @@ export function PasteRecipe({
                   ? draft.text.slice(text.length).replace(/^\n+/, "")
                   : draft.text,
               }));
+            answer.change(() => "");
             onSaved(result);
           },
         );
@@ -195,6 +199,18 @@ export function PasteRecipe({
           Use the text instead
         </Button>
       )}
+      <ChatText
+        answer={answer}
+        why={
+          file
+            ? "Press “Use the text instead” first."
+            : busy
+              ? "Wait until the recipe is imported."
+              : ""
+        }
+        current={() => latest()[name]?.text ?? ""}
+        put={(next) => set(name, () => ({ text: next }))}
+      />
       {error && <Problem>{error}</Problem>}
     </Sheet>
   );

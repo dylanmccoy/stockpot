@@ -99,7 +99,12 @@ export function DoubtCheck({ doubt, ways }: { doubt: Doubt; ways: Ways }) {
   const { view, draft, changeWithUndo } = ways.review;
   const text = lineOf(draft!.document, doubt.line_id)?.text ?? wordsOf(doubt);
   const split = view.split_lines[doubt.id];
-  const both = doubt.answers.includes("page");
+  const quoted = (["page", "data"] as const).filter((answer) =>
+    doubt.answers.includes(answer),
+  );
+  const others = doubt.answers.filter(
+    (answer) => answer !== "page" && answer !== "data",
+  );
   const press = (answer: Answer) => {
     const mine = doubt.line_id;
     // The parts are those of the words that were read, not of any typed since.
@@ -121,9 +126,9 @@ export function DoubtCheck({ doubt, ways }: { doubt: Doubt; ways: Ways }) {
       words={doubtText(doubt, text, split)}
       about={text}
     >
-      {both ? (
+      {quoted.length > 0 && (
         <ul className="grid gap-1 pl-2">
-          {(["page", "data"] as const).map((answer) => {
+          {quoted.map((answer) => {
             const said = answer === "page" ? doubt.page_text : doubt.data_text;
             return (
               <li key={answer} className="flex flex-wrap items-center">
@@ -137,16 +142,15 @@ export function DoubtCheck({ doubt, ways }: { doubt: Doubt; ways: Ways }) {
             );
           })}
         </ul>
-      ) : (
-        doubt.answers.map((answer) => (
-          <Way
-            key={answer}
-            words={answerText(doubt, answer)}
-            about={text}
-            onPress={() => press(answer)}
-          />
-        ))
       )}
+      {others.map((answer) => (
+        <Way
+          key={answer}
+          words={answerText(doubt, answer)}
+          about={text}
+          onPress={() => press(answer)}
+        />
+      ))}
     </Check>
   );
 }
