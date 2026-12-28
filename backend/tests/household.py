@@ -32,7 +32,7 @@ NO_ROOM = ("prlimit", "--fsize=0:")  # Every write to a file fails, as on a full
 PRELOAD = "    ingredient_backup.load()  # Now, so that no cook waits for it.\n"
 
 # The last one starts the threads that a stop has to end.
-BASICS = ("refusals", "account_routes", "health", "recipe_routes", "import_routes")
+BASICS = ("refusals", "account_routes", "health", "recipe_routes", "import_routes", "updates")
 PACKAGES = ("platform_app", "platform_deploy", "scripts")
 
 FAKES = {

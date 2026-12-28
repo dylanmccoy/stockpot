@@ -1,0 +1,662 @@
+"""H11: Settings says what is new and starts an update that waits. GitHub and the tests in WebKit are pretended. Linux only."""
+from datetime import datetime, timedelta, timezone
+import json
+import os
+import re
+import shutil
+import signal
+from threading import Barrier, Thread
+
+import pytest
+
+from platform_app import updates
+from platform_deploy import asked, nightly, nights, offers, settings as operator
+from platform_deploy.installation import holder
+from tests import platform_fixtures as fixtures, test_platform_h10 as h10
+from tests.household import BACKEND, PASSWORD, ROOT, rows, until
+
+platform = fixtures.platform
+start, checkout, newer, migrated, github, home = h10.start, h10.checkout, h10.newer, h10.migrated, h10.github, h10.home
+
+OFFER, OTHER = "0f" * 16, "ab" * 16
+NOTHING = {"holds_writes": False, "updated_at": "2026-12-27T03:12:00+00:00", "looks": True, "looked_at": "2026-12-28T03:00:00+00:00",
+           "update": None, "running": None, "problem": None, "whats_new": None}
+WAITS = {**NOTHING, "update": {"offer": OFFER, "changes_database": True, "can_install": True}}
+
+
+# --- What the app says and takes ------------------------------------------------------------
+
+@pytest.fixture
+def folder(tmp_path):
+    made = tmp_path / "updates"
+    made.mkdir()
+    return made
+
+
+@pytest.fixture
+def clock():
+    return fixtures.Clock()
+
+
+@pytest.fixture
+def kept(tmp_path, folder, clock):
+    """An app that an installation keeps up to date."""
+    with fixtures.installation(tmp_path / "platform.sqlite", clock=clock, updates_folder=folder) as made:
+        tell(folder, WAITS)
+        yield made
+
+
+def tell(folder, values):
+    (folder / "shown.json").write_text(json.dumps(values))
+
+
+def ask(client, key="ask", offer=OFFER, digest=None, **more):
+    return client.post("/api/updates", json={"operation_id": key, "offer": offer, "cooks_digest": digest, **more})
+
+
+def refused(response, status=409):
+    assert response.status_code == status, response.text
+    return response.json()["detail"]
+
+
+def left(folder):
+    path = folder / "request.json"
+    return json.loads(path.read_text()) if path.exists() else None
+
+
+FIELDS = {"managed", "updated_at", "looks", "looked_at", "update", "running", "problem", "whats_new"}
+
+
+def test_nobody_keeps_this_app_up_to_date(platform):
+    """A8: as in development and in tests."""
+    client = platform.register()
+    found = client.get("/api/updates").json()
+    assert found.keys() == FIELDS
+    assert (found.pop("managed"), found.pop("looks")) == (False, False) and set(found.values()) == {None}
+    assert refused(ask(client), 404)["code"] == "not_found"
+
+
+def test_the_state_has_exactly_these_fields(kept, folder):
+    """A1, A10: what else the installation wrote stays there."""
+    client = kept.register()
+    tell(folder, {**WAITS, "commit": "secret", "path": "/home/somebody"})
+    found = client.get("/api/updates")
+    assert found.status_code == 200 and found.json() == {"managed": True, **{
+        name: WAITS[name] for name in FIELDS - {"managed"}}}
+    (folder / "shown.json").write_text("[")
+    assert refused(client.get("/api/updates"), 503)["code"] == "unavailable" and refused(ask(client), 503)
+
+
+def test_signed_out_nobody_reads_or_asks(kept, folder):
+    """A5, S1."""
+    guest = kept.client()
+    assert guest.get("/api/updates").status_code == 401 and ask(guest).status_code == 401
+    assert left(folder) is None
+
+
+@pytest.mark.parametrize("body", [
+    {"offer": OFFER, "cooks_digest": None}, {"operation_id": "a", "cooks_digest": None}, {"operation_id": "a", "offer": OFFER},
+    {"operation_id": "a", "offer": OFFER, "cooks_digest": None, "commit": "1" * 40}, {"operation_id": "a", "offer": 5, "cooks_digest": None},
+    {"operation_id": "a", "offer": "x" * 129, "cooks_digest": None}])
+def test_an_odd_request_is_refused(kept, folder, body):
+    """S3."""
+    assert refused(kept.register().post("/api/updates", json=body), 422)
+    assert left(folder) is None
+
+
+def test_a_request_names_the_offer_and_nothing_else(kept, folder, clock):
+    """A22, S5, S6: and the same one again gets the first answer, also long after."""
+    client = kept.register()
+    first = ask(client)
+    assert first.status_code == 202 and first.json().keys() == {"accepted_at"}
+    assert left(folder) == {"offer": OFFER, "cooks": [], "accepted_at": first.json()["accepted_at"]}
+    assert offers.read_request(folder / "request.json") == left(folder)
+    assert client.get("/api/updates").json()["running"] == {
+        "by": "request", "state": "checking", "started_at": first.json()["accepted_at"]}
+    (folder / "request.json").unlink()
+    clock.advance(9000)
+    tell(folder, NOTHING)
+    again = ask(client)
+    assert (again.status_code, again.json()) == (202, first.json()) and left(folder) is None
+    assert refused(ask(client, offer=OTHER))["code"] == "key_reused" == refused(ask(client, digest="x"))["code"]
+
+
+def test_what_was_seen_is_what_is_asked_for(kept, folder):
+    """A23, S4."""
+    client = kept.register()
+    assert refused(ask(client, offer=OTHER))["code"] == "update_changed"
+    tell(folder, NOTHING)
+    assert refused(ask(client))["code"] == "update_changed"
+    tell(folder, {**WAITS, "update": {**WAITS["update"], "can_install": False}})
+    assert refused(ask(client))["code"] == "update_not_set_up"
+    assert left(folder) is None
+
+
+@pytest.mark.parametrize("by", ["request", "night"])
+def test_one_that_runs_takes_no_other(kept, folder, by):
+    """A26."""
+    tell(folder, {**WAITS, "running": {"by": by, "state": "checking", "started_at": "2026-12-28T03:00:00+00:00"}})
+    assert refused(ask(kept.register()))["code"] == "update_running" and left(folder) is None
+
+
+def test_two_people_press_at_once(kept, folder):
+    """A4, S7."""
+    people, barrier, found = [kept.register("alice"), kept.register("bob")], Barrier(2), []
+
+    def press(client):
+        barrier.wait()
+        found.append(ask(client))
+    threads = [Thread(target=press, args=(client,)) for client in people]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert sorted(each.status_code for each in found) == [202, 409]
+    assert refused(max(found, key=lambda each: each.status_code))["code"] == "update_running"
+
+
+def test_a_request_that_nothing_took_is_over(kept, folder, clock):
+    """A28: and the next one can be made."""
+    client = kept.register()
+    at = ask(client).json()["accepted_at"]
+    clock.advance(61)
+    found = client.get("/api/updates").json()
+    assert found["running"] is None and found["problem"] == {"at": at, "code": "cut_off"}
+    assert ask(client, "second").status_code == 202
+
+
+def test_a_request_that_cannot_be_written_starts_nothing(kept, folder, monkeypatch):
+    client = kept.register()
+    monkeypatch.setattr(os, "replace", lambda *_: (_ for _ in ()).throw(OSError("full")))
+    assert refused(ask(client), 503)["code"] == "unavailable"
+    monkeypatch.undo()
+    assert [path.name for path in folder.iterdir()] == ["shown.json"]
+    assert ask(client).status_code == 202
+
+
+def test_who_would_be_interrupted(kept, folder, clock):
+    """A24, A25, S2: a cook who begins between the question and the yes is asked about too."""
+    sam, stranger = kept.register("sam"), kept.register("stranger")
+    joined = kept.client()
+    code = "ABCDEFGHJKMNPQRS"
+    assert sam.post("/api/join-codes", json={"operation_id": "code", "code": code}).status_code == 201
+    made = joined.post("/api/register", json={"username": "jo", "password": PASSWORD, "join_code": code})
+    joined.headers["Authorization"] = "Bearer " + made.json()["token"]
+    soup, curry = (fixtures.recipe(sam, title, {"title": title, "steps": [{"text": "Simmer"}]}) for title in ("Soup", "Curry"))
+    theirs = fixtures.recipe(stranger, "hidden", {"title": "Hidden stew", "steps": [{"text": "Simmer"}]})
+    fixtures.cook_session(sam, [fixtures.dish_of(soup)], "one")
+    one = refused(ask(sam))
+    assert one["code"] == "somebody_cooks" and not one["others_cook"]
+    assert one["cooks"] == [{"started_by": "sam", "dish_titles": ["Soup"]}]
+    fixtures.cook_session(joined, [fixtures.dish_of(curry)], "two")
+    two = refused(ask(sam, digest=one["cooks_digest"]))
+    assert sorted(cook["started_by"] for cook in two["cooks"]) == ["jo", "sam"]
+    fixtures.cook_session(stranger, [fixtures.dish_of(theirs)], "three")
+    three = refused(ask(sam, digest=two["cooks_digest"]))
+    assert three["others_cook"] is True and three["cooks"] == two["cooks"]
+    assert "Hidden" not in json.dumps(three) and "stranger" not in json.dumps(three) and left(folder) is None
+    assert ask(sam, digest=three["cooks_digest"]).status_code == 202
+    assert len(left(folder)["cooks"]) == 3 and offers.read_request(folder / "request.json")
+    (folder / "request.json").unlink()
+    clock.advance(3 * 3600 + 1)
+    assert ask(sam, "later").status_code == 202  # Those cooks are over by then.
+
+
+def test_nothing_is_saved_until_the_update_is_confirmed(kept, folder):
+    """A34."""
+    client = kept.register()
+    tell(folder, {**NOTHING, "holds_writes": True})
+    found = client.post("/api/recipes", json={"operation_id": "a", "document": {"title": "Soup"}})
+    assert refused(found, 503)["code"] == "busy"
+    assert client.get("/api/recipes").json()["recipes"] == [] and client.get("/api/account").status_code == 200
+    tell(folder, NOTHING)
+    assert client.post("/api/recipes", json={"operation_id": "a", "document": {"title": "Soup"}}).status_code == 201
+
+
+# --- What the installation takes from the app ---------------------------------------------------
+
+GOOD = {"offer": OFFER, "cooks": ["0" * 16], "accepted_at": "2026-12-28T10:00:00+00:00"}
+
+
+@pytest.mark.parametrize("text", [
+    "", "[]", "null", "{", "[" * 4000, "x" * 1_000_000, json.dumps({**GOOD, "commit": "1" * 40}),
+    *(json.dumps({name: value for name, value in GOOD.items() if name != missing}) for missing in GOOD),
+    *(json.dumps({**GOOD, **change}) for change in (
+        {"offer": "../../" + "a" * 26}, {"offer": OFFER.upper()}, {"offer": OFFER + "\n"}, {"offer": 5}, {"cooks": "0" * 16}, {"cooks": [5]},
+        {"cooks": ["0" * 16] * 101}, {"accepted_at": "now"}, {"accepted_at": 5}, {"accepted_at": "2026-12-28T10:00:00"}))], ids=str.__len__)
+def test_an_odd_request_file_is_nothing(tmp_path, text):
+    """A27."""
+    path = tmp_path / "request.json"
+    path.write_text(text)
+    assert offers.read_request(path) is None
+    path.write_text(json.dumps(GOOD))
+    assert offers.read_request(path) == GOOD
+
+
+def test_a_request_is_a_file_of_its_own(tmp_path):
+    """A27."""
+    path, real = tmp_path / "request.json", tmp_path / "real.json"
+    real.write_text(json.dumps(GOOD))
+    path.symlink_to(real)
+    assert offers.read_request(path) is None
+    path.unlink()
+    path.mkdir()
+    assert offers.read_request(path) is None
+    path.rmdir()
+    os.mkfifo(path)
+    assert offers.read_request(path) is None  # And does not wait for somebody to write.
+
+
+# --- What's new -----------------------------------------------------------------------------------
+
+LINES = (BACKEND / "platform_app/whats_new.txt").read_text(encoding="utf-8")
+
+
+def test_each_line_is_for_a_cook():
+    """A17, A18."""
+    lines = LINES.splitlines()
+    assert lines and LINES.endswith("\n") and len(set(lines)) == len(lines)
+    for line in lines:
+        assert line == line.strip() and 0 < len(line) <= 200
+        assert not re.search(r"\b[A-Z]{1,2}\d{2}[A-Z]?\d?\b|#\d", line), "No ticket IDs"
+
+
+def test_the_app_and_the_installation_agree():
+    assert updates.COOKING == timedelta(hours=nightly.COOK_HOURS)
+    assert updates.TAKEN_WITHIN == offers.TAKEN_WITHIN
+
+
+@pytest.fixture
+def releases(home):
+    """Makes a record of releases with these lines. None is one from before there were news."""
+    def make(*each):
+        shutil.rmtree(home.home / "releases")
+        pairs = []
+        for number, lines in enumerate(each):
+            name = f"{number:040x}"
+            made = home.home / "releases" / name / "backend/platform_app"
+            made.mkdir(parents=True, exist_ok=True)
+            (home.home / "releases" / name / "complete.json").write_text(json.dumps({"commit": name}))
+            if lines is not None:
+                (made / "whats_new.txt").write_text("".join(line + "\n" for line in lines))
+            pairs.append({"release": name, "since": f"2026-12-0{number + 1}T04:00:00+01:00", "database": "x"})
+        return offers.news(home.installation, {"pairs": pairs})
+    return make
+
+
+def test_what_the_last_update_brought(releases):
+    """A6, A16."""
+    assert releases(["a", "b"]) is None
+    assert releases(["a"], ["a", "b", "c"]) == {"came_at": "2026-12-02T03:00:00+00:00", "lines": ["c", "b"]}
+    assert releases(None, ["a"])["lines"] == ["a"]
+    assert releases(["a"], ["a", "b"], ["a", "b"]) == {"came_at": "2026-12-02T03:00:00+00:00", "lines": ["b"]}
+    assert releases(["a"], ["a"]) is None and releases(["a"], None) is None
+
+
+# --- A whole installation -----------------------------------------------------------------------
+
+class Kitchen:
+    """What a signed-in person sees and does."""
+
+    def __init__(self, household):
+        self.household = household
+
+    def __getattr__(self, name):
+        return getattr(self.household, name)
+
+    def seen(self):
+        try:
+            return self.ask("GET", "/api/updates", token=self.token)
+        except (OSError, AssertionError):  # Away, or no answer yet.
+            return None
+
+    def see(self, condition, what, seconds=60):
+        def look():
+            found = self.seen()
+            return found if found and condition(found) else None
+        return until(look, seconds, f"{what}\n{self.seen()}\n{self.logs()}")
+
+    def offered(self):
+        return self.see(lambda found: found["update"] and not found["running"], "an offer")
+
+    def press(self, found=None, key="press", digest=None):
+        offer = (found or self.offered())["update"]["offer"]
+        return self.call("POST", "/api/updates", {"operation_id": key, "offer": offer, "cooks_digest": digest}, self.token)
+
+    def ended(self, seconds=120):
+        """The request is over, and Settings knows it."""
+        until(lambda: self.last().get("state") == "ended", seconds, f"the end of the update\n{self.last()}\n{self.logs()}")
+        self.settled()
+        self.up(self.record()["pairs"][-1]["release"])
+        return self.see(lambda found: not found["running"], "the end")
+
+    def last(self):
+        path = self.home / "run/asked.json"
+        return json.loads(path.read_text()) if path.exists() else {}
+
+
+@pytest.fixture
+def looking(home, github):
+    """Looks at night and installs nothing."""
+    home.set(**{**home.nightly, "STOCKPOT_NIGHTLY": "look"})
+    return Kitchen(home)
+
+
+@pytest.mark.long
+def test_the_household_installs_it_from_settings(looking, github, checkout, migrated):
+    """A2, A22, A30, A43, S5, S19: from the look to the new release, over a change of the database."""
+    github.push(migrated)
+    looking.run()
+    before = {table: rows(looking.database(), table) for table in ("recipes", "revisions", "users", "sessions")}
+    found = looking.offered()
+    assert found["update"]["changes_database"] and found["update"]["can_install"] and found["looks"] and found["looked_at"]
+    assert not looking.tested() and len(list((looking.home / "releases").iterdir())) == 1  # A look builds and tests nothing.
+    assert migrated not in json.dumps(found) and str(looking.home) not in json.dumps(found)
+    old = looking.database()
+    status, text = looking.press(found)
+    assert status == 202 and looking.seen()["running"]["by"] == "request"
+    done = looking.ended()
+    assert looking.last()["outcome"] == "done" and done["problem"] is None and done["update"] is None
+    looking.kept(migrated)
+    assert looking.database() != old and len(looking.tested()) == 1
+    assert {table: rows(looking.database(), table) for table in before} == before
+    assert looking.press(found) == (202, text)  # The same request again starts nothing.
+    looking.save_recipe(looking.token, "Stew")  # Saving works again once it is confirmed.
+    told = looking.status(code=0)
+    assert "was installed" in told["last_request"] and "only looks" in told["nightly"] and "update_waits" not in told
+
+
+@pytest.mark.long
+def test_an_update_that_keeps_the_database(looking, github, newer):
+    """A21, A43: with `look` it waits for the button too."""
+    github.push(newer)
+    looking.run()
+    found = looking.offered()
+    assert found["update"]["changes_database"] is False
+    assert newer in looking.status()["update_waits"] and "Settings" in looking.status()["update_waits"]
+    assert looking.press(found)[0] == 202
+    assert looking.ended()["problem"] is None
+    looking.kept(newer)
+
+
+@pytest.mark.long
+@pytest.mark.parametrize("fault", ["a test", "the trial", "the migration", "after the switch"])
+def test_an_update_that_fails(looking, github, checkout, start, fault):
+    """A3, A35: the release from before goes on with every record, and the commit is not offered again."""
+    bad = {"a test": {"frontend/failing-test": ""},
+           "the trial": {"backend/platform_app/main.py": lambda text: text.replace(
+               "def from_environment():\n", "def from_environment():\n    raise SystemExit(9)\n")},
+           "the migration": {"backend/platform_app/migrations.py": lambda text: text + "\nSTEPS[len(versions())] = None\n"},
+           "after the switch": {"backend/platform_app/main.py": lambda text: text.replace(
+               "def from_environment():\n", "def from_environment():\n    if os.environ.get('STOCKPOT_PLATFORM_REGISTRATION_CODE'):\n"
+                                            "        raise SystemExit(9)\n")}}[fault]
+    commit = github.push(checkout.commit(bad, base=start[1]["migrated"]))
+    looking.run()
+    before = {table: rows(looking.database(), table) for table in ("recipes", "revisions", "users", "sessions")}
+    assert looking.press()[0] == 202
+    found = looking.ended()
+    assert found["problem"]["code"] == "did_not_work", looking.last()
+    assert found["update"] is None and commit in nights.refused(looking.installation)
+    looking.kept(checkout.first)
+    assert {table: rows(looking.database(), table) for table in before} == before
+    looking.tomorrow()  # The next look finds the same commit.
+    until(lambda: looking.state()["state"] == "ended", 60, "the next look")
+    assert looking.see(lambda found: not found["running"], "the look")["update"] is None
+    assert looking.seen()["problem"]["code"] == "did_not_work"
+
+
+@pytest.mark.long
+def test_a_release_that_loses_something_is_not_switched_to(looking, github, checkout, start):
+    """A30: both releases read one copy before the switch, also when its version changes."""
+    commit = github.push(checkout.commit(h10.reads_wrongly("copy.sqlite"), base=start[1]["migrated"]))
+    looking.run()
+    looking.press()
+    assert looking.ended()["problem"]["code"] == "did_not_work"
+    assert "recipes" in nights.refused(looking.installation)[commit]["reason"]
+    looking.kept(checkout.first)
+
+
+def begin_a_cook(looking, identity="cook"):
+    looking.sql(h10.COOK.format(datetime.now(timezone.utc).isoformat()).replace("'cook'", f"'{identity}'"))
+
+
+@pytest.mark.long
+def test_a_cook_that_begins_after_the_yes(looking, github, checkout, start):
+    """A31: it stops the attempt. Asked again, the tests are not repeated and the cook may be interrupted."""
+    script = h10.COOK.format(datetime.now(timezone.utc).isoformat()).replace('"', '\\"')
+    looking.run()
+    commit = github.push(checkout.commit(h10.during({}, f"python3 -c \"import sqlite3; db = sqlite3.connect('{looking.database()}'); "
+                                                        f"db.execute(\\\"\\\"\\\"{script}\\\"\\\"\\\"); db.commit()\""), base=start[1]["migrated"]))
+    looking.see(lambda found: found["looked_at"], "the first look")
+    looking.tomorrow()
+    app, = looking.pids("app")
+    assert looking.press()[0] == 202
+    found = looking.ended()
+    assert found["problem"]["code"] == "cooking" and found["update"] and looking.pids("app") == [app]
+    status, text = looking.press(found, "again")
+    asked_ = json.loads(text)["detail"]
+    assert status == 409 and asked_["code"] == "somebody_cooks"
+    assert looking.press(found, "yes", asked_["cooks_digest"])[0] == 202
+    assert looking.ended()["problem"] is None and len(looking.tested()) == 1
+    looking.kept(commit)
+    assert "cook" in "".join(rows(looking.database(), "cook_sessions"))
+
+
+def test_a_pc_that_is_not_set_up(looking, github, newer):
+    """A14."""
+    github.push(newer)
+    looking.set(STOCKPOT_BACKUP_COPIES=None)
+    looking.run()
+    found = looking.offered()
+    assert found["update"]["can_install"] is False
+    status, text = looking.press(found)
+    assert status == 409 and json.loads(text)["detail"]["code"] == "update_not_set_up" and not looking.last()
+    looking.set(STOCKPOT_BACKUP_COPIES=str(looking.second))
+    looking.see(lambda found: found["update"]["can_install"], "that it is set up")
+
+
+def test_with_nights_off_nothing_is_offered(looking, github, newer):
+    """A11, A44: also not what an earlier look found."""
+    github.push(newer)
+    looking.run()
+    looking.offered()
+    looking.set(STOCKPOT_NIGHTLY="off")
+    found = looking.see(lambda found: not found["looks"], "that it does not look")
+    assert found["update"] is None and found["updated_at"] and found["managed"]
+
+
+@pytest.mark.long
+def test_a_change_by_hand_takes_the_offer_away(looking, github, checkout, newer, migrated):
+    """A13, A15: and what is known of a request that failed. A rollback leaves nothing that comes back."""
+    github.push(migrated)
+    looking.run()
+    found = looking.offered()
+    offers.note(looking.installation, {}, state="ended", outcome="not_possible", message="x", accepted_at=nights.now(),
+                ended_at=nights.now(), release=checkout.first, offer=OTHER, commit=migrated)
+    looking.see(lambda found: found["problem"], "the problem")
+    looking.do("update", "--checkout", checkout.path, "--commit", newer)
+    changed = looking.see(lambda found: not found["update"] and not found["problem"], "that it is gone")
+    assert changed["updated_at"] >= found["updated_at"]
+    status, text = looking.press(found)
+    assert status == 409 and json.loads(text)["detail"]["code"] == "update_changed"
+    looking.do("rollback")
+    until(lambda: looking.seen() and offers.asked(looking.installation)["outcome"] is None)
+    assert looking.seen()["problem"] is None
+    looking.tomorrow()
+    assert looking.offered()["update"]["offer"] != found["update"]["offer"]
+
+
+@pytest.mark.long
+@pytest.mark.parametrize("how", ["killed", "stop --all"])
+def test_a_request_that_is_cut_off(looking, github, checkout, start, how):
+    """A36, A37: nothing goes on by itself, and nobody is told that it runs."""
+    github.push(checkout.commit({"frontend/slow-tests": ""}, base=start[1]["migrated"]))
+    looking.run()
+    looking.press()
+    until(looking.tested, 60, "the tests")
+    looking.see(lambda found: found["running"], "that it runs")
+    if how == "killed":
+        for pid in looking.pids("night"):
+            os.kill(pid, signal.SIGKILL)
+    else:
+        looking.do("stop", "--all")
+        looking.close()
+        assert "cut off" in looking.status()["last_request"]
+        (looking.home / "run/stopped").unlink()
+        looking.run()
+    found = looking.see(lambda found: not found["running"], "that it is over")
+    assert found["problem"]["code"] == "cut_off" and found["update"]
+    looking.kept(checkout.first)
+    assert len(looking.tested()) == 1 and looking.last()["state"] == "ended"
+
+
+@pytest.mark.long
+@pytest.mark.parametrize("works", [True, False])
+def test_a_kill_after_the_switch(looking, github, checkout, start, works):
+    """A36: the next start confirms it or goes back, and Settings says which."""
+    files = {} if works else {"backend/platform_app/main.py": lambda text: text.replace(
+        "def from_environment():\n", "def from_environment():\n    if os.environ.get('STOCKPOT_PLATFORM_REGISTRATION_CODE'):\n"
+                                     "        raise SystemExit(9)\n")}
+    commit = github.push(checkout.commit(files, base=start[1]["migrated"]))
+    process = looking.run()
+    looking.press()
+    until(lambda: "before" in looking.record(), 60, "the switch")
+    process.kill()
+    looking._kill()
+    looking.close()
+    assert "before" in looking.record()
+    looking.run(up=False)
+    looking.settled(120)
+    found = looking.see(lambda found: not found["running"], "the end")
+    assert (found["problem"] or {}).get("code") == (None if works else "did_not_work"), looking.last()
+    looking.kept(commit if works else checkout.first)
+
+
+@pytest.mark.long
+def test_what_is_saved_during_the_switch_is_refused(looking, github, checkout, start):
+    """A34: until the new release is confirmed, since it has a database file of its own."""
+    commit = github.push(checkout.commit({"backend/platform_app/health.py": lambda text: text.replace(
+        '    def health(response: Response):\n', '    def health(response: Response):\n        import os, pathlib\n'
+        f'        if os.environ.get("STOCKPOT_PLATFORM_UPDATES") and not pathlib.Path({str(looking.base / "go")!r}).exists():\n'
+        '            raise HTTPException(503, "later")\n')}, base=start[1]["migrated"]))
+    looking.run()
+    looking.press()
+
+    def new_one_refuses():
+        try:
+            status, text = looking.call("POST", "/api/recipes", {"operation_id": "x", "document": {"title": "Late"}}, looking.token)
+        except OSError:
+            return False
+        return status == 503 and "updated a moment ago" in text and "before" in looking.record()
+    until(new_one_refuses, 90, "the refusal")
+    assert looking.titles(looking.token) == ["Soup"]
+    (looking.base / "go").touch()
+    assert looking.ended()["problem"] is None
+    looking.kept(commit)
+    until(lambda: looking.call("POST", "/api/recipes", {"operation_id": "x", "document": {"title": "Late"}}, looking.token)[0] == 201, 10)
+
+
+@pytest.mark.parametrize("change, outcome", [
+    ("off", "cut_off"), ("late", "cut_off"), ("by hand", "cut_off"), ("no room", "not_possible"), ("no answer", "not_possible"),
+    ("hidden version", "did_not_work")])
+def test_what_ends_a_request_without_a_switch(looking, github, checkout, start, newer, monkeypatch, change, outcome):
+    """A32, A33: and the app is not touched."""
+    commit = start[1]["migrated"]
+    github.push(commit)
+    looking.set(STOCKPOT_NIGHTLY="look")
+    looking.run()
+    found = looking.offered()
+    app, = looking.pids("app")
+    waits = looking.state()["waits"]
+    accepted = datetime.now(timezone.utc) - (timedelta(hours=2, seconds=1) if change == "late" else timedelta(0))
+    request = {"state": "running", "step": "checking", "outcome": None, "message": "it begins", "accepted_at": accepted.isoformat(),
+               "release": checkout.first, "offer": waits["offer"], "commit": commit, "cooks": [], "ended_at": None,
+               "changes_database": change != "hidden version"}
+    if change == "off":
+        looking.set(STOCKPOT_NIGHTLY="off")
+    elif change == "no answer":
+        github.answers = False
+    elif change == "no room":
+        monkeypatch.setattr(nightly, "ROOM", 10**18)
+    elif change == "by hand":
+        request["release"] = newer
+    for name in ("PATH", "HOME"):
+        monkeypatch.setenv(name, looking.env[name])
+    here = type(looking.installation)(operator.load(str(looking.file)))
+    offers.note(here, request)
+    asked.run(here)
+    last = looking.last()
+    assert (last["state"], last["outcome"]) == ("ended", outcome), last
+    looking.kept(checkout.first)
+    if outcome != "did_not_work":
+        assert looking.pids("app") == [app]
+    assert found
+
+
+@pytest.mark.long
+def test_a_newer_commit_is_not_what_was_asked_for(looking, github, checkout, start):
+    """A29."""
+    commit = start[1]["migrated"]
+    github.push(commit)
+    looking.run()
+    found = looking.offered()
+    github.push(checkout.commit({"frontend/page": "even newer\n"}, base=commit))
+    looking.press(found)
+    assert looking.ended()["problem"] is None
+    looking.kept(commit)
+
+
+@pytest.mark.long
+def test_a_night_and_a_request(home, github, checkout, start):
+    """A4, A26, A44: a night installs what it may, leaves the other for the button, and takes no request while it runs."""
+    looking, first = Kitchen(home), checkout.commit(h10.during({"frontend/page": "x\n"}, "sleep 4"), base=checkout.first)
+    github.push(first)
+    waiting = github.push(checkout.next_version(first, {"frontend/page": "y\n", "frontend/during-tests": "true\n"}))
+    home.set(**home.nightly)
+    home.run()
+    running = looking.see(lambda found: found["running"] and found["update"], "the night", 90)
+    assert running["running"]["by"] == "night"
+    status, text = looking.press(running)
+    assert status == 409 and json.loads(text)["detail"]["code"] == "update_running"
+    until(lambda: home.state()["state"] == "ended", 120, "the end of the night")
+    home.kept(first)
+    found = looking.offered()
+    assert found["update"]["changes_database"] and looking.press(found)[0] == 202
+    looking.ended()
+    home.kept(waiting)
+    assert len(home.tested()) == 2 and holder(home.home / "run/night.lock") is None
+
+
+@pytest.mark.parametrize("text", ["{", json.dumps({**GOOD, "commit": "1" * 40}), "x" * 1_000_000], ids=["cut off", "a commit", "too long"])
+def test_an_odd_request_starts_nothing(looking, github, newer, text):
+    """A27: and is not repeated in a log."""
+    github.push(newer)
+    looking.run()
+    looking.offered()
+    path = looking.home / "run/updates/request.json"
+    path.write_text(text)
+    until(lambda: not path.exists(), 20, "the request to be dropped")
+    assert not looking.last() and "1" * 40 not in looking.logs() and "xxxx" not in looking.logs()
+    path.mkdir()
+    until(lambda: not path.exists(), 20, "the folder to be dropped")
+    looking.kept(looking.checkout.first)
+
+
+def test_an_odd_file_does_not_stop_the_app_from_saving(looking):
+    """A damaged note about updates must neither hold the writes back nor stop the app."""
+    for name in ("nightly.json", "asked.json", "refused.json"):
+        (looking.home / "run" / name).write_text("[")
+    looking.run()
+    assert looking.see(lambda found: found["managed"], "the state")["updated_at"]
+    looking.save_recipe(looking.token, "Stew")
+
+
+# --- The guides -------------------------------------------------------------------------------------
+
+@pytest.mark.docs
+def test_the_guides_say_it():
+    """A19, A46, A47."""
+    guide = (ROOT / "docs/platform/operations.md").read_text().split("\n## Install an update from Settings\n")[1].split("\n## ")[0]
+    for words in ("STOCKPOT_NIGHTLY=look", "everyone who is signed in", "as Dylan’s Linux user", "Before a rollback", "`last_request`"):
+        assert words in guide, words
+    assert "whats_new.txt" in (ROOT / "docs/platform/implementation.md").read_text()

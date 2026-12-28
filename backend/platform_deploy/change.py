@@ -50,7 +50,7 @@ def install(settings, checkout, commit):
 
 def update(installation, checkout, commit, night=None):
     """A `night` is asked before the build and before the stop. Its release must read the same as the one before, and
-    must not change the version of the database."""
+    may change the version of the database only if whoever asked for it was told."""
     record, commit = installation.record(), commit_of(checkout, commit)
     current = record["pairs"][-1]
     if current["release"] == commit:
@@ -69,7 +69,7 @@ def update(installation, checkout, commit, night=None):
         say("backing up")
         archive = _back_up(installation, hold, current["release"], installation.database(current))["archive"]
         with _workspace(installation) as folder:
-            pair = _prepare_pair(installation, hold, commit, current, archive, folder, compared=bool(night))
+            pair = _prepare_pair(installation, hold, commit, current, archive, folder, night)
         if "before" not in record:  # It was confirmed, so no rollback from it stands.
             nights.allow(installation, current["release"])
         _switch(installation, hold, record, {"pairs": [*record["pairs"], pair], **({"compared": True} if night else {})})
@@ -235,15 +235,21 @@ def _snapshot(archive):
     return manifest.with_name(json.loads(manifest.read_text(encoding="utf-8"))["snapshot_file"])
 
 
-def _prepare_pair(installation, hold, release, current, archive, folder, compared=False):
+def _prepare_pair(installation, hold, release, current, archive, folder, night=None):
     """A pair for the new release that has shown its page. A database of the same version stays the one it is."""
-    copy = folder / "copy.sqlite"
+    copy, compared = folder / "copy.sqlite", bool(night)
     shutil.copyfile(_snapshot(archive), copy)
     copy.chmod(0o600)
     read = compare.known(installation, hold, current["release"], copy) if compared else {}
     say("migrating a copy")
-    moved = _migrate(installation, hold, release, copy)
-    if compared and "from" in moved:
+    try:
+        moved = _migrate(installation, hold, release, copy)
+    except Problem as exc:
+        if not (night and night.changes_database):
+            raise
+        _try_as_it_was(installation, hold, current, archive, copy)
+        raise Unfit(f"it cannot move the database to its version: {exc}") from exc
+    if night and not night.changes_database and "from" in moved:
         raise Unfit("it changes the version of the database, although its files did not say so")
     pair = {"release": release, "database": current["database"], "version": moved["version"], "since": now(),
             "baseline": None}
@@ -254,7 +260,7 @@ def _prepare_pair(installation, hold, release, current, archive, folder, compare
     except Problem as exc:
         if not compared:
             raise
-        app.try_out(installation, hold, {**current, "database": trial})  # If this fails too, the PC is at fault.
+        _try_as_it_was(installation, hold, current, archive, copy)
         raise Unfit(str(exc)) from exc
     if compared and (wrong := compare.difference(read, compare.readings(installation, hold, release, copy))):
         raise Unfit(wrong)
@@ -263,6 +269,14 @@ def _prepare_pair(installation, hold, release, current, archive, folder, compare
         pair["baseline"] = _back_up(installation, hold, release, copy)["archive"]
         _place(copy, installation.database(pair))
     return pair
+
+
+def _try_as_it_was(installation, hold, current, archive, copy):
+    """Try the release in use on the copy, as it was before anything moved it. If this fails too, the PC is at fault."""
+    for path in (copy, *copy.parent.glob(f"{copy.name}?*")):
+        path.unlink(missing_ok=True)
+    shutil.copyfile(_snapshot(archive), copy)
+    app.try_out(installation, hold, {**current, "database": _within(installation, copy)})
 
 
 def _backs_up(installation):
@@ -419,7 +433,9 @@ def _confirm(installation, hold, record):
         hold.lend()
         if problem := wait_for(installation, pair):
             return problem
-        if "compared" in record and (problem := _reads_wrongly(installation, hold, record)):
+        # The release before cannot read another version. It read the same from the copy that this one goes on with.
+        same_file = pair["database"] == record["before"]["pairs"][-1]["database"]
+        if "compared" in record and same_file and (problem := _reads_wrongly(installation, hold, record)):
             return problem
         say("confirming")
         _launch_from(installation, pair["release"])

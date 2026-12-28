@@ -3937,6 +3937,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/updates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Updates */
+        get: operations["updates_api_updates_get"];
+        put?: never;
+        /**
+         * Ask For Update
+         * @description Ask for the update that waits. The installation starts it, after its own checks.
+         */
+        post: operations["ask_for_update_api_updates_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -3971,6 +3992,11 @@ export interface components {
             operation_id: string;
             /** Version */
             version: number;
+        };
+        /** Accepted */
+        Accepted: {
+            /** Accepted At */
+            accepted_at: string;
         };
         /**
          * Account
@@ -8911,6 +8937,13 @@ export interface components {
             /** Name */
             name: string;
         };
+        /** News */
+        News: {
+            /** Came At */
+            came_at: string;
+            /** Lines */
+            lines: string[];
+        };
         /** ObservationInput */
         ObservationInput: {
             /**
@@ -11640,6 +11673,21 @@ export interface components {
             /** Operation Id */
             operation_id: string;
         };
+        /** Running */
+        Running: {
+            /**
+             * By
+             * @enum {string}
+             */
+            by: "request" | "night";
+            /** Started At */
+            started_at: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "checking" | "installing";
+        };
         /** Satisfaction */
         Satisfaction: {
             /** Relation Id */
@@ -13721,6 +13769,16 @@ export interface components {
             /** Version */
             version: number;
         };
+        /** Trouble */
+        Trouble: {
+            /** At */
+            at: string;
+            /**
+             * Code
+             * @enum {string}
+             */
+            code: "did_not_work" | "cooking" | "cut_off" | "not_possible";
+        };
         /** TrustedEstimates */
         TrustedEstimates: {
             /** Enabled */
@@ -13858,6 +13916,30 @@ export interface components {
             /** Value */
             value: string;
         };
+        /** UpdateRequest */
+        UpdateRequest: {
+            /** Cooks Digest */
+            cooks_digest: string | null;
+            /** Offer */
+            offer: string;
+            /** Operation Id */
+            operation_id: string;
+        };
+        /** Updates */
+        Updates: {
+            /** Looked At */
+            looked_at: string | null;
+            /** Looks */
+            looks: boolean;
+            /** Managed */
+            managed: boolean;
+            problem: components["schemas"]["Trouble"] | null;
+            running: components["schemas"]["Running"] | null;
+            update: components["schemas"]["Waiting"] | null;
+            /** Updated At */
+            updated_at: string | null;
+            whats_new: components["schemas"]["News"] | null;
+        };
         /** UploadedImage */
         UploadedImage: {
             /** Id */
@@ -13919,6 +14001,15 @@ export interface components {
             operation_id: string;
             /** Version */
             version: number;
+        };
+        /** Waiting */
+        Waiting: {
+            /** Can Install */
+            can_install: boolean;
+            /** Changes Database */
+            changes_database: boolean;
+            /** Offer */
+            offer: string;
         };
         /** Which */
         Which: {
@@ -24667,6 +24758,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TrainingPreview"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    updates_api_updates_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Updates"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    ask_for_update_api_updates_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Accepted"];
                 };
             };
             /** @description Validation Error */

@@ -238,7 +238,7 @@ class Upstream:
         ours = self.key(installed)
         if not any(self.key(commit) != ours for commit in commits):
             return Choice(outcome="nothing_new", reason="main has no newer code")
-        bad = {self.key(commit): commit for commit in refused if commit in self.keys or self._has(commit)}
+        bad = self._failed(refused)
         runs = self._runs(set(commits))
         first_problem, waits = None, None
         before, asked = self.version(installed), 0
@@ -261,13 +261,20 @@ class Upstream:
                 continue
             if identity == before[1]:
                 return Choice(commit=commit, waits=waits)
-            waits = {"commit": commit, "version": number, "from": before[0]}
+            waits = {"commit": commit, "version": number, "from": before[0], "changes_database": True}
         if waits:
             return Choice(outcome="waits", waits=waits, reason=f"commit {waits['commit']} changes the database version")
         if first_problem:
             commit, problem = first_problem
             return Choice(outcome=problem.outcome, reason=f"commit {commit}: {problem}")
         return Choice(outcome="nothing_new", reason="main has no newer code")
+
+    def _failed(self, refused):
+        """Each code that no night tries again, with its commit."""
+        return {self.key(commit): commit for commit in refused if commit in self.keys or self._has(commit)}
+
+    def failed_code(self, refused, commit):
+        return self.key(commit) in self._failed(refused)
 
     def _check_runs(self, commit, older, runs, installed):
         """Whether this commit can be green, by what is known already. Raises why not."""

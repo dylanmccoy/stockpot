@@ -205,6 +205,7 @@ NOT_STALE = {
     **{(f"POST /api/cook-sessions/{{cook_session_id}}/timers{path}", "version"): "the timer's own state decides, covered by B07"
        for path in ("", *(f"/{{timer_id}}/{action}" for action in ("pause", "resume", "cancel", "acknowledge")))},
 }
+OFFER = "0f" * 16  # The update that waits.
 # Imports queue a check only with a provider. The worker calls it, so nothing listens here.
 PROVIDER = Provider("http://127.0.0.1:9", images=True)
 
@@ -1583,7 +1584,11 @@ def installed(tmp_path, signed_up, monkeypatch):
     monkeypatch.setattr("platform_app.import_routes.fetch_public", remote.fetch)
     path = tmp_path / "platform.sqlite"
     shutil.copy(template, path)
-    app = create_app(path, "fixture-code", inference=PROVIDER)
+    updates = tmp_path / "updates"
+    updates.mkdir()
+    (updates / "shown.json").write_text(json.dumps({**dict.fromkeys(("updated_at", "looked_at", "running", "problem", "whats_new")),
+        "holds_writes": False, "looks": True, "update": {"offer": OFFER, "changes_database": True, "can_install": True}}))
+    app = create_app(path, "fixture-code", inference=PROVIDER, updates_folder=updates)
     app.state.import_links.threads.size = 0  # A page read meanwhile would look like an effect of a retry.
     with TestClient(app) as first, TestClient(app) as second, TestClient(app) as guest:
         first.headers["Authorization"], second.headers["Authorization"] = alice["authorization"], bob["authorization"]
@@ -1601,6 +1606,11 @@ def spec(tmp_path_factory):
     app = create_app(tmp_path_factory.mktemp("spec") / "platform.sqlite", "fixture-code")
     yield app.openapi()
     app.state.engine.dispose()
+
+
+@sample("POST /api/updates")
+def _(k):
+    return {}, {"offer": OFFER, "cooks_digest": None}, {}
 
 
 def fields_of(spec, route):
