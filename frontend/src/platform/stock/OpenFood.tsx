@@ -230,7 +230,7 @@ const PRESENCE: Place = { unit: "presence", state: "", basis: "" };
 
 function Levels({ food, corrections, onLook }: Fix) {
   const entry = corrections.entries[food.id];
-  const held = isHeld({ food, corrections, onLook });
+  const held = isHeld({ food, corrections });
   const { words } = lookOf(food);
   const balance = levelBalance(food);
   const version = balance?.version ?? 0;
@@ -359,7 +359,7 @@ function Amount({
   const place = { unit, state, basis };
   const current = balance?.version ?? 0;
   const kept = corrections.entries[food.id];
-  const held = isHeld({ food, corrections, onLook });
+  const held = isHeld({ food, corrections });
   const going = kept?.change?.saves;
   const busy =
     corrections.sending.has(food.id) &&

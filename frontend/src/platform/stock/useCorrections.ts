@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type RefObject,
+} from "react";
 import { RequestError, type Body, type Reply } from "../api";
 import { useOnline, useVisible } from "../pages/useOnline";
 import { useVisit } from "../pages/visit";
@@ -6,6 +13,7 @@ import { say } from "../parts/Toast";
 import { useKept } from "../recipes/useKept";
 import { sentence } from "../recipes/words";
 import { tabToken } from "../signIn";
+import { drawInPlace } from "../steadyPage";
 import {
   errorText,
   isFinal,
@@ -163,6 +171,8 @@ export function useCorrections(
   stock: Stock,
   /** Told of each food whose stock is confirmed to be another. */
   onChanged: (foods: string[]) => void,
+  /** Stands above everything on the page. See `drawInPlace`. */
+  room: RefObject<HTMLElement | null>,
 ) {
   const { write } = usePanelRequest();
   const { stockPage } = useVisit();
@@ -214,15 +224,20 @@ export function useCorrections(
       }
       if (underWay.current.has(food)) return;
       const showSending = () => setSending(new Set(underWay.current.keys()));
+      /** An undo leaves the pressed row of the history in place, whatever comes and goes above it. */
+      const draw = (show: () => void) =>
+        saves.kind === "undo" ? drawInPlace(show, room.current) : show();
       const ended = () => {
         if (underWay.current.get(food) !== body.operation_id) return;
         underWay.current.delete(food);
-        showSending();
+        draw(showSending);
       };
       underWay.current.set(food, body.operation_id);
-      showSending();
-      tell(food, "");
-      update((all) => edited(all, food, { name, change }));
+      draw(() => {
+        showSending();
+        tell(food, "");
+        update((all) => edited(all, food, { name, change }));
+      });
       let reply: Reply<"StockChanged"> | null = null;
       try {
         await write<Reply<"StockChanged">>(path, "POST", body, (found) => {
@@ -263,24 +278,27 @@ export function useCorrections(
             );
           return;
         }
-        refresh();
-        confirm({
-          food,
-          recorded: saves.kind !== "undo",
-          balance: found,
+        draw(() => {
+          refresh();
+          confirm({
+            food,
+            recorded: saves.kind !== "undo",
+            balance: found,
+          });
         });
         changed.current([food]);
         void again();
       } catch (e) {
         // Without an answer it stays as it is, to be sent again.
         if (!isFinal(e)) {
-          if (e instanceof RequestError) tell(food, sentence(errorText(e)));
+          if (e instanceof RequestError)
+            draw(() => tell(food, sentence(errorText(e))));
           return;
         }
         if (keeps() !== body.operation_id) return;
         const conflict = whyRefused(e)?.code === "stock_changed";
         keep((all) => refusedIn(all, change, conflict));
-        refresh();
+        draw(refresh);
         // It has its answer, so the next press counts while the stock is read again.
         ended();
         if (saves.kind === "undo") say(`${name} ${NOT_UNDONE}`);
@@ -321,6 +339,7 @@ export function useCorrections(
       again,
       owner,
       stockPage,
+      room,
     ],
   );
 
@@ -342,8 +361,11 @@ export function useCorrections(
   const here = online && visible;
   useEffect(() => {
     if (!here) return;
-    for (const { change } of Object.values(latest()))
-      if (change) void send(change);
+    // `drawInPlace` cannot draw inside an effect.
+    queueMicrotask(() => {
+      for (const { change } of Object.values(latest()))
+        if (change) void send(change);
+    });
   }, [here, latest, send]);
 
   return useMemo(
