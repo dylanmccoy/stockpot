@@ -324,6 +324,21 @@ def a_photo(library):
     done(send_photo(library.alice.client, library.made["Toast"], version=shown["picture"]["version"]))
 
 
+def put_on(library, name, title):
+    return ok(library.alice.client.post(f"/api/recipes/{library.made[title]['id']}/tags", json={"operation_id": f"{name} on {title}", "name": name}))["tags"]
+
+
+@change("recipe_tags tagged_recipes", "Toast")
+def a_new_tag(library):
+    put_on(library, "Weeknight", "Toast")
+
+
+@change("recipe_tags", "Toast", before=a_new_tag)
+def a_tag_with_a_new_name(library):
+    [tag] = ok(library.alice.client.get("/api/tags"))["tags"]
+    ok(library.alice.client.patch(f"/api/tags/{tag['id']}", json={"operation_id": "rename", "version": tag["version"], "name": "Quick"}))
+
+
 # Cooks
 
 
@@ -576,7 +591,7 @@ def test_ideas_and_offers_equal_fresh_ones(library, change):
 # The two replies
 
 
-CARD = ["id", "revision_id", "title", "servings", "total_minutes", "picture", "drawing", "cooked_count", "last_cooked_at", "last_rating", "clean_plates_count"]
+CARD = ["id", "revision_id", "title", "servings", "total_minutes", "picture", "drawing", "cooked_count", "last_cooked_at", "last_rating", "clean_plates_count", "tags"]
 
 
 def cards(client):

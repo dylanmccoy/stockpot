@@ -12,7 +12,7 @@ from pydantic import Field
 
 from platform_app import (
     challenge_decisions, components, conversion_jobs, cook_sessions, food_resolution, groceries, grocery_meals, meal_completion, meals,
-    operations, planned_meals, recipe_facts, recipe_foods, recipe_pictures, recipe_words, shopping,
+    operations, planned_meals, recipe_facts, recipe_foods, recipe_pictures, recipe_tags, recipe_words, shopping,
 )
 from platform_app.contracts import StrictModel
 from platform_app.database import one
@@ -377,6 +377,7 @@ def remove_recipe(connection, actor, recipe_id):
     execute(connection, "UPDATE image_sources SET recipe_id = NULL, approved_revision = NULL WHERE recipe_id = :id",
             id=recipe_id)
     recipe_pictures.remove(connection, recipe_id)
+    recipe_tags.remove(connection, actor, recipe_id)
     planned_meals.forget_recipe(connection, recipe_id)
     shopping.forget_recipe(connection, recipe_id)
     operations.forget(connection, recipe_id, "The recipe was permanently removed")
@@ -420,6 +421,7 @@ def operation(engine, actor, recipe_id, action, payload):
             execute(connection, "UPDATE recipes SET source_revision_id = :source WHERE id = :id",
                     source=payload.revision_id, id=result["id"])
             recipe_pictures.copy(connection, actor, recipe_id, result["id"])
+            recipe_tags.copy(connection, recipe_id, result["id"])
             result = read_recipe(connection, actor, result["id"])
         elif action == "purge":
             preview = purge_preview(connection, actor, recipe_id, payload)

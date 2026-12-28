@@ -6,7 +6,7 @@ names of its foods, and those are compared again each time.
 import json
 from typing import NamedTuple, TypedDict
 
-from platform_app import food_redirects, recipe_drawings, recipe_facts, recipe_pictures
+from platform_app import food_redirects, recipe_drawings, recipe_facts, recipe_pictures, recipe_tags
 from platform_app.persistence import encode, execute
 from platform_app.questions import Asked, weight
 
@@ -27,6 +27,7 @@ class RecipeCard(TypedDict):
     last_cooked_at: str | None
     last_rating: int | None
     clean_plates_count: int
+    tags: list[recipe_tags.RecipeTag]
 
 
 class CardList(TypedDict):
@@ -63,7 +64,9 @@ class Cards:
         self._household, self._names, self._kept = household, names, kept
         identities = [recipe_id for recipe_id, _ in recipes]
         self._pictures = recipe_pictures.pictures(connection, household, identities)
-        self._cooks = _cooks(connection, household, identities[0] if len(identities) == 1 else None)
+        only = identities[0] if len(identities) == 1 else None
+        self._cooks = _cooks(connection, household, only)
+        self._tags = recipe_tags.of_recipes(connection, household, only)
         before = kept and kept.get("cards", household) or {}
         self._written = {revision_id: before[revision_id] for _, revision_id in recipes
                          if revision_id in before and self._still_true(before[revision_id])}
@@ -83,7 +86,8 @@ class Cards:
         written, picture = self._written[revision_id], self._pictures[recipe_id]
         return {"id": recipe_id, "revision_id": revision_id, **written.facts, "picture": picture,
                 "drawing": picture["drawing"] or written.drawing,
-                **{name: value for name, value in self._cooks.get(recipe_id, NEVER).items() if name != "last_note"}}
+                **{name: value for name, value in self._cooks.get(recipe_id, NEVER).items() if name != "last_note"},
+                "tags": self._tags.get(recipe_id, [])}
 
     def keep(self):
         if self._kept and self._new:

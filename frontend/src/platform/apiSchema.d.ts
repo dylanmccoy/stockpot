@@ -3408,6 +3408,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/recipes/{recipe_id}/tags": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Add Tag */
+        post: operations["add_tag_api_recipes__recipe_id__tags_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/recipes/{recipe_id}/tags/{tag_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Take Off Tag */
+        delete: operations["take_off_tag_api_recipes__recipe_id__tags__tag_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/recipes/{recipe_id}/unarchive": {
         parameters: {
             query?: never;
@@ -3760,6 +3794,58 @@ export interface paths {
         put?: never;
         /** Preview */
         post: operations["preview_api_stock_settings_preview_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tags": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Tags */
+        get: operations["list_tags_api_tags_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tags/{tag_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete Tag */
+        delete: operations["delete_tag_api_tags__tag_id__delete"];
+        options?: never;
+        head?: never;
+        /** Rename Tag */
+        patch: operations["rename_tag_api_tags__tag_id__patch"];
+        trace?: never;
+    };
+    "/api/tags/{tag_id}/join": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Join Tags */
+        post: operations["join_tags_api_tags__tag_id__join_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -5964,6 +6050,18 @@ export interface components {
             /** Version */
             version: number;
         };
+        /** DeleteTag */
+        DeleteTag: {
+            /** Operation Id */
+            operation_id: string;
+            /**
+             * Recipe Count
+             * @description How many recipes the question said would lose it.
+             */
+            recipe_count: number;
+            /** Version */
+            version: number;
+        };
         /** DeletedMeal */
         DeletedMeal: {
             /** Deleted */
@@ -7004,6 +7102,25 @@ export interface components {
             /** Version */
             version: number;
         };
+        /**
+         * HouseholdTag
+         * @description `recipe_count` includes archived recipes. `version` changes with the name.
+         */
+        HouseholdTag: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Recipe Count */
+            recipe_count: number;
+            /** Version */
+            version: number;
+        };
+        /** HouseholdTags */
+        HouseholdTags: {
+            /** Tags */
+            tags: components["schemas"]["HouseholdTag"][];
+        };
         /** HouseholdWrite */
         HouseholdWrite: {
             /** Dinner At */
@@ -7497,6 +7614,17 @@ export interface components {
             code: string;
             /** Operation Id */
             operation_id: string;
+        };
+        /** JoinTags */
+        JoinTags: {
+            /** Into Id */
+            into_id: string;
+            /** Into Version */
+            into_version: number;
+            /** Operation Id */
+            operation_id: string;
+            /** Version */
+            version: number;
         };
         /** JudgedAnswer */
         JudgedAnswer: {
@@ -8225,6 +8353,8 @@ export interface components {
             revision_id: string;
             /** Source Revision Id */
             source_revision_id: string | null;
+            /** Tags */
+            tags: components["schemas"]["RecipeTag"][];
             /** Title */
             title: string;
         };
@@ -10313,6 +10443,8 @@ export interface components {
             revision_id: string;
             /** Servings */
             servings: number | null;
+            /** Tags */
+            tags: components["schemas"]["RecipeTag"][];
             /** Title */
             title: string;
             /** Total Minutes */
@@ -10483,6 +10615,13 @@ export interface components {
             /** Step Recall */
             step_recall: number | null;
             wrong_numbers: components["schemas"]["CountedMistakes"];
+        };
+        /** RecipeTag */
+        RecipeTag: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
         };
         /** RecipeText */
         RecipeText: {
@@ -10763,6 +10902,15 @@ export interface components {
             deleted: boolean;
             /** Id */
             id: string;
+        };
+        /** RenameTag */
+        RenameTag: {
+            /** Name */
+            name: string;
+            /** Operation Id */
+            operation_id: string;
+            /** Version */
+            version: number;
         };
         /** Replay */
         Replay: {
@@ -11950,6 +12098,8 @@ export interface components {
              * @enum {string}
              */
             status: "ready" | "missing" | "unsure";
+            /** Tags */
+            tags: components["schemas"]["RecipeTag"][];
             /** Title */
             title: string;
             /** Total Minutes */
@@ -12290,6 +12440,8 @@ export interface components {
             source_revision_id?: string;
             /** Step Details */
             step_details: components["schemas"]["StepDetails"][];
+            /** Tags */
+            tags: components["schemas"]["RecipeTag"][];
         };
         /** ShownRevision */
         ShownRevision: {
@@ -13049,6 +13201,8 @@ export interface components {
              * @enum {string}
              */
             status: "ready" | "missing" | "unsure";
+            /** Tags */
+            tags: components["schemas"]["RecipeTag"][];
             /** Title */
             title: string;
             /** Total Minutes */
@@ -13069,6 +13223,21 @@ export interface components {
             id: string;
             /** Name */
             name: string;
+        };
+        /** TagRecipe */
+        TagRecipe: {
+            /** Name */
+            name: string;
+            /** Operation Id */
+            operation_id: string;
+        };
+        /**
+         * TagsOfRecipe
+         * @description Every tag that the recipe has now.
+         */
+        TagsOfRecipe: {
+            /** Tags */
+            tags: components["schemas"]["RecipeTag"][];
         };
         /**
          * TakenBackCook
@@ -13559,6 +13728,11 @@ export interface components {
              * @enum {string}
              */
             reason: "form" | "broader" | "different";
+        };
+        /** UntagRecipe */
+        UntagRecipe: {
+            /** Operation Id */
+            operation_id: string;
         };
         /**
          * UnusedStock
@@ -23236,6 +23410,81 @@ export interface operations {
             };
         };
     };
+    add_tag_api_recipes__recipe_id__tags_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                recipe_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TagRecipe"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TagsOfRecipe"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    take_off_tag_api_recipes__recipe_id__tags__tag_id__delete: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                recipe_id: string;
+                tag_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UntagRecipe"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TagsOfRecipe"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     unarchive_recipe_api_recipes__recipe_id__unarchive_post: {
         parameters: {
             query?: never;
@@ -23999,6 +24248,148 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TrackingPreview"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_tags_api_tags_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HouseholdTags"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_tag_api_tags__tag_id__delete: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                tag_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeleteTag"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HouseholdTags"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    rename_tag_api_tags__tag_id__patch: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                tag_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RenameTag"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HouseholdTags"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    join_tags_api_tags__tag_id__join_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                tag_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["JoinTags"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HouseholdTags"];
                 };
             };
             /** @description Validation Error */
