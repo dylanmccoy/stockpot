@@ -13,11 +13,11 @@ import signal
 import subprocess
 import time
 
-from platform_deploy import app, processes, settings as operator
+from platform_deploy import app, copies, nights, processes, settings as operator
 from platform_deploy.guard import tie_to_parent
 from platform_deploy.installation import UNKNOWN, holder, now, read_json, write
 from platform_deploy.problems import DONE, FAILED, IN_USE, Problem
-from platform_deploy.releases import RELEASE, python
+from platform_deploy.releases import RELEASE, SOURCE, python
 
 POLL = 0.2
 LONGEST_DELAY = 60
@@ -25,6 +25,8 @@ STEADY = 60  # Seconds that a program must hold before its delay starts again.
 STOP_SECONDS = 60
 BACKUP_SECONDS = 1800
 RETRY_BACKUP = timedelta(minutes=30)
+LOOK_AT_COPIES = 600  # Seconds. A new backup is copied at once.
+RETRY_NIGHT = 60  # Seconds.
 LONGEST_LOG = 10_000_000
 FINAL_WORKER = 4  # Waiting changes nothing.
 OTHER_DATABASE = "it ended with 4: the database belongs to another version. Run start to try again"
@@ -253,6 +255,7 @@ class Supervisor:
         self.installation, self.stop = installation, stop
         self.app, self.worker = Service("app", installation, self), Service("worker", installation, self)
         self.backup = Backup(installation)
+        self.copies, self.night = Copies(installation), Nights(installation)
         self.pair = self.told = None
 
     def loop(self):
@@ -268,6 +271,7 @@ class Supervisor:
             part.ask_to_end()  # All at once, and then wait for each.
         for part in parts:
             part.end()
+        self.copies.ask_to_end()
         self._tell()
 
     def _turn(self):
@@ -280,9 +284,11 @@ class Supervisor:
         # Another release has its own supervisor, which `run` starts.
         wanted = pair["release"] == RELEASE and not installation.stopped()
         self.app.turn(wanted, pair)
-        sends = operator.load(str(installation.settings.file)).sends
-        self.worker.turn(wanted and sends, pair, OTHER_DATABASE if self.worker_refused(pair) else None)
+        settings = operator.load(str(installation.settings.file))
+        self.worker.turn(wanted and settings.sends, pair, OTHER_DATABASE if self.worker_refused(pair) else None)
         self.backup.turn(wanted, pair)
+        self.copies.turn(settings.copies)
+        self.night.turn(wanted, settings)
         self._tell()
 
     def refuse_worker(self):
@@ -381,6 +387,55 @@ class Backup:
         if self.process:
             self.process.wait()
         self.process = None
+
+
+class Copies:
+    """Starts what copies the backups to the second folder. Nothing waits for it, as that folder may never answer."""
+
+    def __init__(self, installation):
+        self.installation = installation
+        self.process = self.seen = self.folder = None
+        self.next_look = 0
+
+    def turn(self, folder):
+        if not folder or (self.process and self.process.poll() is None):
+            return
+        newest = max((path.name for path in self.installation.archives.glob("*.manifest.json")), default=None)
+        if (newest, folder) == (self.seen, self.folder) and time.monotonic() < self.next_look:
+            return
+        with open(self.installation.run / "copies.log", "wb") as log:
+            self.process = copies.start(self.installation, SOURCE / "deploy" / "platform.sh", log)
+        self.seen, self.folder, self.next_look = newest, folder, time.monotonic() + LOOK_AT_COPIES
+
+    def ask_to_end(self):
+        if self.process:
+            self.process.terminate()
+
+
+class Nights:
+    """Starts the update of a night, and starts it again if it was cut off. It outlives this supervisor."""
+
+    def __init__(self, installation):
+        self.installation = installation
+        self.process = None
+        self.next_try = 0
+
+    def turn(self, wanted, settings):
+        if self.process and self.process.poll() is not None:
+            self.process = None
+        if time.monotonic() < self.next_try:
+            return
+        self.next_try = time.monotonic() + 1
+        nights.note_switch(self.installation, settings.nightly, settings.nightly_minute)
+        if not wanted or not settings.nightly or not nights.is_due(
+                nights.read(self.installation), nights.wall(), settings.nightly_minute) or nights.runs(self.installation):
+            return
+        self.next_try = time.monotonic() + RETRY_NIGHT
+        with open_log(self.installation.run / "night.log") as log:
+            self.process = processes.start_alone(
+                self.installation.home, "night", [SOURCE / "deploy" / "platform.sh", settings.file, "night"],
+                environment=operator.clean_environment(), log=log)
+        say("started the night")
 
 
 def _last_line(log):

@@ -7,7 +7,7 @@ import sqlite3
 import subprocess
 import sys
 
-from platform_deploy import change, keeper, settings as operator
+from platform_deploy import change, copies, keeper, nightly, processes, settings as operator, webkit
 from platform_deploy.address import address
 from platform_deploy.installation import Installation
 from platform_deploy.problems import DONE, FAILED, Problem
@@ -69,6 +69,8 @@ def _stop(options):
         change.stop_programs(installation)
         if options.all:
             keeper.end(installation)
+            for role in ("night", webkit.ROLE):  # `run` did not start these itself.
+                processes.end(installation.home, (role,))
     return [("state", "stopped")]
 
 
@@ -116,9 +118,11 @@ COMMANDS = {
         ("action", {"choices": ("show", "map", "unmap")}),
         ("--replace", {"action": "store_true", "help": "take the port over from another program"}))),
 }
-# These are for `run` alone.
+# These are for `run` alone. `night` is also where a later program can ask for an update.
 INTERNAL = {"supervise": lambda options: ([], keeper.supervise(options.installation)),
-            "settle": lambda options: change.settle(options.installation)}
+            "settle": lambda options: change.settle(options.installation),
+            "night": lambda options: nightly.run(options.installation),
+            "copy": lambda options: copies.run(options.installation)}
 
 
 class _Parser(argparse.ArgumentParser):

@@ -1,0 +1,254 @@
+"""One night: move the household app to the newest green commit of main, or note why not.
+
+`supervise` starts this and does not end it, because the update replaces `supervise`. It runs the code of the release
+in use when the night began. Killed, it is started again and goes on: nothing it does before the switch changes what
+runs, and `settle` finishes a switch.
+"""
+from datetime import datetime
+import fcntl
+import os
+import shutil
+import sqlite3
+import time
+
+from platform_deploy import app, change, copies, nights, settings as operator, webkit
+from platform_deploy.problems import DONE, FAILED, IN_USE, NO_WAY_BACK, NotNow, Problem, Unfit
+from platform_deploy.releases import SOURCE, admin, say
+from platform_deploy.upstream import NoAnswer, Upstream
+
+TOOLS = ("git", "uv", "node", "npm")
+ROOM = 5 * 1024**3
+MOST_NIGHTS = 3  # That a commit is begun on without an end.
+COUNTED = {"not_done", "over_limit"}  # What can be the commit's fault. A cut-off night counts too, as nothing uncounts it.
+MOST_STARTS = 20  # Of one night. It is started again when it is cut off.
+SETTLE_SECONDS = 300
+COPY_SECONDS = 900
+COOK_HOURS = 3
+
+
+class Later(NotNow):
+    """Something is in the way that can be gone in half an hour."""
+
+    def __init__(self, outcome, message):
+        super().__init__(message, IN_USE)
+        self.outcome = outcome
+
+
+class Ended(NotNow):
+    """The night is over."""
+
+    def __init__(self, outcome, message):
+        super().__init__(message, FAILED)
+        self.outcome = outcome
+
+
+def run(installation):
+    """Go through tonight as far as it goes now. Returns nothing to print, because `status` tells it."""
+    with open(nights.lock_file(installation), "a", encoding="utf-8") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise Problem("a night runs already", IN_USE) from None
+        Night(installation).run()
+    return [], DONE
+
+
+class Night:
+    def __init__(self, installation):
+        self.installation = installation
+        self.day: str | None = None
+        self.pair: dict = {}
+        self.commit = ""
+        self.state = nights.read(installation)
+
+    def run(self):
+        self.day = nights.night_at(nights.wall(), self.installation.settings.nightly_minute)
+        if not self.installation.settings.nightly or not self.day:
+            return
+        if self.state.get("night") != self.day:
+            kept = {name: self.state[name] for name in ("waits", "marks", "begun", "tested") if name in self.state}
+            self.state = {**kept, "night": self.day, "starts": 0}
+        elif self.state["state"] == "ended":
+            return
+        # On disk before anything begins, so a full disk or a kill cannot make this go on forever.
+        self._note("running", "running", "it runs", starts=self.state["starts"] + 1)
+        try:
+            if self.state["starts"] > MOST_STARTS:
+                raise Ended("cut_off", f"it was cut off {MOST_STARTS} times")
+            message = self._go()
+        except Later as exc:
+            say(f"later: {exc}")
+            again = (datetime.now().astimezone() + nights.AGAIN).isoformat(timespec="seconds")
+            self._note("later", exc.outcome, str(exc), next=again)
+        except Ended as exc:
+            say(f"ended: {exc}")
+            self._note("ended", exc.outcome, str(exc))
+        else:
+            say(message)
+            self._note("ended", "installed", message)
+
+    def _note(self, state, outcome, message, **values):
+        self.state = {**self.state, "next": None, **values, "state": state, "outcome": outcome, "message": message,
+                      "at": datetime.now().astimezone().isoformat(timespec="seconds")}
+        nights.save(self.installation, self.state)
+
+    # --- The steps ------------------------------------------------------------
+
+    def _go(self):
+        installation = self.installation
+        self._wait_for_a_change()
+        self.pair = installation.pair()
+        if (commit := self.state.get("installing")) is not None:  # It was cut off during the update.
+            if commit == self.pair["release"]:
+                return f"release {commit} was installed"
+            if commit in nights.refused(installation):
+                raise Ended("failed", f"commit {commit} did not work: {nights.refused(installation)[commit]['reason']}")
+        self._find_tools()
+        upstream = Upstream(installation.settings.nightly_source, installation.home / "nightly" / "checkout",
+                            installation.home, self.state.get("marks", []))
+        self.commit = self._choose(upstream)
+        self._check_the_app()
+        self._check_the_backups()
+        self._check_the_room()
+        self._count_this_night(upstream.key(self.commit))
+        self._try(lambda: self._test(upstream))
+        self._note("running", "running", f"it installs commit {self.commit}", installing=self.commit)
+        self._try(lambda: change.update(installation, upstream.folder, self.commit, self))
+        if "before" in installation.record():
+            raise Ended("unconfirmed", f"release {self.commit} is in place, but the installation was stopped before it "
+                                       "answered. The next start confirms it or goes back")
+        return f"release {self.commit} was installed"
+
+    def _wait_for_a_change(self):
+        """After a restart, `run` first finishes a change that was cut off."""
+        deadline = time.monotonic() + SETTLE_SECONDS
+        while "before" in self.installation.record():
+            if time.monotonic() > deadline:
+                raise Later("busy", "the last change is still unconfirmed")
+            time.sleep(0.5)
+
+    def _find_tools(self):
+        os.environ["PATH"] = ":".join([*self.installation.settings.nightly_path, os.environ.get("PATH", os.defpath)])
+        if missing := [tool for tool in TOOLS if not shutil.which(tool)]:
+            raise Ended("no_tools", f"cannot find {', '.join(missing)}. Name the folders in {operator.NIGHTLY_PATH}")
+
+    def _choose(self, upstream):
+        refused = {commit: found["reason"] for commit, found in nights.refused(self.installation).items()}
+        begun = self.state.get("begun") or {}
+        if len(set(begun.get("nights", ())) - {self.day}) >= MOST_NIGHTS:
+            refused.setdefault(begun["commit"], f"it was begun on {MOST_NIGHTS} nights and never came to an end")
+        try:
+            upstream.fetch()
+            choice = upstream.choose(self.pair["release"], refused)
+        except NoAnswer as exc:
+            raise Later("no_answer", str(exc)) from None
+        old = self.state.get("waits")
+        if not choice.waits and old and not (choice.commit and upstream.contains(choice.commit, old["commit"])):
+            choice.waits = old  # GitHub deletes the mark of its code after a week. It waits all the same.
+        self.state = {**self.state, "waits": choice.waits, "marks": upstream.marks[-50:]}
+        if choice.commit:
+            say(f"commit {choice.commit} is next")
+            return choice.commit
+        raise (Later if choice.outcome == "unfinished" else Ended)(choice.outcome, choice.reason)
+
+    def _test(self, upstream):
+        key = upstream.key(self.commit)
+        upstream.check_out(self.commit)
+        if self.state.get("tested") == key:
+            return
+        if webkit.free_memory() < webkit.FREE_MEMORY:
+            raise Later("busy", f"less than {webkit.FREE_MEMORY / 1024**3:g} GB of memory is free for the tests")
+        say("running the tests in WebKit")
+        self._note("running", "running", f"it tests commit {self.commit}")
+        webkit.test(self.installation, upstream.folder)
+        self._note("running", "running", f"it tested commit {self.commit}", tested=key)
+
+    def _try(self, step):
+        """Take a step with the commit, and tell apart what is wrong with it from what is wrong here."""
+        try:
+            self._translate(step)
+        except (Later, Ended) as exc:
+            if exc.outcome not in COUNTED:
+                self.state["begun"]["nights"].remove(self.day)
+            raise
+
+    def _translate(self, step):
+        try:
+            step()
+        except NotNow:
+            raise
+        except Unfit as exc:
+            nights.refuse(self.installation, self.commit, str(exc))
+            raise Ended("failed", f"commit {self.commit} does not work here: {exc}") from exc
+        except webkit.NoBrowser as exc:
+            raise Ended("no_browser", str(exc)) from exc
+        except webkit.OverLimit as exc:
+            raise Ended("over_limit", str(exc)) from exc
+        except NoAnswer as exc:
+            raise Later("no_answer", str(exc)) from exc
+        except Problem as exc:
+            if exc.code == NO_WAY_BACK:
+                raise Ended("broken", f"commit {self.commit}: {exc}") from exc
+            if self.commit in nights.refused(self.installation):
+                raise Ended("failed", f"commit {self.commit} did not work: {exc}") from exc
+            self._check_the_room()  # What was built is gone again, so this can miss it.
+            raise Later("busy" if exc.code == IN_USE else "not_done", str(exc)) from exc
+        except (OSError, RuntimeError, ValueError, sqlite3.Error) as exc:
+            raise Later("not_done", f"commit {self.commit} could not be installed: {exc}") from exc
+
+    # --- What has to hold -----------------------------------------------------
+
+    def before_build(self):
+        """`update` asks this once it has the lock."""
+        self._check_the_night()
+        self._check_the_room()
+
+    def before_stop(self):
+        """`update` asks this at the last moment before it stops the app."""
+        self._check_the_night()
+        self._check_the_app()
+
+    def _check_the_night(self):
+        """The setting, the hour and the release can have changed during the tests, and the PC can have slept."""
+        installation = self.installation
+        settings = operator.load(str(installation.settings.file))
+        if not settings.nightly:
+            raise Ended("turned_off", f"{operator.NIGHTLY} was turned off")
+        if nights.night_at(nights.wall(), settings.nightly_minute) != self.day:
+            raise Ended("too_late", "the night was over before the update could begin")
+        if installation.pair() != self.pair:
+            raise Ended("by_hand", "the release or its database was changed by hand meanwhile")
+        if self.commit in nights.refused(installation):
+            raise Ended("by_hand", f"commit {self.commit} was tried by hand meanwhile and left again")
+
+    def _check_the_app(self):
+        installation = self.installation
+        if not installation.should_run():
+            raise Later("stopped", "the app was stopped by hand")
+        _, problem = app.health(installation, self.pair, installation.settings.port)
+        if problem:
+            raise Later("down", f"the app is down already: {problem}")
+        code, found = admin(installation, self.pair["release"], "cooking", "--database", installation.database(self.pair),
+                            "--hours", COOK_HOURS)
+        if code != DONE or "cooking" not in found:
+            raise Later("cooking", "cannot tell whether somebody cooks")
+        if found["cooking"] != "no":
+            raise Later("cooking", f"somebody cooks: {found['cooking']}")
+
+    def _check_the_backups(self):
+        if not self.installation.settings.copies:
+            raise Ended("no_copies", f"no second folder for the backups is set. Name one in {operator.COPIES}")
+        copies.bring_up(self.installation, SOURCE / "deploy" / "platform.sh", COPY_SECONDS)
+        if problem := copies.freshness_problem(self.installation):
+            raise Later("no_copies", problem)
+
+    def _check_the_room(self):
+        if shutil.disk_usage(self.installation.home).free < ROOM:
+            raise Later("no_room", f"less than {ROOM / 1024**3:g} GB is free in {self.installation.home}")
+
+    def _count_this_night(self, key):
+        """By its code, because a commit on top can change only docs."""
+        begun = self.state.get("begun") or {}
+        before = begun.get("nights", []) if begun.get("key") == key else []
+        self.state["begun"] = {"commit": self.commit, "key": key, "nights": [*(day for day in before if day != self.day), self.day]}
+        nights.save(self.installation, self.state)

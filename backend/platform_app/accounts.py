@@ -77,7 +77,7 @@ def _session_end(now):
     return (now // DAY + 31) * DAY
 
 
-def _start_session(connection, user_id, now):
+def start_session(connection, user_id, now):
     token = secrets.token_urlsafe(32)
     execute(connection, "DELETE FROM sessions WHERE expires_at <= :now", now=now)
     execute(connection, "INSERT INTO sessions VALUES (:hash, :user, :expires)",
@@ -118,7 +118,7 @@ def sign_in(engine, payload, now):
     with write_transaction(engine) as connection:
         if not _password_is(connection, user["id"], user["password_hash"]):
             raise refused
-        return _start_session(connection, user["id"], now)
+        return start_session(connection, user["id"], now)
 
 
 def sign_out(engine, actor, token):
@@ -151,7 +151,7 @@ def register(engine, payload, now):
         user = uid()
         execute(connection, "INSERT INTO users VALUES (:id, :household, :username, :hash)",
                 id=user, household=household, username=payload.username, hash=hashed)
-        return _start_session(connection, user, now)
+        return start_session(connection, user, now)
 
 
 # --- Join codes -----------------------------------------------------------------

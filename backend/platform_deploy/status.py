@@ -1,5 +1,5 @@
 """One look at the whole installation, without secrets."""
-from platform_deploy import app, processes
+from platform_deploy import app, copies, nights, processes
 from platform_deploy.installation import read_json
 from platform_deploy.problems import DONE, FAILED, TOO_OLD
 from platform_deploy.releases import admin, is_complete
@@ -50,9 +50,64 @@ def status(installation):
     if last.get("problem"):
         lines.append(("backup_failed", f"{last['tried']} {last['problem']}"))
 
+    lines += _second_folder(installation) + _nights(installation, pair)
+
     if app_problem or worker_problem or not installation.kept_running():
         return lines, FAILED
     return lines, code if code in (DONE, TOO_OLD) else FAILED
+
+
+def _second_folder(installation):
+    """From what the copying noted, because a folder that does not answer would hold this up."""
+    if not installation.settings.copies:
+        return []
+    found = copies.noted(installation)
+    newest = found.get("newest")
+    lines = [("copies", f"{installation.settings.copies}, the newest of {newest['created_at']}" if newest
+              else installation.settings.copies)]
+    if problem := copies.problem(installation):
+        lines.append(("copies_problem", problem))
+    if found.get("same_disk"):
+        lines.append(("copies_note", "this folder is on the same file system as the installation, so one disk holds both"))
+    return lines
+
+
+def _nights(installation, pair):
+    settings = installation.settings
+    if not settings.nightly:
+        return []
+    state, minute = nights.read(installation), settings.nightly_minute
+    lines = [("nightly", f"on, each night at {minute // 60:02}:{minute % 60:02}")]
+    if not settings.copies:
+        lines.append(("nightly_problem", "no second folder for the backups is set, so no update is installed"))
+    lines.append(("last_night", _last_night(installation, state, minute)))
+    waits = state.get("waits")
+    if waits and waits["version"] > _version_of(installation, pair):
+        lines.append(("update_waits", f"commit {waits['commit']} changes the database from version {waits['from']} to "
+                                      f"{waits['version']}, so it is installed only by hand"))
+    return lines
+
+
+def _last_night(installation, state, minute):
+    moment = nights.wall()
+    tonight, over = nights.night_at(moment, minute), nights.last_over(moment, minute)
+    seen = state.get("night")
+    if seen not in (tonight, over) or not seen:
+        if nights.was_expected(installation, over, minute):
+            return f"{over}: did not take place. The PC slept, or the app was not running"
+        return "none yet"
+    if state["state"] == "running" and not nights.runs(installation):
+        return f"{seen}: was cut off, when {state['message']}{'. It goes on soon' if seen == tonight else ''}"
+    if state["state"] == "later":
+        ends = f"tried again at {state['next']}" if seen == tonight else "nothing was installed"
+        return f"{seen}: {state['message']}, {ends}"
+    return f"{seen}: {state['message']}"
+
+
+def _version_of(installation, pair):
+    """The number of the database version that this release has."""
+    folder = installation.release(pair) / "backend" / "platform_app" / "schema_versions"
+    return max((int(path.stem) for path in folder.glob("*.json")), default=0)
 
 
 def _state(installation, told, name, problem):
