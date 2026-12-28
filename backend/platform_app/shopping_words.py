@@ -99,7 +99,10 @@ class Recipes:
         if amount.get("kind", "measured") != "measured" or amount.get("sum"):
             return None
         found = _one(amount.get("unit") or "unit", fitting[0], row["unit"], convention)
-        return found and {"amount": amount.get("value") if len(choices) == 1 else None, **found}
+        if found is None:
+            return None
+        found["amount"] = amount.get("value") if len(choices) == 1 else None
+        return found
 
     def _in_use(self, food):
         return food and food_redirects.resolve(self._redirects, food)
@@ -112,19 +115,21 @@ class _Covered(NamedTuple):
     covers: list
 
 
-def _one(unit, choice, listed, convention):
+def _one(unit, choice, listed, convention) -> Measure | None:
     """One of a recipe's units or packages in the unit that the list counts in, or None where that needs a conversion."""
     package, known = choice.get("package"), unit_info(unit, convention)
     if choice.get("per_item"):
         return None
     if not package:
         one = _in(unit, listed, convention)
-        return one and {"unit": known[0] if known else key(unit), "size": None, "size_unit": None, "one": str(one)}
+        return {"amount": None, "unit": known[0] if known else key(unit), "size": None, "size_unit": None, "one": str(one)} if one else None
     if known or not package.get("value") or package.get("package") or package.get("sum") or package.get("approximate"):
         return None
     size, inside = package["value"], unit_info(package["unit"], convention)
     one = _in(package["unit"], listed, convention)
-    return one and {"unit": key(unit), "size": size, "size_unit": inside[0] if inside else key(package["unit"]), "one": str(F(size) * one)}
+    full = F(size) * one if one else None
+    return {"amount": None, "unit": key(unit), "size": size, "size_unit": inside[0] if inside else key(package["unit"]),
+            "one": str(full)} if full else None
 
 
 def _in(unit, listed, convention) -> F | None:
