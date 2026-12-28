@@ -5,7 +5,7 @@ from typing import Annotated, Any, NotRequired, TypedDict
 from fastapi import Depends, Query, Response
 from pydantic import Field
 
-from platform_app import automatic_foods, components, recipe_cards, recipe_list, recipe_pictures, recipe_summaries, step_details
+from platform_app import automatic_foods, catalog, components, recipe_cards, recipe_list, recipe_pictures, recipe_summaries, step_details
 from platform_app import history as lifecycle
 from platform_app.contracts import StrictModel
 from platform_app.database import read_transaction
@@ -133,6 +133,12 @@ def install(app, authenticate, engine, kept):
     async def list_cards(actor=Depends(authenticate)):
         """What `/api/recipe-summaries` says of each recipe apart from its stock. It never waits for all of them to be judged."""
         return await read_in_pieces(engine, _written(lambda connection: recipe_cards.begin(connection, actor, kept)))
+
+    @app.get("/api/recipe-foods", responses={200: {"model": catalog.RecipesWithFoods}})
+    async def list_recipes_with_foods(food_id: Annotated[list[str], Query(min_length=1, max_length=catalog.PICK_LIMIT)],
+                                      actor=Depends(authenticate)):
+        """The recipes that use all of these foods."""
+        return await read_in_turn(engine, lambda connection: catalog.recipes_with(connection, actor["household_id"], food_id))
 
     @app.get("/api/recipe-summaries/{recipe_id}", responses={200: {"model": recipe_summaries.ScaledSummary}})
     async def get_summary(recipe_id: str, scale: Annotated[str, Query(max_length=20)] = "1",

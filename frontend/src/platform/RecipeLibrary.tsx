@@ -11,6 +11,10 @@ import { DishDrawing } from "./dish/DishDrawing";
 import { useLinkTo } from "./pages/address";
 import { Card, CardLink } from "./parts/Card";
 import { Chip, Chips } from "./parts/Chip";
+import { Button } from "./parts/Button";
+import { Failed } from "./parts/States";
+import { KeepsFocus, PickedFoods, PickFood } from "./recipes/PickedFoods";
+import { namesOf, type Uses } from "./recipes/useUses";
 import { FOOD_LINE, useFoodLines, WORDS } from "./recipes/useFoodLines";
 import { useNearCards } from "./recipes/useNearCards";
 import {
@@ -60,6 +64,8 @@ type Props = {
   /** Whether what the recipes lack could not be read, which the page then tells. */
   failed: boolean;
   search: string;
+  /** The foods that every recipe has to use. */
+  uses: Uses;
   /** The chosen chip. */
   show: string;
   onShow: (show: string) => void;
@@ -79,6 +85,7 @@ export function RecipeLibrary({
   checking,
   failed,
   search,
+  uses,
   show,
   onShow,
   first,
@@ -86,17 +93,53 @@ export function RecipeLibrary({
   room,
   children,
 }: Props) {
+  const pickFood = useRef<HTMLButtonElement>(null);
   const matches = useSearch(search);
+  const { picked, recipes: using, problem: usesProblem } = uses;
+  /** Whether it is known which recipes use the picked foods. */
+  const answered = !picked.length || !!using;
+  const used = useMemo(
+    () =>
+      !recipes || !answered
+        ? []
+        : using && picked.length
+          ? recipes.filter(({ id }) => using.has(id))
+          : recipes,
+    [recipes, answered, using, picked.length],
+  );
   const found = useMemo(
-    () => recipes?.filter((recipe) => matches(recipe.title)) ?? [],
-    [recipes, matches],
+    () => used.filter((recipe) => matches(recipe.title)),
+    [used, matches],
   );
   const fits = (CHIPS.find(([id]) => id === show) ?? CHIPS[0])[2];
   const shown = useMemo(() => found.filter(fits), [found, fits]);
   const unknown = !!recipes?.some(({ status }) => !status);
   /** The number of a chip. Of one that nobody knows it is empty and not 0. */
   const count = (id: string, fits: (recipe: CardRecipe) => boolean) =>
-    recipes && !(unknown && id === NOW) ? found.filter(fits).length : "";
+    recipes && answered && !(unknown && id === NOW)
+      ? found.filter(fits).length
+      : "";
+  const names = namesOf(picked);
+  const notRead = `Recipes with ${names} could not load.`;
+  /** Whether nobody knows yet which of the found recipes the chip leaves. */
+  const waiting = unknown && show === NOW && !!used.length;
+  function says() {
+    if (usesProblem) return notRead;
+    if (picked.length && (!answered || !recipes))
+      return `Looking for recipes with ${names}…`;
+    if (picked.length && !used.length)
+      return using?.size
+        ? `No recipe in this list uses ${names}, but an archived or new one does.`
+        : `No recipe uses ${names}${picked.length > 1 ? " together" : ""}.`;
+    if (waiting)
+      return checking
+        ? "Your stock is still being checked. What you can make now shows up here."
+        : "Your stock could not be checked, so nobody knows what you can make now.";
+    if (shown.length) return null;
+    return picked.length
+      ? `No recipe with ${names} matches. Try another word or filter.`
+      : "No recipe matches. Try another word or filter.";
+  }
   return (
     <>
       <div>
@@ -121,8 +164,10 @@ export function RecipeLibrary({
               </Chip>
             ))}
           </Chips>
+          <PickFood uses={uses} button={pickFood} />
           {actions}
         </div>
+        <PickedFoods uses={uses} button={pickFood} />
         <div ref={room} />
       </div>
       <p role="status" className="sr-only">
@@ -131,16 +176,33 @@ export function RecipeLibrary({
           : unknown && checking && "Checking your stock…"}
       </p>
       {children}
+      {(recipes?.length || (!!picked.length && (recipes || checking))) && (
+        <>
+          <p role="status" className={usesProblem ? "sr-only" : "empty:hidden"}>
+            {says()}
+          </p>
+          {usesProblem && (
+            <KeepsFocus to={pickFood}>
+              <Failed title={notRead} quiet onRetry={uses.retry}>
+                <p>{usesProblem}</p>
+              </Failed>
+            </KeepsFocus>
+          )}
+          {recipes &&
+            !!picked.length &&
+            answered &&
+            !shown.length &&
+            !waiting && (
+              <KeepsFocus to={pickFood}>
+                <Button className="justify-self-start" onClick={uses.clear}>
+                  {picked.length > 1 ? "Clear these foods" : "Clear this food"}
+                </Button>
+              </KeepsFocus>
+            )}
+        </>
+      )}
       {!!recipes?.length && (
         <>
-          <p role="status" className="empty:hidden">
-            {unknown && show === NOW
-              ? checking
-                ? "Your stock is still being checked. What you can make now shows up here."
-                : "Your stock could not be checked, so nobody knows what you can make now."
-              : !shown.length &&
-                "No recipe matches. Try another word or filter."}
-          </p>
           <RecipeCards
             recipes={recipes}
             shown={shown}

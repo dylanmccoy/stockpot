@@ -1,4 +1,4 @@
-"""Recipes and immutable revisions."""
+"""Recipes, immutable revisions, and a copy of the foods that each current one names."""
 from platform_app.schema import Feature
 
 SCHEMA = Feature(ddl=(
@@ -24,4 +24,10 @@ SCHEMA = Feature(ddl=(
     """CREATE TRIGGER immutable_revision_delete BEFORE DELETE ON revisions
        WHEN NOT EXISTS (SELECT 1 FROM purge_authorizations WHERE recipe_id = OLD.recipe_id)
        BEGIN SELECT RAISE(ABORT, 'Revisions are immutable'); END""",
+    """CREATE TABLE revision_foods (
+        food_id TEXT NOT NULL REFERENCES foods(id),
+        revision_id TEXT NOT NULL REFERENCES revisions(id),
+        PRIMARY KEY (food_id, revision_id)
+    )""",
+    "CREATE INDEX revision_foods_revision ON revision_foods(revision_id)",
 ))

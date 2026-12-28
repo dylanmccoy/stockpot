@@ -114,21 +114,22 @@ export function MoreRecipes({
   );
 }
 
-/** Below the cards. The search applies here too, and the chips do not. */
+/** Below the cards. The search and the picked foods apply here too, and the chips do not. */
 export function ArchivedRecipes({
   all,
   matches,
 }: {
   all: All;
-  matches: (title: string) => boolean;
+  /** Null while nobody knows. */
+  matches: ((recipe: ListedRecipe) => boolean) | null;
 }) {
   const archived = all.data?.filter((recipe) => recipe.archived);
-  const found = archived?.filter((recipe) => matches(recipe.title));
+  const found = matches && archived?.filter(matches);
   return (
     <Section title="Archived recipes">
       <State all={all} />
       {archived && !archived.length && <p>No recipe is archived.</p>}
-      {!!archived?.length && !found?.length && (
+      {!!archived?.length && found?.length === 0 && (
         <p>No archived recipe matches.</p>
       )}
       {!!found?.length && <RecipeLinks recipes={found} />}
