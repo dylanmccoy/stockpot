@@ -602,12 +602,14 @@ def test_the_read_keeps_every_field_it_had(platform):
 def test_a_scale_is_checked(platform):
     alice = platform.register()
     url = "/api/recipes/" + fixtures.recipe(alice, document=SOUP)["id"]
+    before = alice.get(url).json()
     for scale, onions in (("2", "4"), ("1.5", "3"), ("1/2", "1"), ("1000", "2000")):
         found = alice.get(url, params={"scale": scale}).json()
         assert found["scale"] == scale and found["step_details"][1]["ingredients"][0]["amount"]["value"] == onions
     for scale in ("0", "-1", "1001", "abc", "1/0", "1e3", "", "1.0000000000000000001"):
         refused = alice.get(url, params={"scale": scale})
         assert (refused.status_code, refused.json()["detail"]["code"]) == (422, "invalid_request"), scale
+    assert alice.get(url).json() == before
 
 
 def test_saves_and_exports_stay_as_they_are(platform):

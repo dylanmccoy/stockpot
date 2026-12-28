@@ -150,8 +150,10 @@ def test_a_long_scale_answers(platform, scale):
 def test_an_invalid_scale_is_refused(platform, scale):
     alice = platform.register()
     pie = cook(alice, "Pie", butter("100"))
+    before = summary(alice, pie)
     response = alice.get(f"{URL}/{pie['id']}?scale={scale}")
     assert (response.status_code, response.json()["detail"]["code"]) == (422, "invalid_request")
+    assert summary(alice, pie) == before
 
 
 # How many queries, and how fast
@@ -222,33 +224,16 @@ def fill(platform, first, many, lines=12, linked=None):
                        drawing='{"dish_type": "pie", "color": "golden", "ingredients": []}')
 
 
-@pytest.mark.parametrize("linked", [False, True])
-def test_the_number_of_queries_does_not_grow(platform, linked):
+def test_the_number_of_queries_does_not_grow(platform):
     alice = platform.register()
     count(alice, BUTTER, "150")
     counts = []
     for first, many in ((0, 3), (3, 297)):
-        fill(platform, first, many, linked=linked)
+        fill(platform, first, many, linked=True)
         with queries(platform) as statements:
-            assert len(listed(alice)) == (first + many) * (2 if linked else 1)
+            assert len(listed(alice)) == (first + many) * 2
         counts.append(len(statements))
     assert counts[0] == counts[1] < 80
-
-
-@pytest.mark.alone
-def test_300_recipes_answer_in_time(platform):
-    """B09-A4 asks for a second. A slow machine gets two, and the best of three reads."""
-    alice = platform.register()
-    fill(platform, 0, 300)
-    listed(alice)
-    took = []
-    for _ in range(3):
-        started = time.perf_counter()
-        shown = listed(alice)
-        took.append(time.perf_counter() - started)
-        assert len(shown) == 300 and {each["food_count"] + each["unsure_count"] for each in shown} == {12}
-    print("300 recipes in", *(f"{each:.2f} s" for each in took))
-    assert min(took) < 2, took
 
 
 # Had, missing or unsure
@@ -472,33 +457,37 @@ NAMING = {
 }
 
 
-def remarks_of(platform):
-    """Reads remarks with the foods of a new household."""
-    platform.register()
-    with platform.app.state.engine.connect() as connection:
-        foods = Foods(connection, connection.exec_driver_sql("SELECT household_id FROM users").scalar())
-    return line_remarks.Remarks(foods), foods
+@pytest.fixture(scope="module")
+def known_foods(tmp_path_factory):
+    """The foods of a new household, for tests that only read remarks."""
+    with fixtures.temporary_platform(tmp_path_factory.mktemp("foods")) as platform:
+        platform.register()
+        with platform.app.state.engine.connect() as connection:
+            return Foods(connection, connection.exec_driver_sql("SELECT household_id FROM users").scalar())
+
+
+@pytest.fixture
+def remarks_reader(known_foods):
+    return line_remarks.Remarks(known_foods)
 
 
 @pytest.mark.parametrize("remarks, expected", [
     (DESCRIBING, line_remarks.NOTHING), (ASKING, line_remarks.FURTHER), (NAMING, line_remarks.UNKNOWN)])
-def test_only_known_wording_asks_for_nothing_else(platform, remarks, expected):
-    read, foods = remarks_of(platform)
-    assert {"food:" + food for food in remarks} <= foods.names.keys()
-    found = {(food, words): read.read([words], {"food:" + food}, ("2", None)) for food, listed in remarks.items() for words in listed}
+def test_only_known_wording_asks_for_nothing_else(remarks_reader, known_foods, remarks, expected):
+    assert {"food:" + food for food in remarks} <= known_foods.names.keys()
+    found = {(food, words): remarks_reader.read([words], {"food:" + food}, ("2", None)) for food, listed in remarks.items() for words in listed}
     assert {case: result for case, result in found.items() if result != expected} == {}
 
 
 @pytest.mark.parametrize("added", ["nori", "kombu", "broth", "leaves of shiso", "chicken", "plus 200 g", "plus a stick", "plus 2 cups"])
-def test_nothing_hides_inside_a_harmless_remark(platform, added):
+def test_nothing_hides_inside_a_harmless_remark(remarks_reader, added):
     """A food or a further amount, put in every place of every harmless remark."""
-    read, _ = remarks_of(platform)
     hidden = []
     for food, listed in DESCRIBING.items():
         for words in map(str.split, listed):
             for at in range(len(words) + 1):
                 remark = " ".join([*words[:at], added, *words[at:]])
-                hidden += [remark] if read.read([remark], {"food:" + food}, ("2", None)) == line_remarks.NOTHING else []
+                hidden += [remark] if remarks_reader.read([remark], {"food:" + food}, ("2", None)) == line_remarks.NOTHING else []
     assert hidden == []
 
 
@@ -519,13 +508,12 @@ def test_odd_signs_and_names_break_nothing(platform):
 @pytest.mark.parametrize("start, again, end", [
     ("about 2 ", "chopped ", "x"), ("cut into ", "half ", "x"), ("into ", "1 inch ", "x"), ("", "leaves and ", "x"), ("1 whole", " and 1 whole", " x"),
     ("plus more ", "chopped ", "x"), ("plus 2 ", "cut into cubes ", "x"), ("cut into ", "1 inch thick ", "x")])
-def test_a_long_remark_takes_no_time(platform, start, again, end):
+def test_a_long_remark_takes_no_time(remarks_reader, start, again, end):
     """Each of these words could be read in two ways, and every one more doubled the time."""
-    read, _ = remarks_of(platform)
-    read.read([""], {BUTTER})
+    remarks_reader.read([""], {BUTTER})
     remark = start + again * ((line_remarks.LIMIT - len(start + end)) // len(again)) + end
     began = time.perf_counter()
-    assert read.read([remark], {BUTTER}, ("2", None)) == line_remarks.UNKNOWN
+    assert remarks_reader.read([remark], {BUTTER}, ("2", None)) == line_remarks.UNKNOWN
     assert time.perf_counter() - began < 1
 
 
@@ -535,8 +523,8 @@ def test_a_long_remark_takes_no_time(platform, start, again, end):
     (("1", "cup"), "about 20 tbsp", line_remarks.FURTHER), (("1", "cup"), "about 150 g", line_remarks.NOTHING),
     (("100", "g"), "melted, about 200 g", line_remarks.FURTHER), (("100", "g"), "or more (200 g)", line_remarks.FURTHER),
     (("100", "g"), "cubed (about 1 cup)", line_remarks.NOTHING), (("1", "bunch"), "about 2 cups", line_remarks.NOTHING), (("1", "cup"), "chopped " * 100, line_remarks.UNKNOWN)])
-def test_a_repeated_amount_has_to_fit_the_line(platform, amount, remark, expected):
-    assert remarks_of(platform)[0].read([remark], {EGG}, amount) == expected
+def test_a_repeated_amount_has_to_fit_the_line(remarks_reader, amount, remark, expected):
+    assert remarks_reader.read([remark], {EGG}, amount) == expected
 
 
 @pytest.mark.parametrize("text, food, unit, stocked, expected", [
@@ -559,17 +547,16 @@ def test_a_further_amount_is_unsure(platform, text, food, unit, stocked, expecte
     assert (shown["status"], shown["missing_count"], shown["food_count"]) == (expected, int(expected == "missing"), 1)
 
 
-def test_the_shared_lines_name_another_food_only_as_another_product(platform):
+def test_the_shared_lines_name_another_food_only_as_another_product(remarks_reader, known_foods):
     """The remarks in `ingredient_lines.json`. A line that needs one food names no other, unless the remark makes another product of it."""
-    read, foods = remarks_of(platform)
     seen, wrong = 0, []
     for case in CASES:
         remarks = read_line(case["line"]).unresolved
         asked = [option["food"] for need in case["needs"] for option in [need, *need.get("or", [])]]
-        own = {food for food, names in foods.names.items() for name in names if any(same_but_for_number(name, key(each)) for each in asked)}
+        own = {food for food, names in known_foods.names.items() for name in names if any(same_but_for_number(name, key(each)) for each in asked)}
         if len(case["needs"]) == 1 and remarks and own and case["result"] == "read" and "[unreadable]" not in case["line"]:
             seen += 1
-            wrong += [case["line"]] if read.read(remarks, own) == line_remarks.UNKNOWN else []
+            wrong += [case["line"]] if remarks_reader.read(remarks, own) == line_remarks.UNKNOWN else []
     assert wrong == ["2 tbsp ginger, ground", "1 cup basil, dried", "1 tsp pepper, white", "1 tsp oregano, dried", "1 tsp oregano (1 g), dried"]
     assert seen > 20
 

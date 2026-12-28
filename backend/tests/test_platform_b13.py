@@ -264,11 +264,13 @@ def test_the_rules_alone_judge_a_marked_line():
     assert span_resolution._read("1 cup flour (120 g)") is None
 
 
-@pytest.fixture
-def foods(platform):
-    platform.register("alice")
-    with read_transaction(platform.app.state.engine) as connection:
-        yield food_matching.Foods(connection, one(connection, "SELECT household_id FROM users")["household_id"])
+@pytest.fixture(scope="module")
+def foods(tmp_path_factory):
+    """The foods of a new household, for tests that only look names up."""
+    with fixtures.temporary_platform(tmp_path_factory.mktemp("foods")) as platform:
+        platform.register("alice")
+        with read_transaction(platform.app.state.engine) as connection:
+            yield food_matching.Foods(connection, one(connection, "SELECT household_id FROM users")["household_id"])
 
 
 def looked_up(foods, reading):

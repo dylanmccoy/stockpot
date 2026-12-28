@@ -130,15 +130,6 @@ def replies(bench, tmp_path, monkeypatch):
     return found
 
 
-def test_real_replies_fit_their_models(bench, replies):
-    for (method, path), reply in replies:
-        TypeAdapter(model_of(bench.platform.app, method, path)).validate_python(reply, strict=True, extra="forbid")
-    assert {route for route, _ in replies} == set(ROUTES)
-    states = {(reply["kind"], reply["state"]) for (_, path), reply in replies if path == RUN}
-    assert states == {("offline", "complete"), ("offline", "failed"), ("queued", "pending"), ("queued", "running"),
-                      ("queued", "cancelled"), ("queued", "failed"), ("queued", "complete")}
-
-
 def records(hint, value):
     """Each described object in a reply, with its model."""
     if get_origin(hint) is NotRequired:
@@ -173,7 +164,15 @@ def absent_and_optional(replies):
                      if get_origin(hint) is NotRequired}) for model, found in seen.items()}
 
 
-def test_a_field_may_be_absent_only_where_a_reply_lacks_it(bench, replies):
+def test_real_replies_fit_their_models(bench, replies):
+    for (method, path), reply in replies:
+        TypeAdapter(model_of(bench.platform.app, method, path)).validate_python(reply, strict=True, extra="forbid")
+    assert {route for route, _ in replies} == set(ROUTES)
+    states = {(reply["kind"], reply["state"]) for (_, path), reply in replies if path == RUN}
+    assert states == {("offline", "complete"), ("offline", "failed"), ("queued", "pending"), ("queued", "running"),
+                      ("queued", "cancelled"), ("queued", "failed"), ("queued", "complete")}
+
+    # A field may be absent only where a reply lacks it.
     seen = absent_and_optional((model_of(bench.platform.app, *route), reply) for route, reply in replies)
     schema = bench.platform.app.openapi()
     replied = [schema["paths"][path][method.lower()]["responses"][str(status)] for (method, path), status in ROUTES.items()]
