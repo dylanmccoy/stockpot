@@ -142,7 +142,8 @@ async function openForms() {
   await user.click(screen.getByText("Food measurement evidence"));
   const form = within(screen.getByRole("group", { name: "New evidence" }));
   await user.type(form.getByLabelText("Food"), "Flour");
-  await user.type(form.getByLabelText("Context"), "level");
+  await user.click(form.getByLabelText("Only in plans that name it"));
+  await user.type(form.getByLabelText("Name in the plan"), "level");
   await user.type(form.getByLabelText("Source"), "scale");
   for (const [name, value, unit] of [
     ["From amount", "1", "cup"],
@@ -344,7 +345,7 @@ test("Enter in a food search finds the food and saves nothing until asked", asyn
   expect(screen.getByLabelText("Accounting food")).toHaveValue("Bread flour");
 
   // Enter in the form's own boxes still saves.
-  await user.type(screen.getByLabelText("Context"), "{Enter}");
+  await user.type(screen.getByLabelText("Source"), "{Enter}");
   expect(await screen.findByText("Evidence saved.")).toBeVisible();
   expect(submissions("evidence")).toEqual([
     expect.objectContaining({
@@ -353,4 +354,81 @@ test("Enter in a food search finds the food and saves nothing until asked", asyn
       food_id: "bread",
     }),
   ]);
+});
+
+const cup = {
+  ...{ id: "e", food: "Flour", state: "", convention: "us_customary" },
+  ...{ basis: "consumption", context: "level", source: "scale" },
+  from_amount: { kind: "measured", value: "1", unit: "cup" },
+  to_amount: { kind: "measured", value: "130", unit: "g" },
+  ...{ certainty: "exact", provenance: "measured" },
+};
+
+test("a measurement counts in every recipe unless someone limits it", async () => {
+  const user = userEvent.setup();
+  request
+    .mockResolvedValueOnce({ evidence: [cup] })
+    .mockResolvedValueOnce({ candidates: [] });
+  renderPanel(<MeasurementEvidencePanel />);
+  await user.click(screen.getByText("Food measurement evidence"));
+  expect(
+    await screen.findByText(/Only in plans that name “level”/),
+  ).toBeInTheDocument();
+  expect(screen.queryByLabelText("Name in the plan")).not.toBeInTheDocument();
+  await user.click(screen.getByLabelText("Only in plans that name it"));
+  expect(screen.getByLabelText("Name in the plan")).toBeRequired();
+});
+
+test("one press makes a limited measurement count in every recipe", async () => {
+  const user = userEvent.setup();
+  request
+    .mockResolvedValueOnce({ evidence: [cup] })
+    .mockResolvedValueOnce({ candidates: [] })
+    .mockResolvedValueOnce({ ...cup, id: "f", context: "" })
+    .mockResolvedValueOnce({ evidence: [{ ...cup, id: "f", context: "" }] })
+    .mockResolvedValueOnce({ candidates: [] });
+  renderPanel(<MeasurementEvidencePanel />);
+  await user.click(screen.getByText("Food measurement evidence"));
+  await user.click(
+    await screen.findByRole("button", { name: "Use in every recipe: Flour" }),
+  );
+  expect(request).toHaveBeenCalledWith(
+    "/measurements/evidence",
+    "POST",
+    expect.objectContaining({ supersedes: "e", context: "" }),
+  );
+  await screen.findByText("Your weight of Flour counts in every recipe now.");
+  await waitFor(() =>
+    expect(
+      screen.getByRole("list", { name: "Saved measurements" }),
+    ).toHaveFocus(),
+  );
+  expect(
+    screen.queryByRole("button", { name: /Use in every recipe/ }),
+  ).not.toBeInTheDocument();
+});
+
+test("a measurement that someone else corrected is read again", async () => {
+  const user = userEvent.setup();
+  request
+    .mockResolvedValueOnce({ evidence: [cup] })
+    .mockResolvedValueOnce({ candidates: [] })
+    .mockRejectedValueOnce(
+      new RequestError("This measurement was corrected", 409, {
+        code: "evidence_changed",
+        message: "This measurement was corrected",
+        stale: true,
+      }),
+    )
+    .mockResolvedValueOnce({ evidence: [{ ...cup, id: "g", source: "Nan" }] })
+    .mockResolvedValueOnce({ candidates: [] });
+  renderPanel(<MeasurementEvidencePanel />);
+  await user.click(screen.getByText("Food measurement evidence"));
+  await user.click(
+    await screen.findByRole("button", { name: "Use in every recipe: Flour" }),
+  );
+  expect(await screen.findByText(/Nan/)).toBeInTheDocument();
+  expect(
+    screen.getByText("This measurement was corrected"),
+  ).toBeInTheDocument();
 });

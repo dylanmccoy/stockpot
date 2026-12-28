@@ -101,8 +101,16 @@ export const isChanged = (answer: LineAnswer) =>
 
 /** What a line takes from stock with these answers, and whether other changes can make it less, or nothing. */
 export type Taking = { amount: string; upTo?: boolean; orNone?: boolean };
-export const takingWords = ({ amount, upTo }: Taking, unit: string | null) =>
-  (upTo ? "up to " : "") + measured(amount, unit);
+/** With `line`, whose amount can be an estimate until the cook types another one. */
+export const takingWords = (
+  { amount, upTo }: Taking,
+  unit: string | null,
+  line?: ReviewLine,
+  answer?: LineAnswer,
+) =>
+  (upTo ? "up to " : "") +
+  (line?.amount_estimated && answer?.amount === undefined ? "about " : "") +
+  measured(amount, unit);
 /** Less than any amount, and more than any. It stays that, whatever is added. */
 const UNKNOWN: [Exact, Exact] = [
   [-1n, 0n],
@@ -437,7 +445,7 @@ export function movedAmounts(
         ? `${line.food} for ${nameOf(scope_id)}`
         : line.food;
     if (amount !== wasAmount || (line.unit !== last.unit && !isNone(amount)))
-      return `${what}: ${takingWords(after[key], unit)}, was ${takingWords(before[key], last.unit ?? unit)}`;
+      return `${what}: ${takingWords(after[key], unit, line, answers.lines[key])}, was ${takingWords(before[key], last.unit ?? unit, last, answers.lines[key])}`;
     return line.estimated && !last.estimated && !isNone(amount)
       ? `${what}: ${takingWords(after[key], unit)} is an estimate now`
       : [];

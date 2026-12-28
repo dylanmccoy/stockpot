@@ -24,7 +24,8 @@ import { Failed, Loading } from "./parts/States";
 import { amountWords } from "./recipe/amountWords";
 import { CONVENTIONS, said } from "./recipe/line/HowWorkedOut";
 import { Later } from "./recipe/line/Later";
-import { errorText, usePanelRequest } from "./usePanelRequest";
+import { useFocusLost } from "./useFocusLost";
+import { errorText, usePanelRequest, whyRefused } from "./usePanelRequest";
 
 const measured = (value: string | null, unit: string | null): Amount => ({
   kind: "measured",
@@ -86,6 +87,9 @@ function FoodEvidence() {
   >([]);
   const [failed, setFailed] = useState("");
   const [form, setForm] = useState(initial);
+  /** Whether it counts only where a plan names its context. */
+  const [limited, setLimited] = useState(false);
+  const saved = useRef<HTMLUListElement>(null);
   const [message, setMessage] = useState("");
   const { read, write, run, busy, error } = usePanelRequest();
   const { dev } = useMode();
@@ -105,6 +109,43 @@ function FoodEvidence() {
     }
   }, [read]);
   useEffect(() => void load(), [load]);
+
+  const open = (next: typeof form) => {
+    setForm(next);
+    setLimited(!!next.context);
+  };
+  const correcting = (row: Evidence): typeof form => ({
+    food: row.food,
+    food_id: row.food_id ?? null,
+    state: row.state,
+    form: row.form ?? "",
+    convention: row.convention,
+    context: row.context,
+    source: row.source,
+    from_amount: row.from_amount,
+    to_amount: row.to_amount,
+    certainty: row.certainty,
+    provenance: row.provenance,
+    basis: row.basis,
+    unit_kind: row.unit_kind ?? null,
+    package_size: row.package_size ?? null,
+    supersedes: row.id,
+  });
+  const countEverywhere = (row: Evidence) =>
+    run(async () => {
+      setMessage("");
+      const sent = { ...correcting(row), context: "" };
+      try {
+        if (!(await write("/measurements/evidence", "POST", sent))) return;
+      } catch (e) {
+        // Someone corrected it meanwhile, and the list then says how.
+        if (whyRefused(e)?.stale) await load();
+        throw e;
+      }
+      if (form.supersedes === row.id) open(initial());
+      setMessage(`Your weight of ${row.food} counts in every recipe now.`);
+      await load();
+    });
 
   const text = (
     label: string,
@@ -135,8 +176,9 @@ function FoodEvidence() {
           e.preventDefault();
           void run(async () => {
             setMessage("");
-            if (!(await write("/measurements/evidence", "POST", form))) return;
-            setForm(initial());
+            const sent = { ...form, context: limited ? form.context : "" };
+            if (!(await write("/measurements/evidence", "POST", sent))) return;
+            open(initial());
             setMessage("Evidence saved.");
             await load();
           });
@@ -195,7 +237,13 @@ function FoodEvidence() {
             >
               {options(BASES)}
             </Select>
-            {text("Context", "context", true)}
+            <Checkbox
+              checked={limited}
+              onChange={(e) => setLimited(e.target.checked)}
+            >
+              Only in plans that name it
+            </Checkbox>
+            {limited && text("Name in the plan", "context", true)}
             {text("Source", "source", true)}
             <div className="grid gap-3">
               <AmountFields
@@ -284,7 +332,7 @@ function FoodEvidence() {
               Save evidence
             </Button>
             {form.supersedes && (
-              <Button disabled={busy} onClick={() => setForm(initial())}>
+              <Button disabled={busy} onClick={() => open(initial())}>
                 Cancel correction
               </Button>
             )}
@@ -335,7 +383,12 @@ function FoodEvidence() {
       {entries && !entries.length && (
         <p className="text-quiet">Nothing is recorded yet.</p>
       )}
-      <ul className="grid gap-3">
+      <ul
+        ref={saved}
+        tabIndex={-1}
+        aria-label="Saved measurements"
+        className="grid gap-3"
+      >
         {entries?.map((row) => (
           <li key={row.id}>
             <Card className="grid justify-items-start gap-2 p-4">
@@ -346,7 +399,7 @@ function FoodEvidence() {
                   `${amountWords(row.from_amount)} = ${amountWords(row.to_amount)}`,
                   row.certainty,
                   row.source,
-                  row.context,
+                  row.context && `Only in plans that name “${row.context}”`,
                 ]
                   .filter(Boolean)
                   .join(" · ")}
@@ -357,35 +410,54 @@ function FoodEvidence() {
                 disabled={busy}
                 aria-label={"Correct evidence for " + row.food}
                 onClick={() => {
-                  setForm({
-                    food: row.food,
-                    food_id: row.food_id ?? null,
-                    state: row.state,
-                    form: row.form ?? "",
-                    convention: row.convention,
-                    context: row.context,
-                    source: row.source,
-                    from_amount: row.from_amount,
-                    to_amount: row.to_amount,
-                    certainty: row.certainty,
-                    provenance: row.provenance,
-                    basis: row.basis,
-                    unit_kind: row.unit_kind ?? null,
-                    package_size: row.package_size ?? null,
-                    supersedes: row.id,
-                  });
+                  open(correcting(row));
                   // The form is above the list, so the cook is taken to it.
                   top.current?.querySelector("input")?.focus();
                 }}
               >
                 Correct evidence
               </Button>
+              {row.context && !row.unassigned && (
+                <CountEverywhere
+                  food={row.food}
+                  busy={busy}
+                  onPress={() => void countEverywhere(row)}
+                  onGone={() => saved.current?.focus()}
+                />
+              )}
             </Card>
           </li>
         ))}
       </ul>
       <AccountingUnit />
     </section>
+  );
+}
+
+/** It is gone once it is done, and `onGone` then takes the focus. */
+function CountEverywhere({
+  food,
+  busy,
+  onPress,
+  onGone,
+}: {
+  food: string;
+  busy: boolean;
+  onPress: () => void;
+  onGone: () => void;
+}) {
+  const box = useFocusLost<HTMLDivElement>(onGone);
+  return (
+    <div ref={box}>
+      <Button
+        disabled={busy}
+        focusableWhenDisabled
+        aria-label={"Use in every recipe: " + food}
+        onClick={onPress}
+      >
+        Use in every recipe
+      </Button>
+    </div>
   );
 }
 

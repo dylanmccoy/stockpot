@@ -3930,8 +3930,20 @@ export interface components {
              * @description What the item said before, where `result` is `changed`.
              */
             earlier_amount: string | null;
+            /**
+             * Earlier Estimated
+             * @description That amount was an estimate.
+             * @constant
+             */
+            earlier_estimated?: true;
             /** Earlier Unit */
             earlier_unit?: string | null;
+            /**
+             * Estimated
+             * @description The amount is an estimate, as from what a cup typically weighs. An item with a sure amount lacks this.
+             * @constant
+             */
+            estimated?: true;
             food: components["schemas"]["ListedFood"] | null;
             /** Food Edited */
             food_edited: boolean;
@@ -5374,6 +5386,11 @@ export interface components {
         CookRecordLine: {
             /** Actual */
             actual: string;
+            /**
+             * Amount Estimated
+             * @constant
+             */
+            amount_estimated?: true;
             /** Changes */
             changes: components["schemas"]["RecordedTaking"][];
             /** Estimate Accepted */
@@ -5475,6 +5492,11 @@ export interface components {
         CookReviewLine: {
             /** Actual */
             actual: string;
+            /**
+             * Amount Estimated
+             * @constant
+             */
+            amount_estimated?: true;
             /** Available */
             available: string | null;
             /** Changes */
@@ -8052,6 +8074,12 @@ export interface components {
             amount_edited: boolean;
             /** Basis */
             basis: string;
+            /**
+             * Estimated
+             * @description The amount is an estimate, as from what a cup typically weighs. An item with a sure amount lacks this.
+             * @constant
+             */
+            estimated?: true;
             food: components["schemas"]["ListedFood"] | null;
             /** Food Edited */
             food_edited: boolean;
@@ -8679,8 +8707,11 @@ export interface components {
              * @enum {string}
              */
             certainty: "exact" | "estimated";
-            /** Context */
-            context: string;
+            /**
+             * Context
+             * @default
+             */
+            context?: string;
             /**
              * Convention
              * @enum {string}
@@ -12136,6 +12167,7 @@ export interface components {
             resolution?: components["schemas"]["AmountResolution"];
             /** Text */
             text: string;
+            typical_weight?: components["schemas"]["ConversionFact"];
             /** Units */
             units: string[];
         };

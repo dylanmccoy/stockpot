@@ -381,7 +381,7 @@ def test_looking_changes_nothing(platform, client, before):
     review(client, session, "look")
     for page in ("recipes", "recipe-summaries", f"recipe-summaries/{made['id']}", "stock", "shopping-list", "measurements/evidence", "shopping-offers",
                  f"stock/history/{AP}", "dinner-ideas"):
-        done(client.get("/api/" + page, params={"time_zone": "UTC", "planned_on": "2026-12-28"} if page in ("shopping-offers", "dinner-ideas") else {}))
+        done(client.get("/api/" + page, params={"time_zone": "UTC", "today": "2026-12-28", "planned_on": "2026-12-28"} if page in ("shopping-offers", "dinner-ideas") else {}))
     done(client.post(f"/api/recipes/{made['id']}/measurements", json={}))
     assert stored(platform) == rows
 

@@ -112,8 +112,8 @@ function Line({
   answer?: LineAnswer;
   onAnswer: (answer: LineAnswer) => void;
 }) {
-  const { food, original, unit, requested, available, estimated, optional } =
-    line;
+  const { food, original, unit, requested, available } = line;
+  const { estimated, optional, on_hand } = line;
   const now: LineAnswer = { ...answer, food, unit, requested };
   const set = (patch: Partial<LineAnswer>) => onAnswer({ ...now, ...patch });
   const none = !toNumber(taking.amount);
@@ -127,7 +127,8 @@ function Line({
           <span className="font-normal">
             {!deduct || none
               ? "takes nothing"
-              : `${takingWords(taking, unit)}${estimated ? ", an estimate" : ""}`}
+              : takingWords(taking, unit, line, answer) +
+                (estimated ? ", an estimate" : "")}
           </span>
           {why && (
             <span className="block text-sm font-normal text-quiet">{why}</span>
@@ -145,7 +146,7 @@ function Line({
         {optional && !/\boptional\b/i.test(original) && " (optional)"}
         {available !== null &&
           requested !== null &&
-          `. It asks for ${measured(requested, unit)}, and ${estimated ? "about " : ""}${measured(available, unit)} can be used.`}
+          `. It asks for ${line.amount_estimated ? "about " : ""}${measured(requested, unit)}, and ${on_hand.some((held) => held.estimated) ? "about " : ""}${measured(available, unit)} can be used.`}
       </p>
       {available !== null && (
         <>

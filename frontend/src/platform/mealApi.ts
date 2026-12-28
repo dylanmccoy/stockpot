@@ -70,6 +70,8 @@ export type Contribution = {
   unit: string | null;
   /** The lowest and highest amount, or null without a measured one. */
   needed: [string, string] | null;
+  /** That amount is an estimate, as from what a cup typically weighs. */
+  amount_estimated?: true;
   /** All that might be missing, or null when nobody can tell. */
   shortfall: string | null;
   /** What is certainly missing. */

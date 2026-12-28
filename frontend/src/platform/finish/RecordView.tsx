@@ -197,7 +197,9 @@ function Recorded({ line }: { line: RecordLine }) {
     <>
       <p>
         <span className="font-bold">{food}</span>{" "}
-        {changes.length ? measured(actual, unit) : "took nothing"}
+        {changes.length
+          ? (line.amount_estimated ? "about " : "") + measured(actual, unit)
+          : "took nothing"}
         {line.estimated && !!changes.length && ", an estimate"}
       </p>
       <div className="text-sm text-quiet">
@@ -206,6 +208,7 @@ function Recorded({ line }: { line: RecordLine }) {
           <p key={change.id}>
             Stock{kindOf(change)} went from{" "}
             {measured(change.before, change.unit)} to{" "}
+            {change.estimated && "about "}
             {measured(change.after, change.unit)}
           </p>
         ))}

@@ -12,18 +12,26 @@ export const listed = (names: string[]) =>
     ? names.join("")
     : names.slice(0, -1).join(", ") + " and " + names[names.length - 1];
 
-const amountOf = (value: string | null, unit: string | null | undefined) =>
+const amountOf = (
+  value: string | null,
+  unit: string | null | undefined,
+  approximate = false,
+) =>
   value === null
     ? ""
     : amountWords({
         ...{ kind: "measured", value, unit: unit ?? "unit" },
-        ...{ min: null, max: null, approximate: false },
+        ...{ min: null, max: null, approximate },
       });
 
 /** What is new on an item that was on the list before. */
 export function changed(item: Added) {
-  const now = amountOf(item.amount, item.unit);
-  const was = amountOf(item.earlier_amount, item.earlier_unit);
+  const now = amountOf(item.amount, item.unit, item.estimated);
+  const was = amountOf(
+    item.earlier_amount,
+    item.earlier_unit,
+    item.earlier_estimated,
+  );
   if (!now) return `${item.name}: any amount${was ? `, was ${was}` : ""}`;
   return now === was
     ? `Updated ${item.name}`

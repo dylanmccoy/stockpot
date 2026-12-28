@@ -144,7 +144,7 @@ def _show(c, household, rows):
         "amount": row["amount"], **place._asdict(), "state": stocked_food.beside_name(place.state, place.unit, food["name"] if food else ""),
         **{name: row[name] for name in ("package_size", "packages")},
         **{name: bool(row[name]) for name in ("amount_edited", "food_edited", "uncertain", "optional")},
-        **({"estimated": True} if is_estimated(row) else {}),
+        **({"estimated": True} if is_estimated(row) and row["received_amount"] in (None, row["amount"]) else {}),
         "recipe": {"id": row["recipe_id"], "revision_id": row["revision_id"], "title": row["title"]} if row["recipe_id"] else None,
         "added_from": reason_of(row),
         **{name: row[name] for name in ("added_by", "added_at", "ticked_by", "ticked_at", "received_purchase_id",

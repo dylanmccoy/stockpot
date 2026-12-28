@@ -33,16 +33,20 @@ export function uncovered(share: Contribution): string {
   if (!share.shortfall && /^(unknown|unresolved)$/.test(share.status))
     return " · stock unknown";
   if (!share.shortfall || share.shortfall === "0") return "";
+  const about = share.amount_estimated ? "about " : "";
   const most = amount(share.shortfall, unit);
-  if (share.shortfall_min === share.shortfall) return ` · ${most} not covered`;
+  if (share.shortfall_min === share.shortfall)
+    return ` · ${about}${most} not covered`;
   return share.shortfall_min === "0"
-    ? ` · up to ${most} not covered`
-    : ` · ${rounded(share.shortfall_min, unit)}–${most} not covered`;
+    ? ` · up to ${about}${most} not covered`
+    : ` · ${about}${rounded(share.shortfall_min, unit)}–${most} not covered`;
 }
 
 /** What one line asks for, in the author's words when it has no measured amount. */
 export const shareText = (share: Contribution) =>
-  (share.needed ? range(share.needed, share.unit) : share.original) +
+  (share.needed
+    ? (share.amount_estimated ? "about " : "") + range(share.needed, share.unit)
+    : share.original) +
   (share.optional ? " · Optional" : "") +
   uncovered(share);
 
@@ -54,13 +58,13 @@ export function lacking(need: Need): string | null {
   const told = need.accounting ?? need;
   const say = (value: string) => amount(value, told.unit);
   const least = told.shortfall_min ?? "0";
-  if (need.status === "unknown")
-    return told.shortfall && told.shortfall !== "0"
-      ? `up to ${say(told.shortfall)}`
-      : null;
-  if (least === "0") return null;
   // Stock or a conversion can be an estimate, and so is what it leaves missing.
   const about = told.estimated ? "about " : "";
+  if (need.status === "unknown")
+    return told.shortfall && told.shortfall !== "0"
+      ? `up to ${about}${say(told.shortfall)}`
+      : null;
+  if (least === "0") return null;
   if (told.shortfall === null) return `at least ${about}${say(least)}`;
   return told.shortfall === least
     ? about + say(least)
@@ -75,7 +79,12 @@ function missing(need: Need): string {
   if (need.status === "available") return "On hand, amount not checked";
   if (need.status === "low") return "Running low, amount not checked";
   if (need.status === "unknown")
-    return amounts ? `Stock uncertain · ${amounts} short` : "Stock unknown";
+    return amounts
+      ? `Stock uncertain · ${amounts} short`
+      : // It is enough only if the estimate is right.
+        need.estimated && need.shortfall === "0"
+        ? "Close to what is needed, so check it"
+        : "Stock unknown";
   return amounts ? `Short ${amounts}` : "Short, amount unknown";
 }
 
@@ -255,7 +264,11 @@ function NeedRow({
             " needed"
           : "amounts that cannot be added up"}
         {told.allocated && told.allocated !== "0" && (
-          <> · {amount(told.allocated, told.unit)} from stock</>
+          <>
+            {" "}
+            · {told.estimated && "about "}
+            {amount(told.allocated, told.unit)} from stock
+          </>
         )}
       </p>
       <p className={need.status === "sufficient" ? undefined : "font-semibold"}>
