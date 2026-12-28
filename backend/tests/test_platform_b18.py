@@ -273,16 +273,15 @@ def test_ready_and_missing_keep_their_margins(cups, grams, held, off, near):
 
 @given(st.lists(st.tuples(st.integers(1, 12), st.booleans()), min_size=1, max_size=4), st.integers(0, 1500))
 def test_a_shortage_is_an_estimate_where_the_weight_of_a_cup_changes_it(needs, held):
-    """The shortage of a line in grams is exact as long as cups that weigh 80% of the table leave it the same."""
+    """The stock that is left for a line is exact as long as cups of 80% of the weight before it leave the same."""
     rows = {row["requirement_id"]: row for row in shared([(F(size, 4), "cup") if cups else (F(size * 50), "g") for size, cups in needs], held)}
     left = [F(held), F(held)]
     for n, (size, cups) in enumerate(needs):
         asked = [F(125 * size, 4), F(25 * size)] if cups else [F(size * 50)] * 2
         short = [each - min(each, some) for each, some in zip(asked, left)]
-        left = [some - min(each, some) for each, some in zip(asked, left)]
+        before, left = left, [some - min(each, some) for each, some in zip(asked, left)]
         assert F(rows[f"need {n}"]["shortfall"]) == short[0]
-        if not cups:
-            assert rows[f"need {n}"].get("shortfall_estimated", False) == (short[0] != short[1])
+        assert rows[f"need {n}"].get("shortfall_estimated", False) == bool(short[0] and before[0] != before[1])
 
 
 # What the household measured
@@ -449,6 +448,41 @@ def test_what_an_estimate_leaves_is_an_estimate(client, held, wanted, apart):
     [need] = plan(client, [dish_of(each) for each in made])["needs"]
     exact = need["contributions"][1]
     assert exact.get("shortfall_estimated", False) == need.get("shortfall_estimated", False) == bool(wanted) and "amount_estimated" not in exact
+
+
+AS_GRAMS = {"2 cups flour": "250 g flour", "1 cup flour": "125 g flour", "1/2 cup flour": "62.5 g flour", "2 tbsp flour": "15.6 g flour"}
+
+
+@pytest.mark.parametrize("texts", [("2 cups flour", "2 tbsp flour"), ("2 cups flour", "1 cup flour"), ("1 cup flour", "2 cups flour", "1/2 cup flour")])
+@pytest.mark.parametrize("home", ["240", "260", "300", "400", "450"])
+def test_cups_take_what_their_grams_would(client, texts, home):
+    """A line near its margin is no miss, or the search would leave its flour on the shelf and ask for another food."""
+    count(client, AP, home)
+    for each in (texts, texts[::-1]):
+        cups, grams = (takes(client, written(client, *lines_)) for lines_ in (each, [AS_GRAMS[text] for text in each]))
+        assert [taken_[:2] for taken_ in cups] == [taken_[:2] for taken_ in grams]
+
+
+def test_two_near_lines_ask_for_the_flour_at_home(client):
+    count(client, AP, "260")
+    assert {name for name, *_ in wants(client, written(client, "2 cups flour", "2 tbsp flour"))} == {"All-purpose flour"}
+
+
+def test_a_food_that_is_surely_enough_goes_before_one_near_its_margin(client):
+    count(client, AP, "260")
+    count(client, WHEAT, "1000", operation="wheat")
+    assert told(client, "2 cups all-purpose flour or whole wheat flour") == "ready"
+
+
+@pytest.mark.parametrize(("home", "grams", "says"), [
+    ("500", "250", []), ("550", "300", []), ("540", "300", []), ("499", "300", ["short"]), ("250", "300", ["short"]), ("900", "300", [])])
+def test_a_later_plan_is_not_judged_by_an_exact_rest(client, home, grams, says):
+    """The cups of Monday can be 200 g, so 540 g may do for Tuesday, and 500 g may be too little."""
+    count(client, AP, home)
+    for day, text in (("28", "2 cups all-purpose flour"), ("29", f"{grams} g all-purpose flour")):
+        on_calendar(client, "plan " + day, recipe_id=written(client, text)["id"], planned_on="2026-12-" + day, slot="dinner")
+    found = done(client.get("/api/shopping-offers", params={"time_zone": "UTC", "today": "2026-12-28"}))["buy_soon"]
+    assert [each["status"] for each in found if each["status"] != "low"] == says
 
 
 @pytest.mark.parametrize(("held_", "bought", "about"), [("0", "300", False), ("100", "300", False), ("200", "300", False), ("240", "300", True), ("400", "150", True)])

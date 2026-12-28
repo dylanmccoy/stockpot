@@ -94,7 +94,7 @@ def unread_package(choice, convention):
     return unit is None or package_size(choice, convention, unit) is None
 
 
-# What a row says is an estimate: the amount that its line asks for, and what other lines leave of its stock.
+# What a row says is an estimate: the amount that its line asks for, and what there is of its stock, by itself or after other lines.
 ESTIMATES = ("amount_estimated", "shortfall_estimated")
 
 
@@ -484,7 +484,7 @@ def candidates(choice, food_id, stocked, convention, context=""):
             if need[0] != row_need[0] * ratio:
                 continue
             identity = draw_down.BalanceKey(actual, row["unit"], row["state"], row["basis"])
-            resources.append({"key": identity, "capacity": F(row["value"]), "factor": ratio * multiplier, "conversion": row_conversion, "estimated": row_estimate or bool(row["estimated"])})
+            resources.append({"key": identity, "capacity": F(row["value"]), "factor": ratio * multiplier, "conversion": row_conversion, "estimated": row_estimate or bool(row["estimated"]), "guessed": bool(row["estimated"])})
             accepted.append(row)
             typical |= is_typical(row_conversion)
             estimate |= row_estimate or bool(row["estimated"])
@@ -642,20 +642,26 @@ def allocate(items):
                         truncated = True
                 variants[i, rank] = orders
         def step(option, remaining, order):
-            status, short, used, fraction = evaluate(option, remaining)
-            return status, fraction, consume(option, remaining, order)
-        def add(score, i, status, fraction, rank):
-            miss, cost = penalty(status, fraction)
-            optional = items[i]["optional"]
-            return (score[0] + (0 if optional else miss), score[1] + (0 if optional else cost),
-                    score[2] + (miss if optional else 0), score[3] + (cost if optional else 0), score[4] + rank)
-        remaining, score, greedy = {}, (0, F(0), 0, F(0), 0), {}
+            """What an option costs, by its amount and then with the margin of a typical weight, and what it leaves.
+
+            Stock that covers the amount is no miss, or a line near its margin would move to a food that nobody has.
+            """
+            status, _, _, fraction = evaluate(option, remaining)
+            with_margin = penalty(status, fraction)
+            if option.get("typical"):
+                status, _, _, fraction = evaluate({**option, "typical": False}, remaining)
+            return (*penalty(status, fraction), *with_margin), consume(option, remaining, order)
+        nothing = (0, F(0)) * 4 + (0,)
+        def add(score, i, cost, rank):
+            costs = (*(0, F(0)) * 2, *cost) if items[i]["optional"] else (*cost, *(0, F(0)) * 2)
+            return *(so_far + more for so_far, more in zip(score, costs)), score[-1] + rank
+        remaining, score, greedy = {}, nothing, {}
         for i in ordered:
             possibilities = []
             for rank, option in enumerate(items[i]["options"]):
                 order = variants[i, rank][0]
-                status, fraction, nxt = step(option, remaining, order)
-                possibilities.append((add(score, i, status, fraction, rank), rank, order, nxt))
+                cost, nxt = step(option, remaining, order)
+                possibilities.append((add(score, i, cost, rank), rank, order, nxt))
             score, rank, order, remaining = min(possibilities, key=lambda p: p[0])
             greedy[i] = (rank, order)
         best_score, best, visits, limited = score, greedy, 0, False
@@ -678,24 +684,24 @@ def allocate(items):
                 for rank, option in enumerate(items[i]["options"]):
                     seen = set()
                     for order in variants[i, rank]:
-                        status, fraction, nxt = step(option, remaining, order)
+                        cost, nxt = step(option, remaining, order)
                         signature = frozenset(nxt.items())
                         if signature in seen:
                             continue
                         seen.add(signature)
                         path[i] = (rank, order)
-                        visit(pos + 1, nxt, add(score, i, status, fraction, rank), path)
+                        visit(pos + 1, nxt, add(score, i, cost, rank), path)
                         if limited:
                             break
                     if limited:
                         break
                 path.pop(i, None)
-            visit(0, {}, (0, F(0), 0, F(0), 0), {})
+            visit(0, {}, nothing, {})
         elif len(ordered) > 50 and competing:
             limited = True
         selected.update(best)
         # Permuting whole balances does not exhaust fractional splits across requirements.
-        unresolved_split = shared_split and (best_score[0] or best_score[2])
+        unresolved_split = shared_split and (best_score[2] or best_score[6])
         if limited or truncated or unresolved_split:
             incomplete.update(group)
     return selected, incomplete
@@ -933,7 +939,7 @@ def allocate_parts(stocked, parts, reserved=None, purchases=()):
     remaining, least_left, rows = {}, {}, {}
     # The lines whose estimate has its margin already, so that one is ready when it is `sufficient`.
     settled = set()
-    # The balances of which nobody knows how much is left, because a line before took an estimated amount.
+    # The balances of which nobody knows how much is left, because a line before took an estimated amount. One can also be an estimate itself.
     guessed = set()
     for priority, i in enumerate(order):
         item = items[i]
@@ -951,7 +957,7 @@ def allocate_parts(stocked, parts, reserved=None, purchases=()):
             if option_key not in option_rows or available:
                 option_rows[option_key] = entry
         held = {resource["key"]: resource["capacity"] for resource in option.get("resources") or []}
-        rough = guessed | {resource["key"] for resource in option.get("resources") or [] if resource["estimated"]}
+        rough = guessed | {resource["key"] for resource in option.get("resources") or [] if resource["guessed"]}
         # One that is empty also at the low end of what the lines before took gives nothing for sure.
         by_guess = any(name in rough and (remaining.get(name, most) or least_left.get(name, most)) for name, most in held.items())
         before, remaining = remaining, consume(option, remaining, resource_order)

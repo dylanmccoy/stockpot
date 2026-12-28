@@ -1516,6 +1516,13 @@ test("uncertain, estimated and unmeasured needs never read as definite", async (
             { ...shares(["c", "80", "30"])[0], shortfall_estimated: true },
           ],
         }),
+        // Cups alone, with an exact 100 g at home.
+        need({
+          ...{ shortfall_estimated: true, estimated: true },
+          contributions: [
+            { ...shares(["a", "130", "30"])[0], amount_estimated: true },
+          ],
+        }),
       ],
       suggestions: [
         {
@@ -1564,10 +1571,12 @@ test("uncertain, estimated and unmeasured needs never read as definite", async (
     "Stock unknown \u00b7 No food is linked",
     "Short about 30 g",
     "Short about 30 g",
+    "Short about 30 g",
   ]);
-  expect(rows[11][0]).toBe(
-    "Butter \u00b7 about 130 g needed \u00b7 100 g from stock",
-  );
+  for (const row of [rows[11], rows[12]])
+    expect(row[0]).toBe(
+      "Butter \u00b7 about 130 g needed \u00b7 100 g from stock",
+    );
   expect(rows[10][0]).toBe(
     "Butter \u00b7 130 g needed \u00b7 about 100 g from stock",
   );
