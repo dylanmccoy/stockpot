@@ -177,7 +177,7 @@ def test_sealed_held_out_and_unverified_examples_excluded_by_default():
 
 
 def test_replay_twice_offline_is_deterministic_and_records_provenance():
-    for baseline in ("platform_cards", "library_recipe_scrapers", "existing_website_import"):
+    for baseline in ("platform_cards", "library_recipe_scrapers"):
         first = replay_manifest(MANIFEST_PATH, baseline=baseline, run_id=f"{baseline}-r1")
         second = replay_manifest(MANIFEST_PATH, baseline=baseline, run_id=f"{baseline}-r2")
 
@@ -204,14 +204,13 @@ def test_replay_twice_offline_is_deterministic_and_records_provenance():
     assert compare_runs(base, {**base, "sealed_mode": True})["deterministic"] is False
 
 
-def test_compare_all_three_baselines_exposes_per_case_differences():
-    assert set(BASELINES) == {"platform_cards", "library_recipe_scrapers", "existing_website_import"}
+def test_compare_baselines_exposes_per_case_differences():
+    assert set(BASELINES) == {"platform_cards", "library_recipe_scrapers"}
     runs = {
         name: replay_manifest(MANIFEST_PATH, baseline=name, run_id=f"base-{name}")
-        for name in ("platform_cards", "library_recipe_scrapers", "existing_website_import")
+        for name in BASELINES
     }
     cards_by_id = {c["id"]: c for c in runs["platform_cards"]["cases"]}
-    legacy_by_id = {c["id"]: c for c in runs["existing_website_import"]["cases"]}
 
     # platform_cards passes grouped bread, soup, challenge temp conflict, plain fallback, and nested HowTo
     assert cards_by_id["rep_grouped_bread"]["score"]["passed"] is True
@@ -225,14 +224,7 @@ def test_compare_all_three_baselines_exposes_per_case_differences():
     assert lib_by_id["chal_plain_unstructured"]["score"]["passed"] is False
     assert lib_by_id["reg_nested_howto"]["score"]["passed"] is False
 
-    # existing_website_import exposes real regressions on plain HTML, 350 vs 375 temp conflict, and lost groups
-    assert legacy_by_id["chal_plain_unstructured"]["score"]["passed"] is False
-    assert legacy_by_id["chal_plain_unstructured"]["error"]
-    assert legacy_by_id["chal_temp_conflict"]["score"]["wrong_numbers"]["count"] >= 1
-    assert legacy_by_id["reg_nested_howto"]["score"]["group_retention"] == 0.0
-    assert legacy_by_id["reg_nested_howto"]["score"]["passed"] is False
-
-    comparison = compare_runs(runs["existing_website_import"], runs["platform_cards"])
+    comparison = compare_runs(runs["library_recipe_scrapers"], runs["platform_cards"])
     assert "chal_plain_unstructured" in comparison["changed_cases"]
     assert "chal_temp_conflict" in comparison["changed_cases"]
     assert "reg_nested_howto" in comparison["changed_cases"]
