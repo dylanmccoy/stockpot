@@ -168,12 +168,13 @@ test.describe("photos", () => {
   });
   const sent = (page: Page) =>
     page.evaluate(() => (window as unknown as { sent: Sent[] }).sent);
+  // A slow machine needs a while for tens of megapixels.
+  const PHOTO = { timeout: 30_000 };
   const choose = (page: Page, buffer: Buffer, mimeType = "image/jpeg") =>
     chooser(page).setInputFiles({ name: "page.jpg", mimeType, buffer });
   /** The size and the four quarters of a picture as it is drawn. */
   const seen = async (image: Locator) => {
-    // A slow machine needs a while for tens of megapixels.
-    await expect(image).toBeVisible({ timeout: 30_000 });
+    await expect(image).toBeVisible(PHOTO);
     return image.evaluate(async (node: HTMLImageElement) => {
       await node.decode();
       const canvas = document.createElement("canvas");
@@ -245,7 +246,7 @@ test.describe("photos", () => {
     const LIMIT = 10 * 1024 * 1024;
     const chosen = async (made: Buffer, type?: string) => {
       await choose(page, made, type);
-      await expect(working(page)).toBeVisible();
+      await expect(working(page)).toBeVisible(PHOTO);
       return seen(preview(page));
     };
     // Many bytes, and fewer pixels than the limit: it keeps them all.
