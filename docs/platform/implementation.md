@@ -296,6 +296,8 @@ records which one it has. A build creates and opens only the last one and knows 
 | Change | Definitions | In the step |
 | --- | --- | --- |
 | New table, index or trigger, or a changed index or trigger | Add or edit its statement | Nothing. They are made for you |
+| New full-text table (`CREATE VIRTUAL TABLE … USING fts5`) | Add its statement. The version file names no helper table of SQLite, and [schema.py](../../backend/platform_app/schema.py) checks their columns | Fill it. No key guards it, so its owner removes a row and then runs `'rebuild'`, or the words stay in the file |
+| Changed full-text table, or other text put into one | The same | `DROP TABLE`, then the new `CREATE VIRTUAL TABLE`, and fill it anew. The step that filled it before keeps a copy of the code as it was |
 | New column | Edit its `CREATE TABLE` in place | `move.rebuild("meals", {"note": "''"})`. The value is SQL and can use the old columns. A nullable one needs `"NULL"`. One with a `DEFAULT` needs no value |
 | Changed type, check, key or default, or only other spacing in the SQL | The same | `move.rebuild("meals")`, with a value for each column whose content changes |
 | Removed column | The same | `move.rebuild("meals", removed=("note",))` |

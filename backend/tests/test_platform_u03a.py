@@ -8,9 +8,9 @@ from platform_app.main import create_app
 APP = "<html>the app</html>"
 
 
-@pytest.fixture
-def dist(tmp_path):
-    folder = tmp_path / "dist"
+@pytest.fixture(scope="module")
+def dist(tmp_path_factory):
+    folder = tmp_path_factory.mktemp("app") / "dist"
     (folder / "assets").mkdir(parents=True)
     (folder / "platform.html").write_text(APP)
     (folder / "secret.txt").write_text("secret")
@@ -18,9 +18,9 @@ def dist(tmp_path):
     return folder
 
 
-@pytest.fixture
-def client(tmp_path, dist):
-    app = create_app(tmp_path / "platform.sqlite", "fixture-code", dist)
+@pytest.fixture(scope="module")
+def client(dist):
+    app = create_app(dist.with_name("platform.sqlite"), "fixture-code", dist)
     # An address is answered as it is, without following a redirect.
     with TestClient(app, follow_redirects=False) as client:
         yield client

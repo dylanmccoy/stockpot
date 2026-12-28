@@ -114,68 +114,7 @@ test("quick conversion is a separate keyboard control and retains original evide
   expect(screen.getByText(/Measurement evidence/)).toBeVisible();
 });
 
-test("closing quantity details with Escape returns focus to the quantity control", async () => {
-  sessionStorage.setItem("platform-token", "alice");
-  request.mockResolvedValue({
-    lines: {
-      i: [
-        {
-          id: "c",
-          food: "Milk",
-          text: "250 ml",
-          units: ["ml"],
-          estimated: false,
-        },
-      ],
-    },
-  });
-  const line = {
-    id: "i",
-    text: "1 cup milk",
-    interpretation: {
-      requirements: [
-        {
-          optional: false,
-          divided: false,
-          choices: [
-            {
-              food: "Milk",
-              amount: {
-                kind: "measured" as const,
-                value: "1",
-                min: null,
-                max: null,
-                unit: "cup",
-                approximate: false,
-              },
-              package: null,
-              size: null,
-              preparation: [],
-              form_constraint: null,
-              purpose: null,
-              notes: null,
-            },
-          ],
-        },
-      ],
-      unresolved: [],
-    },
-  };
-  const user = userEvent.setup();
-  renderPanel(
-    <QuickQuantity line={line} index={0} recipe={recipe} onRefresh={vi.fn()} />,
-  );
-  const control = screen.getByRole("button", {
-    name: /Convert quantity for 1 cup milk \(ingredient 1\)$/,
-  });
-  await user.click(control);
-  expect(await screen.findByText("Milk · 250 ml")).toBeVisible();
-  await user.keyboard("{Escape}");
-  await waitFor(() => expect(control).toHaveFocus());
-  expect(screen.queryByText("Milk · 250 ml")).toBeNull();
-});
-
-test("a second Escape after closing quantity details leaves it closed", async () => {
+test("closing quantity details with Escape returns focus to the quantity control, and a second Escape leaves them closed", async () => {
   sessionStorage.setItem("platform-token", "alice");
   request.mockResolvedValue({
     lines: {

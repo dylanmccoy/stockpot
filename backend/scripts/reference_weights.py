@@ -1,4 +1,4 @@
-"""What a cup, a spoon or a piece of a food weighs, from USDA. Only tests read the table.
+"""What a cup, a spoon or a piece of a food weighs, from USDA. The app reads the table in `platform_app/typical_weights.py`.
 
 `fetch` downloads the USDA file. `suggest` lists the USDA foods with a similar name, for a person to choose from.
 `check` compares the reviewed table with the file. Only `fetch` uses the network.
@@ -23,10 +23,11 @@ from urllib.request import urlopen
 import zipfile
 
 from platform_app.catalog_values import key, same_but_for_number
+from platform_app import typical_weights
 from platform_app.database import FEATURES
 
 REPOSITORY = Path(__file__).resolve().parents[2]
-TABLE = REPOSITORY / "backend/tests/fixtures/reference_weights.json"
+TABLE = typical_weights.TABLE
 # The last release of SR Legacy. Another file is a reviewed change, with every row checked again.
 SOURCE = {
     "name": "USDA FoodData Central, SR Legacy",

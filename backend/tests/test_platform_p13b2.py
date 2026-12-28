@@ -16,7 +16,7 @@ from tests.test_platform_e04b import use
 from tests.test_platform_e07a import member
 from tests.test_platform_p13a1a import HERBS, only
 from tests.test_platform_p13a2a import teach
-from tests.test_platform_p13a2b import full_kitchen
+from tests.test_platform_p13a2b import fail_every_write, full_kitchen
 from tests.test_platform_p13b1 import Kitchen as Parting, values
 
 
@@ -1419,38 +1419,11 @@ def test_a_failure_at_any_write_keeps_the_merge(kitchen, mia, tmp_path):
     """Each statement that the split runs is made to fail once, from the first transfer to the saved reply."""
     _, _, merged, answers = everything_open(kitchen, mia)
     body = kitchen.split_body(merged, *answers)
-    with closing(sqlite3.connect(kitchen.path)) as db:
-        tables = [name for name, in db.execute(
-            "SELECT name FROM sqlite_schema WHERE type='table' AND name NOT GLOB 'sqlite_*' AND name<>'platform_version'")]
-    shown = kitchen.asked(merged, *answers)
-    before, saved = kitchen.dump(), tmp_path / "start.sqlite"
-    with closing(sqlite3.connect(kitchen.path)) as live, closing(sqlite3.connect(saved)) as start:
-        live.backup(start)
-    failed = set()
-    for table in tables:
-        for event in ("INSERT", "UPDATE", "DELETE"):
-            with kitchen.engine.begin() as db:
-                db.exec_driver_sql(f"CREATE TRIGGER fixture_failure AFTER {event} ON {table} BEGIN SELECT RAISE(ABORT,'fixture failure'); END")
-            try:
-                response = kitchen.ask_split(merged, body)
-                assert response.status_code == 200, response.text
-            except Exception as error:
-                assert "fixture failure" in str(error)
-                failed.add((table, event))
-            finally:
-                with kitchen.engine.begin() as db:
-                    db.exec_driver_sql("DROP TRIGGER fixture_failure")
-            if (table, event) in failed:
-                assert kitchen.dump() == before, (table, event)
-                assert kitchen.asked(merged, *answers) == shown
-            else:
-                with closing(sqlite3.connect(saved)) as start, closing(sqlite3.connect(kitchen.path)) as live:
-                    start.backup(live)
-                assert kitchen.dump() == before
-    assert {table for table, _ in failed} == {
+    assert fail_every_write(kitchen, tmp_path / "start.sqlite", lambda: kitchen.ask_split(merged, body),
+                            lambda: kitchen.asked(merged, *answers)) == {
         "stock_balances", "stock_changes", "purchase_defaults", "measurement_preferences", "learning_overrides", "stock_settings",
         "retired_relations", "food_redirects", "food_merge_undos", "food_split_routes", "cook_reviews", "grocery_lists", "cook_plans", "meals", "meal_dishes", "foods",
-        "revisions", "recipes", "operations", "observations", "learning_observation_order"}
+        "revisions", "revision_foods", "recipes", "operations", "observations", "learning_observation_order"}
     assert kitchen.ask_split(merged, body).status_code == 200
 
 

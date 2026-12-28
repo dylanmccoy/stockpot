@@ -7,11 +7,11 @@ import {
   isPartly,
   isTicked,
   openText,
-  reasonsOf,
   titleOf,
   type Aisle as OneAisle,
   type Line as OneLine,
 } from "./lines";
+import { reasonsOf } from "./recipeWords";
 import { useShoppingList } from "./ShoppingList";
 
 const headingId = (aisle: string) => "aisle-" + aisle;

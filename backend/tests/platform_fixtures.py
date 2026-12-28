@@ -103,7 +103,7 @@ def unread_lines(monkeypatch):
 
 def as_saved(read):
     """A recipe read without what the read works out, to compare with the reply of a save."""
-    worked_out = {"scale", "step_details", "last_rating", "last_note"}
+    worked_out = {"scale", "step_details", "last_rating", "last_note", "tags"}
     assert worked_out <= read.keys()
     return {name: value for name, value in read.items() if name not in worked_out}
 

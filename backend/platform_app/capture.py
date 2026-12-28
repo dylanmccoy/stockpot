@@ -4,9 +4,11 @@ import re
 from html.parser import HTMLParser
 from urllib.parse import parse_qsl, urlsplit
 
+from platform_app import chat_answer, recipe_facts
+
 MAX_BYTES = 20 * 1024 * 1024
 MAX_SPANS = 5000
-VERSION = "simple-blocks/2"
+VERSION = "simple-blocks/3"
 BLOCKS = {"h1", "h2", "h3", "h4", "h5", "h6", "p", "li", "div", "section", "br",
           "tr", "blockquote", "ul", "ol"}
 CELLS = {"td", "th", "dt", "dd"}
@@ -119,19 +121,22 @@ class Blocks(HTMLParser):
         self.list_count = 0
         self.buttons = []  # The buttons that are open in a list item, by how many blocks are around each.
         self.captions = 0  # The picture captions that are open.
+        self.link = False
+        self.words = set()  # Whether the words of this span stand in a link, and outside one.
         self.blocks = []  # The blocks that are open, by tag.
         self.ignored = []
 
     def flush(self):
         value = " ".join("".join(self.parts).split())
         self.parts = []
+        words, self.words = self.words, set()
         if value:
             if len(value) > 16000:
                 raise ValueError("Source block is too long")
             if len(self.spans) >= MAX_SPANS:
                 raise ValueError("Too many source blocks")
             kind = "item" if self.items and self.kind != "heading" else self.kind
-            self.spans.append({"locator": len(self.spans), "kind": kind, "text": value, "tag": self.blocks[-1] if self.blocks else "",
+            self.spans.append({"locator": len(self.spans), "kind": kind, "text": value, "tag": self.blocks[-1] if self.blocks else "", "linked": words == {True},
                                **({"level": self.level} if self.level else {}),
                                **({"list": self.lists[-1][0]} if kind == "item" and self.lists else {}),
                                **({"item": self.items[-1]} if kind == "item" and self.items else {}),
@@ -164,6 +169,8 @@ class Blocks(HTMLParser):
                 self.blocks.append(tag)
         elif tag in CELLS:
             self.parts.append(" ")
+        elif tag == "a":
+            self.link = any(name == "href" for name, _ in attrs)  # Another one is a place on the page.
         elif tag == "figcaption":
             self.flush()
             self.captions += 1
@@ -192,6 +199,8 @@ class Blocks(HTMLParser):
             if tag == "li":
                 del self.items[-1:]
                 self.buttons = []
+        elif tag == "a":
+            self.link = False
         elif tag == "figcaption" and self.captions:
             self.flush()
             self.captions -= 1
@@ -202,12 +211,15 @@ class Blocks(HTMLParser):
     def handle_data(self, data):
         if not self.ignored:
             self.parts.append(data)
+            if any(char.isalnum() for char in data):
+                self.words.add(self.link)
 
 
-def extract(raw: bytes, media_type: str, *, check=True):
+def extract(raw: bytes, media_type: str, *, check=True, form=False):
     """Read a source. `check` refuses the credentials of the person who saved or pasted it.
 
     A page that the server fetched itself holds none: it asks without a login, as any visitor would.
+    In plain text a whole line such as "Serves 4" gives the servings. With `form` only "Servings: 4" does (U26-D3).
     """
     try:
         value = raw.decode("utf-8-sig", errors="strict")
@@ -230,13 +242,19 @@ def extract(raw: bytes, media_type: str, *, check=True):
         if len(lines) > MAX_SPANS:
             raise ValueError("Too many source lines")
         spans = [{"locator": i, "kind": "text", "text": line} for i, line in enumerate(lines)]
+        if chat_answer.is_form(lines):
+            return _written_by_chat(spans, lines)
     title = ""
     ingredients, steps = [], []
     field = None
     unused = []
+    facts = {}
     for span in spans:
         line = span["text"]
         label = line.lower().strip(" :")
+        if media_type == "text/plain" and (fact := recipe_facts.in_line(line, form=form)):
+            facts[span["locator"]] = fact
+            continue
         if label in {"ingredients", "ingredient"}:
             field = "ingredients"
             continue
@@ -265,6 +283,22 @@ def extract(raw: bytes, media_type: str, *, check=True):
         title = ""
     if len(ingredients) > 500 or len(steps) > 500:
         raise ValueError("Too many recipe lines")
+    agreed, apart = recipe_facts.agreed_lines(facts)
+    return _reading(spans, title, agreed, ingredients, steps, sorted([*unused, *apart]) if apart else unused)
+
+
+def _written_by_chat(spans, lines):
+    """A text in the form that a chat is asked for. Nothing here compared it with an original, so it says who wrote it."""
+    try:
+        answer = chat_answer.read(lines)
+    except chat_answer.NoRecipe:
+        answer = chat_answer.Answer("", {}, {}, [], [], list(range(len(lines))))
+    ingredients, steps = ([{"text": row.text, "locator": row.place} for row in rows] for rows in (answer.ingredients, answer.steps))
+    document, evidence = _reading(spans, answer.title, answer.facts, ingredients, steps, answer.ignored)
+    return document, {**evidence, "written_by_chat": True}
+
+
+def _reading(spans, title, facts, ingredients, steps, unused):
     warnings = []
     if not title:
         warnings.append("Title needs review")
@@ -272,7 +306,7 @@ def extract(raw: bytes, media_type: str, *, check=True):
         warnings.append("Ingredients are missing")
     if not steps:
         warnings.append("Steps are missing")
-    document = {"version": 1, "title": title or "Untitled import",
+    document = {"version": 1, "title": title or "Untitled import", **facts,
                 "ingredients": [{"text": item["text"]} for item in ingredients],
                 "steps": [{"text": item["text"]} for item in steps]}
     evidence = {"version": VERSION, "spans": spans, "ingredients": ingredients,

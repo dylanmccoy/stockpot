@@ -15,7 +15,7 @@ export function NewRecipe() {
       <RecipeDraft
         recipe={null}
         onSaved={(saved, more) => {
-          visit.saved.current = saved;
+          visit.saved.current = { ...saved, tags: [] };
           // It has a page of its own now, and its draft went along.
           go("/recipes/" + saved.id + (more ? "/edit" : ""), {
             replace: true,

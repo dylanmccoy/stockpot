@@ -5,7 +5,7 @@ import { useHere } from "../pages/useOnline";
 import { useVisit } from "../pages/visit";
 import { useCooking } from "../cooking/useCooking";
 import { keepEqual } from "../recipes/useImports";
-import type { ShownRecipe } from "../recipes/words";
+import type { CardRecipe, ShownRecipe } from "../recipes/words";
 import { PartlyRead, useSteadyLoad } from "../recipes/useSteadyLoad";
 import { drawInPlace } from "../steadyPage";
 import { errorText, usePanelRequest } from "../usePanelRequest";
@@ -141,10 +141,10 @@ export function useDishes(
 ) {
   const { library } = useVisit();
   const here = useHere();
-  const list = useSteadyLoad<ShownRecipe[]>(
+  const list = useSteadyLoad<CardRecipe[]>(
     async (read, shown) => {
       if (!here) return null;
-      const found = await read<Reply<"SummaryList">>("/recipe-summaries");
+      const found = await read<Reply<"CardList">>("/recipe-cards");
       return found && keepEqual(shown, found.recipes, ({ id }) => id);
     },
     { key: String(here), room, initial: library.current.recipes },

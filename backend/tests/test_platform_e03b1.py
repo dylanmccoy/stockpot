@@ -784,7 +784,7 @@ def test_approval_pins_once(platform):
     pinned = alice.get(f"{URL}/{source['id']}").json()
     assert {k: pinned[k] for k in ("state", "recipe_id", "approved_revision", "approved_version", "reading_rules")} == {
         "state": "approved", "recipe_id": done.json()["recipe_id"], "approved_revision": done.json()["revision_id"],
-        "approved_version": 3, "reading_rules": "simple-blocks/2"}
+        "approved_version": 3, "reading_rules": "simple-blocks/3"}
     assert pinned["digest"] == hashlib.sha256(stored(alice, source)).hexdigest()
     assert pinned["transcript_id"] == source["transcript_id"] and pinned["byte_size"] == len(stored(alice, source))
 

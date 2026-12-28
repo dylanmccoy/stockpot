@@ -18,13 +18,12 @@ from tests import platform_fixtures as fixtures
 from tests.platform_fixtures import as_saved, platform
 from tests.test_platform_p07 import Remote, page
 from tests.test_platform_persistence_contract import dump
-from tests.test_platform_write_contract import SAMPLES, Kitchen, installed, signed_up
+from tests.test_platform_write_contract import (
+    BUSY, SAMPLES, Kitchen, commits, impatient, installed, locked, signed_up)
 
 CODE = "7K3MQ9ZT4WXA0BCD"
 CODES = "/api/join-codes"
 PASSWORD = "/api/account/password"
-BUSY = {"detail": {"code": "busy", "message": "The database is busy. This attempt saved nothing, "
-                                              "and trying again is safe."}}
 
 
 def at(text):
@@ -91,27 +90,6 @@ def refused(response, status, code):
 
 def open_codes(client):
     return client.get(CODES).json()["join_codes"]
-
-
-@contextmanager
-def locked(home):
-    """Another connection holds the write lock, as a long save or a backup would."""
-    with closing(sqlite3.connect(home.path, isolation_level=None)) as other:
-        other.execute("BEGIN IMMEDIATE")
-        yield
-        other.execute("ROLLBACK")
-
-
-@contextmanager
-def impatient(engine):
-    """Wait for a lock for 50 ms instead of 5 s."""
-    def hurry(connection, record, proxy):
-        connection.execute("PRAGMA busy_timeout=50")
-    event.listen(engine, "checkout", hurry)
-    try:
-        yield
-    finally:
-        event.remove(engine, "checkout", hurry)
 
 
 # --- One household --------------------------------------------------------------
@@ -718,47 +696,6 @@ def test_a_write_waits_five_seconds_for_the_lock(home):
     assert dump(home.path) == before
 
 
-@contextmanager
-def commits(engine):
-    counted = []
-
-    def count(connection):
-        counted.append(connection)
-    event.listen(engine, "commit", count)
-    try:
-        yield counted
-    finally:
-        event.remove(engine, "commit", count)
-
-
-@pytest.mark.parametrize("route", SAMPLES)
-def test_every_write_answers_busy_and_saves_nothing(installed, route):
-    """Then the same request, sent again, commits once. More than one commit could save only a part."""
-    values, body, _ = SAMPLES[route](Kitchen(installed.alice, installed.remote))
-    method, path = route.split(" ")
-    engine = installed.app.state.engine
-
-    def send():
-        return installed.alice.request(method, path.format(**values), json={"operation_id": "key", **body})
-    start = installed.dump()
-    home = fixtures.Platform(engine.url.database, installed.app, None)
-    with impatient(engine), locked(home):
-        response = send()
-        assert (response.status_code, response.json()) == (503, BUSY)
-    assert installed.dump() == start
-    with commits(engine) as counted:
-        first = send()
-    assert first.is_success, first.text
-    # An offline evaluation reserves its run, which a busy finish leaves to its deadline. A cooking plan is saved
-    # whole, and then its reply gets a summary, which a busy finish leaves out.
-    twice = ("POST /api/evaluation-runs", "PUT /api/recipes/{recipe_id}/cooking-plan")
-    assert len(counted) == (2 if route in twice else 1)
-    saved = installed.dump()
-    assert saved != start
-    assert send().json() == first.json()
-    assert installed.dump() == saved
-
-
 def test_an_account_write_answers_busy_and_saves_nothing(home):
     alice, phone = home.register(), home.login()
     make(alice)
@@ -814,9 +751,8 @@ def _bundle(k):
 @pytest.mark.parametrize("build", [_exchange_answer, _check_cancel, _review_cancel, _meal_review_cancel, _picture, _bundle])
 def test_a_write_without_an_operation_id_answers_busy(installed, build):
     method, url, sent = build(Kitchen(installed.alice, installed.remote))
-    engine = installed.app.state.engine
     before = installed.dump()
-    with impatient(engine), locked(fixtures.Platform(engine.url.database, installed.app, None)):
+    with impatient(installed.app.state.engine), locked(installed):
         response = installed.alice.request(method, url, **sent)
         assert (response.status_code, response.json()) == (503, BUSY)
     assert installed.dump() == before

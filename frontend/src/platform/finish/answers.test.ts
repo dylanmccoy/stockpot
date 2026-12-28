@@ -5,6 +5,7 @@ import {
   NOTHING,
   stockLine,
   takingOf,
+  takingWords,
   keyOf,
   movedAmounts,
   wrongIn,
@@ -86,7 +87,10 @@ test("two estimates that nobody approved yet share the same stock", () => {
   const guess = { available: "60", actual: "0", estimated: true };
   const taken = (change: object) =>
     twoLines(guess, { ...guess, taken: "10" }, change);
-  expect(taken({ note: "n" })).toEqual([{ amount: "50" }, { amount: "10" }]);
+  expect(taken({ note: "n" })).toEqual([
+    { amount: "50" },
+    { amount: "10", about: true },
+  ]);
   expect(taken({ skip: true })).toEqual([{ amount: "0" }, { amount: "50" }]);
   expect(taken({ amount: "60" })).toEqual([{ amount: "60" }, { amount: "0" }]);
 });
@@ -269,6 +273,107 @@ test("the line above Done is as uncertain as the amounts", () => {
     "Butter: up to 50 g, was 0 g",
     "Oil: 5 g, was 0 g",
   ]);
+});
+
+test("an estimated amount says about until the cook types one", () => {
+  const flour = lineOf("Flour", "250", { amount_estimated: true });
+  const review = reviewOf(flour);
+  const said = (lines: object) =>
+    takingWords(
+      takingOf(review, { ...NOTHING, lines } as never)[at("flour")],
+      "g",
+    );
+  expect(said({})).toBe("about 250 g");
+  expect(said({ [at("flour")]: answer({ amount: "240" }) })).toBe("240 g");
+  const before = reviewOf({ ...flour, ...left("0", "0"), requested: "473" });
+  expect(movedAmounts(before, review, NOTHING, String)).toEqual([
+    "Flour: about 250 g, was 0 g",
+  ]);
+});
+
+/** What 2 cups and 300 g of flour take of `home` grams, as the server tells it to a household that trusts estimates or not. */
+const besideCups = (
+  home: number,
+  trusted: boolean,
+  change: object,
+  guessed = false,
+) => {
+  const held = (value: number, estimated: boolean) => ({
+    ...{ unit: "g", state: "", basis: "", value: String(value), estimated },
+  });
+  const [cups, left] = [Math.min(250, home), Math.max(0, home - 250)];
+  const whole = {
+    ...{ food_id: "f", available: String(home) },
+    on_hand: [held(home, guessed)],
+  };
+  const lines = [
+    lineOf("Flour", "250", {
+      ...{ ...whole, line_id: "1", amount_estimated: true, estimated: true },
+      ...{ needs_approval: !trusted, taken: String(cups) },
+      actual: trusted ? String(cups) : "0",
+    }),
+    lineOf("Flour", "300", {
+      ...{ ...whole, line_id: "2", taken: String(Math.min(left, 300)) },
+      actual: String(Math.min(trusted ? left : home, 300)),
+      // An estimate that needs no approval is taken already, so stock is what it leaves.
+      ...(trusted && {
+        ...{ available: String(left), estimated: left > 0 },
+        on_hand: left ? [held(left, true)] : [],
+      }),
+    }),
+  ];
+  const review = {
+    ...reviewOf(...lines),
+    foods: [{ id: "f", name: "Flour", stock: [held(home, guessed)] }],
+  } as unknown as Review;
+  const taking = takingOf(review, {
+    ...NOTHING,
+    lines: { [at("1")]: answer(change) },
+  } as never);
+  return ["1", "2"].map((line) => takingWords(taking[at(line)], "g"));
+};
+
+test.each([
+  ["both take", 400, {}, false, ["about 250 g", "about 150 g"]],
+  ["the cups are left out", 260, { skip: true }, false, ["0 g", "260 g"]],
+  ["the cups are declined", 260, { decline: true }, false, ["0 g", "260 g"]],
+  ["the rest is all it asks", 400, { skip: true }, false, ["0 g", "300 g"]],
+  ["stock was one", 260, { skip: true }, true, ["0 g", "about 260 g"]],
+  ["the cups empty it", 200, {}, false, ["200 g", "0 g"]],
+] as const)(
+  "what an estimate leaves says about · %s",
+  (_, home, change, guessed, said) => {
+    expect(besideCups(home, false, change, guessed)).toEqual(said);
+    expect(besideCups(home, true, change, guessed)).toEqual(said);
+  },
+);
+
+test("what a volume gives a line in grams says about", () => {
+  // 100 g and 200 ml, which count as 106 g.
+  const both = (requested: string, taken: string) => {
+    const place = { state: "", basis: "", estimated: false };
+    const line = lineOf("Flour", requested, {
+      ...{ available: "206", taken, actual: "0", estimated: true },
+      on_hand: [
+        { ...place, unit: "g", value: "100" },
+        { ...place, unit: "ml", value: "200", measure_estimated: true },
+      ],
+    });
+    const review = reviewOf(line);
+    return takingWords(takingOf(review, NOTHING)[at("flour")], "g");
+  };
+  expect(both("300", "206")).toBe("about 206 g");
+  expect(both("150", "150")).toBe("150 g");
+  // An exact bag, used up by a line in cups.
+  const bag = lineOf("Flour", "500", {
+    ...{ available: "200", taken: "200", actual: "0" },
+    ...{ estimated: true, amount_estimated: true },
+    on_hand: [
+      { unit: "bag", state: "", basis: "200 g", value: "1", estimated: false },
+    ],
+  });
+  const bagged = takingOf(reviewOf(bag), NOTHING)[at("flour")];
+  expect(takingWords(bagged, "g")).toBe("200 g");
 });
 
 test("exact amounts of the server can be of any length", () => {

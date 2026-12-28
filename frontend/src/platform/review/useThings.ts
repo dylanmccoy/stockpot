@@ -76,14 +76,19 @@ export function useThings(
     if (!visited.current || ids.includes(visited.current)) order.current = ids;
   });
 
+  const visit = (thing: HTMLElement | null | undefined) => {
+    if (!thing) return;
+    visited.current = idOf(thing);
+    thing.focus({ preventScroll: true });
+    thing.scrollIntoView({ block: "center" });
+  };
   return {
-    next: () => {
-      const thing = after();
-      if (!thing) return;
-      visited.current = idOf(thing);
-      thing.focus({ preventScroll: true });
-      thing.scrollIntoView({ block: "center" });
-    },
+    next: () => visit(after()),
+    /** Moves to the thing with this name, once a change that shows it is drawn. */
+    lead: (name: string) =>
+      setTimeout(() =>
+        visit(thingsIn(page.current).find((thing) => idOf(thing) === name)),
+      ),
     /** Puts the focus on the control with this ID, or on the box of a form, once it is there. */
     focusOn: (id: string) => {
       wanted.current = id;

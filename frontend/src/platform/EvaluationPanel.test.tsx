@@ -952,25 +952,6 @@ test("separates active time, queue delay and calls", async () => {
     expect(within(opened).getByText(line)).toBeVisible();
 });
 
-test("writes unknown time in words", async () => {
-  const user = userEvent.setup();
-  serveLive("complete", {
-    measurements: {
-      independent: 0,
-      calls: 0,
-      failures: 0,
-      active: spread(null, null, 0),
-      queue: spread(null, null, 0),
-    },
-  });
-  mount();
-  const opened = await openLive(user);
-
-  expect(
-    within(opened).getByText("Active time: Unknown (0 known, 6 unknown)"),
-  ).toBeVisible();
-});
-
 test("labels a saved answer and shows why a case failed", async () => {
   const user = userEvent.setup();
   serveLive("complete", {

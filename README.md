@@ -48,11 +48,16 @@ npx playwright test --config playwright.platform.config.ts
 
 ## CI
 
-Two workflows run parallel jobs on every push to `main` and on pull requests.
-`.github/workflows/checks.yml` has `backend-checks` and runs on every pull
-request. `.github/workflows/ci.yml` has the other jobs and skips a pull request
-that changes only `docs/` and Markdown. `.github/actions/setup` installs the
-locked dependencies and caches them:
+Two workflows run parallel jobs on pull requests and on pushes to `main`.
+`.github/workflows/checks.yml` has `backend-checks` and always runs.
+`.github/workflows/ci.yml` has the other jobs and skips a change to only `docs/`
+and Markdown. `.github/actions/setup` installs the locked dependencies and
+caches them.
+
+A push to `main` skips the suites if the same code passed them in the last seven
+days, mostly in its own pull request. The job `tested` then links to that run.
+`.github/code-key.sh` decides what is the same code: everything but docs. To run
+everything anyway, such as for a release candidate: `gh workflow run ci.yml --ref main`.
 
 - **backend** — `uv run pytest -n auto --dist worksteal`, split in five with
   `--shard 1/5` to `--shard 5/5`. Leaves out the tests marked `alone` or `docs`.

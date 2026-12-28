@@ -15,6 +15,10 @@ export type Import = Omit<
   "document" | "original_document"
 > & { document: Document; original_document: Document };
 export type ReasonsNow = Reply<"ReasonsNow">;
+/** What the server made of a chat's answer. */
+export type Reading = Omit<Reply<"ChatReading">, "document"> & {
+  document: Document;
+};
 
 /** The box in which a cook changes the title or a line, or adds lines. */
 export type Box = {
@@ -37,6 +41,15 @@ export type Draft = {
   asked?: Asked;
   /** Those of an earlier version about a line that only the edits still have. See `movedOnto`. */
   carried?: Carried;
+  /** The answer of a chat that this recipe was made from. */
+  chat?: Chat;
+};
+type Chat = {
+  /** As it was pasted. */
+  text: string;
+  reading: Reading;
+  /** What stood on the page before, with its edits and answers. */
+  before: Draft;
 };
 type Asked = Pick<Import, "doubts" | "split_lines">;
 /** `texts` has the words of each line that such a doubt is about. */
@@ -56,6 +69,30 @@ export const untouched = ({
   sent: null,
   asked: { doubts, split_lines },
 });
+/** The import with what a chat's answer says in place of what was read first. The original stays. */
+export function asRead(item: Import, chat: Chat | undefined): Import {
+  if (!chat) return item;
+  const { not_used: _, document, ...told } = chat.reading;
+  return { ...item, ...told, document, original_document: document };
+}
+/** The recipe of a chat's answer in place of this one, which it keeps for the way back. */
+export function madeByChat(
+  before: Draft,
+  item: Import,
+  text: string,
+  reading: Reading,
+): Draft {
+  const chat = { text, reading, before: { ...before, sent: null } };
+  return { ...untouched(asRead(item, chat)), chat };
+}
+/** Whether something of this would be lost if another recipe took its place. */
+export function hasWork(draft: Draft, item: Import) {
+  const { document: read } = untouched(asRead(item, draft.chat));
+  return (
+    Object.keys(draft.answers).length > 0 ||
+    !sameValue(closeBox(draft).document, read)
+  );
+}
 /** The import with the doubts that the edits brought along. The server does not know those. */
 export const withCarried = (item: Import, { carried }: Draft): Import =>
   carried?.doubts.length
@@ -146,6 +183,44 @@ export function stillLeftOut(
     );
   });
 }
+/** One spelling for each unit, as in card_lines.py. */
+const UNITS: Array<[RegExp, string]> = [
+  [/teaspoons?|tsps?/, "tsp"],
+  [/tablespoons?|tbsps?/, "tbsp"],
+  [/ounces?/, "oz"],
+  [/pounds?|lbs/, "lb"],
+  [/grams?/, "g"],
+  [/kilograms?/, "kg"],
+  [/millilit(?:er|re)s?/, "ml"],
+  [/lit(?:er|re)s?/, "l"],
+];
+const inShort = (text: string) =>
+  UNITS.reduce(
+    (all, [long, short]) =>
+      all.replace(
+        new RegExp(`(?<!\\p{L})(?:${long.source})(?!\\p{L})`, "gu"),
+        short,
+      ),
+    text,
+  );
+/** Its words with the signs that change an amount, as `_said` in chat_comparison.py reads them. */
+const said = (text: string) =>
+  inShort(
+    plain(
+      text
+        .replace(/(?<![\p{L}'’])T(?![\p{L}\p{N}_])/gu, " tbsp")
+        .replace(/(?<![\p{L}'’])t(?![\p{L}\p{N}_])/gu, " tsp")
+        .replace(/(?<=\d)(?=\p{No})/gu, " ")
+        .normalize("NFKC")
+        .replace(/(?<!\d)\.(?=\d)/g, "0.")
+        .replace(/(?<=\d)[.,](?=\d)/g, " point ")
+        .replace(/(?<=\d)\s*[/⁄]\s*(?=\d)/g, " over ")
+        .replace(/(?<=\d)\s*[-−–]\s*(?=\d)/g, " to ")
+        .replace(/(?<!\d\s*)[-−–](?=\d)/g, " minus ")
+        .replace(/%/g, " percent ")
+        .replace(/(?<=\d)["″”]/g, " inch "),
+    ),
+  );
 const madeFrom = (id: string) =>
   `temp:from:${sourceOf(id)}:${crypto.randomUUID()}`;
 export const addedFor = (doubt: Doubt) => "temp:" + doubt.id;
@@ -659,6 +734,42 @@ const held = (box: Box | null, doc: Document) =>
     ? box
     : null;
 
+/**
+ * The doubt at the place where its words stand now, or null once they stand nowhere. The original
+ * lacks them, so they need an answer also in another line or in the other list.
+ */
+function whereItStands(doubt: Doubt, doc: Document, view: Import) {
+  const read = view.document;
+  const words = said(lineOf(read, doubt.line_id)?.text ?? "");
+  const same = (line: Line | undefined) => !!line && said(line.text) === words;
+  const all = ({ ingredients, steps }: Document) =>
+    [...ingredients, ...steps].filter(same).length;
+  // The original can have some of them, and then only one more than those is in doubt.
+  const doubted = view.doubts.filter(
+    ({ rule, line_id }) =>
+      rule === "not_in_original" && same(lineOf(read, line_id)),
+  ).length;
+  if (all(doc) <= all(read) - doubted) return null;
+  const own = lineOf(doc, doubt.line_id);
+  const line = same(own)
+    ? own
+    : // Another line that said the same from the start is not this one.
+      [...doc.ingredients, ...doc.steps].find(
+        (each) => same(each) && !same(lineOf(read, each.id)),
+      );
+  return line
+    ? { ...doubt, line_id: line.id!, field: fieldOf(doc, line.id!)! }
+    : null;
+}
+/** The open doubts about words that the original lacks. Nothing is saved before they are answered. */
+export function unanswered(draft: Draft, view: Import) {
+  const { document: doc, answers } = closeBox(draft);
+  return view.doubts.flatMap((doubt) => {
+    if (doubt.rule !== "not_in_original" || doubt.id in answers) return [];
+    return whereItStands(doubt, doc, view) ?? [];
+  });
+}
+
 /** Whether the cook has changed or removed a line of a doubt, so that nothing about it is open. */
 function settledByHand(doubt: Doubt, doc: Document, saved: Document) {
   const ids = [doubt.line_id, ...doubt.more_line_ids].filter((id) => id);
@@ -691,9 +802,12 @@ export function stillOpen(draft: Draft, view: Import, now: Now | null) {
         wordsOf(twin) === wordsOf({ id, ...doubt }),
     );
   };
-  const doubts = view.doubts.filter(
-    (doubt) => !(doubt.id in draft.answers) && !settled(doubt),
-  );
+  const doubts = view.doubts.flatMap((doubt) => {
+    if (doubt.id in draft.answers) return [];
+    if (doubt.rule === "not_in_original")
+      return whereItStands(doubt, doc, view) ?? [];
+    return settled(doubt) ? [] : doubt;
+  });
   const reasons = view.review_reasons.flatMap((code) => {
     if (draft.fine.includes(code)) return [];
     if (now && !now.review_reasons.includes(code)) return [];
@@ -721,7 +835,9 @@ export function answersToSend(
     answer:
       draft.answers[doubt.id] ??
       // An edit settled it.
-      (!open.includes(doubt) && doubt.answers.includes("keep") ? "keep" : null),
+      (!open.some(({ id }) => id === doubt.id) && doubt.answers.includes("keep")
+        ? "keep"
+        : null),
   }));
 }
 

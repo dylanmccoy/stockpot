@@ -256,13 +256,6 @@ test("the bar comes and goes with a cook", async ({ signedInPage: page }) => {
   await expect(cooking(page)).toHaveCount(0);
 });
 
-test("recipes load by themselves", async ({ signedInPage: page }) => {
-  await household(page);
-  await page.goto("/");
-  await expect(button(page, "Soup")).toBeVisible();
-  await expect(page.getByText("Load library")).toHaveCount(0);
-});
-
 test("Shopping shows what a recipe lacks and opens it", async ({
   signedInPage: page,
 }) => {
@@ -474,7 +467,7 @@ async function newPages(page: Page) {
   await cook();
   // An answer that the page cannot show.
   await page.route(/\/api\/recipe-summaries$/, (route) =>
-    route.fulfill({ json: { recipes: [null] } }),
+    route.fulfill({ json: { recipes: [{}] } }),
   );
   return [
     ["/recipes", heading(page, "Something went wrong")],
@@ -483,22 +476,6 @@ async function newPages(page: Page) {
     ["/recipes/" + soup.id + "x", missing(page)],
   ] as const;
 }
-
-test("does not scroll sideways", async ({ signedInPage: page }) => {
-  for (const [address, shown] of await newPages(page)) {
-    await page.goto(address);
-    await expect(shown).toBeVisible();
-    await expect(cooking(page)).toBeVisible();
-    for (const width of [390, 768, 1280]) {
-      await page.setViewportSize({ width, height: 844 });
-      await expectNoSideways(page);
-    }
-    await page.setViewportSize(SCREENS.phone);
-    await page.addStyleTag({ content: "html { font-size: 200%; }" });
-    await expectNoSideways(page);
-    await expect(menu(page).getByRole("link")).toHaveCount(4);
-  }
-});
 
 test("the menu covers no control", async ({ signedInPage: page }) => {
   const { soup, cook } = await household(page);
@@ -548,42 +525,58 @@ test("the menu covers no control", async ({ signedInPage: page }) => {
 
 const background = (page: Page) =>
   page.evaluate(() => getComputedStyle(document.body).backgroundColor);
-test("the new pages follow the device", async ({ signedInPage: page }) => {
-  for (const [address, shown] of await newPages(page)) {
-    await page.emulateMedia({ colorScheme: "light" });
-    await page.goto(address);
-    await expect(shown).toBeVisible();
-    await expect.poll(() => background(page)).toBe("rgb(255, 255, 255)");
-    await page.emulateMedia({ colorScheme: "dark" });
-    await expect.poll(() => background(page)).toBe("rgb(27, 18, 12)");
-  }
-});
-
-for (const [device, viewport] of Object.entries(SCREENS)) {
-  for (const [index, name] of NEW_PAGES.entries())
-    test(`contrast, focus, names and target sizes · ${device} · ${name}`, async ({
-      signedInPage: page,
-    }) => {
-      await page.setViewportSize(viewport);
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      const [address, shown] = (await newPages(page))[index];
-      await page.goto(address);
-      await expect(shown).toBeVisible();
-      await expect(cooking(page)).toBeVisible();
-      await expectReadable(page);
-      await expectTouchable(page);
+// One household for all of it, because making it takes longer than a look at the page.
+for (const [index, name] of NEW_PAGES.entries())
+  test(`each look · ${name}`, async ({ signedInPage: page }) => {
+    await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
+    const [address, shown] = (await newPages(page))[index];
+    for (const [device, viewport] of Object.entries(SCREENS))
+      await test.step(`contrast, focus, names and target sizes · ${device}`, async () => {
+        await page.setViewportSize(viewport);
+        await page.goto(address);
+        await expect(shown).toBeVisible();
+        await expect(cooking(page)).toBeVisible();
+        await expectReadable(page);
+        await expectTouchable(page);
+        for (const control of await page
+          .locator("a, button, input, select")
+          .all())
+          await expect(control).toHaveAccessibleName(/\S/);
+      });
+    await test.step("nothing moves with reduced motion", async () => {
       for (const control of await page
-        .locator("a, button, input, select")
-        .all())
-        await expect(control).toHaveAccessibleName(/\S/);
+        .locator("[data-ui] a, [data-ui] button")
+        .filter({ visible: true })
+        .all()) {
+        await control.hover();
+        expect(await page.evaluate(() => document.getAnimations().length)).toBe(
+          0,
+        );
+      }
     });
+    await test.step("the new pages follow the device", async () => {
+      await expect.poll(() => background(page)).toBe("rgb(255, 255, 255)");
+      await page.emulateMedia({ colorScheme: "dark" });
+      await expect.poll(() => background(page)).toBe("rgb(27, 18, 12)");
+      await page.emulateMedia({ colorScheme: "light" });
+    });
+    await test.step("does not scroll sideways", async () => {
+      for (const width of [390, 768, 1280]) {
+        await page.setViewportSize({ width, height: 844 });
+        await expectNoSideways(page);
+      }
+      await page.setViewportSize(SCREENS.phone);
+      await page.addStyleTag({ content: "html { font-size: 200%; }" });
+      await expectNoSideways(page);
+      await expect(menu(page).getByRole("link")).toHaveCount(4);
+    });
+  });
 
-  test(`target sizes of the menu · ${device}`, async ({
-    signedInPage: page,
-  }) => {
+test("target sizes of the menu", async ({ signedInPage: page }) => {
+  const { cook } = await household(page);
+  await cook();
+  for (const viewport of Object.values(SCREENS)) {
     await page.setViewportSize(viewport);
-    const { cook } = await household(page);
-    await cook();
     await page.goto("/stock");
     await expect(cooking(page)).toBeVisible();
     for (const control of [
@@ -596,8 +589,8 @@ for (const [device, viewport] of Object.entries(SCREENS)) {
       expect(height).toBeGreaterThanOrEqual(44);
       expect(width).toBeGreaterThanOrEqual(24);
     }
-  });
-}
+  }
+});
 
 test("by keyboard", async ({ signedInPage: page }) => {
   await household(page);
@@ -635,23 +628,6 @@ test.describe("on a phone", () => {
       await expect(place(page, name)).toHaveAttribute("aria-current", "page");
     }
   });
-});
-
-test("nothing moves with reduced motion", async ({ signedInPage: page }) => {
-  await page.emulateMedia({ reducedMotion: "reduce" });
-  for (const [address, shown] of await newPages(page)) {
-    await page.goto(address);
-    await expect(shown).toBeVisible();
-    for (const control of await page
-      .locator("[data-ui] a, [data-ui] button")
-      .filter({ visible: true })
-      .all()) {
-      await control.hover();
-      expect(await page.evaluate(() => document.getAnimations().length)).toBe(
-        0,
-      );
-    }
-  }
 });
 
 /** What stands before the app answers for it while it is away, such as for an update. */

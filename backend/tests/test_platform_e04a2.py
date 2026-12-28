@@ -82,7 +82,7 @@ def promote(client, parent, preview_digest=None, operation_id="promote", **chang
 def everything(app):
     """Every row of every table, for proof that a request changed nothing."""
     with app.state.engine.connect() as db:
-        tables = db.exec_driver_sql("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name").scalars().all()
+        tables = db.exec_driver_sql("SELECT name FROM pragma_table_list WHERE schema='main' AND type<>'shadow' AND name<>'sqlite_schema' ORDER BY name").scalars().all()
         return {name: [tuple(row) for row in db.exec_driver_sql("SELECT * FROM " + name)] for name in tables}
 
 
@@ -304,7 +304,7 @@ def test_failure_after_child_rolls_back_promotion(platform):
 
     assert saved.status_code == 201, saved.text
     assert grown(before, everything(platform.app)) == {
-        "recipes": 1, "revisions": 2, "operations": 1, "observations": 2, "learning_observation_order": 2}
+        "recipes": 1, "recipe_words": 1, "revisions": 2, "operations": 1, "observations": 2, "learning_observation_order": 2}
     after = everything(platform.app)
     assert promote(client, parent, preview_digest=digest).json() == saved.json()
     assert everything(platform.app) == after
@@ -340,7 +340,7 @@ def test_promotion_saves_child_and_parent(platform):
     saved, kept, child = promoted(client, parent)
 
     assert grown(before, everything(platform.app)) == {
-        "recipes": 1, "revisions": 2, "operations": 1, "observations": 2, "learning_observation_order": 2}
+        "recipes": 1, "recipe_words": 1, "revisions": 2, "operations": 1, "observations": 2, "learning_observation_order": 2}
     assert (kept["number"], child["number"]) == (2, 1)
     assert saved["parent_revision_id"] == kept["revision_id"]
     assert saved["child_revision_id"] == child["revision_id"]

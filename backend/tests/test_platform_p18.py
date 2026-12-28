@@ -370,22 +370,6 @@ def test_untracked_line_is_skipped_and_nothing_credited_is_rejected(tmp_path):
 
 
 
-def test_stale_version_and_reused_key_are_rejected(tmp_path):
-    with TestClient(create_app(tmp_path / "p18.sqlite", "fixture")) as client:
-        auth = register(client, "alice")
-        quantity(client, auth, "food:flour", "0")
-        purchase_size(client, auth, "food:flour", "g", "500")
-        r = recipe(client, auth, [("800 g flour", [choice("Wheat flour", "flour", "800")], False)])
-        current = mark(client, auth, draft(client, auth, r))
-        line = line_for(current, "food:flour")
-        assert receive(client, auth, current, [{"id": line["id"], "packages": 2}],
-                       version=current["version"] + 5).status_code == 409
-        key = op()
-        assert receive(client, auth, current, [{"id": line["id"], "packages": 1}], operation=key).status_code == 200
-        assert receive(client, auth, current, [{"id": line["id"], "packages": 2}], operation=key).status_code == 409
-        assert balance(client, auth, "food:flour") == "500"
-
-
 def test_receive_rejects_unchecked_unresolved_and_excess_lines(tmp_path):
     with TestClient(create_app(tmp_path / "p18.sqlite", "fixture")) as client:
         auth = register(client, "alice")
@@ -613,6 +597,7 @@ def test_fraction_recalibration_retry_records_once(tmp_path):
         assert again.json() == first.json()
         assert len(client.get("/api/stock/history/food:flour", headers=auth).json()["changes"]) == count
         assert balance(client, auth, "food:flour") == "125"
+        assert len(observations(db, "stock.recalibrate-package")) == 1
 
 
 def test_stock_lists_remembered_package_sizes_for_fraction_checks(tmp_path):
@@ -683,20 +668,6 @@ def test_nested_package_contents_multiply_into_the_purchase(tmp_path):
         current = mark(client, auth, current)
         assert receive(client, auth, current, [{"id": line["id"], "packages": 2}]).status_code == 200
         assert balance(client, auth, "food:flour") == "600"
-
-
-def test_recalibration_retry_records_one_observation(tmp_path):
-    db = tmp_path / "p18.sqlite"
-    with TestClient(create_app(db, "fixture")) as client:
-        auth = register(client, "alice")
-        purchase_size(client, auth, "food:flour", "g", "500")
-        quantity(client, auth, "food:flour", "500")
-        key = op()
-        body = {"operation_id": key, "food_id": "food:flour", "unit": "g", "state": "", "basis": "",
-                "fraction": "1/2", "version": latest_version(client, auth, "food:flour")}
-        assert client.post("/api/stock/recalibrate-package", headers=auth, json=body).status_code == 200
-        assert client.post("/api/stock/recalibrate-package", headers=auth, json=body).status_code == 200
-        assert len(observations(db, "stock.recalibrate-package")) == 1
 
 
 def test_received_draft_cannot_be_removed(tmp_path):

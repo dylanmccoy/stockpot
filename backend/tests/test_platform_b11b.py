@@ -93,14 +93,15 @@ def scopes(client, session):
     return [found for dish in dishes for found in (dish["dish_id"], *(batch["batch_id"] for batch in dish["batches"]))]
 
 
-def change(client, food, action, amount=None, unit="unit", **fields):
-    """A change of stock by hand, against the balance as it is now."""
-    listed = client.get("/api/stock", params={"view": "all"}).json()["foods"]
-    held = [row for each in listed if each["id"] == food for row in each["balances"] if row["unit"] == ("presence" if "presence" in fields else unit)]
+def change(client, food, action, amount=None, unit="unit", version=None, **fields):
+    """A change of stock by hand, against the balance as it is now, or as it was at this version."""
+    if version is None:
+        listed = client.get("/api/stock", params={"view": "all"}).json()["foods"]
+        held = [row for each in listed if each["id"] == food for row in each["balances"] if row["unit"] == ("presence" if "presence" in fields else unit)]
+        version = held[0]["version"] if held else 0
     wanted = {"amount": amount, "unit": unit} if amount is not None else {"unit": unit} if "presence" not in fields else {}
     response = client.post("/api/stock/change", json={
-        "operation_id": f"change {next(keys)}", "food_id": food, "action": action, "version": held[0]["version"] if held else 0,
-        **wanted, **fields})
+        "operation_id": f"change {next(keys)}", "food_id": food, "action": action, "version": version, **wanted, **fields})
     assert response.status_code == 200, response.text
     return response.json()
 
@@ -131,9 +132,10 @@ def at(monkeypatch):
 def buy(at):
     """Puts one of a food in stock by hand on each of these days."""
     def put(client, food, *days, amount="1", unit="unit"):
+        version = None
         for day in days:
             at(day)
-            change(client, food, "add", amount, unit)
+            version = change(client, food, "add", amount, unit, version)["version"]
     return put
 
 

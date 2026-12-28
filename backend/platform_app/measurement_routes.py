@@ -1,7 +1,7 @@
 """Household measurement evidence and accounting routes."""
 from fastapi import Depends, HTTPException, Query
 
-from platform_app import food_redirects, preferences
+from platform_app import food_redirects, preferences, stock_check
 from platform_app.database import read_transaction
 from platform_app.measurement_evidence import (
     AccountingList, AccountingPreference, CandidateList, EvidenceList, ObservationInput, SavedAccounting, SavedEvidence,
@@ -65,6 +65,7 @@ def install(app, authenticate, engine):
                 # Units being tried out stand in for the ones this person saved.
                 display = display.with_saved(PERSONAL_UNITS, payload.personal)
             try:
-                return present(food_redirects.live_document(display.redirects, recipe["document"]), payload, records, accounting, display)
+                return present(food_redirects.live_document(display.redirects, recipe["document"]), payload, records, accounting, display,
+                               stock_check.shown_conversion)
             except ValueError as exc:
                 raise HTTPException(422, str(exc)) from exc

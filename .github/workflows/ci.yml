@@ -1,17 +1,20 @@
 name: CI
 
+# A change to docs alone skips all of this. `checks.yml` still runs, with the tests that read docs.
+# The Markdown in the test fixtures is test data, so it counts as code. The last pattern that
+# matches a file decides. `code-key.sh` has the same patterns.
 on:
   push:
     branches: [main]
-  # A pull request that changes only docs skips all of this. `checks.yml` still runs, with the
-  # tests that read docs. The Markdown in the test fixtures is test data, so it counts as code.
-  # The last pattern that matches a file decides.
-  pull_request:
-    paths:
+    paths: &code
       - "**"
       - "!docs/**"
       - "!**/*.md"
       - "backend/tests/fixtures/**"
+  pull_request:
+    paths: *code
+  # Always runs everything, such as for a release candidate.
+  workflow_dispatch:
 
 # A newer push to a pull request cancels its older run. Every push to main finishes.
 concurrency:
@@ -19,9 +22,65 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Most pushes to main bring exactly the code that their pull request already tested. Then this finds
+  # that run, and the suites are skipped. If it finds none, or fails, they all run.
+  tested:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      run: ${{ steps.find.outputs.run }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: find
+        env:
+          GH_TOKEN: ${{ github.token }}
+        # Not from a fork, whose run could claim anything.
+        run: |
+          key=$(.github/code-key.sh)
+          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=tested-$key&per_page=100" --jq '
+            [.artifacts[] | select(.expired | not) | .workflow_run
+              | select(.head_repository_id == .repository_id) | .id][0] // empty')
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+          if [[ $run ]]; then
+            echo "This code passed in $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$run" | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            echo "No run has tested this code yet."
+          fi
+
+  # Leaves the mark that `tested` looks for. Its name is the whole message.
+  record:
+    needs: [backend, frontend, frontend-checks, platform-browser, platform-browser-repeat]
+    # Each suite by name, so that a skipped one never counts as passed. Only a pull request repeats.
+    if: >-
+      !cancelled()
+      && needs.backend.result == 'success'
+      && needs.frontend.result == 'success'
+      && needs.frontend-checks.result == 'success'
+      && needs.platform-browser.result == 'success'
+      && (needs.platform-browser-repeat.result == 'success' || github.event_name != 'pull_request')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - id: key
+        run: |
+          key=$(.github/code-key.sh)
+          echo "$key" > key
+          echo "key=$key" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tested-${{ steps.key.outputs.key }}
+          path: key
+          retention-days: 7
+          overwrite: true
+
   # Slow suites are split into shards. Each test runs in exactly one of them,
   # or in `backend-checks` (`checks.yml`) if it is marked `alone` or `docs`.
   backend:
+    needs: tested
+    if: ${{ !cancelled() && !needs.tested.outputs.run }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -36,6 +95,8 @@ jobs:
         working-directory: backend
 
   frontend:
+    needs: tested
+    if: ${{ !cancelled() && !needs.tested.outputs.run }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -51,6 +112,8 @@ jobs:
         working-directory: frontend
 
   frontend-checks:
+    needs: tested
+    if: ${{ !cancelled() && !needs.tested.outputs.run }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -69,6 +132,8 @@ jobs:
         working-directory: frontend
 
   platform-browser:
+    needs: tested
+    if: ${{ !cancelled() && !needs.tested.outputs.run }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false

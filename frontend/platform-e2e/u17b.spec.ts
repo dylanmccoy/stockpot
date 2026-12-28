@@ -507,15 +507,15 @@ for (const view of NAMES) {
     expect(await cut(), "200%").toEqual([]);
   });
 
-  for (const [device, viewport] of Object.entries(SCREENS))
-    test(`contrast, focus, names and target sizes · ${view} · ${device}`, async ({
-      page,
-    }) => {
-      test.slow();
+  test(`contrast, focus, names, target sizes and no motion · ${view}`, async ({
+    page,
+  }) => {
+    test.slow();
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    // axe cannot measure a text that is taller than the screen.
+    await show(page, view, "Two cups of lentils.");
+    for (const viewport of Object.values(SCREENS)) {
       await page.setViewportSize(viewport);
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      // axe cannot measure a text that is taller than the screen.
-      await show(page, view, "Two cups of lentils.");
       await expectReadable(page);
       await expectTouchable(page);
       for (const control of await controls(page).all()) {
@@ -528,11 +528,7 @@ for (const view of NAMES) {
           await control.evaluate((one) => getComputedStyle(one).outlineStyle),
         ).toBe("solid");
       }
-    });
-
-  test(`nothing moves with reduced motion · ${view}`, async ({ page }) => {
-    await page.emulateMedia({ reducedMotion: "reduce" });
-    await show(page, view, "Two cups of lentils.");
+    }
     for (const control of await controls(page).all()) {
       await control.hover({ force: true });
       expect(await page.evaluate(() => document.getAnimations().length)).toBe(

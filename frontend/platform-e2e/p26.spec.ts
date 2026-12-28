@@ -1,8 +1,7 @@
-import { randomUUID } from "node:crypto";
 import { expect } from "@playwright/test";
 import { apiUrl } from "./api-url";
 import { pressEnter } from "./keyboard";
-import { devMode, openLibrary, test } from "./fixtures";
+import { openLibrary, test, register } from "./fixtures";
 import { deeper, openUnits } from "./loaded";
 
 test("personal units and household estimate policy survive a phone reload", async ({
@@ -14,13 +13,7 @@ test("personal units and household estimate policy survive a phone reload", asyn
   const updateMeasurements = page.getByRole("button", {
     name: "Update measurements",
   });
-  await page.goto("/platform.html");
-  await page.getByLabel("Username").fill("p26_" + randomUUID());
-  await page.getByLabel("Password").fill("password123");
-  await page.getByLabel("Registration code").fill("p01-fixture");
-  await pressEnter(page.getByRole("button", { name: "Register" }));
-  await devMode(page);
-  await expect(page.getByRole("button", { name: "New recipe" })).toBeVisible();
+  await register(page);
   const token = await page.evaluate(() =>
     sessionStorage.getItem("platform-token"),
   );

@@ -2,7 +2,7 @@ import { expect } from "@playwright/test";
 import { pressEnter } from "./keyboard";
 import { button } from "./dinners";
 import { deeper, openChoices, saveChoices } from "./loaded";
-import { devMode, openLibrary, test } from "./fixtures";
+import { openLibrary, test, register } from "./fixtures";
 import { details, openShopping, said, tick } from "./shopping";
 
 test("joint stock choices and editable grocery packages survive reload", async ({
@@ -10,13 +10,7 @@ test("joint stock choices and editable grocery packages survive reload", async (
   request,
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto("/platform.html");
-  await page.getByLabel("Username").fill("p17_" + Date.now());
-  await page.getByLabel("Password").fill("password123");
-  await page.getByLabel("Registration code").fill("p01-fixture");
-  await pressEnter(page.getByRole("button", { name: "Register" }));
-  await devMode(page);
-  await expect(page.getByRole("button", { name: "New recipe" })).toBeVisible();
+  await register(page);
   const token = await page.evaluate(() =>
     sessionStorage.getItem("platform-token"),
   );

@@ -116,6 +116,7 @@ A press waits at most 15 seconds, so a press inside `toPass` is tried again when
 
 If a page of CI freezes, the failed test has an attachment `frozen-page`. It names the script that keeps the page busy, or says
 that the browser itself stalled ([F02-G2](followups.md)). This too is only for the `page` of `./fixtures`.
+Chromium starts with `--disable-best-effort-tasks` against such stalls. A test that launches its own browser through `playwright.chromium` gets it too.
 
 After opening a recipe, call `recipeLoaded(page)` from [./loaded](../../frontend/platform-e2e/loaded.ts)
 before the first tap or click. The buttons come when the first replies are in, and a slower reply
@@ -207,10 +208,14 @@ Of the lines that differ, 2,484 only keep more words in the food than the labels
 
 ### Reference weights
 
-[reference_weights.json](../../backend/tests/fixtures/reference_weights.json) says what a cup, a spoon or a piece of a common food weighs. The figures come from USDA. [Its test](../../backend/tests/test_platform_t06.py) uses them to check conversions with real numbers.
+[reference_weights.json](../../backend/platform_app/reference_weights.json) says what a cup, a spoon or a piece of a common food weighs. The figures come from USDA. The app and the tests read this one file.
+
+- **In the app** · [typical_weights](../../backend/platform_app/typical_weights.py) owns it and reads the rows by cup, spoon and fl oz. They are its [last choice, as an estimate](measurements.md#typical-weights).
+- **In the tests** · [T06](../../backend/tests/test_platform_t06.py) checks every row and conversions with real numbers. [B18](../../backend/tests/test_platform_b18.py) checks what the app does with them.
 
 - The weights are typical, not exact. A cup of flour is 120 g in many recipes, and here 125 g. Save one as `estimated`, never as `exact`.
-- Only tests read the table. The app never uses it, and a weight in the recipe always wins. A test that converts with the table's own `context` gets a `conflict` when the two differ.
+- A changed row changes what a cook takes from stock. A weight in the recipe or one that the household measured always wins.
+- A test that converts with the table's own `context` gets a `conflict` when a recipe states another weight.
 - Each weight is of the part that people eat, so a banana counts without its peel.
 
 To add a food, run these from `backend/`:
@@ -301,6 +306,8 @@ npm run test:e2e:webkit
 - `--with-deps` needs root. `PLATFORM_TEST_WEBKIT` names the program of another build.
 - The [config](../../frontend/playwright.webkit.config.ts) takes away what an iPhone may lack,
   and names the tests that Playwright cannot run there.
+- `r01dg4.spec.ts` listens to the real sound, so WebKit needs a place to play it. Without an audio
+  device set `GST_PLUGIN_PATH_1_0` to a folder with `libgstcoreelements.so`, which has a silent one.
 - It is no iPhone. Sound, the swipe itself, the keyboard on the screen and the Home Screen need [a real one](tickets/U18.md).
 
 ## Finish the ticket
@@ -324,7 +331,7 @@ Mark a test `long` if it takes over 15 s in CI. Long tests then start first, and
 Each backend job lists its slowest tests.
 
 Mark a test `docs` if it reads a file in `docs/` or an `AGENTS.md`. A pull request that changes only docs and Markdown runs
-[`checks.yml`](../../.github/workflows/checks.yml) and skips the rest of CI, so without the mark the test first fails on main.
+[`checks.yml`](../../.github/workflows/checks.yml) and skips the rest of CI, so without the mark the test first fails in the next pull request that changes code.
 
 Include the [roadmap and evidence checks](#check-the-roadmap-and-evidence).
 In the assigned ticket, fill in one `## Verification` section with the tested

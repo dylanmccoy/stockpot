@@ -1,4 +1,3 @@
-import { mkdirSync } from "node:fs";
 import {
   expect,
   type Locator,
@@ -166,6 +165,7 @@ async function fakeAudio(page: Page, { press = false } = {}) {
     );
     const node = () => ({
       connect: (next: unknown) => next,
+      disconnect: () => undefined,
       frequency: { value: 0 },
       gain: {
         setValueAtTime: () => undefined,
@@ -948,6 +948,10 @@ const STATES = [
   "cooks",
   "own",
 ] as const;
+async function openTimer(page: Page) {
+  await button(bar(page), /^Beans/).click();
+  await expect(page.getByRole("menuitem", { name: "Pause" })).toBeVisible();
+}
 async function inState(page: Page, state: (typeof STATES)[number]) {
   await fakeAudio(page, { press: state === "cooking" });
   const made = await chef(page, curry({ plain: state === "plain" }));
@@ -994,11 +998,7 @@ async function inState(page: Page, state: (typeof STATES)[number]) {
     await button(panel(page), "Kitchen view").click();
     await settingsLoaded(page);
   }
-  if (state === "timer") {
-    // axe takes no page for covered when the button of an open menu lies at certain points.
-    await button(bar(page), /^Beans/).click();
-    await expect(page.getByRole("menuitem", { name: "Pause" })).toBeVisible();
-  }
+  if (state === "timer") await openTimer(page);
   if (state === "changed")
     await expect(
       page.getByText(
@@ -1007,23 +1007,25 @@ async function inState(page: Page, state: (typeof STATES)[number]) {
     ).toBeVisible();
 }
 
-for (const [device, viewport] of Object.entries(SCREENS))
-  test(`layout on a phone and a desktop · ${device}`, async ({ page }) => {
-    await page.setViewportSize(viewport);
-    await inState(page, "cooking");
-    const box = async (part: Locator) => (await part.boundingBox())!;
-    const top = await box(panel(page));
-    const title = await box(page.getByRole("heading", { level: 1 }));
-    const list = await box(steps(page));
-    expect(title.y + title.height).toBeLessThanOrEqual(top.y);
-    expect(top.y + top.height).toBeLessThanOrEqual(list.y);
-    // The bar stays at the bottom, with only the menu of a phone below it.
-    const menu = page.getByRole("navigation", { name: "Pages" });
-    const below = await box(bar(page));
-    expect(Math.round(below.y + below.height)).toBe(
-      device === "phone" ? Math.round((await box(menu)).y) : viewport.height,
-    );
-  });
+test("layout on a phone and a desktop", async ({ page }) => {
+  await inState(page, "cooking");
+  for (const [device, viewport] of Object.entries(SCREENS))
+    await test.step(device, async () => {
+      await page.setViewportSize(viewport);
+      const box = async (part: Locator) => (await part.boundingBox())!;
+      const top = await box(panel(page));
+      const title = await box(page.getByRole("heading", { level: 1 }));
+      const list = await box(steps(page));
+      expect(title.y + title.height).toBeLessThanOrEqual(top.y);
+      expect(top.y + top.height).toBeLessThanOrEqual(list.y);
+      // The bar stays at the bottom, with only the menu of a phone below it.
+      const menu = page.getByRole("navigation", { name: "Pages" });
+      const below = await box(bar(page));
+      expect(Math.round(below.y + below.height)).toBe(
+        device === "phone" ? Math.round((await box(menu)).y) : viewport.height,
+      );
+    });
+});
 
 test("the page follows the device", async ({ page }) => {
   await inState(page, "own");
@@ -1034,9 +1036,40 @@ test("the page follows the device", async ({ page }) => {
   await expect.poll(background).toBe("rgb(27, 18, 12)");
 });
 
-for (const state of STATES) {
-  test(`does not scroll sideways · ${state}`, async ({ page }) => {
+for (const state of STATES)
+  test(`contrast, focus, names, target sizes and nothing sideways · ${state}`, async ({
+    page,
+  }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.setViewportSize(SCREENS.phone);
     await inState(page, state);
+    const over = page.locator("[role=dialog], [role=alertdialog]");
+    const opened = over.or(page.getByRole("menu"));
+    const open = await opened.count();
+    for (const [device, viewport] of Object.entries(SCREENS)) {
+      // What lies under an open menu is set when it opens, so axe needs it opened at this size.
+      if (state === "timer" && device !== "phone") {
+        await page.keyboard.press("Escape");
+        await expect(page.getByRole("menu")).toHaveCount(0);
+        await page.evaluate(() => scrollTo(0, 0));
+        await page.setViewportSize(viewport);
+        await openTimer(page);
+      }
+      await page.setViewportSize(viewport);
+      // At the end of the page the bar lies over nothing. Elsewhere axe cannot tell its color.
+      await page.evaluate(() => scrollTo(0, document.body.scrollHeight));
+      await expectReadable(page);
+      await expectTouchable(page);
+      const all = ((await over.count()) ? over : page)
+        .locator("a, button, input, select, [role=tab], [role=menuitem]")
+        .filter({ visible: true });
+      for (const control of await all.all())
+        await expect(control).toHaveAccessibleName(/\S/);
+      // Nothing moves with reduced motion.
+      expect(await page.evaluate(() => document.getAnimations().length)).toBe(
+        0,
+      );
+    }
     const fits = () =>
       expect(() => expectNoSideways(page)).toPass({ timeout: 3000 });
     for (const width of [390, 768, 1280]) {
@@ -1046,42 +1079,9 @@ for (const state of STATES) {
     await page.setViewportSize(SCREENS.phone);
     await page.addStyleTag({ content: "html { font-size: 200%; }" });
     await fits();
+    // What was open stayed open at each size.
+    await expect(opened).toHaveCount(open);
   });
-
-  for (const [device, viewport] of Object.entries(SCREENS))
-    test(`contrast, focus, names and target sizes · ${state} · ${device}`, async ({
-      page,
-    }) => {
-      await page.setViewportSize(viewport);
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      await inState(page, state);
-      // At the end of the page the bar lies over nothing. Elsewhere axe cannot tell its color.
-      await page.evaluate(() => scrollTo(0, document.body.scrollHeight));
-      await expectReadable(page);
-      await expectTouchable(page);
-      const over = page.locator("[role=dialog], [role=alertdialog]");
-      const scope = (await over.count()) ? over : page;
-      const all = scope
-        .locator("a, button, input, select, [role=tab], [role=menuitem]")
-        .filter({ visible: true });
-      for (const control of await all.all())
-        await expect(control).toHaveAccessibleName(/\S/);
-      // Nothing moves with reduced motion.
-      expect(await page.evaluate(() => document.getAnimations().length)).toBe(
-        0,
-      );
-      mkdirSync("shots/u10/after", { recursive: true });
-      // The whole page at once, so that the bar stands at its end.
-      const height = await page.evaluate(() => document.body.scrollHeight);
-      await page.setViewportSize({ ...viewport, height });
-      await page.evaluate(() => scrollTo(0, 0));
-      const path = (scheme: string) =>
-        `shots/u10/after/${state}-${viewport.width}-${scheme}.png`;
-      await page.screenshot({ path: path("light"), fullPage: true });
-      await page.emulateMedia({ colorScheme: "dark" });
-      await page.screenshot({ path: path("dark"), fullPage: true });
-    });
-}
 
 /** Cook, a step, a time, each button of a timer, sound and the forgotten question. */
 async function journey(page: Page, act: (control: Locator) => Promise<void>) {

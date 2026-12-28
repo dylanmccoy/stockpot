@@ -55,10 +55,10 @@ async function twice(
   page: Page,
   control: Locator,
   next: string | RegExp,
-  /** How far down on the control. */
-  down?: number,
+  /** How far down on the control, and how far across. */
+  ...place: number[]
 ) {
-  const at = await middle(control, down);
+  const at = await middle(control, ...place);
   await tapAt(page, 1000, at);
   await expect.poll(() => under(page, at)).toMatch(next);
   await tapAt(page, 1400, at);
@@ -87,13 +87,15 @@ test.describe("on a phone", () => {
   test.use({ viewport: DEVICES.phone, hasTouch: true, isMobile: true });
 
   test("Cook on an idea of Meals", async ({ page }) => {
-    await bread(page);
+    await bread(page, { steps: [{ text: "10 minutes in the oven." }] });
     await page.goto("/meals");
     const cook = page.getByRole("main").getByRole("button", { name: /^Cook/ });
-    const meant = await twice(page, cook.first(), "Kitchen view", 0.9);
-    expect((await cooks(page)).map(({ timers }) => timers)).toEqual([[]]);
+    const next = "Start a timer of 10 minutes";
+    const meant = await twice(page, cook.first(), next, 0.9, 0.8);
+    const timers = async () => (await cooks(page)).map(({ timers }) => timers);
+    expect(await timers()).toEqual([[]]);
     await meant();
-    await expect(button(page, "Exit kitchen view")).toBeVisible();
+    await expect.poll(timers).toEqual([[expect.anything()]]);
   });
 
   test("Finish on a recipe", async ({ page }) => {

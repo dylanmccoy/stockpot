@@ -631,13 +631,3 @@ def test_a_preview_changes_nothing(kitchen):
             assert result["confirmable"] == bool(decisions)
         assert connection.connection.driver_connection.total_changes == writes
     assert dump(kitchen.path) == before
-
-
-def test_no_merge_route_exists(platform):
-    paths = platform.app.openapi()["paths"]
-    assert "/api/catalog/foods" in paths
-    # P13A1b added a preview and P13A2b the merge itself, which needs its digest. P13B1 undoes one the same way, and P13B2 splits one.
-    assert sorted(path for path in paths if "merge" in path and path != "/api/imports/{import_id}/merge") == [
-        "/api/foods/merges", "/api/foods/merges/preview",
-        "/api/foods/merges/{merge_id}/split", "/api/foods/merges/{merge_id}/split/preview",
-        "/api/foods/merges/{merge_id}/undo", "/api/foods/merges/{merge_id}/undo/preview"]

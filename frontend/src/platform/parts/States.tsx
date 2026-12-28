@@ -36,19 +36,21 @@ export function Loading({ words = "Loading…" }: { words?: string }) {
   );
 }
 
-/** It did not work: what happened, what is still safe and a way to try again. */
+/** It did not work: what happened, what is still safe and a way to try again. With `quiet` the page announces it itself. */
 export function Failed({
   title,
   children,
   onRetry,
+  quiet,
 }: {
   title: string;
   children?: ReactNode;
   onRetry?: () => void;
+  quiet?: boolean;
 }) {
   return (
     <Card
-      role="alert"
+      role={quiet ? undefined : "alert"}
       tone="bad"
       className="grid justify-items-start gap-3 p-4"
     >

@@ -1,4 +1,4 @@
-"""How many a recipe serves and how long it takes: the two document fields, and reading them from page data.
+"""How many a recipe serves and how long it takes: the two document fields, and reading them from page data or a line of text.
 
 Only wording that proves a number is read. Anything else gives no value, so a cook never sees a guess.
 """
@@ -30,6 +30,12 @@ AMOUNT = r"[0-9]{1,6}(?:[.,][0-9]{1,6})?"
 DURATION = re.compile(
     rf"P(?:(?P<years>{AMOUNT})Y)?(?:(?P<months>{AMOUNT})M)?(?:(?P<weeks>{AMOUNT})W)?(?:(?P<days>{AMOUNT})D)?"
     rf"(?:T(?=[0-9])(?:(?P<hours>{AMOUNT})H)?(?:(?P<minutes>{AMOUNT})M)?(?:(?P<seconds>{AMOUNT})S)?)?", re.I)
+# "Total time: 1 hour 10 minutes", and all of the line.
+TOTAL = re.compile(
+    r"(?:total\s+time\s*:?|total\s*:)\s*(?=[0-9])(?:(?P<hours>[0-9]{1,4})\s*(?:hours?|hrs?|h)(?![a-z])\.?)?(?:\s*(?:,|and)?\s*"
+    r"(?P<minutes>[0-9]{1,5})\s*(?:minutes?|mins?|m)(?![a-z])\.?)?", re.I)
+# The two lines as a chat is asked to write them.
+FORM = re.compile(r"(?:servings|total\s+time)\s*:.*", re.I)
 SECONDS = {"weeks": 604_800, "days": 86_400, "hours": 3_600, "minutes": 60, "seconds": 1}
 
 
@@ -90,6 +96,28 @@ def total_minutes(recipe, plain):
         total = prepare + cook
     minutes = ceil(total / 60) if total else UNCLEAR
     return minutes if minutes <= MAX_MINUTES else UNCLEAR
+
+
+def in_line(line, *, form=False):
+    """The field that a whole line of text gives and its value, such as "Serves 4", or None. With `form` only a line in
+    the form that a chat is asked for counts, such as "Servings: 4"."""
+    words = " ".join(line.split())
+    if form and not FORM.fullmatch(words):
+        return None
+    if found := TOTAL.fullmatch(words):
+        minutes = 60 * int(found["hours"] or 0) + int(found["minutes"] or 0)
+        return ("total_minutes", minutes) if 1 <= minutes <= MAX_MINUTES else None
+    # A number alone can be anything.
+    value = _servings(words) if any(pattern.fullmatch(words.removesuffix(".")) for pattern in YIELDS[1:]) else None
+    return ("servings", value) if value and value <= MAX_SERVINGS else None
+
+
+def agreed_lines(found):
+    """What lines of one text give together, from each place with its field and value, and the places of the lines
+    that disagree and so give nothing."""
+    values = {field: {value for name, value in found.values() if name == field} for field in FIELDS}
+    return ({field: each.pop() for field, each in values.items() if len(each) == 1},
+            [place for place, (field, _) in found.items() if len(values[field]) > 1])
 
 
 def read(recipe, plain):

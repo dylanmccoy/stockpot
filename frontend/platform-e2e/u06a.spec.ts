@@ -521,62 +521,61 @@ const settled = async (page: Page) => {
   );
 };
 
-for (const [state, show] of Object.entries(STATES)) {
-  for (const [device, viewport] of Object.entries(SCREENS))
-    test(`readable, reachable and not sideways · ${state} · ${device}`, async ({
-      page,
-    }) => {
-      await page.setViewportSize(viewport);
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      await start(page, soup(ONION, "1 cooking onion", "1 cup milk", FLOUR));
-      await show(page);
-      await settled(page);
-      await expectReadable(page);
-      await expectTouchable(page);
-      const sheet = page.getByRole("dialog");
-      const part = (await sheet.count()) ? sheet : page.locator("main");
-      const controls = await part
-        .locator("a, button, input, select, summary")
-        .filter({ visible: true })
-        .all();
-      expect(controls.length).toBeGreaterThan(0);
-      for (const control of controls.slice(0, 40))
-        await expect(control).toHaveAccessibleName(/\S/);
-      // Nothing moves with reduced motion.
-      expect(await page.evaluate(() => document.getAnimations().length)).toBe(
-        0,
-      );
-      mkdirSync("shots/u06a/after", { recursive: true });
-      for (const scheme of ["light", "dark"] as const) {
-        await page.emulateMedia({ colorScheme: scheme });
-        await page.screenshot({
-          path: `shots/u06a/after/${state}-${viewport.width}-${scheme}.png`,
-          fullPage: state === "5-whole-recipe",
-        });
-      }
-    });
-
-  test(`does not scroll sideways · ${state}`, async ({ page }) => {
+// One page for all of it, because making it takes longer than a look at it.
+for (const [state, show] of Object.entries(STATES))
+  test(`each look · ${state}`, async ({ page }) => {
+    await page.setViewportSize(SCREENS.phone);
+    await page.emulateMedia({ reducedMotion: "reduce" });
     await start(page, soup(ONION, "1 cooking onion", "1 cup milk", FLOUR));
     await show(page);
     await settled(page);
-    /** Neither the page nor the sheet over it. */
-    const fits = () =>
-      expect(async () => {
-        await expectNoSideways(page);
-        const over = await page
-          .locator("[role=dialog]")
-          .evaluateAll((all) =>
-            all.filter((each) => each.scrollWidth > each.clientWidth),
-          );
-        expect(over).toHaveLength(0);
-      }).toPass({ timeout: 3000 });
-    for (const width of [390, 768, 1280]) {
-      await page.setViewportSize({ width, height: 844 });
+    const whole = state === "5-whole-recipe";
+    const sheet = page.getByRole("dialog");
+    for (const [device, viewport] of Object.entries(SCREENS))
+      await test.step(`readable, reachable and not sideways · ${device}`, async () => {
+        await page.setViewportSize(viewport);
+        // What was opened is still open at another size.
+        await expect(sheet).toHaveCount(whole ? 0 : 1);
+        await expectReadable(page);
+        await expectTouchable(page);
+        const controls = await (whole ? page.locator("main") : sheet)
+          .locator("a, button, input, select, summary")
+          .filter({ visible: true })
+          .all();
+        expect(controls.length).toBeGreaterThan(0);
+        for (const control of controls.slice(0, 40))
+          await expect(control).toHaveAccessibleName(/\S/);
+        // Nothing moves with reduced motion.
+        expect(await page.evaluate(() => document.getAnimations().length)).toBe(
+          0,
+        );
+        mkdirSync("shots/u06a/after", { recursive: true });
+        for (const scheme of ["dark", "light"] as const) {
+          await page.emulateMedia({ colorScheme: scheme });
+          await page.screenshot({
+            path: `shots/u06a/after/${state}-${viewport.width}-${scheme}.png`,
+            fullPage: whole,
+          });
+        }
+      });
+    await test.step("does not scroll sideways", async () => {
+      /** Neither the page nor the sheet over it. */
+      const fits = () =>
+        expect(async () => {
+          await expectNoSideways(page);
+          const over = await page
+            .locator("[role=dialog]")
+            .evaluateAll((all) =>
+              all.filter((each) => each.scrollWidth > each.clientWidth),
+            );
+          expect(over).toHaveLength(0);
+        }).toPass({ timeout: 3000 });
+      for (const width of [390, 768, 1280]) {
+        await page.setViewportSize({ width, height: 844 });
+        await fits();
+      }
+      await page.setViewportSize(SCREENS.phone);
+      await page.addStyleTag({ content: "html { font-size: 200%; }" });
       await fits();
-    }
-    await page.setViewportSize(SCREENS.phone);
-    await page.addStyleTag({ content: "html { font-size: 200%; }" });
-    await fits();
+    });
   });
-}

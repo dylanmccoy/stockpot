@@ -389,27 +389,21 @@ def test_no_hash_of_the_original_text_in_training(platform, dataset):
     assert shown.json()["lines"][0]["input"]["sha256"] == hashlib.sha256(b"Call [REDACTED]").hexdigest()
 
 
-@pytest.mark.long
-def test_the_exact_size_limit(platform, dataset):
+def test_the_exact_size_limit(platform, dataset, monkeypatch):
+    """`test_routes_and_refusals` has the real limit."""
+    dataset(example("a"), example("b"))
     alice = platform.register()
-    limit = 10_485_760
-
-    def size(first, second="<p>b</p>"):
-        dataset(example("a", first), example("b", second))
-        version = (listed(alice)["a"]["consent"] or {"version": 0})["version"]
-        for case_id in "ab":
-            assert allow(alice, case_id, version=version).status_code == 200
-        return preview(alice, "ab")
-
-    room = limit - size("x").json()["byte_size"] + 1
-    page = "a " * (room // 2) + "x" * (room % 2)
-    shown = size(page).json()
-    assert shown["byte_size"] == limit
+    for case_id in "ab":
+        assert allow(alice, case_id).status_code == 200
+    size = preview(alice, "ab").json()["byte_size"]
+    monkeypatch.setattr(evaluation_bundle, "BYTE_LIMIT", size)
+    shown = preview(alice, "ab").json()
     file = download(alice, shown, "ab")
-    assert file.status_code == 200 and len(file.content) == limit
-    refused = size(page + "x")
+    assert file.status_code == 200 and len(file.content) == shown["byte_size"] == size
+    monkeypatch.setattr(evaluation_bundle, "BYTE_LIMIT", size - 1)
+    refused = preview(alice, "ab")
     assert refusal(refused) == (413, "too_large")
-    assert (refused.json()["detail"]["byte_size"], refused.json()["detail"]["byte_limit"]) == (limit + 1, limit)
+    assert (refused.json()["detail"]["byte_size"], refused.json()["detail"]["byte_limit"]) == (size, size - 1)
     assert refusal(download(alice, shown, "ab", key="more")) == (413, "too_large")
     assert len(rows(platform, "training_exports")) == 1
 
@@ -663,7 +657,7 @@ def test_signed_out(platform):
         assert refusal(answer) == (401, "sign_in_required")
 
 
-@pytest.mark.parametrize(("route", "changes"), [
+INVALID = [
     *((route, changes) for route in ("training-exports/preview", "training-exports/download") for changes in (
         {"case_ids": []}, {"case_ids": ["one", "one"]}, {"case_ids": [""]}, {"case_ids": ["a" * 129]},
         {"case_ids": None}, {"import_ids": []}, {"manifest_id": ""}, {"household_id": "x"}, {"case_ids": ["\ud800"]})),
@@ -674,8 +668,10 @@ def test_signed_out(platform):
         {"reason": ""}, {"reason": " \n"}, {"reason": "x" * 501}, {"reason": None}, {"reason": "\ud800"},
         {"version": -1}, {"state": "allowed"}, {"case_id": ""})),
     *(("training-consents/revoke", changes) for changes in ({"version": 0}, {"reason": "x"}, {"case_id": None})),
-])
-def test_invalid_requests(platform, dataset, route, changes):
+]
+
+
+def test_invalid_requests(platform, dataset):
     dataset(example())
     alice = platform.register()
     allow(alice)
@@ -685,10 +681,11 @@ def test_invalid_requests(platform, dataset, route, changes):
               "training-consents/allow": {"operation_id": "key", "case_id": "one", "version": 1, "reason": "Fine"},
               "training-consents/revoke": {"operation_id": "key", "case_id": "one", "version": 1}}
     before = dump(platform)
-    refused = alice.post("/api/" + route, content=json.dumps({"manifest_id": "one", **bodies[route], **changes}),
-                         headers={"Content-Type": "application/json"})
-    assert refusal(refused) == (422, "invalid_request")
-    assert dump(platform) == before
+    for route, changes in INVALID:
+        refused = alice.post("/api/" + route, content=json.dumps({"manifest_id": "one", **bodies[route], **changes}),
+                             headers={"Content-Type": "application/json"})
+        assert refusal(refused) == (422, "invalid_request"), (route, changes)
+        assert dump(platform) == before, (route, changes)
 
 
 def test_routes_and_refusals(platform, dataset, monkeypatch):

@@ -14,18 +14,22 @@ the linked uses that lead there, and is empty for the recipe's own lines:
 `shopping_recipes` adds more to them. `revision_id` is the revision at the end of a path, which the cook
 may have chosen, and `output_id` is what it makes. An item without a food keeps the `words` it was named
 by, or the `substitute` that the cook typed, and names the ingredient line beside its need if it is the whole line.
+`estimated` says that the amount of the item is an estimate, as from what a cup typically weighs. Every entry of the item has it then.
+`one` says what a cup or spoon of the line weighed when the item was added, in the unit of the item, if stock counts the food by weight.
+A cut food, such as chopped onion, or one without a known weight has none.
 
 A bought item is a record of the past. It cannot change until its purchase is undone, and no food merge asks
 about it. `shopping_purchases` buys items and undoes that.
 """
 from datetime import datetime, timezone
 import json
-from typing import Annotated, Literal, Self, TypedDict, get_args
+from typing import Annotated, Literal, NotRequired, Self, TypedDict, get_args
 
 from fastapi import Depends, HTTPException
+from fastapi.responses import JSONResponse
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
-from platform_app import food_redirects, groceries, line_remarks, operations, stocked_food
+from platform_app import food_redirects, groceries, line_remarks, operations, shopping_words, stocked_food
 from platform_app.catalog import visible
 from platform_app.catalog_values import key, same_but_for_number
 from platform_app.database import one, read_transaction
@@ -43,6 +47,8 @@ from platform_app.stale import stale_edit
 
 # Why an item is on the list. Saved items keep these words, so only add to them.
 Reason = Literal["typed", "recipe", "ran_out", "buy_soon", "usual", "buy_too"]
+# `added_from` of an item with an estimated amount whose recipe is gone. The table allows it no `requirement_ids` then.
+_ROUGHLY = "recipe_estimate"
 BOUGHT_LIMIT = 100
 # What to buy, apart from its name. Changing any of it by hand marks the item as edited.
 HOW_MUCH = ("amount", "unit", "package_size", "packages")
@@ -131,6 +137,7 @@ def _food_in_use(c, household, redirects, food):
 def _show(c, household, rows):
     """Items as every route shows them, each with the food in use now."""
     redirects = food_redirects.saved(c, household)
+    recipes = shopping_words.Recipes(c, household, rows, redirects)
     live = {row["food_id"]: food_redirects.resolve(redirects, row["food_id"]) for row in rows if row["food_id"]}
     foods = {row["id"]: {"id": row["id"], "name": row["name"], "category": {
         "id": row["category_id"], "name": row["category"]} if row["category_id"] else None} for row in execute(
@@ -141,18 +148,31 @@ def _show(c, household, rows):
         "amount": row["amount"], **place._asdict(), "state": stocked_food.beside_name(place.state, place.unit, food["name"] if food else ""),
         **{name: row[name] for name in ("package_size", "packages")},
         **{name: bool(row[name]) for name in ("amount_edited", "food_edited", "uncertain", "optional")},
-        "recipe": {"id": row["recipe_id"], "revision_id": row["revision_id"], "title": row["title"]} if row["recipe_id"] else None,
-        **{name: row[name] for name in ("added_from", "added_by", "added_at", "ticked_by", "ticked_at", "received_purchase_id",
+        **({"estimated": True} if is_estimated(row) and row["received_amount"] in (None, row["amount"]) else {}),
+        "recipe": {"id": row["recipe_id"], "revision_id": row["revision_id"], "title": recipes.title(row)} if row["recipe_id"] else None,
+        "recipe_lines": recipes.lines(row),
+        "added_from": reason_of(row),
+        **{name: row[name] for name in ("added_by", "added_at", "ticked_by", "ticked_at", "received_purchase_id",
                                         "received_by", "received_at", "received_amount", "received_unit")}} for row in rows
         for food in (foods[live[row["food_id"]]] if row["food_id"] else None,)
         for place in (stocked_food.place(row["unit"], row["state"], row["basis"]),)]
 
 
+def is_estimated(row):
+    """Whether the amount to buy is an estimate of the app. One that someone changed by hand is none."""
+    return bool(row["amount"] and not row["amount_edited"] and (
+        row["added_from"] == _ROUGHLY or any(each.get("estimated") for each in json.loads(row["requirement_ids"] or "[]"))))
+
+
+def reason_of(row) -> Reason:
+    """Why an item is on the list."""
+    return "recipe" if row["added_from"] == _ROUGHLY else row["added_from"]
+
+
 def _rows(c, household, narrowed, **values):
-    """Stored items with the names of people and recipes. `narrowed` is always a constant from this module."""
-    return execute(c, """SELECT i.*, a.username AS added_by, t.username AS ticked_by, b.username AS received_by,
-            json_extract(v.document,'$.title') AS title FROM shopping_items i JOIN users a ON a.id=i.added_by
-        LEFT JOIN users t ON t.id=i.ticked_by LEFT JOIN users b ON b.id=i.received_by LEFT JOIN revisions v ON v.id=i.revision_id
+    """Stored items with the names of people. `narrowed` is always a constant from this module."""
+    return execute(c, """SELECT i.*, a.username AS added_by, t.username AS ticked_by, b.username AS received_by
+        FROM shopping_items i JOIN users a ON a.id=i.added_by LEFT JOIN users t ON t.id=i.ticked_by LEFT JOIN users b ON b.id=i.received_by
         WHERE i.household_id=:h AND """ + narrowed, h=household, **values).mappings().all()
 
 
@@ -198,7 +218,11 @@ class ListedItem(TypedDict):
     food_edited: bool
     uncertain: Annotated[bool, Field(description="Nobody knows whether there is enough, or how much is needed.")]
     optional: Annotated[bool, Field(description="The recipe can do without it, or it is only running low.")]
+    estimated: NotRequired[Annotated[Literal[True], Field(
+        description="The amount is an estimate, as from what a cup typically weighs. An item with a sure amount lacks this.")]]
     recipe: Annotated[ItemRecipe | None, Field(description="Null for a removed recipe too. `added_from` then still says `recipe`.")]
+    recipe_lines: NotRequired[Annotated[list[shopping_words.RecipeLine], Field(
+        description="What its recipe says, in the revision it was added with. A reply saved before U27 lacks it.")]]
     added_from: Reason
     added_by: str
     added_at: str
@@ -307,7 +331,7 @@ def _observe(c, actor, operation_id, what, identity, item, changed=None, *, foun
     `found` is what the app read in a typed name. It stands apart, so that nobody takes it for the cook's choice.
     """
     action = "shopping.item_" + what
-    kept = {name: item[name] for name in (*WANTED, "added_from")}
+    kept = {**{name: item[name] for name in WANTED}, "added_from": reason_of(item)}
     record(c, operation_id, f"{action}.{identity}", Observation(
         actor_id=actor["id"], household_id=actor["household_id"], time=datetime.now(timezone.utc), action=action, source=identity,
         revision=None, result=encode(kept), context={
@@ -574,8 +598,10 @@ def of_recipe(c, recipe_id):
 
 def forget_recipe(c, recipe_id):
     """Keep the items of a recipe that is being removed, with their words, but not what they were for."""
-    execute(c, """UPDATE shopping_items SET recipe_id=NULL,revision_id=NULL,requirement_ids=NULL,version=version+1
-        WHERE recipe_id=:id""", id=recipe_id)
+    rows = execute(c, "SELECT * FROM shopping_items WHERE recipe_id=:id", id=recipe_id).mappings().all()
+    execute(c, """UPDATE shopping_items SET recipe_id=NULL,revision_id=NULL,requirement_ids=NULL,version=version+1,
+        added_from=CASE WHEN id IN (SELECT value FROM json_each(:roughly)) THEN :kept ELSE added_from END WHERE recipe_id=:id""",
+        id=recipe_id, roughly=encode([row["id"] for row in rows if is_estimated(row)]), kept=_ROUGHLY)
 
 
 def naming(c, household, wanted):
@@ -616,7 +642,8 @@ def install(app, authenticate, engine):
     @app.get("/api/shopping-list", responses={200: {"model": ShoppingList}})
     def shopping_list(actor=Depends(authenticate)):
         with read_transaction(engine) as c:
-            return read(c, actor)
+            # It is plain JSON already. An open page asks every 3 s, and walking through it all again took as long as the read.
+            return JSONResponse(read(c, actor))
 
     @app.post("/api/shopping-list/items", status_code=201, responses={201: {"model": ListedItems}})
     def add_items(payload: Add, actor=Depends(authenticate)):

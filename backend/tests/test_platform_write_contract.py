@@ -3,24 +3,26 @@
 A route that takes `operation_id` needs a sample below. From it the test requires that a
 retry returns the first response and writes nothing, that reusing the key with any other
 input is refused, that a key reserved for the server is refused,
-that the stored reply lists each recipe it names, and that signed-out and other-household callers change nothing. Any other
+that the stored reply lists each recipe it names, and that signed-out and other-household callers change nothing.
+While another connection writes, it answers that it is busy and saves nothing, and sent again it commits once. Any other
 write route is listed in `UNKEYED` with the reason it needs no key.
 
 A field that says what the edit started from needs a code in `STALE`. The test then requires
 that an out-of-date value is refused with that code and what the server has now.
 """
-from contextlib import closing
+from contextlib import closing, contextmanager
 from copy import deepcopy
 import io
 import json
 from pathlib import Path
 import shutil
+import sqlite3
 import time
 
 from fastapi.testclient import TestClient
 from PIL import Image
 import pytest
-from sqlalchemy import text
+from sqlalchemy import event, text
 
 from platform_app import evaluation_queue
 from platform_app.database import write_transaction
@@ -32,6 +34,8 @@ from tests.fake_queue import FakeQueue
 from tests.test_platform_p07 import URL, Remote, page
 from tests.platform_fixtures import purge_preview, unkeyed
 
+BUSY = {"detail": {"code": "busy", "message": "The database is busy. This attempt saved nothing, "
+                                              "and trying again is safe."}}
 UNKEYED = {
     "POST /api/register": "creates the account that would own the key",
     "POST /api/login": "each sign-in is a new session",
@@ -49,6 +53,8 @@ UNKEYED = {
     "POST /api/evaluation-runs/compare": "read only",
     "POST /api/imports/{import_id}/regenerate/preview": "read only",
     "POST /api/imports/{import_id}/reasons": "read only",
+    "POST /api/imports/{import_id}/chat-answer/preview": "read only",
+    "POST /api/chat-answers/preview": "read only",
     "POST /api/recipes/{recipe_id}/prompt-exchanges/preview": "read only",
     "POST /api/engineering-conversions/{engineering_conversion_id}/transfer/preview": "read only",
     "POST /api/engineering-conversions/{engineering_conversion_id}/availability": "read only, one question to the local queue",
@@ -75,13 +81,16 @@ UNKEYED = {
     "PUT /api/recipes/{recipe_id}/picture/photo": "the key is the X-Operation-Key header, covered by H05",
     "POST /api/evaluation-bundles/import": "the key is the X-Operation-Key header, covered by P23B1b",
 }
+# An offline evaluation reserves its run, which a busy finish leaves to its deadline. A cooking plan is saved
+# whole, and then its reply gets a summary, which a busy finish leaves out.
+COMMITS_TWICE = ("POST /api/evaluation-runs", "PUT /api/recipes/{recipe_id}/cooking-plan")
 # Their replies name a recipe by id only, and still replay after it is removed.
 ID_ONLY = ("/api/imports", "/api/meals", "/api/meals/{meal_id}")
 SAMPLES = {}
 # Other bodies of a route that takes more than one kind, as {(route, kind): sample}.
 MORE_SAMPLES = {}
 # Fields that say what an edit started from.
-STARTING_POINTS = {"base_revision", "default_version", "draft_id", "job_id", "preview_digest",
+STARTING_POINTS = {"base_revision", "default_version", "draft_id", "into_version", "job_id", "preview_digest",
                    "response_digest", "revision_id", "target_revision", "version"}
 # The code each one is refused with, as {route: {field: code}}.
 STALE = {
@@ -111,6 +120,9 @@ STALE = {
     "POST /api/image-sources/{source_id}/recognize/accept": {"version": "transcript_changed"},
     "PUT /api/recipes/{recipe_id}/picture/drawing": {"version": "picture_changed"},
     "DELETE /api/recipes/{recipe_id}/picture": {"version": "picture_changed"},
+    "PATCH /api/tags/{tag_id}": {"version": "tag_changed"},
+    "POST /api/tags/{tag_id}/join": {"version": "tag_changed", "into_version": "tag_changed"},
+    "DELETE /api/tags/{tag_id}": {"version": "tag_changed"},
     "PUT /api/meals/{meal_id}": {"version": "meal_changed"},
     "DELETE /api/meals/{meal_id}": {"version": "meal_changed"},
     "PATCH /api/planned-meals/{planned_meal_id}": {"version": "planned_meal_changed"},
@@ -234,6 +246,13 @@ class Kitchen:
         document = {"title": title, "steps": [{"text": "Simmer"}], "ingredients": [
             {"text": "800 g flour", "interpretation": {"requirements": [{"choices": [choice]}]}}]}
         return self.send("POST", "/api/recipes", {"document": document})
+
+    def tagged(self, *names):
+        """A recipe with these tags, and each of them by its name."""
+        recipe = self.recipe()
+        for name in names:
+            self.send("POST", f"/api/recipes/{recipe['id']}/tags", {"name": name})
+        return recipe, {tag["name"]: tag for tag in self.client.get("/api/tags").json()["tags"]}
 
     def planned(self):
         return self.send("POST", "/api/planned-meals", {
@@ -532,6 +551,36 @@ def choose_a_drawing(k):
 def clear_a_picture(k):
     recipe, picture = k.drawing()
     return {"recipe_id": recipe["id"]}, {"version": picture["version"]}, {}
+
+
+@sample("POST /api/recipes/{recipe_id}/tags")
+def add_a_tag(k):
+    return {"recipe_id": k.recipe()["id"]}, {"name": "Weeknight"}, {}
+
+
+@sample("DELETE /api/recipes/{recipe_id}/tags/{tag_id}")
+def take_a_tag_off(k):
+    recipe, tags = k.tagged("Weeknight", "Christmas")
+    return {"recipe_id": recipe["id"], "tag_id": tags["Weeknight"]["id"]}, {}, {}
+
+
+@sample("PATCH /api/tags/{tag_id}")
+def rename_a_tag(k):
+    _, tags = k.tagged("Weeknight")
+    return {"tag_id": tags["Weeknight"]["id"]}, {"version": tags["Weeknight"]["version"], "name": "Quick"}, {}
+
+
+@sample("POST /api/tags/{tag_id}/join")
+def join_two_tags(k):
+    _, tags = k.tagged("Weeknight", "Weeknights")
+    joined, into = tags["Weeknights"], tags["Weeknight"]
+    return {"tag_id": joined["id"]}, {"version": joined["version"], "into_id": into["id"], "into_version": into["version"]}, {}
+
+
+@sample("DELETE /api/tags/{tag_id}")
+def delete_a_tag(k):
+    _, tags = k.tagged("Weeknight", "Christmas")
+    return {"tag_id": tags["Christmas"]["id"]}, {"version": tags["Christmas"]["version"], "recipe_count": 1}, {}
 
 
 @sample("PATCH /api/image-sources/{source_id}/transcript")
@@ -1474,6 +1523,7 @@ def signed_up(tmp_path_factory):
 class Installed:
     def __init__(self, app, alice, bob, guest):
         self.app, self.alice, self.bob, self.guest = app, alice, bob, guest
+        self.path = app.state.engine.url.database
 
     def dump(self):
         """Every row of every table, so an unexpected write cannot hide."""
@@ -1490,6 +1540,40 @@ class Installed:
             stored = db.exec_driver_sql("SELECT response, about FROM operations WHERE operation_id = ?", (key,)).all()
         return [identity for response, about in stored for identity in recipes
                 if identity in response and identity not in json.loads(about)]
+
+
+@contextmanager
+def locked(instance):
+    """Another connection holds the write lock, as a long save or a backup would."""
+    with closing(sqlite3.connect(instance.path, isolation_level=None)) as other:
+        other.execute("BEGIN IMMEDIATE")
+        yield
+        other.execute("ROLLBACK")
+
+
+@contextmanager
+def impatient(engine):
+    """Wait for a lock for 50 ms instead of 5 s."""
+    def hurry(connection, record, proxy):
+        connection.execute("PRAGMA busy_timeout=50")
+    event.listen(engine, "checkout", hurry)
+    try:
+        yield
+    finally:
+        event.remove(engine, "checkout", hurry)
+
+
+@contextmanager
+def commits(engine):
+    counted = []
+
+    def count(connection):
+        counted.append(connection)
+    event.listen(engine, "commit", count)
+    try:
+        yield counted
+    finally:
+        event.remove(engine, "commit", count)
 
 
 @pytest.fixture
@@ -1578,8 +1662,17 @@ def test_retryable_write_contract(installed, spec, route, kind):
     assert (reserved.status_code, reserved.json()["detail"]["message"]) == (422, "Reserved idempotency key")
     assert installed.dump() == start
 
-    first = installed.alice.request(method, url, json=body)
+    engine = installed.app.state.engine
+    with impatient(engine), locked(installed):
+        busy = installed.alice.request(method, url, json=body)
+        assert (busy.status_code, busy.json()) == (503, BUSY)
+    assert installed.dump() == start
+
+    with commits(engine) as counted:
+        first = installed.alice.request(method, url, json=body)
     assert first.is_success, first.text
+    # More than one commit could save only a part.
+    assert len(counted) == (2 if route in COMMITS_TWICE else 1)
     saved = installed.dump()
     assert saved != start
     unlisted = installed.unlisted_recipes("key")

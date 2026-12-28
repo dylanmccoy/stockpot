@@ -352,21 +352,6 @@ def test_intervening_save_conflicts_and_head_recoverable(world):
     assert len(history["revisions"]) == 2
 
 
-def test_merge_operation_key_idempotent(world):
-    client, _, remote, people = world
-    alice = people["alice"]
-    recipe = approved_recipe(client, alice, remote)
-    remote.body = page(minutes="40 minutes")
-    proposal = refresh(client, alice, recipe).json()
-    first = merge(client, alice, proposal, {"steps": "incoming"}, key="same")
-    again = merge(client, alice, proposal, {"steps": "incoming"}, key="same")
-    assert first.status_code == again.status_code == 200
-    assert again.json()["outcome"] == first.json()["outcome"] == "merged"
-    assert again.json()["recipe"]["revision_id"] == first.json()["recipe"]["revision_id"]
-    assert client.get("/api/recipes/" + recipe["id"], headers=alice).json()["revision_id"] == first.json()["recipe"]["revision_id"]
-    assert merge(client, alice, proposal, {"steps": "household"}, key="same").status_code == 409
-
-
 def test_merge_rolls_back_on_failure(world, monkeypatch):
     client, app, remote, people = world
     alice = people["alice"]

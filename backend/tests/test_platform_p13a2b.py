@@ -801,41 +801,48 @@ def full_kitchen(kitchen, mia):
     return a, c
 
 
+def fail_every_write(kitchen, saved, act, look):
+    """Make each kind of write that `act` runs fail once, and see that nothing of it stays. Returns the tables.
+
+    The file at the start is copied to `saved`. A first run, with a trigger on every table, tells which writes there are.
+    """
+    shown, before = look(), kitchen.dump()
+    with closing(sqlite3.connect(kitchen.path)) as live, closing(sqlite3.connect(saved)) as start:
+        live.backup(start)
+        # SQLite takes no trigger on a full-text table and can crash with one beside it.
+        tables = [name for name, in live.execute(
+            "SELECT name FROM pragma_table_list WHERE schema='main' AND type='table' AND name NOT GLOB 'sqlite_*' AND name<>'platform_version'")]
+        live.execute("CREATE TABLE fixture_writes (name TEXT, event TEXT)")
+        for table in tables:
+            for event in ("INSERT", "UPDATE", "DELETE"):
+                live.execute(f"CREATE TRIGGER fixture_{event}_{table} AFTER {event} ON {table} "
+                             f"BEGIN INSERT INTO fixture_writes VALUES ('{table}','{event}'); END")
+        live.commit()
+    response = act()
+    assert response.is_success, response.text
+    writes = kitchen.query("SELECT DISTINCT name, event FROM fixture_writes ORDER BY 1, 2")
+    with closing(sqlite3.connect(saved)) as start, closing(sqlite3.connect(kitchen.path)) as live:
+        start.backup(live)
+    assert kitchen.dump() == before
+    for table, event in writes:
+        with kitchen.engine.begin() as db:
+            db.exec_driver_sql(f"CREATE TRIGGER fixture_failure AFTER {event} ON {table} BEGIN SELECT RAISE(ABORT,'fixture failure'); END")
+        with pytest.raises(Exception, match="fixture failure"):
+            act()
+        with kitchen.engine.begin() as db:
+            db.exec_driver_sql("DROP TRIGGER fixture_failure")
+        assert kitchen.dump() == before, (table, event)
+        assert look() == shown
+    return {table for table, _ in writes}
+
+
 @pytest.mark.long
 def test_a_failure_at_any_write_changes_nothing(kitchen, mia, tmp_path):
     """Each statement that the merge runs is made to fail once, from the first transfer to the saved reply."""
     a, c = full_kitchen(kitchen, mia)
     body = kitchen.reviewed(a, c, "redirect")
-    with closing(sqlite3.connect(kitchen.path)) as db:
-        tables = [name for name, in db.execute(
-            "SELECT name FROM sqlite_schema WHERE type='table' AND name NOT GLOB 'sqlite_*' AND name<>'platform_version'")]
-    shown = kitchen.preview(a, c, **body["decisions"])
-    before, saved = kitchen.dump(), tmp_path / "start.sqlite"
-    with closing(sqlite3.connect(kitchen.path)) as live, closing(sqlite3.connect(saved)) as start:
-        live.backup(start)
-    failed = set()
-    for table in tables:
-        for event in ("INSERT", "UPDATE", "DELETE"):
-            with kitchen.engine.begin() as db:
-                db.exec_driver_sql(f"CREATE TRIGGER fixture_failure AFTER {event} ON {table} BEGIN SELECT RAISE(ABORT,'fixture failure'); END")
-            try:
-                response = kitchen.confirm(body)
-                assert response.status_code == 201, response.text
-            except Exception as error:
-                assert "fixture failure" in str(error)
-                failed.add((table, event))
-            finally:
-                with kitchen.engine.begin() as db:
-                    db.exec_driver_sql("DROP TRIGGER fixture_failure")
-            if (table, event) in failed:
-                assert kitchen.dump() == before, (table, event)
-                assert kitchen.preview(a, c, **body["decisions"]) == shown
-            else:
-                # Nothing of this kind is written, so the merge went through. Start again from the same file.
-                with closing(sqlite3.connect(saved)) as start, closing(sqlite3.connect(kitchen.path)) as live:
-                    start.backup(live)
-                assert kitchen.dump() == before
-    assert {table for table, _ in failed} == {
+    assert fail_every_write(kitchen, tmp_path / "start.sqlite", lambda: kitchen.confirm(body),
+                            lambda: kitchen.preview(a, c, **body["decisions"])) == {
         "stock_balances", "stock_changes", "stock_settings", "purchase_defaults", "measurement_preferences", "learning_overrides",
         "foods", "retired_relations", "food_redirects", "food_merges", "operations", "observations", "learning_observation_order"}
     assert kitchen.confirm(body).status_code == 201

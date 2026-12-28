@@ -52,7 +52,8 @@ export default defineConfig(({ mode }) => ({
   appType: "mpa",
   plugins: [pages, sharedSheets, tailwindcss(), react(), fontLicence],
   // The browser suite makes its bundle small. A page that hangs there still names its functions.
-  esbuild: mode === "production" ? {} : { minifyIdentifiers: false },
+  // `jsxDev` would add the path of its file to each element. React 19 checks the same without it.
+  esbuild: mode === "production" ? {} : { keepNames: true, jsxDev: false },
   build: {
     outDir: "dist-platform",
     rollupOptions: {

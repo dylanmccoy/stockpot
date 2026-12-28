@@ -6,7 +6,6 @@ import { say } from "../parts/Toast";
 import { useDeviceTheme } from "../parts/useDeviceTheme";
 import { useGo, useInside, usePageTitle } from "./address";
 import { useRecipe } from "./Recipe";
-import { useVisit } from "./visit";
 
 /** The versions of the recipe in the address. */
 export function RecipeHistory() {
@@ -15,7 +14,6 @@ export function RecipeHistory() {
   const go = useGo();
   const { leave, leaveBoth } = useInside();
   const { recipe, show, reload, error } = useRecipe();
-  const { saved } = useVisit();
   const page = "/recipes/" + encodeURIComponent(recipe.id);
   const { title } = recipe.document;
   return (
@@ -42,8 +40,7 @@ export function RecipeHistory() {
             leave(page);
           }}
           onVariant={(made) => {
-            // A recipe of its own.
-            saved.current = made;
+            // A recipe of its own. Its page reads it, because this reply lacks the tags that it starts with.
             go("/recipes/" + encodeURIComponent(made.id));
           }}
           onRemoved={(already) => {

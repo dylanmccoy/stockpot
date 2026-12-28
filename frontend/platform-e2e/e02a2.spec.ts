@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import {
   expect,
   type APIRequestContext,
@@ -15,7 +14,7 @@ import {
   recipeLoaded,
   saveChoices,
 } from "./loaded";
-import { devMode, onEachDevice, openLibrary, tap, test } from "./fixtures";
+import { onEachDevice, openLibrary, tap, test, register } from "./fixtures";
 import { openShopping } from "./shopping";
 
 const shots = process.env.E02A2_SHOTS;
@@ -168,14 +167,8 @@ function carbonara() {
   };
 }
 
-async function signUp(page: Page, name: string) {
-  await page.goto("/platform.html");
-  await page.getByLabel("Username").fill(name);
-  await page.getByLabel("Password").fill("password123");
-  await page.getByLabel("Registration code").fill("p01-fixture");
-  await pressEnter(page.getByRole("button", { name: "Register" }));
-  await devMode(page);
-  await expect(page.getByRole("button", { name: "New recipe" })).toBeEnabled();
+async function signUp(page: Page) {
+  await register(page);
   return page.evaluate(() => sessionStorage.getItem("platform-token"));
 }
 
@@ -245,7 +238,7 @@ test.describe("phone", () => {
     page,
     request,
   }) => {
-    const token = await signUp(page, `e02a2_kb_${randomUUID()}`);
+    const token = await signUp(page);
     await createCarbonara(request, token, "e02a2-kb");
     await openEngineering(page);
     await expect(
@@ -305,7 +298,7 @@ test.describe("phone", () => {
     page,
     request,
   }) => {
-    const token = await signUp(page, `e02a2_touch_${randomUUID()}`);
+    const token = await signUp(page);
     await createCarbonara(request, token, "e02a2-touch");
     await openEngineering(page);
     await page.getByRole("button", { name: "[A] to Emulsify sauce" }).tap();
@@ -347,7 +340,7 @@ test.describe("phone", () => {
     page,
     request,
   }) => {
-    const token = await signUp(page, `e02a2_layout_${randomUUID()}`);
+    const token = await signUp(page);
     await createCarbonara(request, token, "e02a2-layout");
     await openEngineering(page);
     await saveScale2(page);
@@ -429,7 +422,7 @@ test.describe("phone", () => {
     page,
     request,
   }) => {
-    const token = await signUp(page, `e02a2_hidden_${randomUUID()}`);
+    const token = await signUp(page);
     await createCarbonara(request, token, "e02a2-hidden");
     await openEngineering(page);
     await expect(
@@ -477,7 +470,7 @@ test.describe("phone", () => {
     page,
     request,
   }) => {
-    const token = await signUp(page, `e02a2_qq_${randomUUID()}`);
+    const token = await signUp(page);
     await createCarbonara(request, token, "e02a2-qq");
     await openEngineering(page);
     const section = await saveScale2(page);
@@ -511,7 +504,7 @@ test.describe("phone", () => {
     request,
   }) => {
     await page.setViewportSize({ width: 320, height: 700 });
-    const token = await signUp(page, `e02a2_zoom_${randomUUID()}`);
+    const token = await signUp(page);
     await createCarbonara(request, token, "e02a2-zoom");
     await openEngineering(page);
     await page.addStyleTag({ content: "html { font-size: 200%; }" });
@@ -580,7 +573,7 @@ test("desktop vertical override shows every action with inputs", async ({
   request,
 }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
-  const token = await signUp(page, `e02a2_desktop_${randomUUID()}`);
+  const token = await signUp(page);
   await createCarbonara(request, token, "e02a2-desktop");
   await openEngineering(page);
   await expect(page.getByRole("table")).toBeVisible();
@@ -621,7 +614,7 @@ test("rest instructions and waiting survive layout switches", async ({
   request,
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  const token = await signUp(page, `e02a2_rest_${randomUUID()}`);
+  const token = await signUp(page);
   const act = (id: string, label: string, step_id: string, extra: object) => ({
     id,
     step_id: "temp:" + step_id,
@@ -734,7 +727,7 @@ onEachDevice(() => {
     page,
     request,
   }) => {
-    const token = await signUp(page, `e02a2_read_${randomUUID()}`);
+    const token = await signUp(page);
     const recipe = await createCarbonara(request, token, "e02a2-read");
     await openEngineering(page);
     await saveScale2(page);
@@ -766,7 +759,7 @@ onEachDevice(() => {
     page,
     request,
   }) => {
-    const token = await signUp(page, `e02a2_keys_${randomUUID()}`);
+    const token = await signUp(page);
     await createCarbonara(request, token, "e02a2-keys");
     await openEngineering(page);
     await saveScale2(page);

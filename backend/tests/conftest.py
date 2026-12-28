@@ -1,5 +1,6 @@
 """Set up the suite: files in memory, the same generated cases every time, cheap passwords and parts for CI."""
 
+import gc
 import os
 import shutil
 import sys
@@ -92,6 +93,15 @@ def pytest_collection_modifyitems(config, items):
     items[:] = shard(long, spec) + shard([item for item in items if not is_long(item)], spec)
     workers = int(os.environ.get("PYTEST_XDIST_WORKER_COUNT", 1))
     items[:] = long_first(items, is_long, workers)
+
+
+def pytest_collection_finish():
+    """Leave what the imports and the collection made out of the garbage collection. It stays for the whole run.
+
+    Every full collection went through all of it again. With that, collecting was 17% of the processor time.
+    """
+    gc.collect()
+    gc.freeze()
 
 
 @pytest.hookimpl(optionalhook=True)

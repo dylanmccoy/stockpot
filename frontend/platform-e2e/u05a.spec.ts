@@ -103,11 +103,12 @@ async function cooked(page: Page, made: Seeded, note: string) {
   });
 }
 
-for (const [device, viewport] of Object.entries(SCREENS))
-  test(`layout on a phone and a desktop · ${device}`, async ({ page }) => {
+test("layout on a phone and a desktop", async ({ page }) => {
+  await register(page, { chef: true });
+  const made = await seed(page, soup());
+  for (const [device, viewport] of Object.entries(SCREENS)) {
     await page.setViewportSize(viewport);
-    await register(page, { chef: true });
-    await open(page, await seed(page, soup()));
+    await open(page, made);
     const list = (await ingredients(page).boundingBox())!;
     const text = (await steps(page).boundingBox())!;
     if (device === "desktop") {
@@ -117,7 +118,8 @@ for (const [device, viewport] of Object.entries(SCREENS))
     // The strip comes first, then the ingredients.
     const missing = (await strip(page).boundingBox())!;
     expect(missing.y + missing.height).toBeLessThanOrEqual(list.y);
-  });
+  }
+});
 
 test("a photo fills the side of the top on a desktop", async ({ page }) => {
   await page.setViewportSize(SCREENS.desktop);
@@ -704,57 +706,68 @@ const controls = (part: Page | Locator) =>
     .locator("a, button, input, select, [role=tab], [role=menuitem]")
     .filter({ visible: true });
 
-test("the page follows the device", async ({ page }) => {
-  await inState(page, "page");
-  await expect.poll(() => background(page)).toBe("rgb(255, 255, 255)");
-  await page.emulateMedia({ colorScheme: "dark" });
-  await expect.poll(() => background(page)).toBe("rgb(27, 18, 12)");
-});
-
-for (const state of STATES) {
-  test(`does not scroll sideways · ${state}`, async ({ page }) => {
-    await inState(page, state);
-    // An open menu finds its new place a moment later.
-    const fits = () =>
-      expect(() => expectNoSideways(page)).toPass({ timeout: 3000 });
-    for (const width of [390, 768, 1280]) {
-      await page.setViewportSize({ width, height: 844 });
-      await fits();
-    }
+// One page for all of it, because making it takes longer than a look at it.
+for (const state of STATES)
+  test(`each look · ${state}`, async ({ page }) => {
     await page.setViewportSize(SCREENS.phone);
-    await page.addStyleTag({ content: "html { font-size: 200%; }" });
-    await fits();
-  });
-
-  for (const [device, viewport] of Object.entries(SCREENS))
-    test(`contrast, focus, names and target sizes · ${state} · ${device}`, async ({
-      page,
-    }) => {
-      await page.setViewportSize(viewport);
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      await inState(page, state);
-      await expectReadable(page);
-      await expectTouchable(page);
-      // What lies under an open dialog can be neither reached nor pressed.
-      const over = page.locator("[role=dialog], [role=alertdialog]");
-      const all = await controls((await over.count()) ? over : page).all();
-      expect(all.length).toBeGreaterThan(0);
-      for (const control of all) {
-        await expect(control).toHaveAccessibleName(/\S/);
-        await control.hover({ force: true });
-        // Nothing moves with reduced motion.
-        expect(await page.evaluate(() => document.getAnimations().length)).toBe(
-          0,
-        );
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await inState(page, state);
+    // What lies under an open dialog can be neither reached nor pressed.
+    const over = page.locator("[role=dialog], [role=alertdialog]");
+    /** What was opened is still open at another size. */
+    const stillOpen = async () => {
+      await expect(page.getByRole("menu")).toHaveCount(
+        state === "menu" ? 1 : 0,
+      );
+      await expect(over).toHaveCount(
+        ["ingredient", "question"].includes(state) ? 1 : 0,
+      );
+    };
+    for (const [device, viewport] of Object.entries(SCREENS))
+      await test.step(`contrast, focus, names and target sizes · ${device}`, async () => {
+        await page.setViewportSize(viewport);
+        await stillOpen();
+        await expectReadable(page);
+        await expectTouchable(page);
+        const all = await controls((await over.count()) ? over : page).all();
+        expect(all.length).toBeGreaterThan(0);
+        for (const control of all) {
+          await expect(control).toHaveAccessibleName(/\S/);
+          await control.hover({ force: true });
+          // Nothing moves with reduced motion.
+          expect(
+            await page.evaluate(() => document.getAnimations().length),
+          ).toBe(0);
+        }
+        mkdirSync("shots/u05a/after", { recursive: true });
+        const path = (scheme: string) =>
+          `shots/u05a/after/${state}${scheme}-${viewport.width}.png`;
+        await page.screenshot({ path: path(""), fullPage: true });
+        await page.emulateMedia({ colorScheme: "dark" });
+        await page.screenshot({ path: path("-dark"), fullPage: true });
+        await page.emulateMedia({ colorScheme: "light" });
+      });
+    if (state === "page")
+      await test.step("the page follows the device", async () => {
+        await expect.poll(() => background(page)).toBe("rgb(255, 255, 255)");
+        await page.emulateMedia({ colorScheme: "dark" });
+        await expect.poll(() => background(page)).toBe("rgb(27, 18, 12)");
+        await page.emulateMedia({ colorScheme: "light" });
+      });
+    await test.step("does not scroll sideways", async () => {
+      // An open menu finds its new place a moment later.
+      const fits = () =>
+        expect(() => expectNoSideways(page)).toPass({ timeout: 3000 });
+      for (const width of [390, 768, 1280]) {
+        await page.setViewportSize({ width, height: 844 });
+        await stillOpen();
+        await fits();
       }
-      mkdirSync("shots/u05a/after", { recursive: true });
-      const path = (scheme: string) =>
-        `shots/u05a/after/${state}${scheme}-${viewport.width}.png`;
-      await page.screenshot({ path: path(""), fullPage: true });
-      await page.emulateMedia({ colorScheme: "dark" });
-      await page.screenshot({ path: path("-dark"), fullPage: true });
+      await page.setViewportSize(SCREENS.phone);
+      await page.addStyleTag({ content: "html { font-size: 200%; }" });
+      await fits();
     });
-}
+  });
 
 /** Servings, adding, Undo, a line, the diagram and the menu, with one way of pressing. */
 async function journey(page: Page, act: (control: Locator) => Promise<void>) {
