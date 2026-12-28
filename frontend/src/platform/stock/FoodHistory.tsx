@@ -3,7 +3,6 @@ import { useMode } from "../mode";
 import { useSteadyLoad } from "../recipes/useSteadyLoad";
 import { Button } from "../parts/Button";
 import { Failed, Loading } from "../parts/States";
-import { drawInPlace } from "../steadyPage";
 import { stockAction } from "../stockLevels";
 import { isHeld, type Fix } from "./Fix";
 import { newChange } from "./useCorrections";
@@ -139,14 +138,9 @@ export function FoodHistory(fix: Fix) {
                     busy={
                       undoing && corrections.sending.has(food.id) && "Undoing…"
                     }
-                    // The same press again sends the same request. The problem
-                    // that stood above the list goes with it.
+                    // The same press again sends the same request.
                     onClick={() =>
-                      drawInPlace(
-                        () =>
-                          undoing ? void corrections.send(change) : undo(entry),
-                        room.current,
-                      )
+                      undoing ? void corrections.send(change) : undo(entry)
                     }
                   >
                     Undo

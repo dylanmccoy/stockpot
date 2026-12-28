@@ -28,9 +28,17 @@ const back = (page: Page, name?: string) =>
 const inPlace = (page: Page) => page.getByText("Taken back", { exact: true });
 
 const OTHERS = ["salt", "milk", "candles", "rice", "cream"];
+/** Safari keeps nothing in place by itself, and the household uses iPhones. */
+const asOnAnIPhone = (page: Page) =>
+  page.addInitScript(() => {
+    const sheet = new CSSStyleSheet();
+    sheet.replaceSync("* { overflow-anchor: none !important }");
+    document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+  });
 /** Four purchases of one thing each, the first of them bought last, below a list of others. */
 async function bought(page: Page, others = OTHERS) {
   await ownClock(page);
+  await asOnAnIPhone(page);
   await register(page, { chef: true });
   for (const name of [...NAMES].reverse()) {
     const [{ id, version }] = await typed(page, name);
@@ -108,6 +116,47 @@ test("what others add meanwhile moves no Take back under the finger", async ({
   expect(await left(page)).toEqual([NAMES[2], NAMES[3]]);
 });
 
+test("a list that cannot be read moves no Take back under the finger", async ({
+  page,
+}) => {
+  await bought(page);
+  const at = await placeOf(back(page, NAMES[1]));
+  const list = "**/api/shopping-list";
+  const note = page.getByText("This may not be the latest list");
+  await page.route(list, (route) => route.fulfill({ status: 500 }));
+  await expect(note).toBeVisible();
+  await tapAt(page, 100_000, at);
+  await expect(inPlace(page)).toHaveCount(1);
+  await tapAt(page, 103_000, at);
+  await page.unroute(list);
+  await expect(note).toHaveCount(0);
+  await expect(tick(page, NAMES[1])).toBeVisible();
+  await tapAt(page, 106_000, at);
+  await page.route(list, (route) => route.fulfill({ status: 500 }));
+  await expect(note).toBeVisible();
+  await tapAt(page, 109_000, at);
+  await page.unroute(list);
+  await tapAt(page, 200_000, await placeOf(back(page, NAMES[0])));
+  await expect(inPlace(page)).toHaveCount(2);
+  expect(await left(page)).toEqual([NAMES[2], NAMES[3]]);
+});
+
+test("a purchase whose answer came after a reload keeps its place", async ({
+  page,
+}) => {
+  await bought(page);
+  const undo = "**/received-purchases/*/undo";
+  await page.route(undo, (route) => route.abort());
+  await back(page, NAMES[1]).tap();
+  await expect(page.getByText(/last change .* is not saved yet/)).toBeVisible();
+  await page.reload();
+  await page.getByText("Bought lately").tap();
+  await expect(back(page, NAMES[1])).toBeVisible();
+  await page.unroute(undo);
+  await expect(inPlace(page)).toHaveCount(1);
+  await expect(back(page)).toHaveCount(3);
+});
+
 for (const text of [100, 200])
   test(`how it looks with text at ${text}%`, async ({ page }) => {
     await bought(page);
@@ -141,6 +190,7 @@ const add = (page: Page, amount: string) =>
 /** The history of eggs that were bought four times, 8 of them last. Tells which changes it asks to undo. */
 async function eggHistory(page: Page) {
   await ownClock(page);
+  await asOnAnIPhone(page);
   await register(page, { chef: true });
   for (const amount of ["1", "2", "4", "8"]) await add(page, amount);
   await place(page, "Stock").tap();
@@ -217,4 +267,27 @@ test("what others add to the stock moves no other Undo under the finger", async 
   expect(await eggs(page)).toBe(61);
   expect(asked).toHaveLength(2);
   expect(new Set(asked).size).toBe(1);
+});
+
+test("an answer that got lost moves no other Undo under the finger", async ({
+  context,
+  page,
+}) => {
+  const asked = await eggHistory(page);
+  const at = await placeOf(undos(page).nth(1));
+  await page.route("**/api/stock/change", (route) => route.abort());
+  await tapAt(page, 100_000, at);
+  const box = page.getByText(/^It is not certain that Egg/);
+  await expect(box).toBeVisible();
+  await page.unroute("**/api/stock/change");
+  // It is sent again by itself.
+  await context.setOffline(true);
+  await context.setOffline(false);
+  await expect(box).toHaveCount(0);
+  await expect(undos(page)).toHaveCount(3);
+  await frame(page);
+  await tapAt(page, 102_000, at);
+  await frame(page);
+  expect(new Set(asked).size).toBe(1);
+  expect(await eggs(page)).toBe(11);
 });

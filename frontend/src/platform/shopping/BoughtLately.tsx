@@ -40,7 +40,14 @@ export function BoughtLately(props: Props) {
 function Purchases({ me, title }: Props) {
   const { bought, boughtTruncated, waiting, giveBack } = useShoppingList();
   /** What this page asked to take back, as it was then, unless that was refused. */
-  const [given, setGiven] = useState<Item[]>([]);
+  const [given, setGiven] = useState(() =>
+    // Also what was asked before a reload.
+    bought.filter((item) =>
+      waiting.some(
+        (each) => each.kind === "return" && each.purchase === purchaseOf(item),
+      ),
+    ),
+  );
   const still = new Set(bought.map(purchaseOf));
   const gone = given.filter((item) => !still.has(purchaseOf(item)));
   const purchases = new Map<string, Item[]>();

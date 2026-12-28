@@ -179,6 +179,16 @@ export function ShoppingListProvider({ children }: { children: ReactNode }) {
     },
     [draw],
   );
+  const told = useRef("");
+  /** Says above the list why it could not be read, or no more. */
+  const tell = useCallback(
+    (why: string) => {
+      if (why === told.current) return;
+      told.current = why;
+      draw(() => setProblem(why));
+    },
+    [draw],
+  );
   /** Puts in what the server answered to a request of this tab. */
   const patch = useCallback((next: (now: List) => Partial<List>) => {
     changes.current++;
@@ -217,15 +227,15 @@ export function ShoppingListProvider({ children }: { children: ReactNode }) {
         if (!next || mine !== turn.current) return;
         if (since !== changes.current) continue;
         show(next);
-        setProblem("");
+        tell("");
         resend.current();
       } catch (e) {
         if (mine !== turn.current) return;
-        setProblem(errorText(e));
+        tell(errorText(e));
       }
       return;
     }
-  }, [readList, show]);
+  }, [readList, show, tell]);
 
   /** Says why something was refused, where it was pressed or else in a message. */
   const refused = useCallback((id: string, why: string, about = "") => {
@@ -591,14 +601,10 @@ export function ShoppingListProvider({ children }: { children: ReactNode }) {
       if (onRefused) refusals.current.set(id, onRefused);
       unsent.current.add(id);
       changes.current++;
-      const show = () =>
-        change((all) => [...all, { ...what, id, state: "sending" }]);
-      // Nothing above the pressed purchase may move it.
-      if (what.kind === "return") draw(show);
-      else show();
+      change((all) => [...all, { ...what, id, state: "sending" }]);
       void send();
     },
-    [change, draw, send],
+    [change, send],
   );
   undoOf.current = ask;
 
@@ -623,10 +629,10 @@ export function ShoppingListProvider({ children }: { children: ReactNode }) {
     },
     show: (next) => {
       show(next);
-      setProblem("");
+      tell("");
       resend.current();
     },
-    fail: (e) => setProblem(errorText(e)),
+    fail: (e) => tell(errorText(e)),
   });
 
   const wrote = useCallback(
