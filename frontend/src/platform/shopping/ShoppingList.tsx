@@ -591,10 +591,14 @@ export function ShoppingListProvider({ children }: { children: ReactNode }) {
       if (onRefused) refusals.current.set(id, onRefused);
       unsent.current.add(id);
       changes.current++;
-      change((all) => [...all, { ...what, id, state: "sending" }]);
+      const show = () =>
+        change((all) => [...all, { ...what, id, state: "sending" }]);
+      // Nothing above the pressed purchase may move it.
+      if (what.kind === "return") draw(show);
+      else show();
       void send();
     },
-    [change, send],
+    [change, draw, send],
   );
   undoOf.current = ask;
 

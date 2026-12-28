@@ -27,8 +27,9 @@ const back = (page: Page, name?: string) =>
   page.getByRole("button", { name: new RegExp("^Take back " + (name ?? "")) });
 const inPlace = (page: Page) => page.getByText("Taken back", { exact: true });
 
+const OTHERS = ["salt", "milk", "candles", "rice", "cream"];
 /** Four purchases of one thing each, the first of them bought last, below a list of others. */
-async function bought(page: Page) {
+async function bought(page: Page, others = OTHERS) {
   await ownClock(page);
   await register(page, { chef: true });
   for (const name of [...NAMES].reverse()) {
@@ -37,7 +38,7 @@ async function bought(page: Page) {
       items: [{ id, version }],
     });
   }
-  await typed(page, "salt", "milk", "candles", "rice", "cream");
+  if (others.length) await typed(page, ...others);
   await openShopping(page);
   await page.getByText("Bought lately").tap();
   await expect(back(page)).toHaveCount(NAMES.length);
@@ -79,6 +80,16 @@ for (const ms of GAPS)
     await tapAt(page, 300_000, await placeOf(back(page, NAMES[2])));
     await expect(back(page)).toHaveCount(1);
     expect(await left(page)).toEqual([NAMES[0]]);
+  });
+
+for (const ms of [300, 800])
+  test(`from “Nothing to buy”, ${ms} ms apart`, async ({ page }) => {
+    await bought(page, []);
+    await expect(page.getByText("Nothing to buy")).toBeVisible();
+    await twice(page, NAMES[0], 100_000, ms);
+    await expect(inPlace(page)).toHaveCount(1);
+    await twice(page, NAMES[1], 200_000, ms);
+    expect(await left(page)).toEqual([NAMES[2], NAMES[3]]);
   });
 
 test("what others add meanwhile moves no Take back under the finger", async ({
