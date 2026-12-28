@@ -7,7 +7,7 @@ from tests.platform_fixtures import cook_session, dish_of, platform
 from tests.test_platform_b08 import Kitchen
 from tests.test_platform_b09 import FOODS, fill, judged, listed, queries, summary
 from tests.test_platform_b10b import adjust, butter_gone, undone
-from tests.test_platform_b11b import FRIDAY, SATURDAY, planned, read
+from tests.test_platform_b11b import FRIDAY, SATURDAY, change, planned, read
 from tests.test_platform_e03a1 import butter_document, butter_split, decide, save, start
 from tests.test_platform_e04b import use
 from tests.test_platform_e04c import count, prepared_food
@@ -88,7 +88,7 @@ def test_some_of_a_food_that_shares_a_word_stays_in_doubt(platform):
 
 def count_and_undo(client, food=BUTTER, amount="500", key="first"):
     made = count(client, food, amount, operation=key)
-    adjust(client, food, "reverse", key=key + " undone", reverse_id=made["id"])
+    change(client, food, "reverse", unit="g", version=made["version"], reverse_id=made["id"], reason="By hand")
 
 
 @pytest.fixture
@@ -196,7 +196,7 @@ def test_reading_stores_nothing_and_buying_adds(platform, alice):
 
 @pytest.mark.alone
 def test_300_recipes_with_counts_taken_back(platform, alice):
-    """U19-A19 asks for a second. A slow machine gets two, and the best of three reads."""
+    """B09-A4 and U19-A19 ask for a second. A slow machine gets two, and the best of three reads."""
     tracked = {each["id"] for each in alice.get("/api/stock?view=all").json()["foods"] if each["mode"] == "quantity"}
     for number, (food, _) in enumerate(FOODS):
         if food not in tracked:
@@ -214,8 +214,9 @@ def test_300_recipes_with_counts_taken_back(platform, alice):
     assert counts[0] == counts[1] < 80
     for _ in range(3):
         started = time.perf_counter()
-        listed(alice)
+        shown = listed(alice)
         took.append(time.perf_counter() - started)
+        assert {each["food_count"] + each["unsure_count"] for each in shown} == {12}
     print("300 recipes in", *(f"{each:.2f} s" for each in took))
     assert min(took) < 2, took
 

@@ -124,6 +124,21 @@ def _value(written):
     return F(1, 2) if written.startswith("half") else F(10**9)  # "A few" fits in no amount.
 
 
+def beyond_more(fragments):
+    """The clauses of a line's remarks that do more than say how much more is needed, or what it is for.
+
+    “Plus more for dusting” and “divided” leave a cup what it is. “Cooked” may not, though it is harmless to `Remarks`.
+    """
+    return [clause for clause, _ in _clauses(_plain(" , ".join(fragments))[0]) if not _is_more(clause)]
+
+
+def _is_more(clause):
+    asks = ASKS.fullmatch(clause)
+    if "frozen" in clause.split():
+        return False
+    return bool(asks and not asks["cut"] or re.fullmatch(ENOUGH, clause) or clause == "divided")
+
+
 class Names:
     """What a remark can name: the names and relations of one household's foods. `foods` is a `food_matching.Foods`.
 

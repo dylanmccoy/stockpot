@@ -21,7 +21,7 @@ from platform_app.conversion_benchmark import replay
 from platform_app.database import read_transaction, write_transaction
 from platform_app.evaluation import _block_network
 from platform_app.queue_client import Provider, availability
-from platform_app.recipes import encode
+from platform_app.recipes import Document, encode, normalize, with_empty_fields
 from platform_app.worker_ticks import HANDLERS, Worker
 from tests import platform_fixtures as fixtures
 from tests.fake_queue import FakeQueue
@@ -198,15 +198,13 @@ def test_an_imported_recipe_takes_a_local_proposal(bench):
     assert actions(after)["Stir"]["inputs"][0]["remainder"] is True
 
 
-def timed(bench, *steps, minutes):
-    """Ask for one duration on each step and return the durations kept, in step order."""
-    review = bench.open(bench.recipe(steps=steps))
-    step_ids = ids(review)
+def timed(step, minutes):
+    """The duration kept of an answer that gives one to the only step, without a server or a queue."""
+    source = with_empty_fields(normalize(Document.model_validate({"title": "Timed", "steps": [{"text": step}]}), None))
     answer = {"decision": "graph", "engineering": {"actions": [
-        {"id": f"a{n}", "step_id": step, "label": f"Step {n}", "passive_minutes": minutes}
-        for n, step in enumerate(step_ids)]}}
-    after = bench.proposed(review, answer)
-    return [action.get("passive_minutes") for action in after["document"]["engineering"]["actions"]]
+        {"id": "a", "step_id": source["steps"][0]["id"], "label": "Step", "passive_minutes": minutes}]}}
+    [action] = conversion_generate.check(source, "review", encode(answer))["engineering"]["actions"]
+    return action.get("passive_minutes")
 
 
 def requested(bench, review):
@@ -555,8 +553,8 @@ def test_missing_amounts_stay_null(bench):
     ("Simmer for 5 minutes.", "10", None),
     ("Proof for 1 hour.", "1", None),
 ])
-def test_unstated_times_are_cleared(bench, step, minutes, kept):
-    assert timed(bench, step, minutes=minutes) == [kept]
+def test_unstated_times_are_cleared(step, minutes, kept):
+    assert timed(step, minutes) == kept
 
 
 def test_one_time_claimed_twice_stays_unknown(bench):

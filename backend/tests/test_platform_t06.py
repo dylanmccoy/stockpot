@@ -19,6 +19,7 @@ import pytest
 from platform_app.database import FEATURES
 from platform_app.ingredient_parser import interpret
 from platform_app.measurement_evidence import choice_conversion
+from platform_app import typical_weights
 from platform_app.units import VOLUME, US, unit_info
 from scripts import reference_weights
 from tests import platform_fixtures as fixtures
@@ -206,15 +207,18 @@ def test_a_weight_in_the_recipe_wins(records):
 
 # What reads the table
 
-def test_only_the_tests_read_the_table():
+def test_the_app_and_the_commands_read_one_table():
+    """Its owner reads it, and no other place in the repository holds a copy."""
     root = BACKEND.parent
-    for folder, kinds in ((BACKEND / "app", ("*.py",)), (BACKEND / "platform_app", ("*.py",)),
-                          (root / "frontend" / "src", ("*.ts", "*.tsx"))):
-        files = [path for kind in kinds for path in folder.rglob(kind)]
-        assert files
-        for path in files:
-            text = path.read_text(encoding="utf-8")
-            assert "reference_weights" not in text and "SR Legacy" not in text, path
+    assert reference_weights.TABLE == typical_weights.TABLE
+    assert [path.name for path in (BACKEND / "platform_app").rglob("*.py")
+            if "reference_weights" in path.read_text(encoding="utf-8")] == ["typical_weights.py"]
+    tracked = subprocess.run(["git", "ls-files", "-z"], cwd=root, check=True, capture_output=True, text=True).stdout.split("\0")
+    kept = [root / path for path in tracked if path.endswith((".json", ".csv", ".py", ".ts", ".tsx")) and (root / path).is_file()]
+    assert typical_weights.TABLE in kept
+    # A copy has the numbers that USDA gave the foods.
+    known = [f'{row["fdc_id"]}' for row in WEIGHTS]
+    assert [path for path in kept if sum(number in path.read_text(encoding="utf-8") for number in known) > len(set(known)) / 2] == [typical_weights.TABLE]
 
 
 def test_the_suite_never_downloads():

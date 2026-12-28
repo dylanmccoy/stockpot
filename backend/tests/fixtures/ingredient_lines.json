@@ -81,7 +81,7 @@
     {"line": "1 tsp each cumin and coriander", "needs": [{"food": "cumin", "amount": "1 tsp"}, {"food": "coriander", "amount": "1 tsp"}], "result": "read"},
     {"line": "1 cup buttermilk or plain yogurt", "needs": [{"food": "buttermilk", "amount": "1 cup", "or": [{"food": "plain yogurt", "amount": "1 cup"}]}], "result": "read"},
     {"line": "2 cups water (about 480 ml)", "needs": [{"food": "water", "amount": "2 cup"}], "result": "read"},
-    {"line": "1/4 cup chopped fresh parsley (optional)", "needs": [{"food": "parsley", "amount": "1/4 cup"}], "result": "read"},
+    {"line": "1/4 cup chopped fresh parsley (optional)", "needs": [{"food": "parsley", "amount": "1/4 cup", "weighs": "15 g"}], "result": "read"},
     {"line": "1 whole chicken (about 4 lb)", "needs": [{"food": "whole chicken", "amount": "1", "measures": ["4 lb"]}], "result": "read"},
     {"line": "4 boneless, skinless chicken breasts", "needs": [{"food": "chicken breast", "amount": "4"}], "result": "read"},
     {"line": "4 (6 oz) salmon fillets", "needs": [{"food": "salmon fillet", "amount": "4"}], "result": "unclear"},

@@ -471,45 +471,46 @@ def failed(out):
     return [line for line in out.splitlines() if line.startswith("FAIL")]
 
 
-@pytest.mark.parametrize(
-    ("changes", "said"),
-    [
-        ({"statusCheckRollup": []}, "no checks"),
-        (
-            {
-                "statusCheckRollup": [
-                    {"name": "e2e", "status": "COMPLETED", "conclusion": "FAILURE"}
-                ]
-            },
-            "e2e",
-        ),
-        (
-            {
-                "statusCheckRollup": [
-                    {"name": "e2e", "status": "IN_PROGRESS", "conclusion": ""}
-                ]
-            },
-            "e2e",
-        ),
-        ({"statusCheckRollup": [{"context": "ext", "state": "PENDING"}]}, "ext"),
-        ({"mergeable": "CONFLICTING"}, "conflict"),
-        ({"headRefOid": "0" * 40}, "push"),
-        ({"title": "Standardize writes"}, "title"),
-        ({"title": "F05: Finish what F04 left (F04)"}, "title"),
-        ({"baseRefName": "other"}, "other"),
-        ({"body": ""}, "body"),
-        ({"body": " \r\n"}, "body"),
-        ({"body": STARTER_BODY + "\r\n\r\n- Ticket: `F05.md`"}, "body"),
-    ],
-)
-def test_ready_stops_on_a_pr_gate(repo, finished, changes, said):
+GATES = [
+    ({"statusCheckRollup": []}, "no checks"),
+    (
+        {
+            "statusCheckRollup": [
+                {"name": "e2e", "status": "COMPLETED", "conclusion": "FAILURE"}
+            ]
+        },
+        "e2e",
+    ),
+    (
+        {
+            "statusCheckRollup": [
+                {"name": "e2e", "status": "IN_PROGRESS", "conclusion": ""}
+            ]
+        },
+        "e2e",
+    ),
+    ({"statusCheckRollup": [{"context": "ext", "state": "PENDING"}]}, "ext"),
+    ({"mergeable": "CONFLICTING"}, "conflict"),
+    ({"headRefOid": "0" * 40}, "push"),
+    ({"title": "Standardize writes"}, "title"),
+    ({"title": "F05: Finish what F04 left (F04)"}, "title"),
+    ({"baseRefName": "other"}, "other"),
+    ({"body": ""}, "body"),
+    ({"body": " \r\n"}, "body"),
+    ({"body": STARTER_BODY + "\r\n\r\n- Ticket: `F05.md`"}, "body"),
+]
+
+
+def test_ready_stops_on_a_pr_gate(repo, finished, subtests):
     tree, reviewed = finished
-    repo.prs(pull(tree, **changes))
-    code, out = repo.run("ready", "F05", "--reviewed", reviewed, "--mark", cwd=tree)
-    assert code == 1
-    [line] = failed(out)
-    assert said in line
-    assert not repo.calls("pr", "ready")
+    for changes, said in GATES:
+        with subtests.test(changes=changes):
+            repo.prs(pull(tree, **changes))
+            code, out = repo.run("ready", "F05", "--reviewed", reviewed, "--mark", cwd=tree)
+            assert code == 1
+            [line] = failed(out)
+            assert said in line
+            assert not repo.calls("pr", "ready")
 
 
 RUNNING = {"statusCheckRollup": [{"name": "e2e", "status": "IN_PROGRESS", "conclusion": ""}]}

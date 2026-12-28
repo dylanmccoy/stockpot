@@ -510,7 +510,7 @@ def test_an_answer_can_uncover_another_overlap(kitchen):
 # Refusals
 
 
-@pytest.mark.parametrize("answers", [
+INVALID_ANSWERS = [
     None, [answer("mash")], [answer("mash", "mash")], [answer(*(f"d{n}" for n in range(101)))],
     [answer("mash", "asparagus", tool="")], [answer("mash", "asparagus", tool="  ")], [answer("mash", "asparagus", tool="x" * 301)],
     [answer("mash", "asparagus", use="maybe")], [answer("mash", "asparagus", use=None)],
@@ -523,17 +523,22 @@ def test_an_answer_can_uncover_another_overlap(kitchen):
     [{**answer("mash", "asparagus"), "count": 2}],
     *([{field: value for field, value in answer("mash", "asparagus").items() if field != name}]
       for name in ("task_ids", "tool", "use", "temperature")),
-    [{**answer("mash", "asparagus"), "task_ids": ["mash:action:bake", f"{'x' * 4001}"]}]])
-def test_invalid_answers_are_refused(kitchen, answers):
+    [{**answer("mash", "asparagus"), "task_ids": ["mash:action:bake", f"{'x' * 4001}"]}]]
+
+
+def test_invalid_answers_are_refused(kitchen):
     client = kitchen.register()
     pans = [baked(None, tool="Pan") for _ in range(2)]
     identity, _ = cooking(client, baked(), baked(), *pans, baked(None, tool=None))
     kept = [answer("mash", "asparagus")]
     planned(client, identity, equipment_answers=kept)
     before = everything(kitchen)
-    response = put(client, identity, 2, equipment_answers=answers)
-    assert (response.status_code, response.json()["detail"]["code"]) == (422, "invalid_request"), response.text
-    assert everything(kitchen) == before and opened(client, identity)["schedule"]["equipment_answers"] == kept
+    for answers in INVALID_ANSWERS:
+        response = put(client, identity, 2, equipment_answers=answers)
+        assert response.status_code == 422, (answers, response.text)
+        assert response.json()["detail"]["code"] == "invalid_request", answers
+        assert everything(kitchen) == before, answers
+    assert opened(client, identity)["schedule"]["equipment_answers"] == kept
 
 
 def test_an_answer_from_another_cook_session_is_refused(kitchen):

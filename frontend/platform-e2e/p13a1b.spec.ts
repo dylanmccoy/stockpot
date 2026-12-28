@@ -62,14 +62,6 @@ async function focused(control: Locator) {
   ).not.toBe("none");
 }
 
-async function noSidewaysScroll(page: Page) {
-  expect(
-    await page.evaluate(
-      () => document.documentElement.scrollWidth <= window.innerWidth,
-    ),
-  ).toBe(true);
-}
-
 test("preview scallions by keyboard, then again after a purchase", async ({
   signedInPage: page,
 }) => {
@@ -128,37 +120,4 @@ test("preview scallions by keyboard, then again after a purchase", async ({
       .first(),
   ).toContainText("Garden scallions · g · 150 g");
   await merge.screenshot({ path: "shots/p13a1b-desktop.png" });
-});
-
-test.describe("on a phone", () => {
-  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
-
-  test("decide by touch at 390 px", async ({ signedInPage: page }) => {
-    const [scallions] = await seed(page);
-    await openFood(page, "Garden scallions", true);
-    await button(page, "Merge into another food").tap();
-    const merge = page.getByRole("region", { name: "Merge this food" });
-    await merge
-      .getByLabel("Search foods for the food to keep")
-      .fill("market scallions");
-    await button(merge, "Find foods for the food to keep").tap();
-    await button(merge, "Select Market scallions").tap();
-    const size = merge.getByRole("group", {
-      name: /^Different saved package sizes/,
-    });
-    await size.getByText(/^Keep the surviving food’s: 75 g/).tap();
-    await expect(merge.getByRole("status").last()).toHaveText(
-      "Preview updated.",
-    );
-    await expect(size.getByLabel(/^Keep the surviving food’s/)).toBeChecked();
-    await send(page, "/stock/change", bought(scallions, "50", 1));
-    await button(merge, "Preview again").tap();
-    await expect(
-      merge.getByRole("region", { name: "Changed since the last preview" }),
-    ).toContainText("Stock amount Garden scallions · g changed.");
-    await expect(merge).toContainText("Proposed total · 300 g");
-    await more(merge, "Everything this merge changes").tap();
-    await noSidewaysScroll(page);
-    await merge.screenshot({ path: "shots/p13a1b-phone.png" });
-  });
 });

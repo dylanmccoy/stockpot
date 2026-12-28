@@ -48,6 +48,8 @@ type Part = {
   unit: string;
   state: string;
   basis: string;
+  /** The app worked it out from an estimate, such as what a cup typically weighs. */
+  estimated: boolean;
 };
 
 const unitOf = (unit: string | null) =>
@@ -83,7 +85,8 @@ function partsOf(items: Item[]): { parts: Part[]; some: boolean } {
       some = true;
       continue;
     }
-    const part = { ...found, state: item.state, basis: item.basis };
+    const { state, basis } = item;
+    const part = { ...found, state, basis, estimated: !!item.estimated };
     const kind = kindOf(part.unit);
     const group = groups.find(
       ([first]) =>
@@ -100,7 +103,8 @@ function partsOf(items: Item[]): { parts: Part[]; some: boolean } {
 
 /** One amount for parts that add up, in the largest of their units, or in metric ones if they mix. */
 function together(parts: Part[]): Part {
-  const [first] = parts;
+  const estimated = parts.some((part) => part.estimated);
+  const first = { ...parts[0], estimated };
   const alike = parts.every(({ unit }) => unit === first.unit);
   const family = alike
     ? FAMILIES.find((each) => first.unit in each)
@@ -159,12 +163,18 @@ export function amountText(value: Exact, unit: string) {
   return unit === "unit" ? number : number + " " + unitWord(unit, value);
 }
 
-/** How much an item wants, such as “2 × 500 g” or “3 cups”. Empty when nobody said. */
+/** An amount that is no more than an estimate says so. */
+const roughly = (words: string, estimated?: boolean) =>
+  estimated ? "about " + words : words;
+
+/** How much an item wants, such as “2 × 500 g” or “about 250 g”. Empty when nobody said. */
 export function itemAmount(item: Item) {
-  const { package_size: size, packages, unit } = item;
+  const { package_size: size, packages, unit, estimated } = item;
   if (size && packages)
     return `${packages} × ${amountText(exact(size), unitOf(unit))}`;
-  return item.amount ? amountText(exact(item.amount), unitOf(unit)) : "";
+  return item.amount
+    ? roughly(amountText(exact(item.amount), unitOf(unit)), estimated)
+    : "";
 }
 
 export const capital = (words: string) =>
@@ -234,8 +244,10 @@ export function titleOf(items: Item[]): string {
         stateWords(first.state),
       name,
     );
-  const words = parts.map(({ value, unit, state }, i) => {
-    const amount = packed ? itemAmount(first) : amountText(value, unit);
+  const words = parts.map(({ value, unit, state, estimated }, i) => {
+    const amount = packed
+      ? itemAmount(first)
+      : roughly(amountText(value, unit), estimated);
     if (i) return spaced(amount, stateWords(state));
     const said = stateWords(state);
     const counted = unit === "unit" || unit === "dozen";
@@ -260,8 +272,8 @@ export function openText(line: Line): string {
   const open = line.items.filter((item) => !item.ticked);
   const { parts, some } = partsOf(open);
   const words = [
-    ...parts.map(({ value, unit, state }) =>
-      spaced(amountText(value, unit), stateWords(state)),
+    ...parts.map(({ value, unit, state, estimated }) =>
+      spaced(roughly(amountText(value, unit), estimated), stateWords(state)),
     ),
     some && parts.length > 0 && "some",
   ].filter(Boolean);

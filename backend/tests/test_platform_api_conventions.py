@@ -1,5 +1,4 @@
 """Rules from docs/platform/api-conventions.md that every platform route follows."""
-import pytest
 from fastapi.routing import APIRoute
 
 from platform_app import catalog, evaluation_runs, food_resolution, imports
@@ -31,13 +30,7 @@ def test_every_list_is_named(platform):
             "/api/meals", "/api/imports", RECIPE + "/cook-records", RECIPE + "/engineering-conversions", RECIPE + "/compare"} <= answered
 
 
-@pytest.mark.parametrize("limit, truncated", [(1, True), (2, False)])
-def test_a_capped_list_says_so(platform, monkeypatch, unread_lines, limit, truncated):
-    monkeypatch.setattr(catalog, "SEARCH_LIMIT", limit)
-    monkeypatch.setattr(catalog, "HISTORY_LIMIT", limit)
-    monkeypatch.setattr(evaluation_runs, "LIST_LIMIT", limit)
-    monkeypatch.setattr(food_resolution, "LIST_LIMIT", limit)
-    monkeypatch.setattr(imports, "MATCH_LIMIT", limit)
+def test_a_capped_list_says_so(platform, monkeypatch, unread_lines):
     monkeypatch.setattr("platform_app.import_routes.fetch_public", lambda url: (
         b"<h1>Soup</h1><h2>Ingredients</h2><ul><li>Salt</li></ul><h2>Steps</h2><p>Simmer</p>", "text/html", url))
     alice = platform.register("alice")
@@ -58,13 +51,18 @@ def test_a_capped_list_says_so(platform, monkeypatch, unread_lines, limit, trunc
         "operation_id": "recount", "food_id": "food:butter", "action": "recalibrate", "version": 1,
         "amount": "500", "unit": "g", "reason": "Counted again"}).status_code == 200
 
-    replies = (("foods", alice.get("/api/catalog/search", params={"q": "xyzzy"}).json()),
-               ("history", alice.get("/api/catalog/foods/food:butter").json()["knowledge"]),
-               ("runs", alice.get("/api/evaluation-runs").json()),
-               ("proposals", alice.get(f"/api/recipes/{soup['id']}/food-proposals").json()),
-               ("matches", alice.post("/api/imports/url", json={"operation_id": "again", **url}).json()["detail"]))
-    for name, reply in replies:
-        assert (len(reply[name]), reply[f"{name}_truncated"]) == (limit, truncated), name
+    for limit, truncated in ((1, True), (2, False)):
+        for module, name in ((catalog, "SEARCH_LIMIT"), (catalog, "HISTORY_LIMIT"), (evaluation_runs, "LIST_LIMIT"),
+                             (food_resolution, "LIST_LIMIT"), (imports, "MATCH_LIMIT")):
+            monkeypatch.setattr(module, name, limit)
+        replies = (("foods", alice.get("/api/catalog/search", params={"q": "xyzzy"}).json()),
+                   ("history", alice.get("/api/catalog/foods/food:butter").json()["knowledge"]),
+                   ("runs", alice.get("/api/evaluation-runs").json()),
+                   ("proposals", alice.get(f"/api/recipes/{soup['id']}/food-proposals").json()),
+                   ("matches", alice.post("/api/imports/url", json={
+                       "operation_id": f"again-{limit}", **url}).json()["detail"]))
+        for name, reply in replies:
+            assert (len(reply[name]), reply[f"{name}_truncated"]) == (limit, truncated), name
 
 
 def test_a_list_summarises_records_the_get_route_returns_whole(platform, unread_lines):

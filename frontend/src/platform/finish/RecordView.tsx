@@ -190,14 +190,22 @@ function Emptied({ gone }: { gone: Reply<"RanOut"> }) {
 
 function Recorded({ line }: { line: RecordLine }) {
   const { food, original, unit, requested, actual, changes, note } = line;
-  const short =
-    !changes.length ||
-    (requested !== null && toNumber(actual) < toNumber(requested));
+  const less = requested !== null && toNumber(actual) < toNumber(requested);
+  const short = !changes.length || less;
+  // All that is left of an estimated balance is an estimate, whatever the line asks for. So is what a
+  // volume gives a line in grams.
+  const about = less
+    ? changes.some(
+        (change) => change.before_estimated || change.measure_estimated,
+      )
+    : line.amount_estimated;
   return (
     <>
       <p>
         <span className="font-bold">{food}</span>{" "}
-        {changes.length ? measured(actual, unit) : "took nothing"}
+        {changes.length
+          ? (about ? "about " : "") + measured(actual, unit)
+          : "took nothing"}
         {line.estimated && !!changes.length && ", an estimate"}
       </p>
       <div className="text-sm text-quiet">
@@ -205,7 +213,9 @@ function Recorded({ line }: { line: RecordLine }) {
         {changes.map((change) => (
           <p key={change.id}>
             Stock{kindOf(change)} went from{" "}
+            {change.before_estimated && "about "}
             {measured(change.before, change.unit)} to{" "}
+            {change.estimated && "about "}
             {measured(change.after, change.unit)}
           </p>
         ))}

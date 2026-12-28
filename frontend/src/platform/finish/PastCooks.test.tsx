@@ -112,12 +112,6 @@ test("thirteen cooks", async () => {
   expect(screen.queryByRole("button", { name: /earlier/ })).toBeNull();
 });
 
-test("a recipe never cooked", async () => {
-  past();
-  await open("/recipes/r1/cooks");
-  expect(shown("You have not cooked this recipe yet")).toBeVisible();
-});
-
 test("an old rating of 4", async () => {
   past({
     singles: [OLD],

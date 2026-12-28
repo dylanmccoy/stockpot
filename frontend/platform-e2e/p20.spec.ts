@@ -1,19 +1,13 @@
-import { randomUUID } from "node:crypto";
 import { expect, type Page, type PlaywrightTestArgs } from "@playwright/test";
-import { devMode, SCREENS, test, openLibrary } from "./fixtures";
+import { SCREENS, test, openLibrary, register } from "./fixtures";
 import { correctLine, openNewest, openTools, saveImport } from "./imports";
 import { pressEnter } from "./keyboard";
 
 const source = (title: string, last: string, ingredient = "Salt") =>
   `<h1>${title}</h1><h2>Ingredients</h2><ul><li>${ingredient}</li></ul><h2>Steps</h2><ol><li>${last}</li></ol>`;
 
-async function register(page: Page, name: string) {
-  await page.goto("/platform.html");
-  await page.getByLabel("Username").fill(name + randomUUID());
-  await page.getByLabel("Password").fill("password123");
-  await page.getByLabel("Registration code").fill("p01-fixture");
-  await page.getByRole("button", { name: "Register" }).click();
-  await devMode(page);
+async function openImport(page: Page) {
+  await register(page);
   await page.getByRole("button", { name: "Import recipe" }).click();
 }
 
@@ -36,7 +30,7 @@ test("edits and reloads while queued, then cancels by keyboard on a phone", asyn
   page,
 }) => {
   await page.setViewportSize({ width: 375, height: 812 });
-  await register(page, "p20_wait_");
+  await openImport(page);
   await capture(page, source("Soup", "HOLD then simmer"));
   const check = page.getByRole("region", { name: "Local AI check" });
   await expect(check.getByRole("status")).toContainText(
@@ -67,7 +61,7 @@ test("edits and reloads while queued, then cancels by keyboard on a phone", asyn
 });
 
 const compareLate = async ({ page }: PlaywrightTestArgs) => {
-  await register(page, "p20_done_");
+  await openImport(page);
   await capture(page, source("Toast", "Toast the bread", "30 g sugar"));
   await correctLine(page, /^Edit 30 g sugar/, "25 g sugar");
   await page.getByRole("button", { name: "Save corrections" }).click();

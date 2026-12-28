@@ -1,17 +1,11 @@
 import { expect } from "@playwright/test";
-import { pressEnter } from "./keyboard";
-import { devMode, openLibrary, test } from "./fixtures";
+import { openLibrary, test, register } from "./fixtures";
 import { correctLine, openNewest, openTools, saveImport } from "./imports";
 
 test("capture, correct, resume and approve inert pasted HTML", async ({
   page,
 }) => {
-  await page.goto("/platform.html");
-  await page.getByLabel("Username").fill("p02_" + Date.now());
-  await page.getByLabel("Password").fill("password123");
-  await page.getByLabel("Registration code").fill("p01-fixture");
-  await page.getByRole("button", { name: "Register" }).click();
-  await devMode(page);
+  await register(page);
   await page.getByRole("button", { name: "Import recipe" }).click();
   await page.getByLabel("Source format").selectOption("text/html");
   await page
@@ -52,12 +46,7 @@ test("phone keyboard upload rejects invalid input and preserves incomplete revie
   page,
 }) => {
   await page.setViewportSize({ width: 375, height: 812 });
-  await page.goto("/platform.html");
-  await page.getByLabel("Username").fill("phone_" + Date.now());
-  await page.getByLabel("Password").fill("password123");
-  await page.getByLabel("Registration code").fill("p01-fixture");
-  await pressEnter(page.getByRole("button", { name: "Register" }));
-  await devMode(page);
+  await register(page);
   await page.getByRole("button", { name: "Import recipe" }).click();
   await page.getByLabel("Upload HTML").setInputFiles({
     name: "invalid.html",

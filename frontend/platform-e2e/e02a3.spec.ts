@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import {
   expect,
   type APIRequestContext,
@@ -9,10 +8,10 @@ import {
   onEachDevice,
   openLibrary,
   place,
-  devMode,
   settings,
   tap,
   test,
+  register,
 } from "./fixtures";
 import { pressEnter } from "./keyboard";
 import {
@@ -174,14 +173,7 @@ const graphed = {
 };
 
 async function setUp(page: Page, request: APIRequestContext, document: object) {
-  const name = "e02a3_" + randomUUID();
-  await page.goto("/platform.html");
-  await page.getByLabel("Username").fill(name);
-  await page.getByLabel("Password").fill("password123");
-  await page.getByLabel("Registration code").fill("p01-fixture");
-  await page.getByRole("button", { name: "Register" }).click();
-  await expect(page.getByRole("button", { name: "New recipe" })).toBeVisible();
-  await devMode(page);
+  await register(page);
   const token = await page.evaluate(() =>
     sessionStorage.getItem("platform-token"),
   );

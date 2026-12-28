@@ -1,18 +1,13 @@
 import { expect } from "@playwright/test";
 import { pressEnter } from "./keyboard";
-import { devMode, openLibrary, openMore, place, test } from "./fixtures";
+import { openLibrary, openMore, place, test, register } from "./fixtures";
 import { expectRevision } from "./loaded";
 
 test("resolve a food explicitly and keep unresolved ingredients savable", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto("/platform.html");
-  await page.getByLabel("Username").fill("p12_" + Date.now());
-  await page.getByLabel("Password").fill("password123");
-  await page.getByLabel("Registration code").fill("p01-fixture");
-  await page.getByRole("button", { name: "Register" }).click();
-  await devMode(page);
+  await register(page);
   await page.getByRole("button", { name: "New recipe" }).click();
   await page.getByLabel("Title").fill("Onion soup");
   await page.getByRole("button", { name: "Add ingredient" }).click();

@@ -30,7 +30,9 @@ import {
   title,
   type,
 } from "./finish.fixture";
+import { NOTHING, type Review } from "./answers";
 import { RecordView } from "./RecordView";
+import { StockList } from "./StockList";
 
 beforeEach(() => {
   vi.useFakeTimers({ now: FRIDAY });
@@ -468,6 +470,74 @@ test("a record says what ran out took from stock", async () => {
   expect(shown(/from 0 g/)).toBeNull();
   expect(shown("Stock of Basil was set to out")).toBeVisible();
   expect(shown(/That day was full, so they were not planned$/)).toBeVisible();
+});
+
+test.each([
+  ["about 150 g", { actual: "150" }, { before: "150", before_estimated: true }],
+  ["260 g", { actual: "260" }, { before: "260" }],
+  [
+    "about 106 g",
+    { actual: "106", estimated: true },
+    { before: "200", unit: "ml", measure_estimated: true },
+  ],
+  // An exact bag, used up by a line in cups.
+  [
+    "200 g",
+    { actual: "200", estimated: true, amount_estimated: true },
+    { before: "1", unit: "bag", basis: "200 g" },
+  ],
+  ["about 300 g", { actual: "300", amount_estimated: true }, { before: "500" }],
+] as const)("the record says %s", (words, line, change) => {
+  const made = finishing().record("sam", ["curry"]);
+  const place = { unit: "g", state: "", basis: "", food_id: "flour" };
+  const taken = lineOf("Flour", "300", {
+    ...line,
+    changes: [{ id: "c", ...place, after: "0", amount: "0", ...change }],
+  } as never);
+  const [scope] = made.scopes;
+  render(
+    <RecordView
+      record={{ ...made, scopes: [{ ...scope, lines: [taken] }] } as never}
+    />,
+  );
+  // `shown` finds words of one element, and these are of several.
+  const page = document.body.textContent;
+  expect(page).toContain(`Flour ${words}`);
+  const before = {
+    "1": "1 bag",
+    "150": "about 150 g",
+    "200": "200 ml",
+    "260": "260 g",
+    "500": "500 g",
+  }[change.before];
+  expect(page).toContain(`went from ${before}`);
+});
+
+test.each([
+  ["about 206 g", { unit: "ml", value: "200", measure_estimated: true }],
+  ["200 g", { unit: "bag", basis: "200 g", value: "1" }],
+])("a line and its details both say %s", (words, balance) => {
+  const amount = words.replace(/\D/g, "");
+  const line = lineOf("Flour", "300", {
+    ...{ available: amount, taken: amount, actual: "0", estimated: true },
+    on_hand: [{ state: "", basis: "", estimated: false, ...balance }],
+  } as never);
+  const review = {
+    ...{ id: "rev", foods: [], expansion: { problem: null } },
+    scopes: [{ scope_id: "a", batch_id: null, lines: [line], fresh: [] }],
+  } as unknown as Review;
+  render(
+    <StockList
+      review={review}
+      answers={NOTHING}
+      nameOf={() => "Bread"}
+      onLine={() => {}}
+      onSplit={() => {}}
+    />,
+  );
+  const shownText = document.body.textContent;
+  expect(shownText).toContain(`Flour ${words}, an estimate`);
+  expect(shownText).toContain(`It asks for 300 g, and ${words} can be used.`);
 });
 
 test("a declined estimate", async () => {

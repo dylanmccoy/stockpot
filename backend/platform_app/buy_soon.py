@@ -197,11 +197,38 @@ class _Need:
             self.amounts[unit] = before + amount, roughly or estimated
 
 
+def _is_missing(need):
+    return need.sort == MISSING and bool(need.food_id) and not need.optional
+
+
+def _either_way(lacking, least):
+    """Which of the needs that a plan lacks it lacks too if typical weights are too high, as `least` has them then.
+
+    Another line can go without there, and its food can have another name. So after the same lines, each of the others in `least`
+    stands for one that shares a food with it.
+    """
+    found, rest = [], []
+    for need in lacking:
+        same = next((each for each in least if need.checked_as and each.checked_as == need.checked_as), None)
+        (found if same else rest).append(need)
+        least = [each for each in least if each is not same]
+    for need in rest:
+        shared = [each for each in least if (each.accepts | {each.food_id}) & (need.accepts | {need.food_id})]
+        other = min(shared, key=lambda each: need.food_id not in each.accepts, default=None)  # One that the named food would do for.
+        if other:
+            found.append(need)
+            least = [each for each in least if each is not other]
+    return found
+
+
 class _Needed:
-    """The plans of the week, each taking what it needs from what the earlier ones leave."""
+    """The plans of the week, each taking what it needs from what the earlier ones leave.
+
+    A typical weight can be too high, so `least` has what they take if it is. A food runs out only if it does either way.
+    """
 
     def __init__(self, household):
-        self.household, self.taken, self.foods = household, {}, {}
+        self.household, self.taken, self.least, self.foods = household, {}, {}, {}
 
     def add(self, plan, steps, portions=()):
         """Take what a plan needs: first the portions that were set aside, then one step after the other.
@@ -209,34 +236,46 @@ class _Needed:
         Returns each step as it was worked out, and each portion with how it stands once the whole plan has taken its share.
         """
         given = [(portion, self._set_aside(plan, portion)) for portion in portions]
-        worked_out = [self._add(plan, step(self.household.without(self.taken))) for step in steps]
+        worked_out = [self._add(plan, step) for step in steps]
         return worked_out, [(portion, self._standing(plan, portion, amount)) for portion, amount in given]
 
-    def _add(self, plan, worked_out):
+    def _add(self, plan, step):
+        worked_out = step(self.household.without(self.taken))
+        asked = needs(worked_out)
+        lacking = [*filter(_is_missing, asked)]
+        if lacking and self.least != self.taken:
+            lacking = _either_way(lacking, [*filter(_is_missing, needs(step(self.household.without(self.least))))])
         self._prepared(plan, worked_out)
         for row in sorted(worked_out["rows"], key=lambda row: row["deduction_priority"]):
             if row["included"] and not row["optional"] and row["food_id"]:
                 self._line(plan, row)
-        for need in needs(worked_out):
+        for need in asked:
             if need.food_id and not need.optional:
                 found = self._of(need.food_id)
                 if need.sort == MISSING:
-                    found.missed_by = found.missed_by or plan
                     found.ask(plan)
-                found.unsure |= need.sort == UNSURE
+                if any(need is each for each in lacking):
+                    found.missed_by = found.missed_by or plan
+                elif need.sort in (UNSURE, MISSING):
+                    found.unsure = True
         return worked_out
 
     def _of(self, food_id):
         return self.foods.setdefault(food_id, _Need())
 
-    def _take(self, plan, place, amount):
-        """Take up to this much of a balance. Returns what it gave."""
+    def _take(self, plan, place, amount, least=None):
+        """Take up to this much of a balance, and `least` where typical weights are too high. Returns what each gave."""
+        given = self._draw(self.taken, place, amount)
+        if given > 0:
+            self._of(place.food_id).taken_by = plan
+        return given, self._draw(self.least, place, amount if least is None else least)
+
+    def _draw(self, taken, place, amount):
         held = next((F(row["value"]) for row in self.household.stocked.balances_of(place.food_id)
                      if stock_check.balance_key(row) == place), F())
-        amount = min(amount, held - self.taken.get(place, F()))
+        amount = min(amount, held - taken.get(place, F()))
         if amount > 0:
-            self.taken[place] = self.taken.get(place, F()) + amount
-            self._of(place.food_id).taken_by = plan
+            taken[place] = taken.get(place, F()) + amount
         return amount
 
     def _set_aside(self, plan, portion):
@@ -244,7 +283,7 @@ class _Needed:
         if not portion.place:
             return F()
         self._of(portion.food_id).ask(plan, portion.place.unit, portion.amount)
-        return self._take(plan, portion.place, portion.amount)
+        return self._take(plan, portion.place, portion.amount)[0]
 
     def _standing(self, plan, portion, given):
         """Whether there was enough of a portion."""
@@ -271,9 +310,11 @@ class _Needed:
             return
         wanted = F(row["needed"][0])
         self._of(row["food_id"]).ask(plan, row["unit"], wanted, row["approximate"])
+        least = stock_check.at_least(row)
         for source in row["deduction_resources"]:
             covers = F(source["factor"])
-            wanted -= self._take(plan, draw_down.balance_of(source), wanted / covers) * covers
+            given, least_given = self._take(plan, draw_down.balance_of(source), wanted / covers, least / covers)
+            wanted, least = wanted - given * covers, least - least_given * covers
 
     def _prepared(self, plan, worked_out):
         """What linked uses take from prepared stock."""
@@ -284,7 +325,7 @@ class _Needed:
                     continue
                 for share in supply["shares"]:
                     place = draw_down.BalanceKey(supply["food"]["id"], *(share[name] for name in ("unit", "state", "basis")))
-                    self._of(place.food_id).ask(plan, place.unit, self._take(plan, place, F(share["amount"])))
+                    self._of(place.food_id).ask(plan, place.unit, self._take(plan, place, F(share["amount"]))[0])
                 if F(supply["bought"]):
                     self._of(supply["food"]["id"]).ask(plan, supply["unit"], F(supply["bought"]))
 
@@ -454,7 +495,7 @@ def _soon(foods, needed, offered):
         if need.missed_by:
             found[food_id] = SHORT, need.missed_by
         elif need.taken_by and not need.unsure and food_id not in foods.home_made and foods.certain(food_id) and all(
-                needed.taken.get(stock_check.balance_key(row), 0) == F(row["value"]) for row in foods.held[food_id]):
+                taken.get(stock_check.balance_key(row), 0) == F(row["value"]) for row in foods.held[food_id] for taken in (needed.taken, needed.least)):
             found[food_id] = USED_UP, need.taken_by
     for food_id in {*foods.held, *foods.bought} - found.keys():
         gone_for = foods.gone_for(food_id) if foods.is_out(food_id) else None

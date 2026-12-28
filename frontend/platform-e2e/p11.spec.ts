@@ -1,21 +1,13 @@
-import { randomUUID } from "node:crypto";
 import { expect } from "@playwright/test";
 import { pressEnter } from "./keyboard";
-import { devMode, openLibrary, openRarer, test } from "./fixtures";
+import { openLibrary, openRarer, test, register } from "./fixtures";
 import { deeper, expectRevision, openLine, openUnits } from "./loaded";
 
 test("regional display and scaling preserve the saved recipe", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto("/platform.html");
-  await page.getByLabel("Username").fill("p11_" + randomUUID());
-  await page.getByLabel("Password").fill("password123");
-  await page.getByLabel("Registration code").fill("p01-fixture");
-  await pressEnter(page.getByRole("button", { name: "Register" }));
-  await devMode(page);
-  // A key press, unlike a click, does not wait for registration to re-enable this.
-  await expect(page.getByRole("button", { name: "New recipe" })).toBeEnabled();
+  await register(page);
   await pressEnter(page.getByRole("button", { name: "New recipe" }));
   await page.getByLabel("Title").fill("Regional milk");
   await openRarer(page);

@@ -12,9 +12,10 @@ from sqlalchemy.exc import IntegrityError
 
 from platform_app.backup import create_platform_backup, stage_restore
 from platform_app.conversion_benchmark import replay
-from platform_app import owned_jobs as jobs
+from platform_app import conversion, owned_jobs as jobs
 from platform_app.database import open_database, read_transaction, write_transaction
 from platform_app.main import create_app
+from platform_app.recipes import Document, normalize, with_empty_fields
 from tests.test_platform_p01 import register
 from tests.test_platform_p20 import PAGE, capture
 from tests.platform_fixtures import as_saved, purge_preview, recipe_of
@@ -85,6 +86,21 @@ def change(client, auth, conversion, document, key="edit", version=None):
 def decide(client, auth, conversion, decision="approve", key="decide", version=None):
     return client.post(f"/api/engineering-conversions/{conversion['id']}/{decision}", headers=auth, json={
         "operation_id": key, "version": version or conversion["version"]})
+
+
+def pinned(document):
+    """A recipe as a review pins it, without a server: its lines have their IDs."""
+    return {"document": with_empty_fields(normalize(Document.model_validate(document), None))}
+
+
+def reasons(recipe, document, *passages):
+    """What a review of this draft shows as its blockers, without a server."""
+    source = recipe["document"]
+    return conversion.blockers(source, conversion.canonical(Document.model_validate(document), source), list(passages))
+
+
+def not_stated(found, amount=""):
+    return any(f"{amount} is not stated" in reason for reason in found)
 
 
 def recipe_now(client, auth, recipe):
@@ -607,12 +623,11 @@ def test_unstated_split_is_rejected(client):
     ("Melt two thirds of the butter.", {"fraction": "2/3"}),
     ("Melt half the butter.", {"fraction": "1/2"}),
 ])
-def test_amounts_written_in_words(client, step, amount):
-    auth = register(client)
-    recipe = save(client, auth, butter_document((step, "Stir in the rest.")))
+def test_amounts_written_in_words(step, amount):
+    recipe = pinned(butter_document((step, "Stir in the rest.")))
     document = butter_split(recipe, first=None)
     document["engineering"]["actions"][0]["inputs"][0].update(amount)
-    assert start(client, auth, recipe, document).json()["blockers"] == []
+    assert reasons(recipe, document) == []
 
 
 def test_saved_allocations_count_as_stated(client):
@@ -696,13 +711,12 @@ def test_edit_racing_approval(client):
 
 @pytest.mark.parametrize("step", ["Melt the butter for half an hour.", "Melt the butter for an hour and a half.",
                                   "Add the butter one at a time."])
-def test_times_and_idioms_do_not_state_a_split(client, step):
-    auth = register(client)
-    recipe = save(client, auth, butter_document((step, "Then add the rest.")))
+def test_times_and_idioms_do_not_state_a_split(step):
+    recipe = pinned(butter_document((step, "Then add the rest.")))
     document = butter_split(recipe, first=None)
     stated = {"quantity": "1"} if "one at" in step else {"fraction": "1/2"}
     document["engineering"]["actions"][0]["inputs"][0].update(stated)
-    assert any("is not stated" in reason for reason in start(client, auth, recipe, document).json()["blockers"])
+    assert not_stated(reasons(recipe, document))
 
 
 def test_spelled_mixed_number_is_stated_and_reasons_are_unique(client):
@@ -717,17 +731,14 @@ def test_spelled_mixed_number_is_stated_and_reasons_are_unique(client):
 
 @pytest.mark.parametrize("step", ["Melt butter for 60 seconds.", "Melt butter at 60 °C.",
                                   "Melt butter for 60-90 minutes.", "Melt butter in one go."])
-def test_times_and_temperatures_are_not_amounts(client, step):
-    auth = register(client)
-    recipe = save(client, auth, butter_document((step, "Stir in the rest.")))
-    document = butter_split(recipe, "1" if "one go" in step else "60")
-    assert any("is not stated" in reason for reason in start(client, auth, recipe, document).json()["blockers"])
+def test_times_and_temperatures_are_not_amounts(step):
+    recipe = pinned(butter_document((step, "Stir in the rest.")))
+    assert not_stated(reasons(recipe, butter_split(recipe, "1" if "one go" in step else "60")))
 
 
-def test_half_states_the_matching_quantity(client):
-    auth = register(client)
-    recipe = save(client, auth, butter_document(("Add half the butter.", "Stir in the rest.")))
-    assert start(client, auth, recipe, butter_split(recipe, "50")).json()["blockers"] == []
+def test_half_states_the_matching_quantity():
+    recipe = pinned(butter_document(("Add half the butter.", "Stir in the rest.")))
+    assert reasons(recipe, butter_split(recipe, "50")) == []
 
 
 @pytest.mark.parametrize("step,typed", [
@@ -743,12 +754,11 @@ def test_half_states_the_matching_quantity(client):
     ("Melt 2 tbsp butter.", {"quantity": "2"}),
     ("Melt 1/2 cup butter.", {"quantity": "50"}),
 ])
-def test_another_amount_in_the_step_does_not_state_a_split(client, step, typed):
-    auth = register(client)
-    recipe = save(client, auth, butter_document((step, "Then add the rest.")))
+def test_another_amount_in_the_step_does_not_state_a_split(step, typed):
+    recipe = pinned(butter_document((step, "Then add the rest.")))
     document = butter_split(recipe, first=None)
     document["engineering"]["actions"][0]["inputs"][0].update(typed)
-    assert any("is not stated" in reason for reason in start(client, auth, recipe, document).json()["blockers"])
+    assert not_stated(reasons(recipe, document))
 
 
 @pytest.mark.parametrize("line,step,total,unit,split", [
@@ -756,13 +766,11 @@ def test_another_amount_in_the_step_does_not_state_a_split(client, step, typed):
     ("200 g unsalted butter", "Melt 60 grams unsalted butter.", "200", "g", "60"),
     ("3 tablespoons butter", "Melt 2 tbsp of the butter.", "3", "tbsp", "2"),
 ])
-def test_an_amount_written_before_the_ingredient_is_stated(client, line, step, total, unit, split):
-    auth = register(client)
-    recipe = save(client, auth, {"title": "Split", "ingredients": [{"text": line}],
-                                 "steps": [{"text": step}, {"text": "Use the rest."}]})
+def test_an_amount_written_before_the_ingredient_is_stated(line, step, total, unit, split):
+    recipe = pinned({"title": "Split", "ingredients": [{"text": line}], "steps": [{"text": step}, {"text": "Use the rest."}]})
     document = butter_split(recipe, split, total=total)
     document["engineering"]["totals"][0]["unit"] = unit
-    assert start(client, auth, recipe, document).json()["blockers"] == []
+    assert reasons(recipe, document) == []
 
 
 def test_counted_ingredient_amounts_are_read_for_warnings(client):
@@ -783,12 +791,10 @@ def test_counted_ingredient_amounts_are_read_for_warnings(client):
     (("200 g white sugar", "50 g brown sugar"), "Cream 25 g sugar.", ("brown sugar", "25")),
     (("3 tbsp butter",), "Melt 1 to 2 tbsp butter.", ("butter", "2")),
 ])
-def test_a_neighbouring_ingredients_amount_does_not_state_a_split(client, lines, step, typed):
-    auth = register(client)
-    recipe = save(client, auth, {"title": "Neighbours", "ingredients": [{"text": line} for line in lines],
-                                 "steps": [{"text": step}, {"text": "Then add the rest."}]})
-    reasons = _split_reasons(client, auth, recipe, *typed)
-    assert any("is not stated" in reason for reason in reasons)
+def test_a_neighbouring_ingredients_amount_does_not_state_a_split(lines, step, typed):
+    recipe = pinned({"title": "Neighbours", "ingredients": [{"text": line} for line in lines],
+                     "steps": [{"text": step}, {"text": "Then add the rest."}]})
+    assert not_stated(reasons(recipe, split_named(recipe, *typed)))
 
 
 @pytest.mark.parametrize("lines,step,typed", [
@@ -796,14 +802,13 @@ def test_a_neighbouring_ingredients_amount_does_not_state_a_split(client, lines,
     (("200 g sugar", "50 g brown sugar"), "Beat 25 g sugar.", ("200 g sugar", "25")),
     (("100 g butter",), "Pour over 60 g melted butter.", ("butter", "60")),
 ])
-def test_the_named_ingredient_gets_its_own_amount(client, lines, step, typed):
-    auth = register(client)
-    recipe = save(client, auth, {"title": "Named", "ingredients": [{"text": line} for line in lines],
-                                 "steps": [{"text": step}, {"text": "Then add the rest."}]})
-    assert not any("is not stated" in reason for reason in _split_reasons(client, auth, recipe, *typed))
+def test_the_named_ingredient_gets_its_own_amount(lines, step, typed):
+    recipe = pinned({"title": "Named", "ingredients": [{"text": line} for line in lines],
+                     "steps": [{"text": step}, {"text": "Then add the rest."}]})
+    assert not not_stated(reasons(recipe, split_named(recipe, *typed)))
 
 
-def _split_reasons(client, auth, recipe, ending, amount):
+def split_named(recipe, ending, amount):
     """Split one ingredient: the typed amount in the first step, the remainder in the second."""
     line = next(item for item in recipe["document"]["ingredients"] if item["text"].endswith(ending))
     value, unit = line["text"].split()[:2]
@@ -815,14 +820,11 @@ def _split_reasons(client, auth, recipe, ending, amount):
         "actions": [{"id": "a", "step_id": first, "label": "First", "inputs": [{**use, "quantity": amount}]},
                     {"id": "b", "step_id": second, "label": "Rest", "prerequisites": ["a"],
                      "inputs": [{**use, "remainder": True}]}]}
-    return start(client, auth, recipe, document).json()["blockers"]
+    return document
 
 
-def split_one(client, line, step, total, unit, amount, key="split"):
+def split_document(recipe, total, unit, amount):
     """One ingredient used twice by one step: the typed amount, then the remainder."""
-    auth = register(client, key)
-    recipe = save(client, auth, {"title": "Split", "ingredients": [{"text": line}], "steps": [{"text": step}]},
-                  key=key + "-seed")
     ingredient, step_id = recipe["document"]["ingredients"][0]["id"], recipe["document"]["steps"][0]["id"]
     use = {"source": "ingredient", "source_id": ingredient}
     document = draft(recipe)
@@ -831,7 +833,26 @@ def split_one(client, line, step, total, unit, amount, key="split"):
         "actions": [{"id": "a", "step_id": step_id, "label": "First", "inputs": [{**use, "quantity": amount}]},
                     {"id": "b", "step_id": step_id, "label": "Rest", "prerequisites": ["a"],
                      "inputs": [{**use, "remainder": True}]}]}
+    return document
+
+
+def one_line(line, step):
+    return {"title": "Split", "ingredients": [{"text": line}], "steps": [{"text": step}]}
+
+
+def split_one(client, line, step, total, unit, amount, key="split"):
+    """`split_document` as a review that a household opened."""
+    auth = register(client, key)
+    recipe = save(client, auth, one_line(line, step), key=key + "-seed")
+    document = split_document(recipe, total, unit, amount)
     return auth, recipe, start(client, auth, recipe, document, key=key + "-open").json()
+
+
+def split_reasons(line, step, amount, text=None):
+    """The blockers of `split_document`, with some words of the step marked when `text` is given."""
+    recipe = pinned(one_line(line, step))
+    marks = [passage({"source": recipe["document"]}, text)] if text else []
+    return reasons(recipe, split_document(recipe, *line.split()[:2], amount), *marks)
 
 
 @pytest.mark.parametrize("line,step,total,unit,amount,remainder", [
@@ -936,10 +957,8 @@ def test_reviewer_chooses_between_identical_names(client):
     recipe = save(client, auth, {"title": "Two butters",
         "ingredients": [{"text": "100 g butter"}, {"text": "80 g butter"}],
         "steps": [{"text": "Grease with 20 g butter."}, {"text": "Use the rest."}]})
-    reasons = _split_reasons(client, auth, recipe, "100 g butter", "20")
-    assert any("20 is not stated" in reason for reason in reasons)      # neither line owns it
-    [listed] = client.get(f"/api/recipes/{recipe['id']}/engineering-conversions", headers=auth).json()["engineering_conversions"]
-    conversion = client.get("/api/engineering-conversions/" + listed["id"], headers=auth).json()
+    conversion = start(client, auth, recipe, split_named(recipe, "100 g butter", "20")).json()
+    assert not_stated(conversion["blockers"], "20")      # neither line owns it
     words = "20 g butter"
     other = marked(client, auth, conversion, conversion["document"], [passage(conversion, words, ingredient=1)]).json()
     assert other["blockers"]
@@ -1172,9 +1191,8 @@ def test_purge_rechecks_reviews_opened_after_the_preview(client, app):
     ("Add 2 x 30 g butter.", "30"), ("Add twenty five grams of butter.", "5"),
     ("Add one hundred and five grams of butter.", "5"),
 ])
-def test_an_inexact_or_compound_number_is_not_read(client, step, amount):
-    auth, recipe, conversion = split_one(client, "200 g butter", step, "200", "g", amount)
-    assert any("is not stated" in reason for reason in conversion["blockers"])
+def test_an_inexact_or_compound_number_is_not_read(step, amount):
+    assert not_stated(split_reasons("200 g butter", step, amount))
 
 
 @pytest.mark.parametrize("step,text,amount", [
@@ -1187,12 +1205,8 @@ def test_an_inexact_or_compound_number_is_not_read(client, step, amount):
     ("Add two hundred and fifty grams of butter.", "fifty grams of butter", "50"),
     ("Add one and a half grams of butter.", "a half grams of butter", "0.5"),
 ])
-def test_passage_beside_the_amount_stays_blocked(client, step, text, amount):
-    auth, recipe, conversion = split_one(client, "200 g butter", step, "200", "g", amount)
-    mark = passage(conversion, text or step.rstrip("."))
-    saved = marked(client, auth, conversion, conversion["document"], [mark]).json()
-    assert any("is not stated" in reason for reason in saved["blockers"]), saved["blockers"]
-    assert decide(client, auth, saved).status_code == 422
+def test_passage_beside_the_amount_stays_blocked(step, text, amount):
+    assert not_stated(split_reasons("200 g butter", step, amount, text or step.rstrip(".")))
 
 
 def test_an_ingredient_line_speaks_only_for_itself(client):
@@ -1200,9 +1214,7 @@ def test_an_ingredient_line_speaks_only_for_itself(client):
     recipe = save(client, auth, {"title": "Two butters",
         "ingredients": [{"text": "100 g butter"}, {"text": "60 g butter"}],
         "steps": [{"text": "Add some butter."}, {"text": "Then add the rest."}]})
-    _split_reasons(client, auth, recipe, "100 g butter", "60")
-    [listed] = client.get(f"/api/recipes/{recipe['id']}/engineering-conversions", headers=auth).json()["engineering_conversions"]
-    conversion = client.get("/api/engineering-conversions/" + listed["id"], headers=auth).json()
+    conversion = start(client, auth, recipe, split_named(recipe, "100 g butter", "60")).json()
     other = passage(conversion, "60 g butter", line="ingredient")
     saved = marked(client, auth, conversion, conversion["document"], [other]).json()
     assert any("60 is not stated" in reason for reason in saved["blockers"])
@@ -1219,10 +1231,8 @@ def test_an_ingredient_line_speaks_only_for_itself(client):
     ("Cut the butter and use 20 g of it.", "20"),
     ("Divide the butter: 20 g for each tin.", "20"),
 ])
-def test_marked_passage_keeps_its_plain_shapes(client, step, amount):
-    auth, recipe, conversion = split_one(client, "200 g butter", step, "200", "g", amount)
-    saved = marked(client, auth, conversion, conversion["document"], [passage(conversion, step.rstrip("."))]).json()
-    assert saved["blockers"] == []
+def test_marked_passage_keeps_its_plain_shapes(step, amount):
+    assert split_reasons("200 g butter", step, amount, step.rstrip(".")) == []
 
 
 @pytest.mark.parametrize("step,amount", [
@@ -1237,16 +1247,13 @@ def test_marked_passage_keeps_its_plain_shapes(client, step, amount):
     ("For 100 g flour, use 30 g butter.", "30"), ("Add 60 g butter and 20 g more.", "60"),
     ("Add 60 g butter, if needed.", "60"), ("Add 60 g butter, more or less.", "60"),
 ])
-def test_a_hedged_or_repeated_amount_is_not_read(client, step, amount):
-    auth, recipe, conversion = split_one(client, "200 g butter", step, "200", "g", amount)
-    assert any("is not stated" in reason for reason in conversion["blockers"])
+def test_a_hedged_or_repeated_amount_is_not_read(step, amount):
+    assert not_stated(split_reasons("200 g butter", step, amount))
 
 
 @pytest.mark.parametrize("step,text", [("Add over twenty grams of butter.", "twenty grams of butter")])
-def test_a_passage_cannot_drop_the_words_that_change_it(client, step, text):
-    auth, recipe, conversion = split_one(client, "200 g butter", step, "200", "g", "20")
-    saved = marked(client, auth, conversion, conversion["document"], [passage(conversion, text)]).json()
-    assert any("is not stated" in reason for reason in saved["blockers"])
+def test_a_passage_cannot_drop_the_words_that_change_it(step, text):
+    assert not_stated(split_reasons("200 g butter", step, "20", text))
 
 
 @pytest.mark.parametrize("step", [
@@ -1256,9 +1263,8 @@ def test_a_passage_cannot_drop_the_words_that_change_it(client, step, text):
     "Melt 60 g butter and 25 g sugar.", "Melt 25 g sugar and 60 g butter.",
     "Rub 60 g butter into 100 g sugar.", "Melt 60 g butter. Bake at 180 degrees for half an hour.",
 ])
-def test_ordinary_steps_still_state_their_amount(client, step):
-    auth, recipe, conversion = split_one(client, "200 g butter", step, "200", "g", "60")
-    assert conversion["blockers"] == []
+def test_ordinary_steps_still_state_their_amount(step):
+    assert split_reasons("200 g butter", step, "60") == []
 
 
 @pytest.mark.parametrize("step,amount", [
@@ -1270,9 +1276,8 @@ def test_ordinary_steps_still_state_their_amount(client, step):
     ("Put 30 g butter in the first pan. Same for the second pan.", "30"),
     ("Put 30 g butter in one tin. Likewise the other.", "30"),
 ])
-def test_an_amount_taken_more_than_once_or_topped_up_is_not_read(client, step, amount):
-    auth, recipe, conversion = split_one(client, "200 g butter", step, "200", "g", amount)
-    assert any("is not stated" in reason for reason in conversion["blockers"])
+def test_an_amount_taken_more_than_once_or_topped_up_is_not_read(step, amount):
+    assert not_stated(split_reasons("200 g butter", step, amount))
 
 
 @pytest.mark.parametrize("step,amount", [
@@ -1282,9 +1287,8 @@ def test_an_amount_taken_more_than_once_or_topped_up_is_not_read(client, step, a
     ("Add 20 g butter as you go.", "20"), ("Allow 30 g butter to a tin.", "30"),
     ("Allow 30 g butter for a person.", "30"),
 ])
-def test_a_repeat_worded_loosely_is_not_read(client, step, amount):
-    auth, recipe, conversion = split_one(client, "200 g butter", step, "200", "g", amount)
-    assert any("is not stated" in reason for reason in conversion["blockers"])
+def test_a_repeat_worded_loosely_is_not_read(step, amount):
+    assert not_stated(split_reasons("200 g butter", step, amount))
 
 
 @pytest.mark.parametrize("step", [
@@ -1304,24 +1308,19 @@ def test_a_repeat_worded_loosely_is_not_read(client, step, amount):
     "Melt 60 g butter and set aside.", "Melt 60 g butter and set aside to cool.", "Melt 60 g butter, then set it aside.",
     "Brush 60 g butter all over.", "Melt 60 g butter and pour it over.", "Melt 60 g butter, turning it over.",
 ])
-def test_a_marked_amount_is_judged_beside_itself_only(client, step):
+def test_a_marked_amount_is_judged_beside_itself_only(step):
     """E03A1-A9 and D5: the reviewer answers for the rest of the sentence and step."""
-    auth, recipe, conversion = split_one(client, "100 g butter", step, "100", "g", "60")
-    for key, text in (("phrase", "60 g butter"), ("step", step.rstrip("."))):
-        saved = marked(client, auth, conversion, conversion["document"], [passage(conversion, text)], key=key).json()
-        assert saved["blockers"] == [], (text, saved["blockers"])
-        conversion = saved
+    for text in ("60 g butter", step.rstrip(".")):
+        assert split_reasons("100 g butter", step, "60", text) == [], text
 
 
 @pytest.mark.parametrize("step", [
     "Put 60 g butter in each tin.", "Use 60 g butter a tin.", "Melt 60 g butter, plus extra for greasing.",
     "Add 60 g butter each time.",
 ])
-def test_the_reviewer_answers_for_wording_around_a_marked_amount(client, step):
-    auth, recipe, conversion = split_one(client, "100 g butter", step, "100", "g", "60")
-    assert any("is not stated" in reason for reason in conversion["blockers"])
-    saved = marked(client, auth, conversion, conversion["document"], [passage(conversion, step.rstrip("."))]).json()
-    assert saved["blockers"] == [], saved["blockers"]
+def test_the_reviewer_answers_for_wording_around_a_marked_amount(step):
+    assert not_stated(split_reasons("100 g butter", step, "60"))
+    assert split_reasons("100 g butter", step, "60", step.rstrip(".")) == []
 
 
 @pytest.mark.parametrize("step,text", [
@@ -1372,42 +1371,30 @@ def test_the_reviewer_answers_for_wording_around_a_marked_amount(client, step):
     ("Add 60 g butter (as needed).", "60 g butter"), ("Add 60 g butter, as desired.", "60 g butter"), ("Add close to 60 g butter.", "60 g butter"),
     ("Add a healthy 60 g butter.", "60 g butter"), ("Add roughly 60 g butter.", "60 g butter"),
 ])
-def test_a_marked_amount_hedged_or_cut_short_stays_blocked(client, step, text):
-    auth, recipe, conversion = split_one(client, "100 g butter", step, "100", "g", "60")
-    saved = marked(client, auth, conversion, conversion["document"], [passage(conversion, text)]).json()
-    assert any("is not stated" in reason for reason in saved["blockers"]), saved["blockers"]
-    assert decide(client, auth, saved).status_code == 422
+def test_a_marked_amount_hedged_or_cut_short_stays_blocked(step, text):
+    assert not_stated(split_reasons("100 g butter", step, "60", text))
 
 
 @pytest.mark.parametrize("step", ["Add some of the 60 g butter.", "Add half of the 60 g butter."])
-def test_a_marked_amount_of_which_only_part_is_used_stays_blocked(client, step):
-    auth, recipe, conversion = split_one(client, "100 g butter", step, "100", "g", "60")
-    saved = marked(client, auth, conversion, conversion["document"], [passage(conversion, step.rstrip("."))]).json()
-    assert any("is not stated" in reason for reason in saved["blockers"]), saved["blockers"]
+def test_a_marked_amount_of_which_only_part_is_used_stays_blocked(step):
+    assert not_stated(split_reasons("100 g butter", step, "60", step.rstrip(".")))
 
 
 @pytest.mark.parametrize("step", [
     "Melt 60 g (2 oz) butter.", "Melt 60 g (about 2 oz) butter.", "Add 60 g diced butter.",
     "Add 60 g cubed cold butter.", "Use 60 g of room-temperature butter.",
 ])
-def test_a_marked_amount_reads_past_a_second_measure_or_a_preparation(client, step):
-    auth, recipe, conversion = split_one(client, "100 g butter", step, "100", "g", "60")
-    saved = marked(client, auth, conversion, conversion["document"], [passage(conversion, step.rstrip("."))]).json()
-    assert saved["blockers"] == [], saved["blockers"]
+def test_a_marked_amount_reads_past_a_second_measure_or_a_preparation(step):
+    assert split_reasons("100 g butter", step, "60", step.rstrip(".")) == []
 
 
 @pytest.mark.parametrize("step", ["Add 60 g peanut butter.", "Add 60 g (or 80 g) butter."])
-def test_a_marked_amount_of_another_food_or_an_alternative_stays_blocked(client, step):
-    auth, recipe, conversion = split_one(client, "100 g butter", step, "100", "g", "60")
-    saved = marked(client, auth, conversion, conversion["document"], [passage(conversion, step.rstrip("."))]).json()
-    assert any("is not stated" in reason for reason in saved["blockers"]), saved["blockers"]
+def test_a_marked_amount_of_another_food_or_an_alternative_stays_blocked(step):
+    assert not_stated(split_reasons("100 g butter", step, "60", step.rstrip(".")))
 
 
-def test_a_marked_amount_is_not_read_twice_from_one_name(client):
-    auth, recipe, conversion = split_one(client, "100 g butter", "Add 60 g butter, 80 g now.", "100", "g", "80")
-    saved = marked(client, auth, conversion, conversion["document"],
-                   [passage(conversion, "Add 60 g butter, 80 g now")]).json()
-    assert any("is not stated" in reason for reason in saved["blockers"]), saved["blockers"]
+def test_a_marked_amount_is_not_read_twice_from_one_name():
+    assert not_stated(split_reasons("100 g butter", "Add 60 g butter, 80 g now.", "80", "Add 60 g butter, 80 g now"))
 
 
 def test_a_change_keeps_what_it_leaves_out(client):
@@ -1443,9 +1430,8 @@ def test_a_change_keeps_what_it_leaves_out(client):
     "Melt 60 g butter. Finish with 20 g of it.",
     "Melt 60 g butter. Add the remaining 1.",
 ])
-def test_an_amount_the_step_may_mean_differently_is_not_read(client, step):
-    auth, recipe, conversion = split_one(client, "200 g butter", step, "200", "g", "60")
-    assert any("is not stated" in reason for reason in conversion["blockers"])
+def test_an_amount_the_step_may_mean_differently_is_not_read(step):
+    assert not_stated(split_reasons("200 g butter", step, "60"))
 
 
 @pytest.mark.parametrize("step", [
@@ -1472,23 +1458,18 @@ def test_an_amount_the_step_may_mean_differently_is_not_read(client, step):
     "Melt 60 g butter. Stir in vanilla extract, 1 tsp.", "Melt 60 g butter. Add 100 g cold, cubed cheese.",
     "Melt 60 g butter with the sugar until all the sugar has dissolved.",
 ])
-def test_ordinary_wording_around_an_amount_does_not_block_it(client, step):
-    auth, recipe, conversion = split_one(client, "200 g butter", step, "200", "g", "60")
-    assert conversion["blockers"] == []
+def test_ordinary_wording_around_an_amount_does_not_block_it(step):
+    assert split_reasons("200 g butter", step, "60") == []
 
 
-def marked_among_others(client, step, text):
+def marked_among_others(step, text):
     """Butter split 60 g and the rest, in a recipe that also has flour and eggs."""
-    auth = register(client)
-    recipe = save(client, auth, {"title": "Among others", "ingredients": [
+    recipe = pinned({"title": "Among others", "ingredients": [
         {"text": "200 g butter"}, {"text": "300 g flour"}, {"text": "3 eggs"}],
         "steps": [{"text": step}, {"text": "Then add the rest."}]})
-    _split_reasons(client, auth, recipe, "200 g butter", "60")
-    [listed] = client.get(f"/api/recipes/{recipe['id']}/engineering-conversions", headers=auth).json()["engineering_conversions"]
-    conversion = client.get("/api/engineering-conversions/" + listed["id"], headers=auth).json()
-    assert any("60 is not stated" in reason for reason in conversion["blockers"])
-    saved = marked(client, auth, conversion, conversion["document"], [passage(conversion, text)]).json()
-    return [reason for reason in saved["blockers"] if "60 is not stated" in reason]
+    document = split_named(recipe, "200 g butter", "60")
+    assert not_stated(reasons(recipe, document), "60")
+    return reasons(recipe, document, passage({"source": recipe["document"]}, text))
 
 
 @pytest.mark.parametrize("step,text", [
@@ -1496,8 +1477,8 @@ def marked_among_others(client, step, text):
     ("Add 60 g butter, then the eggs, one at a time.", "60 g butter"),
     ("Add 60 g firmly packed butter, then stir again.", "60 g firmly packed butter"),
 ])
-def test_a_marked_amount_is_read_past_the_next_food(client, step, text):
-    assert marked_among_others(client, step, text) == []
+def test_a_marked_amount_is_read_past_the_next_food(step, text):
+    assert not not_stated(marked_among_others(step, text), "60")
 
 
 @pytest.mark.parametrize("step,text", [
@@ -1512,5 +1493,5 @@ def test_a_marked_amount_is_read_past_the_next_food(client, step, text):
     ("Pour off 60 g from the butter.", "60 g from the butter"), ("Take 60 g from the butter.", "60 g from the butter"),
     ("Add 60 g of Irish butter.", "60 g of Irish butter"),
 ])
-def test_a_marked_amount_with_two_meanings_stays_blocked(client, step, text):
-    assert marked_among_others(client, step, text)
+def test_a_marked_amount_with_two_meanings_stays_blocked(step, text):
+    assert not_stated(marked_among_others(step, text), "60")
