@@ -143,33 +143,36 @@ def test_save_as_creates_a_second_meal(platform):
     assert refused.status_code == 422
 
 
-@pytest.mark.parametrize("changes", [
+INVALID_PLANS = [
     {"name": "   "}, {"name": "x" * 301}, {"multiplier": "0"}, {"multiplier": "-1"}, {"multiplier": "1001"},
     {"dishes": []}, {"factor": "0"}, {"factor": "-2"}, {"factor": "nan"}, {"factor": "600"}, {"included": False},
     {"id": "foreign"}, {"duplicate": True}, {"selections": {"nope": {"choice_id": "x"}}}, {"many": True},
-])
-def test_invalid_plans_change_nothing(platform, changes):
+]
+
+
+def test_invalid_plans_change_nothing(platform):
     a = platform.register()
     dishes, _ = dinner(a)
     saved = meal(a, dishes)
     before = everything(platform)
-    changed = [dict(d) for d in saved["dishes"]]
-    top = {k: changes[k] for k in ("name", "multiplier", "dishes") if k in changes}
-    if "factor" in changes or "selections" in changes or "id" in changes:
-        changed[0].update(changes)
-    if "included" in changes:
-        changed = [{**d, "included": False} for d in changed]
-    if "duplicate" in changes:
-        changed[1]["id"] = changed[0]["id"]
-    if "many" in changes:
-        changed = [{**changed[0], "id": None}] * 51
-    body = {**body_of(saved, dishes=changed), **top}
-    response = a.put(f"/api/meals/{saved['id']}", json={"operation_id": "bad", **body})
-    assert response.status_code == 422, response.text
-    response = a.post("/api/meals", json={"operation_id": "bad-create",
-                      **{k: v for k, v in body.items() if k != "version"}})
-    assert response.status_code == 422, response.text
-    assert everything(platform) == before
+    for changes in INVALID_PLANS:
+        changed = [dict(d) for d in saved["dishes"]]
+        top = {k: changes[k] for k in ("name", "multiplier", "dishes") if k in changes}
+        if "factor" in changes or "selections" in changes or "id" in changes:
+            changed[0].update(changes)
+        if "included" in changes:
+            changed = [{**d, "included": False} for d in changed]
+        if "duplicate" in changes:
+            changed[1]["id"] = changed[0]["id"]
+        if "many" in changes:
+            changed = [{**changed[0], "id": None}] * 51
+        body = {**body_of(saved, dishes=changed), **top}
+        response = a.put(f"/api/meals/{saved['id']}", json={"operation_id": "bad", **body})
+        assert response.status_code == 422, (changes, response.text)
+        response = a.post("/api/meals", json={"operation_id": "bad-create",
+                          **{k: v for k, v in body.items() if k != "version"}})
+        assert response.status_code == 422, (changes, response.text)
+        assert everything(platform) == before, changes
 
 
 def test_a_meal_needs_an_included_dish(platform):

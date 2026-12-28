@@ -303,22 +303,28 @@ def test_two_batches_cannot_share_a_food_in_two_units(platform):
     assert everything(platform) == before
 
 
-@pytest.mark.parametrize("changes", [
+INVALID_SPLITS = [
     {"discarded": "-50", "made": "950"}, {"kept": "601"}, {"kept": "599"}, {"used": None}, {"made": None}, {"kept": None},
     {"discarded": None}, {"made": "1/0"}, {"made": "lots"}, {"kept": "0", "used": "1000"}, {"scope": "pizza"},
-    {"scope": "other"}])
-def test_a_split_must_add_up(platform, pizza, changes):
+    {"scope": "other"}]
+
+
+def test_a_split_must_add_up(platform, pizza):
     client = pizza.client
-    scope = changes.pop("scope", pizza.batch)
-    sent = split(scope, credit={"food_id": pizza.food}, **{name: value or "0" for name, value in changes.items()})
     names = {"made": "actual_amount", "used": "used_amount", "kept": "retained_amount", "discarded": "discarded_amount"}
-    for name, value in changes.items():
-        if value is None:
-            del sent[names[name]]
     shown = review(client, pizza.session, pizza.batch)
     before = everything(platform)
-    refused(complete(client, pizza.session, shown, sent), 422, "invalid_request")
-    assert everything(platform) == before
+    for changes in INVALID_SPLITS:
+        amounts = {name: value for name, value in changes.items() if name != "scope"}
+        sent = split(changes.get("scope", pizza.batch), credit={"food_id": pizza.food},
+                     **{name: value or "0" for name, value in amounts.items()})
+        for name, value in amounts.items():
+            if value is None:
+                del sent[names[name]]
+        response = complete(client, pizza.session, shown, sent)
+        assert response.status_code == 422, (changes, response.text)
+        refused(response, 422, "invalid_request")
+        assert everything(platform) == before, changes
 
 
 def test_only_parts_of_this_review_are_taken(platform, pizza):

@@ -1004,13 +1004,15 @@ def test_progress_writes_nothing_else(dinner, kitchen):
 # Refusals, retries, devices and files
 
 
-@pytest.mark.parametrize("fields", [
-    amounts(), {"delay_minutes": "10"}, *(amounts(value) for value in ("-1", 5, None, "", "soon", "10081", "1/0", "9" * 33)),
-    amounts(active="-1"), amounts(passive="10081"), {**amounts("5"), "extra": 1}])
-def test_invalid_progress_is_refused(dinner, kitchen, fields):
+def test_invalid_progress_is_refused(dinner, kitchen):
     before = everything(kitchen)
-    response = dinner.send(MASH, "delay", **fields)
-    assert (response.status_code, response.json()["detail"]["code"]) == (422, "invalid_request"), response.text
+    for fields in (amounts(), {"delay_minutes": "10"},
+                   *(amounts(value) for value in ("-1", 5, None, "", "soon", "10081", "1/0", "9" * 33)),
+                   amounts(active="-1"), amounts(passive="10081"), {**amounts("5"), "extra": 1}):
+        response = dinner.send(MASH, "delay", **fields)
+        assert response.status_code == 422, (fields, response.text)
+        assert response.json()["detail"]["code"] == "invalid_request", fields
+        assert everything(kitchen) == before, fields
     client, identity = dinner.client, dinner.identity
     for wrong in (guide(client, identity, 2, "expert"), guide(client, identity, 2, None),
                   guide(client, identity, 2, "guided", checks=None),
