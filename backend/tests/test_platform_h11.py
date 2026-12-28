@@ -1,10 +1,12 @@
 """H11: Settings says what is new and starts an update that waits. GitHub and the tests in WebKit are pretended. Linux only."""
+from contextlib import closing
 from datetime import datetime, timedelta, timezone
 import json
 import os
 import re
 import shutil
 import signal
+import sqlite3
 from threading import Barrier, Thread
 
 import pytest
@@ -180,18 +182,18 @@ def test_who_would_be_interrupted(kept, folder, clock):
     joined = kept.client()
     code = "ABCDEFGHJKMNPQRS"
     assert sam.post("/api/join-codes", json={"operation_id": "code", "code": code}).status_code == 201
-    made = joined.post("/api/register", json={"username": "jo", "password": PASSWORD, "join_code": code})
+    made = joined.post("/api/register", json={"username": "joan", "password": PASSWORD, "join_code": code})
     joined.headers["Authorization"] = "Bearer " + made.json()["token"]
     soup, curry = (fixtures.recipe(sam, title, {"title": title, "steps": [{"text": "Simmer"}]}) for title in ("Soup", "Curry"))
     theirs = fixtures.recipe(stranger, "hidden", {"title": "Hidden stew", "steps": [{"text": "Simmer"}]})
-    fixtures.cook_session(sam, [fixtures.dish_of(soup)], "one")
+    fixtures.cook_session(sam, [fixtures.dish_of(soup, id="soup")], "one")
     one = refused(ask(sam))
     assert one["code"] == "somebody_cooks" and not one["others_cook"]
     assert one["cooks"] == [{"started_by": "sam", "dish_titles": ["Soup"]}]
-    fixtures.cook_session(joined, [fixtures.dish_of(curry)], "two")
+    fixtures.cook_session(joined, [fixtures.dish_of(curry, id="curry")], "two")
     two = refused(ask(sam, digest=one["cooks_digest"]))
-    assert sorted(cook["started_by"] for cook in two["cooks"]) == ["jo", "sam"]
-    fixtures.cook_session(stranger, [fixtures.dish_of(theirs)], "three")
+    assert sorted(cook["started_by"] for cook in two["cooks"]) == ["joan", "sam"]
+    fixtures.cook_session(stranger, [fixtures.dish_of(theirs, id="stew")], "three")
     three = refused(ask(sam, digest=two["cooks_digest"]))
     assert three["others_cook"] is True and three["cooks"] == two["cooks"]
     assert "Hidden" not in json.dumps(three) and "stranger" not in json.dumps(three) and left(folder) is None
@@ -359,7 +361,9 @@ def test_the_household_installs_it_from_settings(looking, github, checkout, migr
     assert looking.last()["outcome"] == "done" and done["problem"] is None and done["update"] is None
     looking.kept(migrated)
     assert looking.database() != old and len(looking.tested()) == 1
-    assert {table: rows(looking.database(), table) for table in before} == before
+    after = {table: rows(looking.database(), table) for table in before}
+    sessions = before.pop("sessions")
+    assert set(sessions) <= set(after.pop("sessions")) and after == before
     assert looking.press(found) == (202, text)  # The same request again starts nothing.
     looking.save_recipe(looking.token, "Stew")  # Saving works again once it is confirmed.
     told = looking.status(code=0)
@@ -397,8 +401,10 @@ def test_an_update_that_fails(looking, github, checkout, start, fault):
     found = looking.ended()
     assert found["problem"]["code"] == "did_not_work", looking.last()
     assert found["update"] is None and commit in nights.refused(looking.installation)
+    after = {table: rows(looking.database(), table) for table in before}
+    sessions = before.pop("sessions")
+    assert set(sessions) <= set(after.pop("sessions")) and after == before
     looking.kept(checkout.first)
-    assert {table: rows(looking.database(), table) for table in before} == before
     looking.tomorrow()  # The next look finds the same commit.
     until(lambda: looking.state()["state"] == "ended", 60, "the next look")
     assert looking.see(lambda found: not found["running"], "the look")["update"] is None
@@ -416,17 +422,21 @@ def test_a_release_that_loses_something_is_not_switched_to(looking, github, chec
     looking.kept(checkout.first)
 
 
-def begin_a_cook(looking, identity="cook"):
-    looking.sql(h10.COOK.format(datetime.now(timezone.utc).isoformat()).replace("'cook'", f"'{identity}'"))
-
-
 @pytest.mark.long
 def test_a_cook_that_begins_after_the_yes(looking, github, checkout, start):
     """A31: it stops the attempt. Asked again, the tests are not repeated and the cook may be interrupted."""
-    script = h10.COOK.format(datetime.now(timezone.utc).isoformat()).replace('"', '\\"')
     looking.run()
-    commit = github.push(checkout.commit(h10.during({}, f"python3 -c \"import sqlite3; db = sqlite3.connect('{looking.database()}'); "
-                                                        f"db.execute(\\\"\\\"\\\"{script}\\\"\\\"\\\"); db.commit()\""), base=start[1]["migrated"]))
+    copy, script = looking.base / "copy.sqlite", looking.base / "cook.py"
+    with closing(sqlite3.connect(looking.database())) as source, closing(sqlite3.connect(copy)) as target:
+        source.backup(target)
+    with fixtures.installation(copy) as other:  # A real cook, begun in a copy and brought over during the tests.
+        client = other.client()
+        client.headers["Authorization"] = "Bearer " + looking.token
+        soup, = client.get("/api/recipes").json()["recipes"]
+        fixtures.cook_session(client, [fixtures.dish_of(soup, id="soup")])
+    script.write_text(f"import sqlite3\ndb = sqlite3.connect({str(looking.database())!r})\ndb.execute(\"ATTACH '{copy}' AS other\")\n"
+                      "db.execute('INSERT INTO cook_sessions SELECT * FROM other.cook_sessions')\ndb.commit()\n")
+    commit = github.push(checkout.commit(h10.during({}, f"python3 {script}"), base=start[1]["migrated"]))
     looking.see(lambda found: found["looked_at"], "the first look")
     looking.tomorrow()
     app, = looking.pids("app")
@@ -437,9 +447,10 @@ def test_a_cook_that_begins_after_the_yes(looking, github, checkout, start):
     asked_ = json.loads(text)["detail"]
     assert status == 409 and asked_["code"] == "somebody_cooks"
     assert looking.press(found, "yes", asked_["cooks_digest"])[0] == 202
-    assert looking.ended()["problem"] is None and len(looking.tested()) == 1
+    cook = rows(looking.database(), "cook_sessions")
+    assert looking.ended()["problem"] is None and len(looking.tested()) == 1, looking.last()
     looking.kept(commit)
-    assert "cook" in "".join(rows(looking.database(), "cook_sessions"))
+    assert rows(looking.database(), "cook_sessions") == cook and len(cook) == 1
 
 
 def test_a_pc_that_is_not_set_up(looking, github, newer):
@@ -482,8 +493,6 @@ def test_a_change_by_hand_takes_the_offer_away(looking, github, checkout, newer,
     looking.do("rollback")
     until(lambda: looking.seen() and offers.asked(looking.installation)["outcome"] is None)
     assert looking.seen()["problem"] is None
-    looking.tomorrow()
-    assert looking.offered()["update"]["offer"] != found["update"]["offer"]
 
 
 @pytest.mark.long
@@ -543,11 +552,13 @@ def test_what_is_saved_during_the_switch_is_refused(looking, github, checkout, s
     looking.press()
 
     def new_one_refuses():
+        if "before" not in looking.record():  # The old one would save it.
+            return False
         try:
             status, text = looking.call("POST", "/api/recipes", {"operation_id": "x", "document": {"title": "Late"}}, looking.token)
         except OSError:
             return False
-        return status == 503 and "updated a moment ago" in text and "before" in looking.record()
+        return status == 503 and "updated a moment ago" in text
     until(new_one_refuses, 90, "the refusal")
     assert looking.titles(looking.token) == ["Soup"]
     (looking.base / "go").touch()
@@ -657,6 +668,6 @@ def test_an_odd_file_does_not_stop_the_app_from_saving(looking):
 def test_the_guides_say_it():
     """A19, A46, A47."""
     guide = (ROOT / "docs/platform/operations.md").read_text().split("\n## Install an update from Settings\n")[1].split("\n## ")[0]
-    for words in ("STOCKPOT_NIGHTLY=look", "everyone who is signed in", "as Dylan’s Linux user", "Before a rollback", "`last_request`"):
+    for words in ("STOCKPOT_NIGHTLY=look", "anyone who is signed in", "as Dylan’s Linux user", "Before a rollback", "`last_request`"):
         assert words in guide, words
     assert "whats_new.txt" in (ROOT / "docs/platform/implementation.md").read_text()

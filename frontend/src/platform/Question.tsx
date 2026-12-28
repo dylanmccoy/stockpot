@@ -8,6 +8,10 @@ export type Asked = {
   words: ReactNode;
   /** The button that does it. */
   yes: string;
+  /** The one that changes nothing, if “Keep it” does not say it. */
+  no?: string;
+  /** Nothing goes with a yes, so its button is the one to press next. */
+  safe?: boolean;
   act: () => void;
 };
 
@@ -42,10 +46,10 @@ export function Question({
       actions={
         <>
           <Close>
-            <Button>Keep it</Button>
+            <Button>{shown?.no ?? "Keep it"}</Button>
           </Close>
           <Button
-            look="danger"
+            look={shown?.safe ? "main" : "danger"}
             onClick={() => {
               if (!asked) return;
               agreed.current = true;

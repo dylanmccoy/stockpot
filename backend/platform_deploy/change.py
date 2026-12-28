@@ -434,8 +434,8 @@ def _confirm(installation, hold, record):
         if problem := wait_for(installation, pair):
             return problem
         # The release before cannot read another version. It read the same from the copy that this one goes on with.
-        same_file = pair["database"] == record["before"]["pairs"][-1]["database"]
-        if "compared" in record and same_file and (problem := _reads_wrongly(installation, hold, record)):
+        same_version = pair["version"] == record["before"]["pairs"][-1]["version"]
+        if "compared" in record and same_version and (problem := _reads_wrongly(installation, hold, record)):
             return problem
         say("confirming")
         _launch_from(installation, pair["release"])

@@ -19,6 +19,7 @@ import { followPage } from "../parts/closeRequests";
 import { Toaster } from "../parts/Toast";
 import { SavedToasts } from "../recipes/SavedToast";
 import { useLeftToBuy } from "../shopping/ShoppingList";
+import { NewVersion } from "../updates/NewVersion";
 import { useMedia } from "../useMedia";
 import { PageFault } from "./PageFault";
 import { useOnline } from "./useOnline";
@@ -135,7 +136,7 @@ export function Below({ children }: { children: ReactNode }) {
   return box && createPortal(children, box);
 }
 
-/** What stays around every page: the menu, what is cooked, a lost connection and messages. */
+/** What stays around every page: the menu, what is cooked, a lost connection, a new version and messages. */
 export function Frame({ children }: { children: ReactNode }) {
   const { kitchenFor, cutOff } = useVisit();
   const { key, pathname } = useLocation();
@@ -187,6 +188,7 @@ export function Frame({ children }: { children: ReactNode }) {
         className="sticky bottom-0 z-10 flex max-h-[75dvh] flex-col justify-end print:hidden"
       >
         {interrupted && <CutOff onRoom={onRoom} />}
+        <NewVersion hidden={kitchen || interrupted} />
         <div id={BELOW} className="shrink-0" />
         <CookBar />
         {!kitchen && !desktop && (

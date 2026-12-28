@@ -87,6 +87,7 @@ export const STALE_CODES = [
   "tag_changed",
   "training_consent_changed",
   "transcript_changed",
+  "update_changed",
   "view_preferences_changed",
 ] as const;
 
@@ -108,10 +109,13 @@ export const OTHER_CODES = [
   "purchase_protected",
   "recipe_archived",
   "review_required",
+  "somebody_cooks",
   "tag_gone",
   "tag_name_taken",
   "too_many_tags",
   "undo_refused",
+  "update_not_set_up",
+  "update_running",
   "wrong_password",
   "wrong_state",
   "sign_in_required",
@@ -185,6 +189,10 @@ export type Refusal = {
   unread_amount?: string | null;
   /** What a suggested diagram still lacks, as `blockers` of the draft say it. */
   blockers?: string[];
+  /** Who an update of the app would interrupt, and what stands for exactly these cooks. */
+  cooks?: Array<{ started_by: string; dish_titles: string[] }>;
+  others_cook?: boolean;
+  cooks_digest?: string;
   /** Recipe text that could not be read. */
   errors?: Array<{ path: string; message: string; hint: string }>;
   /** Fields that failed validation, and whether there are more than these. */
