@@ -16,7 +16,7 @@ import json
 from pathlib import Path
 from typing import NamedTuple
 
-from platform_app import food_redirects, line_remarks
+from platform_app import food_redirects
 from platform_app.catalog_seed import FOODS
 from platform_app.catalog_values import key
 from platform_app.units import unit_info
@@ -136,6 +136,8 @@ def asked(line: dict, choice: dict) -> dict:
 
 def unread(line: dict) -> list[str]:
     """The remarks of a line that can change what a cup of its food weighs."""
+    from platform_app import line_remarks  # Takes 0.2 s to load, and each evaluation run is a process of its own.
+
     return line_remarks.beyond_more((line.get("interpretation") or {}).get("unresolved") or [])
 
 
