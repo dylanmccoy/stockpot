@@ -2,7 +2,7 @@
 
 [Planning index](../README.md) · [Dependency graph](dependency-graph.html) · [Parallel plan](parallel-plan.md) · [Implementation](../implementation.md) · [Testing](../testing.md) · [Acceptance criteria](../acceptance.md) · [Decisions and gaps](../followups.md)
 
-At `origin/main` `740b0f6`, **151 of 167 tickets merged**. None is in progress, eight tickets are planned and eight are deferred. **[R01D](R01D.md) is ready.**
+At `origin/main` `b34e28c`, **152 of 167 tickets merged**. None is in progress, seven tickets are planned and eight are deferred. **[B16](B16.md), [U26](U26.md), [B18](B18.md) and [U27](U27.md) are ready.**
 
 Merged records a landed PR or merge commit. Check the linked handoffs for unfinished acceptance, including [P07 limitations](P07.md#limitations). `E02A` merge `056b8b7` added legacy/v1 coverage only (`frontend/src/pages/` and `frontend/e2e/`); platform slices [E02A1](E02A1.md) to [E02A4](E02A4.md) have since merged. Ready means all direct prerequisites merged. Deferred rows require their individual triggers. On merge the [ticket sync](../testing.md#after-a-merge) updates the ticket header, its row, the snapshot SHA, the counts, the ready list and the [graph data](dependency-graph.html).
 
@@ -166,7 +166,7 @@ Original IDs remain acceptance indexes. [P22A1b](P22A1b.md) owns the worker exte
 | [R01B2 — Verify recovery and household isolation](R01B2.md) | R01B1 | Merged · #476 · `73ce739` |
 | [R01C1 — Verify import, shopping and evaluation](R01C1.md) | R01B2 | Merged · #488 · `ad28920` |
 | [R01C2 — Verify cooking and device coverage](R01C2.md) | R01C1 | Merged · #492 · `740b0f6` |
-| [R01D — Independently verify the release candidate](R01D.md) | R01C2 | Planned |
+| [R01D — Independently verify the release candidate](R01D.md) | R01C2 | Merged · #501 · `b34e28c` |
 
 ## Household use
 
