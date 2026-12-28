@@ -1520,7 +1520,10 @@ test("uncertain, estimated and unmeasured needs never read as definite", async (
         need({
           ...{ shortfall_estimated: true, estimated: true },
           contributions: [
-            { ...shares(["a", "130", "30"])[0], amount_estimated: true },
+            {
+              ...shares(["a", "130", "30"])[0],
+              ...{ amount_estimated: true, shortfall_estimated: true },
+            },
           ],
         }),
       ],

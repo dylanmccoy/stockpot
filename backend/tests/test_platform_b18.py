@@ -493,6 +493,18 @@ def test_a_later_plan_is_not_judged_by_an_exact_rest(client, home, texts, says):
     assert not any(each["status"] == "used_up" for each in found)
 
 
+@pytest.mark.parametrize(("home", "monday", "tuesday"), [
+    ("350", "1 cup flour", ("250 g flour", "150 g flour")), ("450", "2 cups flour", ("250 g flour", "150 g flour")),
+    ("400", "1 cup flour", ("300 g flour", "100 g flour")), ("350", "2 cups flour", ("150 g flour", "1/2 cup flour"))])
+def test_a_plan_that_lacks_flour_either_way_says_so(client, home, monday, tuesday):
+    """Which of its two lines goes without depends on how much the cups of Monday leave."""
+    count(client, AP, home)
+    for day, texts in (("28", [monday]), ("29", tuesday)):
+        on_calendar(client, "plan " + day, recipe_id=written(client, *texts)["id"], planned_on="2026-12-" + day, slot="dinner")
+    found = done(client.get("/api/shopping-offers", params={"time_zone": "UTC", "today": "2026-12-28"}))["buy_soon"]
+    assert ["short", "Tuesday"] in [[each["status"], each["reason"].split()[-1]] for each in found]
+
+
 @pytest.mark.parametrize(("held_", "bought", "about"), [("0", "300", False), ("100", "300", False), ("200", "300", False), ("240", "300", True), ("400", "150", True)])
 def test_what_is_missing_either_way_is_exact(client, held_, bought, about):
     """With 200 g or less the cups take it all, also at the low end of what they weigh."""

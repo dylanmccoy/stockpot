@@ -94,7 +94,7 @@ def unread_package(choice, convention):
     return unit is None or package_size(choice, convention, unit) is None
 
 
-# What a row says is an estimate: the amount that its line asks for, and what there is of its stock, by itself or after other lines.
+# What a row says is an estimate: the amount that its line asks for, and the one that it lacks.
 ESTIMATES = ("amount_estimated", "shortfall_estimated")
 
 
@@ -599,7 +599,8 @@ def _off(options):
 def draw(option, left, order, weight, held):
     """What a line asks for and takes where its estimates are off by so much, in its unit. It takes that from `left`.
 
-    A line is one part of each balance's own amount for it, so no factor between two units is needed.
+    A line is one part of each balance's own amount for it, so no factor between two units is needed. One that asks for
+    nothing has no balances.
     """
     whole, part = option["need"][1] * weight ** option["weighs"], F(1)
     for index in order if option["status"] == "quantity" else ():
@@ -999,7 +1000,7 @@ def allocate_parts(stocked, parts, reserved=None, purchases=()):
                 option_rows[option_key] = entry
         remaining = consume(option, remaining, resource_order)
         drawn = [draw(option, left, resource_order, weight, held) for weight, held, left in off] if option.get("need") else []
-        takes[item["part"]][req["id"]] = [used, *(taken for _, taken in drawn)]
+        takes[item["part"]][req["id"]] = [used, *(taken for _, taken in drawn)] if drawn else [used] * (1 + len(off))
         if status == "sufficient" and i in too_close:
             status = "unknown"
         if i in limited and status not in ("sufficient", "available", "always", "omitted"):

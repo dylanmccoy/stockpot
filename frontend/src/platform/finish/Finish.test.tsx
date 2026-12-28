@@ -473,6 +473,11 @@ test("a record says what ran out took from stock", async () => {
 test.each([
   ["about 150 g", { actual: "150" }, { before: "150", before_estimated: true }],
   ["260 g", { actual: "260" }, { before: "260" }],
+  [
+    "about 106 g",
+    { actual: "106", estimated: true },
+    { before: "200", unit: "ml" },
+  ],
   ["about 300 g", { actual: "300", amount_estimated: true }, { before: "500" }],
 ] as const)("the record says %s", (words, line, change) => {
   const made = finishing().record("sam", ["curry"]);
@@ -490,7 +495,12 @@ test.each([
   // `shown` finds words of one element, and these are of several.
   const page = document.body.textContent;
   expect(page).toContain(`Flour ${words}`);
-  const before = "before_estimated" in change ? "about 150 g" : change.before;
+  const before = {
+    "150": "about 150 g",
+    "200": "200 ml",
+    "260": "260 g",
+    "500": "500 g",
+  }[change.before];
   expect(page).toContain(`Stock went from ${before}`);
 });
 

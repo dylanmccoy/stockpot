@@ -182,6 +182,9 @@ export function takingOf(
       });
       const rough =
         isRough(review, line) ||
+        // What a volume gives a line in grams goes by what a cup weighs.
+        (line.estimated &&
+          line.on_hand.some((held) => held.unit !== line.unit)) ||
         before.some(({ line: other, guess }) => guess && share(other, line));
       const takes = !isNone(most);
       found[key] = {

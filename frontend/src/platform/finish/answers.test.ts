@@ -348,6 +348,24 @@ test.each([
   },
 );
 
+test("what a volume gives a line in grams says about", () => {
+  // 100 g and 200 ml, which count as 106 g.
+  const both = (requested: string, taken: string) => {
+    const place = { state: "", basis: "", estimated: false };
+    const line = lineOf("Flour", requested, {
+      ...{ available: "206", taken, actual: "0", estimated: true },
+      on_hand: [
+        { ...place, unit: "g", value: "100" },
+        { ...place, unit: "ml", value: "200" },
+      ],
+    });
+    const review = reviewOf(line);
+    return takingWords(takingOf(review, NOTHING)[at("flour")], "g");
+  };
+  expect(both("300", "206")).toBe("about 206 g");
+  expect(both("150", "150")).toBe("150 g");
+});
+
 test("exact amounts of the server can be of any length", () => {
   // As the review gives it for one pile and three packages with 12 decimals.
   const long =

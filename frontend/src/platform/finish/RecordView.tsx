@@ -192,9 +192,13 @@ function Recorded({ line }: { line: RecordLine }) {
   const { food, original, unit, requested, actual, changes, note } = line;
   const less = requested !== null && toNumber(actual) < toNumber(requested);
   const short = !changes.length || less;
-  // All that is left of an estimated balance is an estimate, whatever the line asks for.
+  // All that is left of an estimated balance is an estimate, whatever the line asks for. So is what a
+  // volume gives a line in grams.
   const about = less
-    ? changes.some((change) => change.before_estimated)
+    ? changes.some(
+        (change) =>
+          change.before_estimated || (line.estimated && change.unit !== unit),
+      )
     : line.amount_estimated;
   return (
     <>
