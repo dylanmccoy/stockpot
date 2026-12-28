@@ -442,7 +442,7 @@ def _taken(connection, actor, line, edit, operation_id, reason, reviewed=None):
     return {**view, "requested": effect["requested"], "estimated": estimated,
             "available": str(available),
             "on_hand": [balance for balance, _ in held], "unused": unused, "needs_approval": needs_approval,
-            "actual": effect["actual"], "changes": [_change(connection, actor, change) for change in effect["changes"]],
+            "actual": effect["actual"], "changes": [_change(connection, actor, line.row, change) for change in effect["changes"]],
             "reason": "Skipped by the cook" if edit and edit.skip else draw_down.NOT_APPROVED if skip else effect["reason"]}
 
 
@@ -453,8 +453,13 @@ def _on_hand(connection, actor, row):
         key = draw_down.balance_of(source)
         balance = stock.balance(connection, actor["household_id"], *key)
         if balance and not balance["stale"] and Fraction(balance["value"]):
-            held.append((_shown(balance, "unit", "state", "basis", "value", "estimated"), Fraction(source["factor"])))
+            held.append(({**_shown(balance, "unit", "state", "basis", "value", "estimated"), **_measured(source)}, Fraction(source["factor"])))
     return held
+
+
+def _measured(source):
+    """Whether what a balance gives the line is an estimate, as 200 ml of flour are for a line in grams."""
+    return {"measure_estimated": True} if source.get("measure_estimated") else {}
 
 
 def _unused(connection, actor, row):
@@ -470,13 +475,15 @@ def _shown(balance, *names):
     return {name: bool(balance[name]) if name in ("estimated", "stale") else balance[name] for name in names}
 
 
-def _change(connection, actor, change):
+def _change(connection, actor, row, change):
     """One balance before and after, with the food it belongs to and the form and package that tell it apart.
 
     The food is the one in use, so a review made before two foods became one no longer matches.
     """
     kept = one(connection, "SELECT food_id, state, basis, before_estimated FROM stock_changes WHERE id=:id", id=change["id"])
     food_id = food_redirects.resolve(food_redirects.saved(connection, actor["household_id"]), kept["food_id"])
+    place = stocked_food.place(change["unit"], kept["state"], kept["basis"])
+    source = next((each for each in row["deduction_resources"] if draw_down.balance_of(each)[1:] == tuple(place)), {})
     return {**{name: change[name] for name in ("id", "unit", "before", "after", "amount", "estimated")},
-            **({"before_estimated": True} if kept["before_estimated"] else {}),
-            "food_id": food_id, **stocked_food.place(change["unit"], kept["state"], kept["basis"])._asdict()}
+            **({"before_estimated": True} if kept["before_estimated"] else {}), **_measured(source),
+            "food_id": food_id, **place._asdict()}

@@ -356,7 +356,7 @@ test("what a volume gives a line in grams says about", () => {
       ...{ available: "206", taken, actual: "0", estimated: true },
       on_hand: [
         { ...place, unit: "g", value: "100" },
-        { ...place, unit: "ml", value: "200" },
+        { ...place, unit: "ml", value: "200", measure_estimated: true },
       ],
     });
     const review = reviewOf(line);
@@ -364,6 +364,16 @@ test("what a volume gives a line in grams says about", () => {
   };
   expect(both("300", "206")).toBe("about 206 g");
   expect(both("150", "150")).toBe("150 g");
+  // An exact bag, used up by a line in cups.
+  const bag = lineOf("Flour", "500", {
+    ...{ available: "200", taken: "200", actual: "0" },
+    ...{ estimated: true, amount_estimated: true },
+    on_hand: [
+      { unit: "bag", state: "", basis: "200 g", value: "1", estimated: false },
+    ],
+  });
+  const bagged = takingOf(reviewOf(bag), NOTHING)[at("flour")];
+  expect(takingWords(bagged, "g")).toBe("200 g");
 });
 
 test("exact amounts of the server can be of any length", () => {

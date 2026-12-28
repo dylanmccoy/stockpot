@@ -476,7 +476,13 @@ test.each([
   [
     "about 106 g",
     { actual: "106", estimated: true },
-    { before: "200", unit: "ml" },
+    { before: "200", unit: "ml", measure_estimated: true },
+  ],
+  // An exact bag, used up by a line in cups.
+  [
+    "200 g",
+    { actual: "200", estimated: true, amount_estimated: true },
+    { before: "1", unit: "bag", basis: "200 g" },
   ],
   ["about 300 g", { actual: "300", amount_estimated: true }, { before: "500" }],
 ] as const)("the record says %s", (words, line, change) => {
@@ -496,12 +502,13 @@ test.each([
   const page = document.body.textContent;
   expect(page).toContain(`Flour ${words}`);
   const before = {
+    "1": "1 bag",
     "150": "about 150 g",
     "200": "200 ml",
     "260": "260 g",
     "500": "500 g",
   }[change.before];
-  expect(page).toContain(`Stock went from ${before}`);
+  expect(page).toContain(`went from ${before}`);
 });
 
 test("a declined estimate", async () => {

@@ -542,6 +542,24 @@ def test_a_shortage_beside_a_volume_is_an_estimate(client, grams, volume, text, 
     assert any(row["estimated"] for row in flour["balances"])
 
 
+@pytest.mark.parametrize(("home", "text", "takes_", "about"), [
+    ([("100", "g", ""), ("200", "ml", "")], "300 g all-purpose flour", 205.7, [False, True]),
+    ([("200", "ml", "")], "300 g all-purpose flour", 200, [False]), ([("200", "ml", "")], "2 cups all-purpose flour", 200, [False]),
+    ([("200", "g", "")], "4 cups all-purpose flour", 200, [False]), ([("1", "bag", "200 g")], "4 cups all-purpose flour", 200, [False]),
+    ([("1", "bag", "200 g")], "300 g all-purpose flour", 200, [False])])
+def test_what_a_balance_gives_is_an_estimate_by_the_weight_of_a_cup_only(client, home, text, takes_, about):
+    """An exact bag gives its 200 g whatever a cup weighs. 200 ml do not say how many grams they are."""
+    for value, unit, basis in home:
+        recount(client, AP, value, unit, basis=basis, operation=unit)
+    session = cook_session(client, [dish_of(written(client, text), id="dish")])
+    shown = review(client, session)
+    [line] = lines(shown)
+    changes = lines(recorded(client, session, shown))[0]["changes"]
+    assert round(float(F(line["taken"])), 1) == takes_
+    for found in (line["on_hand"], changes):
+        assert [each.get("measure_estimated", False) for each in sorted(found, key=lambda each: each["unit"])] == about
+
+
 @pytest.mark.parametrize(("home", "about"), [("100", False), ("200", False), ("240", True), ("2000", True)])
 def test_a_dinner_that_uses_up_exact_stock_takes_an_exact_amount(client, home, about):
     count(client, AP, home)

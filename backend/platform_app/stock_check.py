@@ -485,7 +485,9 @@ def candidates(choice, food_id, stocked, convention, context=""):
             if need[0] != row_need[0] * ratio:
                 continue
             identity = draw_down.BalanceKey(actual, row["unit"], row["state"], row["basis"])
-            resources.append({"key": identity, "capacity": F(row["value"]), "factor": ratio * multiplier, "conversion": row_conversion, "estimated": row_estimate or bool(row["estimated"]), "guessed": bool(row["estimated"]), "weighs": _weighs(physical, row_estimate)})
+            resources.append({"key": identity, "capacity": F(row["value"]), "factor": ratio * multiplier, "conversion": row_conversion, "estimated": row_estimate or bool(row["estimated"]), "guessed": bool(row["estimated"]), "weighs": _weighs(physical, row_estimate),
+                              # What it gives the line goes by the weight of a cup, unless both do in the same way.
+                              "measure_estimated": _weighs(physical, row_estimate) != weighs})
             accepted.append(row)
             typical |= is_typical(row_conversion)
             estimate |= row_estimate or bool(row["estimated"])

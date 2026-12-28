@@ -5814,6 +5814,11 @@ export interface components {
             basis: string;
             /** Estimated */
             estimated: boolean;
+            /**
+             * Measure Estimated
+             * @constant
+             */
+            measure_estimated?: true;
             /** State */
             state: string;
             /** Unit */
@@ -9539,6 +9544,11 @@ export interface components {
             estimated: boolean;
             /** Food Id */
             food_id: string;
+            /**
+             * Measure Estimated
+             * @constant
+             */
+            measure_estimated?: true;
             /** State */
             state: string;
             /** Unit */
@@ -10559,6 +10569,11 @@ export interface components {
             food_id: string;
             /** Id */
             id: string;
+            /**
+             * Measure Estimated
+             * @constant
+             */
+            measure_estimated?: true;
             /** State */
             state: string;
             /** Unit */

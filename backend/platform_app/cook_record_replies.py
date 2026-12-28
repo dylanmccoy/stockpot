@@ -9,7 +9,7 @@ from platform_app.cook_replies import CookPin, CookScope, Face, SavedAnswers, Sa
 Tracking = Literal["untracked", "always", "presence", "quantity"]
 
 
-class CountedStock(TypedDict):
+class _Counted(TypedDict):
     unit: str
     state: str
     basis: str
@@ -17,7 +17,11 @@ class CountedStock(TypedDict):
     estimated: bool
 
 
-class UnusedStock(CountedStock):
+class CountedStock(_Counted):
+    measure_estimated: NotRequired[Literal[True]]  # How much of the line it is goes by what a cup weighs.
+
+
+class UnusedStock(_Counted):
     """`stale` waits for a count."""
     stale: bool
 
@@ -32,6 +36,7 @@ class PlannedTaking(TypedDict):
     amount: str
     estimated: bool
     before_estimated: NotRequired[Literal[True]]  # `estimated` says it of what was left.
+    measure_estimated: NotRequired[Literal[True]]  # As in `CountedStock`.
 
 
 class RecordedTaking(PlannedTaking):

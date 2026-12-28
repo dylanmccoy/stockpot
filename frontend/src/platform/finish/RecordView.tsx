@@ -196,8 +196,7 @@ function Recorded({ line }: { line: RecordLine }) {
   // volume gives a line in grams.
   const about = less
     ? changes.some(
-        (change) =>
-          change.before_estimated || (line.estimated && change.unit !== unit),
+        (change) => change.before_estimated || change.measure_estimated,
       )
     : line.amount_estimated;
   return (
