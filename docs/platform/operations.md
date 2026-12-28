@@ -271,18 +271,17 @@ The code of v1 is no longer on main. The tag `v1-last` has all of it, with its s
 
 ### Where v1 is
 
-Everything of v1 on the household PC is still there. Nothing of the platform reads, changes or deletes it, and Git ignores what is in the checkout.
+The data of v1 and its last release are still on the household PC. Its older releases and its queue for local AI were deleted on 2026-12-28, as Dylan chose, so v1 has no local AI if it comes back. Nothing of the platform reads, changes or deletes it, and Git ignores what is in the checkout.
 
 | What | Where |
 | --- | --- |
 | Database | `~/.local/share/recipe-app/recipe.db` |
 | Backups | `~/.local/share/recipe-app/backups` |
 | Copies from before a restore, older pages, logs | `pre-restore`, `builds` and `run` in the same folder |
-| Releases | `~/.local/share/stockpot-releases`, one folder for each commit. The last one is `68621b4c` |
+| Last release | `~/.local/share/stockpot-releases`, in the folder of its commit `68621b4c` |
 | Settings, in the checkout | `deploy/deploy.env`, with older copies beside it, `backend/.env` and `frontend/.env` |
 | Built page, in the checkout | `frontend/dist` |
 | Development database, in the checkout | `backend/recipe.db`. By default the first install of v1 copied it, so it can hold early records of the household |
-| Its queue for local AI | `~/.local/share/stockpot-local-ai` |
 | Windows tasks | `RecipeAppWslKeeper` and `RecipeAppDailyBackup`, both turned off |
 
 ### Check a start with nobody signed in
