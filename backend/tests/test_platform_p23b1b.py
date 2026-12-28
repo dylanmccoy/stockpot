@@ -213,7 +213,7 @@ def drop(place):
     return change
 
 
-@pytest.mark.parametrize(("change", "field"), [
+PROBLEMS = [
     (put("0.expected.steps.1.text", 5), "entries[0].expected.steps[1].text"),
     (put("0.expected.steps.1", "Bake"), "entries[0].expected.steps[1]"),
     (put("0.expected.steps", {}), "entries[0].expected.steps"),
@@ -246,17 +246,20 @@ def drop(place):
     (lambda entries, attachments: attachments[0].update(name="notes.txt"), "attachments[0].name"),
     (lambda entries, attachments: attachments.append("notes"), "attachments[1]"),
     (lambda entries, attachments: attachments.extend([attachment()] * 10), "attachments"),
-])
-def test_problems_are_named_at_their_field(platform, change, field):
-    try:
-        data = changed(change)
-    except UnicodeEncodeError:  # Half a character has no UTF-8 form, but JSON can write it with an escape.
-        value = json.loads(FILE)
-        change(value["entries"], value["attachments"])
-        data = json.dumps(value).encode()
+]
+
+
+def test_problems_are_named_at_their_field(platform):
     alice = platform.register()
-    assert refused(alice, data) == [field]
-    assert "secret" not in preview(alice, data).text
+    for number, (change, field) in enumerate(PROBLEMS):
+        try:
+            data = changed(change)
+        except UnicodeEncodeError:  # Half a character has no UTF-8 form, but JSON can write it with an escape.
+            value = json.loads(FILE)
+            change(value["entries"], value["attachments"])
+            data = json.dumps(value).encode()
+        assert refused(alice, data) == [field], number
+        assert "secret" not in preview(alice, data).text, number
 
 
 @pytest.mark.parametrize(("text", "field"), [
