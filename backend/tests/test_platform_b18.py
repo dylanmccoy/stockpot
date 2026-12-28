@@ -476,15 +476,21 @@ def test_a_food_that_is_surely_enough_goes_before_one_near_its_margin(client):
     assert told(client, "2 cups all-purpose flour or whole wheat flour") == "ready"
 
 
-@pytest.mark.parametrize(("home", "grams", "says"), [
-    ("500", "250", []), ("550", "300", []), ("540", "300", []), ("499", "300", ["short"]), ("250", "300", ["short"]), ("900", "300", [])])
-def test_a_later_plan_is_not_judged_by_an_exact_rest(client, home, grams, says):
+@pytest.mark.parametrize(("home", "texts", "says"), [
+    ("500", ("2 cups all-purpose flour", "250 g all-purpose flour"), None), ("550", ("2 cups all-purpose flour", "300 g all-purpose flour"), None),
+    ("540", ("2 cups all-purpose flour", "300 g all-purpose flour"), None), ("900", ("2 cups all-purpose flour", "300 g all-purpose flour"), None),
+    ("499", ("2 cups all-purpose flour", "300 g all-purpose flour"), "Tuesday"), ("250", ("2 cups all-purpose flour", "300 g all-purpose flour"), "Tuesday"),
+    # What is short has the name of the food at home as long as some of it is left, and else that of the line.
+    ("240", ("2 cups flour", "300 g flour"), "Tuesday"), ("500", ("2 cups flour", "250 g flour", "300 g flour"), "Wednesday"),
+    ("500", ("2 cups flour", "2 cups flour", "300 g flour"), "Wednesday")])
+def test_a_later_plan_is_not_judged_by_an_exact_rest(client, home, texts, says):
     """The cups of Monday can be 200 g, so 540 g may do for Tuesday, and 500 g may be too little."""
     count(client, AP, home)
-    for day, text in (("28", "2 cups all-purpose flour"), ("29", f"{grams} g all-purpose flour")):
-        on_calendar(client, "plan " + day, recipe_id=written(client, text)["id"], planned_on="2026-12-" + day, slot="dinner")
+    for day, text in enumerate(texts, 28):
+        on_calendar(client, f"plan {day}", recipe_id=written(client, text)["id"], planned_on=f"2026-12-{day}", slot="dinner")
     found = done(client.get("/api/shopping-offers", params={"time_zone": "UTC", "today": "2026-12-28"}))["buy_soon"]
-    assert [each["status"] for each in found if each["status"] != "low"] == says
+    assert [each["reason"].split()[-1] for each in found if each["status"] in ("short", "used_up")] == ([says] if says else [])
+    assert not any(each["status"] == "used_up" for each in found)
 
 
 @pytest.mark.parametrize(("held_", "bought", "about"), [("0", "300", False), ("100", "300", False), ("200", "300", False), ("240", "300", True), ("400", "150", True)])

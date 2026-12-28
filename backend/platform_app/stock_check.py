@@ -508,6 +508,12 @@ class _Compared(NamedTuple):
     state: str
 
 
+def at_least(row):
+    """What the line of a stock row takes at least, in its unit: the low end of a range, and less if a typical weight is too high."""
+    typical = any(is_typical(source["conversion"]) for source in row["deduction_resources"])
+    return F(row["needed"][0]) * (TOO_LITTLE if typical else 1)
+
+
 def _without_guesses(compatible: list[_Compared]) -> list[_Compared]:
     """The balances to count, without those that only a typical weight compares where others do, so that a line is no estimate for nothing.
 
@@ -651,6 +657,7 @@ def allocate(items):
             if option.get("typical"):
                 status, _, _, fraction = evaluate({**option, "typical": False}, remaining)
             return (*penalty(status, fraction), *with_margin), consume(option, remaining, order)
+        # Misses and their cost: of the required lines by amount and with the margin, then of the optional ones. The rank is last.
         nothing = (0, F(0)) * 4 + (0,)
         def add(score, i, cost, rank):
             costs = (*(0, F(0)) * 2, *cost) if items[i]["optional"] else (*cost, *(0, F(0)) * 2)

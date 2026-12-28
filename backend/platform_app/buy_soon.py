@@ -21,12 +21,10 @@ from pydantic import AfterValidator, Field
 from platform_app import (cook_plan, cook_remainder, cook_start, draw_down, food_redirects, meal_plan, meals,
                           planned_meals, recipe_list, recipe_summaries, session_schedule, shopping, stock, stock_check)
 from platform_app.lists import capped
-from platform_app.measurement_evidence import is_typical
 from platform_app.persistence import execute
 from platform_app.plan_lines import factor
 from platform_app.shortages import HAD, MISSING, UNSURE, needs
 from platform_app.turns import read_every_recipe
-from platform_app.typical_weights import TOO_LITTLE
 
 WEEK_DAYS, USUAL_DAYS = 7, 90
 # On how many days a food has to be bought before that says anything.
@@ -199,9 +197,14 @@ class _Need:
             self.amounts[unit] = before + amount, roughly or estimated
 
 
+def _line_of(need):
+    """What tells the same need of a plan when it is worked out again. Its food can be another one then."""
+    return need.checked_as or (need.dish_id, need.food_id)
+
+
 def _missing(worked_out):
-    """The foods that a plan certainly has too little of, as it was worked out."""
-    return {need.food_id for need in needs(worked_out) if need.sort == MISSING and not need.optional}
+    """The lines that a plan has too little for, as it was worked out."""
+    return {_line_of(need) for need in needs(worked_out) if need.sort == MISSING and not need.optional}
 
 
 class _Needed:
@@ -236,9 +239,10 @@ class _Needed:
                 found = self._of(need.food_id)
                 if need.sort == MISSING:
                     found.ask(plan)
-                    if need.food_id in missing:
-                        found.missed_by = found.missed_by or plan
-                found.unsure |= need.sort == UNSURE or need.sort == MISSING and need.food_id not in missing
+                if _line_of(need) in missing:
+                    found.missed_by = found.missed_by or plan
+                elif need.sort in (UNSURE, MISSING):
+                    found.unsure = True
         return worked_out
 
     def _of(self, food_id):
@@ -291,9 +295,8 @@ class _Needed:
             return
         wanted = F(row["needed"][0])
         self._of(row["food_id"]).ask(plan, row["unit"], wanted, row["approximate"])
-        sources = row["deduction_resources"]
-        least = wanted * (TOO_LITTLE if any(is_typical(source["conversion"]) for source in sources) else 1)
-        for source in sources:
+        least = stock_check.at_least(row)
+        for source in row["deduction_resources"]:
             covers = F(source["factor"])
             given, least_given = self._take(plan, draw_down.balance_of(source), wanted / covers, least / covers)
             wanted, least = wanted - given * covers, least - least_given * covers
