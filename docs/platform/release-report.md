@@ -10,7 +10,7 @@ One report for all release slices. Each one adds its own section. Only [R01D](ti
 | [R01B2](tickets/R01B2.md) · busy queue, staged restore, replay, isolation | Every check passed on 2026-12-27. No product fault found |
 | [R01C1](tickets/R01C1.md) · import, shopping, evaluation | Every check passed on 2026-12-27. Eleven product faults found, five of them fixed in the candidate. The [rest](#faults-that-stay-open) are open |
 | [R01C2](tickets/R01C2.md) · cooking and devices | Every check passed on 2026-12-27. Eleven product faults found, six of them fixed in the candidate. The [rest](#faults-that-stay-open) are open |
-| [R01D](tickets/R01D.md) | Open |
+| [R01D](tickets/R01D.md) · independent check | **Blocked** for `3154fb97` on 2026-12-27, by two faults of Undo. See the [verdict](#verdict) |
 
 ## Candidate
 
@@ -1213,6 +1213,84 @@ The first took 2 hours and the second 1 hour. Not both at once, because both use
 | `link.mjs` with `link_app.py`, `iphone-list.mjs` | A pasted link of an invented page, and the first eight steps of the iPhone check |
 | `same-pictures.py` | Which pictures differ from those looked at before |
 
+## Independent check
+
+[R01D](tickets/R01D.md), 2026-12-27. Slices: [R01B1](#installation-restart-and-recovery), [R01B2](#busy-queue-staged-restore-replay-and-isolation), [R01C1](#import-shopping-and-evaluation), [R01C2](#cooking-and-devices).
+
+### Verdict
+
+**Blocked** · `3154fb97ee49f358902fbbd620e7d8cbe84a06e7` · 2026-12-27
+
+- **Reviewers** · Claude Opus 5.6 (`claude-opus-5-6`), which owns the verdict, and `gpt-6.2-sol` in Codex at high effort, which judged by itself first. Neither built the candidate nor gathered its evidence.
+- **Why** · Two taps on one “Take back” or “Undo” change the stock of two foods. Everything else that was asked for has its proof.
+- **Next** · A new candidate with the fix, and a new verdict.
+- **Way back** · The [prior build](#candidate) `33a31aa7` opens a backup of the candidate. Restore into an unused path as in [Recovery](#recovery), or use `rollback` of the [operating guide](operations.md#commands).
+- Nothing was deployed, no provider was turned on and no later ticket was started.
+
+### Blockers
+
+| Fault | Steps on the built candidate, phone | Shows | Right | Failing ticket and owner | Retest |
+| --- | --- | --- | --- | --- | --- |
+| R01C2-G6 · “Take back” | Shopping, “Bought lately” with four purchases. Two taps at one place, 400, 600 or 900 ms apart | Lemons 2 → 0 and onions 3 → 0, in Chromium and WebKit. At 150 and 300 ms only the lemons | Only the lemons | [R01C2](tickets/R01C2.md). The fix PR from `claude/fix-take-back` | `back.mjs` in both engines |
+| R01D-G1 · “Undo” in the history of a food | Stock, Egg, History with additions of 1, 2, 4 and 8. Two taps on the second “Undo” from the top, 450 or 800 ms apart | 15 → 3 eggs, in Chromium and WebKit. At 200 ms 15 → 11 | 15 → 11 | [R01C2](tickets/R01C2.md). The same PR | `history.mjs` in both engines |
+
+Both show on the page and can be put right by hand. The first reviewer would have called “Take back” a limitation. The second kept it as a blocker after the rerun, and a pass needs both.
+
+### What was run
+
+On the candidate unless the row says more. Scripts, output and databases are in `~/.cache/stockpot/queue/R01D`. The last column is a path in it.
+
+| Check | Command | Outcome | Evidence |
+| --- | --- | --- | --- |
+| Product code of the four slices | The comparison of [R01](tickets/R01.md#candidate-rules) from `3154fb97` to `8f3fce39` | No output. All five earlier candidates are ancestors. From `86ca75a7` 51 product files changed, none that R01B1 and R01B2 claim unchanged | Git |
+| The build | Two builds of my own, of the candidate and of `33a31aa7` | The same digests as in this report, `b1d3241c…` and `5cc7a21f…` | `logs/digest.txt` |
+| Fixtures | `git rev-parse` of `backend/tests/fixtures`, and the manifests | Tree `8348b04a…`, P09 manifest `e9a080b4…`, as recorded | `logs/p09-*.json` |
+| The four backend files of the ticket | `uv run pytest tests/test_platform_p05.py tests/test_platform_p09.py tests/test_platform_persistence_contract.py tests/test_platform_write_contract.py` | Exit 0, 262 passed | `logs/focused.txt` |
+| P09, all three baselines, twice | `uv run python -m platform_app.evaluation replay --manifest tests/fixtures/p09/manifest.json --baseline platform_cards`, and with the other two | Every case as recorded, both times. `platform_cards` 2/2, 2/2, 1/1. `library_recipe_scrapers` and `existing_website_import` 1/2, 0/2, 0/1. 5 scored, 4 left out | `logs/p09-*.json` |
+| Retry race, signed in | `race.py`: two devices send one request at the same moment to the real app | 25 of 25 rounds. The same key: both 200 with one reply, one stock change, one operation, one cook. Two keys: 200 and 409 | `logs/race-1.txt` |
+| Staged recovery, own data | `recover.py`: backup beside the running app, four damaged copies, restore into an unused path, SIGKILL | Every damaged copy refused and nothing made. Of 90 tables only `sessions` differ. The old sign-in gets 401. A recipe, a purchase and half a meal, each sent twice, count once | `logs/recover-2.txt` |
+| Staged recovery, script of the slices | `rehearse.sh` with `33a31aa7` as prior build | Exit 0. The prior build reads every page as saved. After SIGKILL `different: nothing` | `logs/rehearse.txt` |
+| What stood from `86ca75a7` only | `off.sh`, `household.sh`, `scheduled.sh`, and a start on two refused files | AI off: no worker starts and no request goes out. Refused files: exit 1, file unchanged. The backup from before sending works as in the guide. The scheduled backup ran by itself at 19:26, and `verify` accepts it | `logs/off.txt`, `household.txt`, `scheduled.txt`, `refused.txt` |
+| My own walk | `walk.mjs`: two invented pages, a corrected line, plan, shop, stock, cook, Undo, Done, sign-out | 14 of 14 steps on phone and laptop in Chromium, and on the phone in WebKit. Undo gave back every amount. No request left the app | `walk/2`, `walk/3-webkit` |
+| Invented lines | 64 lines through list, purchase, cook and Undo, and 16 tests of shared stock | No wrong amount and no wrong “You have everything”. What is unclear is “Not sure” | `logs/probe1.json` |
+| A49 to A53 of R01C2 on one recipe | `r01d-one.spec.ts` | 3 passed: phone, tablet, desktop | `logs/one-recipe.txt` |
+| The whole browser suite | `npx playwright test --config playwright.platform.config.ts --workers=1`, in five parts, from `8f3fce39` | 1,238 passed, 2 skipped (they need the policy `uncertain`), 1 failed: [“beside a menu”](#tests-that-failed) | `full-one/` |
+
+### What two models disagreed on
+
+| The second model said | Rerun | Settled |
+| --- | --- | --- |
+| “2 cans (400 g)” takes 800 g, a wrong amount | 16 wordings, `logs/disputes.txt` | The usual reading, and tested as such. It dropped the blocker. A [limitation](#limitations) |
+| Two old counts of the same carrots add up | The app itself refuses the second count with 409 | Only for data of an older build. It dropped the blocker. A limitation |
+| “Take back” takes back two purchases | Both engines, `logs/back.txt` | It stays a blocker |
+| A49 to A53 were run on three recipes, not on one | One recipe from start to end, all sizes | Passed. It dropped the blocker |
+| The iPhone steps were done on `33a31aa7` | Both read the changes since then | None touches what only a phone can show, and the pasted link was run again on the candidate. Both accept it |
+
+### More places of the same kind
+
+A fresh session of the second model read the code for other presses that save at once and move another button under the finger. It named 16 places. Those that looked heaviest were tried on the built candidate, in Chromium with two taps 200, 450, 600 and 900 ms apart (`logs/sweep*.txt`):
+
+| Place | Acts twice |
+| --- | --- |
+| A shopping line of which only a part is ticked, near its lower edge | From 450 ms. A tick, and no stock |
+| “Undo” and “Dismiss” of an import, “Cancel code”, the first tick where the bar comes, “By level” near its upper edge | At 900 ms only |
+| “You usually buy”, “Buy this too”, Undo of several messages, “Pick for me” today | Never |
+
+Read in the code only: lost edits on Shopping, “Unarchive”, “Use this text” of an image and reordered tasks in guided cooking. All but the last from 0.7 s on.
+
+### Tests that failed
+
+- `r01c2g3.spec.ts` “beside a menu” failed once in the suite, 1 of 60 times alone and 1 of 180 with a trace. The test measures a line before “Buy this too” arrives and pushes it down from y = 257 to 378. The rule against double taps held each time. The fix PR corrects the test. What a cook meets is R01D-G2.
+- `u18.spec.ts` “the rebuilt panels” (R01C1-G12): the CI runs, their attempts and the 21 green jobs of the pull request are as this report says. It passed here. `u08b.spec.ts` “a lost reply” passed 30 of 30 times.
+
+### Evidence for each row
+
+| Row or scenario | Accepted because |
+| --- | --- |
+| The seven [release rows](#release-rows) | The raw results of R01C1 and R01C2 name the candidate, and hold each test that the tables name. Recovery and the restart were run again here |
+| The [eight scenarios](#eight-scenarios) | The same, at each size that the table claims. “A disputed page, part by part” has a result in the run with one worker only |
+| [Busy queue](#busy-queue-staged-restore-replay-and-isolation) | `rehearse.sh`, run again here |
+
 ## Limitations
 
 For whoever uses this release.
@@ -1220,8 +1298,12 @@ For whoever uses this release.
 - **It starts empty** · Recipes from v1 are not moved.
 - **Recovery needs a terminal** · No page of the app makes or restores a backup.
 - **Backups are on the same disk as the data** · A copy on another machine is not included.
-- **A restored backup can ask the local AI for the same work twice** · [Compare its requests](install.md#compare-the-ai-requests-of-a-backup) before you turn local AI on. No record is doubled.
+- **A restored backup can ask the local AI for the same work twice** · [Compare its requests](install.md#compare-the-ai-requests-of-a-backup) before you turn local AI on. That needs a checkout, because the installed app has no command for it (R01B2-G2). No record is doubled.
 - **A second tap can still act now and then** · In the recipe editor, a double tap on “Remove this food” or “Remove term” takes two. Look before you save. With several alarms, wait a moment between two taps on “Stop” ([R01C2-G6](followups.md#bugs-and-gaps)).
+- **Two taps on “Take back” or “Undo” can take back two things** · In “Bought lately” of Shopping and in the history of a food in Stock, from 0.4 s between the taps. The next row has moved under your finger. Look at the list after each press. These two [block](#blockers) `3154fb97` (R01C2-G6, R01D-G1).
+- **The same with two slower taps, about 0.9 s apart** · “Undo” of an import takes back a second one, and “Cancel code” cancels a second code. The first tick of a line at the bottom of the list can press “Put 1 thing in stock”, which then has an Undo. “By level” near its upper edge can set a food to “Out”. (R01C2-G6)
+- **A line of which only a part is ticked** · Tapped twice near its lower edge, it ticks the next line too. Tap that one once more. (R01C2-G6)
+- **The shopping list moves down once after it opens** · “Buy this too” comes a moment later and pushes the lines down by about 120 px, until you have pressed a line. Wait for it, or look at what you ticked. (R01D-G2)
 - **A very quick tap can do nothing** · Within 0.7 s, on something that has just appeared at the same place. Tap again.
 - **“+” of a recipe without servings** · On a phone it moves after the first tap. Look where it is before you tap again ([R01C2-G7](followups.md#bugs-and-gaps)).
 - **“Nothing to check” is not “every food is known”** · An import says it when it saved the recipe without a question. A line whose food the app does not know is “Not sure” in the recipe. Open the recipe and choose the food there.
@@ -1229,12 +1311,17 @@ For whoever uses this release.
 - **Cups and grams do not meet for butter, flour and rice** · With 2 kg of flour at home, a recipe in cups says “Not sure” and a cook takes nothing from stock. Look yourself, and lower the stock by hand after the cook. Saving what your cup weighs does not change this by itself. (R01C1-G8)
 - **Heads, stalks and pieces** · The app asks how much you bought, and recipes that need them stay “Not sure”. (R01C1-G7)
 - **A cup of chopped onion is no onion** · With 6 onions in stock, `1 cup chopped onion` says “Not sure”, because nobody told the app what it weighs.
+- **“2 cans (400 g) beans” means two cans of 400 g** · The app takes 800 g from stock. When a recipe means 400 g in all, write `400 g beans`. With a size that no can has, such as “2 cans (800 g)”, it says “Not sure”.
+- **Each recipe looks at your stock alone** · With one onion, two recipes that need one each both say “You have everything”. Make them one meal, and its shopping list asks for the second onion.
+- **Only the first Undo of two works for one food** · Two dinners or two purchases that changed the same food: after you took back one, the other is refused, and nothing changes. Correct the amount in Stock.
 - **A can of one size is no can of another** · Two cans of beans counted as cans do not cover “1 (15 oz) can black beans”, which the app reads as 425 g. It says “Not sure”.
 - **Typed gallons and pints** · “1 gallon milk” is asked about again when you buy it, because a US gallon is smaller than a British one.
 - **“Not sure” never means “missing”** · The app says it when it cannot tell. In none of these walks did it say “You have everything” when something was missing.
-- **Data from an earlier test version** · A recipe or a waiting import that was read before keeps its reading, such as `1 onion (, chopped)`, until someone edits the line. Grams bought for a line “after trimming” count as plain food. A new household has neither. (R01C1-G11)
+- **Data from an earlier test version** · A recipe or a waiting import that was read before keeps its reading, such as `1 onion (, chopped)`, until someone edits the line. Grams bought for a line “after trimming”, or for a can of sliced food, count as plain food. Old cans of diced tomatoes stay a row of their own beside new ones. The same food counted twice, once as “chopped”, adds up. Count it once more. A new household has none of this. (R01C1-G10, R01C1-G11)
 - **Safari was not tried on a phone** · The household uses Chrome on an iPhone. Both are built on the same engine, but swipes back, the bars of the browser, the sound of a timer and the app on the Home Screen can differ. Try them once before anybody uses Safari.
 - **Two people who change cups and spoons at once** · When both choose another country for the cups of one recipe and one keeps their draft, the draft wins without a word. Look under “More about this recipe” after you kept a draft ([R01C2-G9](followups.md#bugs-and-gaps)).
+- **Small words in Stock** · “3 can”, and “How much of can” above a field. The amounts are right. (R01C1-G13)
+- **A broken word in a diagram** · On a tablet the table can part a long word, such as “Combin” and “e”. (R01C2-G10)
 - **“amount unknown · 2 eggs”** · In the diagram of a linked recipe on a phone. The amount behind it counts ([R01C2-G8](followups.md#bugs-and-gaps)).
 
 | Gap | What the report says |
@@ -1249,7 +1336,7 @@ For whoever uses this release.
 | [Credentials](import.md) | A page that is pasted or uploaded is refused when it seems to hold a password or key, as about 13% of public pages do. Import its link, or paste only its text. |
 | [U22-G1](followups.md#bugs-and-gaps) | Two very quick swipes back can leave a page without the question about an unsaved photo. After a sheet is closed, Forward does nothing once, or no longer goes where it went before. Save a photo before you go back. |
 | [F02-G2](followups.md#bugs-and-gaps) | Now and then a page froze in an automated test. The cause is unknown, and nobody has seen it on a device. Reload the page. |
-| [H03-G1](followups.md#bugs-and-gaps) | Three things wait for the switch from v1: the real private address, the start by Windows and a start with nobody signed in. Keep v1 installed until they pass. Nobody has tried the way back to v1. |
+| [H03-G1](followups.md#bugs-and-gaps) | Three things wait for the switch from v1: the real private address, the start by Windows and a start with nobody signed in. Keep v1 installed until they pass. Nobody rehearses the way back to v1, because Dylan dropped it on 2026-12-27. |
 
 Tried on the candidate, and still true:
 
