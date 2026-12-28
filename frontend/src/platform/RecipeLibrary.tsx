@@ -1,10 +1,12 @@
 import {
   memo,
+  useId,
   useMemo,
   useRef,
   useState,
   type ReactNode,
   type Ref,
+  type RefObject,
 } from "react";
 import { dishTone } from "./dish/colors";
 import { DishDrawing } from "./dish/DishDrawing";
@@ -17,6 +19,7 @@ import { KeepsFocus, PickedFoods, PickFood } from "./recipes/PickedFoods";
 import { namesOf, type Uses } from "./recipes/useUses";
 import { FOOD_LINE, useFoodLines, WORDS } from "./recipes/useFoodLines";
 import { useNearCards } from "./recipes/useNearCards";
+import { LONGEST_SEARCH, type FoundLine, type Typed } from "./recipes/useWords";
 import {
   CHECKING,
   historyText,
@@ -63,7 +66,8 @@ type Props = {
   checking: boolean;
   /** Whether what the recipes lack could not be read, which the page then tells. */
   failed: boolean;
-  search: string;
+  /** What is in the search box, and what the server found for it. */
+  typed: Typed;
   /** The foods that every recipe has to use. */
   uses: Uses;
   /** The chosen chip. */
@@ -84,7 +88,7 @@ export function RecipeLibrary({
   recipes,
   checking,
   failed,
-  search,
+  typed,
   uses,
   show,
   onShow,
@@ -94,7 +98,8 @@ export function RecipeLibrary({
   children,
 }: Props) {
   const pickFood = useRef<HTMLButtonElement>(null);
-  const matches = useSearch(search);
+  const { words, lines } = typed;
+  const matches = useSearch(words);
   const { picked, recipes: using, problem: usesProblem } = uses;
   /** Whether it is known which recipes use the picked foods. */
   const answered = !picked.length || !!using;
@@ -107,18 +112,31 @@ export function RecipeLibrary({
           : recipes,
     [recipes, answered, using, picked.length],
   );
-  const found = useMemo(
+  const titled = useMemo(
     () => used.filter((recipe) => matches(recipe.title)),
     [used, matches],
   );
+  /** What only the server found. */
+  const others = useMemo(
+    () =>
+      lines
+        ? used.filter(({ id, title }) => lines.has(id) && !matches(title))
+        : [],
+    [used, matches, lines],
+  );
   const fits = (CHIPS.find(([id]) => id === show) ?? CHIPS[0])[2];
-  const shown = useMemo(() => found.filter(fits), [found, fits]);
+  const shown = useMemo(() => titled.filter(fits), [titled, fits]);
+  const shownOthers = useMemo(() => others.filter(fits), [others, fits]);
+  /** Whether nobody knows what else has the words, or has now. */
+  const unsearched = !!words && (!lines || !!typed.problem);
+  const nothing = !shown.length && !shownOthers.length && !unsearched;
   const unknown = !!recipes?.some(({ status }) => !status);
   /** The number of a chip. Of one that nobody knows it is empty and not 0. */
-  const count = (id: string, fits: (recipe: CardRecipe) => boolean) =>
-    recipes && answered && !(unknown && id === NOW)
-      ? found.filter(fits).length
-      : "";
+  const count = (id: string, fits: (recipe: CardRecipe) => boolean) => {
+    if (!recipes || !answered || (unknown && id === NOW)) return "";
+    const number = titled.filter(fits).length + others.filter(fits).length;
+    return number || !unsearched ? number : "";
+  };
   const names = namesOf(picked);
   const notRead = `Recipes with ${names} could not load.`;
   /** Whether nobody knows yet which of the found recipes the chip leaves. */
@@ -135,7 +153,7 @@ export function RecipeLibrary({
       return checking
         ? "Your stock is still being checked. What you can make now shows up here."
         : "Your stock could not be checked, so nobody knows what you can make now.";
-    if (shown.length) return null;
+    if (!nothing) return null;
     return picked.length
       ? `No recipe with ${names} matches. Try another word or filter.`
       : "No recipe matches. Try another word or filter.";
@@ -191,7 +209,7 @@ export function RecipeLibrary({
           {recipes &&
             !!picked.length &&
             answered &&
-            !shown.length &&
+            (nothing || !used.length) &&
             !waiting && (
               <KeepsFocus to={pickFood}>
                 <Button className="justify-self-start" onClick={uses.clear}>
@@ -203,11 +221,24 @@ export function RecipeLibrary({
       )}
       {!!recipes?.length && (
         <>
-          <RecipeCards
+          <Lists
             recipes={recipes}
             shown={shown}
+            others={
+              // While the chip waits for the stock, nobody knows that there are none.
+              words &&
+              used.length &&
+              !nothing &&
+              (!waiting || unsearched || shownOthers.length)
+                ? shownOthers
+                : null
+            }
+            hidden={others.length > shownOthers.length}
+            waiting={waiting}
+            typed={typed}
             unknown={checking ? CHECKING : NOT_CHECKED}
             first={first}
+            focusTo={pickFood}
           />
         </>
       )}
@@ -215,29 +246,147 @@ export function RecipeLibrary({
   );
 }
 
-/** The recipes that are `shown`. The page has the cards near the reader, and room for the others. */
-const RecipeCards = memo(Cards);
-function Cards({
+const LOOKING = "Looking in ingredients and steps…";
+const NOT_SEARCHED = "Ingredients and steps were not searched.";
+
+/**
+ * The recipes that were found by their title. Below them come the `others` that the server found, or
+ * why there are none yet, so that moves no card.
+ */
+const Lists = memo(BothLists);
+function BothLists({
   recipes,
   shown,
+  others,
+  hidden,
+  waiting,
+  typed,
   unknown,
   first,
+  focusTo,
 }: {
   recipes: CardRecipe[];
   shown: CardRecipe[];
+  /** Null when nobody typed, or when nothing matches at all, which the page tells elsewhere. */
+  others: CardRecipe[] | null;
+  /** Whether the chip leaves some of them out. */
+  hidden: boolean;
+  /** Whether nobody knows yet which ones it leaves out. */
+  waiting: boolean;
+  typed: Typed;
   /** What a card says while nobody knows what the recipe lacks. */
   unknown: string;
   first?: string;
+  /** Gets the focus when the heading had it and goes. */
+  focusTo: RefObject<HTMLElement | null>;
 }) {
+  const { words, lines, asked, problem, tooLong, retry } = typed;
   const grid = useRef<HTMLUListElement>(null);
-  const lines = useFoodLines(recipes, unknown, grid);
+  const foods = useFoodLines(recipes, unknown, grid);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const named = useId();
+  const looking = !lines && !problem && !tooLong;
+  const more = others?.length ?? 0;
+  const failed = lines
+    ? "Ingredients and steps were not searched again."
+    : NOT_SEARCHED;
+  return (
+    <>
+      <RecipeCards
+        label={{ "aria-label": "Recipes" }}
+        grid={grid}
+        shown={shown}
+        foods={foods}
+        first={first}
+      />
+      {others && (
+        <KeepsFocus to={focusTo}>
+          <h2
+            ref={heading}
+            id={named}
+            tabIndex={-1}
+            className="text-xl leading-snug font-bold"
+          >
+            More recipes with these words
+          </h2>
+        </KeepsFocus>
+      )}
+      {!!more && (
+        <RecipeCards
+          // Lines of other words make cards of another height.
+          key={words}
+          label={{ "aria-labelledby": named }}
+          shown={others!}
+          foods={foods}
+          lines={lines}
+          first={first}
+        />
+      )}
+      {others && (
+        <>
+          {looking && (
+            // The next one says it, once for each search and not for each letter.
+            <p aria-hidden className="text-quiet">
+              {LOOKING}
+            </p>
+          )}
+          <p
+            role="status"
+            className={looking || problem || more ? "sr-only" : undefined}
+          >
+            {looking
+              ? asked && LOOKING
+              : problem
+                ? failed
+                : tooLong
+                  ? `${NOT_SEARCHED} They can be searched for up to ${LONGEST_SEARCH} letters, and this is longer.`
+                  : waiting
+                    ? null
+                    : more
+                      ? `${more} more with these words.`
+                      : hidden
+                        ? "The others with these words do not fit this filter."
+                        : "No other recipe matches."}
+          </p>
+        </>
+      )}
+      {others && problem && (
+        <KeepsFocus to={heading}>
+          <Failed title={failed} quiet onRetry={() => void retry()}>
+            <p>{problem}</p>
+          </Failed>
+        </KeepsFocus>
+      )}
+    </>
+  );
+}
+
+/** The recipes that are `shown`. The page has the cards near the reader, and room for the others. */
+function RecipeCards({
+  label,
+  grid: given,
+  shown,
+  foods,
+  lines,
+  first,
+}: {
+  label: { "aria-label": string } | { "aria-labelledby": string };
+  grid?: RefObject<HTMLUListElement | null>;
+  shown: CardRecipe[];
+  /** What each card says of the food. */
+  foods: Map<string, string>;
+  lines?: Typed["lines"];
+  first?: string;
+}) {
+  const own = useRef<HTMLUListElement>(null);
+  const grid = given ?? own;
   const parts = useNearCards(shown, grid, first);
   return (
     // Fewer columns where more would leave no room for the words, as with large text. On a phone
     // the margins and paddings do not grow with the text, because it needs that room.
     <ul
       ref={grid}
-      aria-label="Recipes"
+      {...label}
       className="relative [overflow-anchor:none] mx-[calc(min(1rem,5vw)-1rem)] grid grid-cols-[repeat(auto-fill,minmax(min(100%,10.75rem),1fr))] gap-3 md:mx-0 md:grid-cols-[repeat(auto-fill,minmax(min(100%,max(13rem,22%)),1fr))] md:gap-5"
     >
       {parts.flatMap(({ key, block, start, cards, height }) =>
@@ -252,7 +401,11 @@ function Cards({
                 aria-posinset={start + i + 1}
                 className="grid"
               >
-                <RecipeCard recipe={recipe} food={lines.get(recipe.id) ?? ""} />
+                <RecipeCard
+                  recipe={recipe}
+                  food={foods.get(recipe.id) ?? ""}
+                  lines={lines?.get(recipe.id)}
+                />
               </li>
             ))
           : [
@@ -270,7 +423,16 @@ function Cards({
 }
 
 const RecipeCard = memo(OneCard);
-function OneCard({ recipe, food }: { recipe: CardRecipe; food: string }) {
+function OneCard({
+  recipe,
+  food,
+  lines,
+}: {
+  recipe: CardRecipe;
+  food: string;
+  /** Where the typed words are, if the title lacks some. */
+  lines?: FoundLine[];
+}) {
   const { id, title, drawing, status, total_minutes } = recipe;
   const link = useLinkTo("/recipes/" + id);
   const minutes = minutesText(total_minutes);
@@ -318,6 +480,26 @@ function OneCard({ recipe, food }: { recipe: CardRecipe; food: string }) {
             {food}
           </span>
         </p>
+        {!!lines?.length && (
+          <ul className="mt-1 grid gap-1 text-sm">
+            {lines.map((texts, i) => (
+              <li key={i} className="wrap-anywhere">
+                {texts.map((text, i) =>
+                  i % 2 ? (
+                    <mark
+                      key={i}
+                      className="rounded-sm bg-tint-yellow font-bold text-ink underline"
+                    >
+                      {text}
+                    </mark>
+                  ) : (
+                    text
+                  ),
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
       </div>
     </Card>
   );

@@ -11,6 +11,7 @@ import {
 import type { Recipe } from "../api";
 import type { Unsettled } from "../BundleImport";
 import type { Answer, PickedFood } from "../recipes/useUses";
+import type { Found } from "../recipes/useWords";
 import type { CardRecipe } from "../recipes/words";
 import type { Change } from "../stock/useCorrections";
 
@@ -32,6 +33,8 @@ type Shown = {
 /** Recipes as it was left, so Back finds it again. */
 type Library = {
   search: string;
+  /** What the server last found for the words in the box. */
+  found: Found | null;
   show: string;
   /** The foods that the recipes have to use, and what the server last said of them. */
   foods: PickedFood[];
@@ -95,6 +98,7 @@ export function VisitProvider({
   const saved = useRef<Recipe | null>(null);
   const library = useRef<Library>({
     search: "",
+    found: null,
     show: "",
     foods: [],
     uses: null,

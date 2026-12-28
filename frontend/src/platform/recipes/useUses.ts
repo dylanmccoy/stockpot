@@ -11,7 +11,7 @@ import { foodTitle } from "../Catalog";
 import { listed } from "../recipe/shoppingWords";
 import { renamePage } from "../parts/closeRequests";
 import { useVisit } from "../pages/visit";
-import { useSteadyLoad } from "./useSteadyLoad";
+import { PartlyRead, useSteadyLoad } from "./useSteadyLoad";
 
 /** One that comes from the address has no name until the server says which food it is. */
 export type PickedFood = Reply<"PickedFood">;
@@ -88,7 +88,7 @@ export function useUses(
     if (linked && linked !== of) renamePage("/recipes");
   }, [linked, of]);
   const { data, problem, again, retry } = useSteadyLoad<Answer>(
-    async (read, before, show) => {
+    async (read, before) => {
       if (!of || !ready.current) return null;
       const ids = asked.map(({ id }) => "food_id=" + encodeURIComponent(id));
       try {
@@ -116,8 +116,8 @@ export function useUses(
           return null;
         }
         // So that the problem is about these foods, and not about those from before.
-        if (before?.of !== of) show({ of, foods: asked, recipes: null });
-        throw e;
+        if (before?.of === of) throw e;
+        throw new PartlyRead({ of, foods: asked, recipes: null }, e, false);
       }
     },
     { key: of, room, initial: library.current.uses },

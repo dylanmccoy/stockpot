@@ -1,4 +1,4 @@
-"""Recipes, immutable revisions, and a copy of the foods that each current one names."""
+"""Recipes, immutable revisions, and copies of the foods and the words of each current one."""
 from platform_app.schema import Feature
 
 SCHEMA = Feature(ddl=(
@@ -30,4 +30,7 @@ SCHEMA = Feature(ddl=(
         PRIMARY KEY (food_id, revision_id)
     )""",
     "CREATE INDEX revision_foods_revision ON revision_foods(revision_id)",
+    """CREATE VIRTUAL TABLE recipe_words USING fts5(
+        recipe_id UNINDEXED, title, ingredients, steps, tokenize = 'unicode61 remove_diacritics 2'
+    )""",
 ))

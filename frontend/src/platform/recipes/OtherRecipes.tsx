@@ -114,12 +114,18 @@ export function MoreRecipes({
   );
 }
 
-/** Below the cards. The search and the picked foods apply here too, and the chips do not. */
+/**
+ * Below the cards. The picked foods apply here too, and the search to the titles only. The chips do
+ * not.
+ */
 export function ArchivedRecipes({
   all,
+  byTitle,
   matches,
 }: {
   all: All;
+  /** Whether a search leaves some out. */
+  byTitle: boolean;
   /** Null while nobody knows. */
   matches: ((recipe: ListedRecipe) => boolean) | null;
 }) {
@@ -130,7 +136,11 @@ export function ArchivedRecipes({
       <State all={all} />
       {archived && !archived.length && <p>No recipe is archived.</p>}
       {!!archived?.length && found?.length === 0 && (
-        <p>No archived recipe matches.</p>
+        <p>
+          {byTitle
+            ? "No archived recipe matches. Only their titles are searched."
+            : "No archived recipe matches."}
+        </p>
       )}
       {!!found?.length && <RecipeLinks recipes={found} />}
     </Section>

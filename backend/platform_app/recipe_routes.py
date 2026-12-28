@@ -5,7 +5,7 @@ from typing import Annotated, Any, NotRequired, TypedDict
 from fastapi import Depends, Query, Response
 from pydantic import Field
 
-from platform_app import automatic_foods, catalog, components, recipe_cards, recipe_list, recipe_pictures, recipe_summaries, step_details
+from platform_app import automatic_foods, catalog, components, recipe_cards, recipe_list, recipe_pictures, recipe_summaries, recipe_words, step_details
 from platform_app import history as lifecycle
 from platform_app.contracts import StrictModel
 from platform_app.database import read_transaction
@@ -139,6 +139,12 @@ def install(app, authenticate, engine, kept):
                                       actor=Depends(authenticate)):
         """The recipes that use all of these foods."""
         return await read_in_turn(engine, lambda connection: catalog.recipes_with(connection, actor["household_id"], food_id))
+
+    @app.get("/api/recipe-words", responses={200: {"model": recipe_words.RecipesWithWords}})
+    async def list_recipes_with_words(q: Annotated[str, Query(min_length=1, max_length=recipe_words.LONGEST_SEARCH)],
+                                      actor=Depends(authenticate)):
+        """The recipes with every typed word in their title, ingredients or steps, and the lines that have it."""
+        return await read_in_turn(engine, lambda connection: recipe_words.search(connection, actor["household_id"], q))
 
     @app.get("/api/recipe-summaries/{recipe_id}", responses={200: {"model": recipe_summaries.ScaledSummary}})
     async def get_summary(recipe_id: str, scale: Annotated[str, Query(max_length=20)] = "1",

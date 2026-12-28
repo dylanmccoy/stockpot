@@ -46,7 +46,8 @@ def rows(path, sql):
 
 def objects(path):
     return {(kind, name) for kind, name in rows(
-        path, "SELECT type, name FROM sqlite_schema WHERE name NOT GLOB 'sqlite_*'")}
+        path, "SELECT type, name FROM sqlite_schema WHERE name NOT GLOB 'sqlite_*' "
+              "AND name NOT IN (SELECT name FROM pragma_table_list WHERE type = 'shadow')")}
 
 
 def identity(path):
