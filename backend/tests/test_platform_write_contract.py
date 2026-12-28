@@ -3,24 +3,26 @@
 A route that takes `operation_id` needs a sample below. From it the test requires that a
 retry returns the first response and writes nothing, that reusing the key with any other
 input is refused, that a key reserved for the server is refused,
-that the stored reply lists each recipe it names, and that signed-out and other-household callers change nothing. Any other
+that the stored reply lists each recipe it names, and that signed-out and other-household callers change nothing.
+While another connection writes, it answers that it is busy and saves nothing, and sent again it commits once. Any other
 write route is listed in `UNKEYED` with the reason it needs no key.
 
 A field that says what the edit started from needs a code in `STALE`. The test then requires
 that an out-of-date value is refused with that code and what the server has now.
 """
-from contextlib import closing
+from contextlib import closing, contextmanager
 from copy import deepcopy
 import io
 import json
 from pathlib import Path
 import shutil
+import sqlite3
 import time
 
 from fastapi.testclient import TestClient
 from PIL import Image
 import pytest
-from sqlalchemy import text
+from sqlalchemy import event, text
 
 from platform_app import evaluation_queue
 from platform_app.database import write_transaction
@@ -32,6 +34,8 @@ from tests.fake_queue import FakeQueue
 from tests.test_platform_p07 import URL, Remote, page
 from tests.platform_fixtures import purge_preview, unkeyed
 
+BUSY = {"detail": {"code": "busy", "message": "The database is busy. This attempt saved nothing, "
+                                              "and trying again is safe."}}
 UNKEYED = {
     "POST /api/register": "creates the account that would own the key",
     "POST /api/login": "each sign-in is a new session",
@@ -75,6 +79,9 @@ UNKEYED = {
     "PUT /api/recipes/{recipe_id}/picture/photo": "the key is the X-Operation-Key header, covered by H05",
     "POST /api/evaluation-bundles/import": "the key is the X-Operation-Key header, covered by P23B1b",
 }
+# An offline evaluation reserves its run, which a busy finish leaves to its deadline. A cooking plan is saved
+# whole, and then its reply gets a summary, which a busy finish leaves out.
+COMMITS_TWICE = ("POST /api/evaluation-runs", "PUT /api/recipes/{recipe_id}/cooking-plan")
 # Their replies name a recipe by id only, and still replay after it is removed.
 ID_ONLY = ("/api/imports", "/api/meals", "/api/meals/{meal_id}")
 SAMPLES = {}
@@ -1474,6 +1481,7 @@ def signed_up(tmp_path_factory):
 class Installed:
     def __init__(self, app, alice, bob, guest):
         self.app, self.alice, self.bob, self.guest = app, alice, bob, guest
+        self.path = app.state.engine.url.database
 
     def dump(self):
         """Every row of every table, so an unexpected write cannot hide."""
@@ -1490,6 +1498,40 @@ class Installed:
             stored = db.exec_driver_sql("SELECT response, about FROM operations WHERE operation_id = ?", (key,)).all()
         return [identity for response, about in stored for identity in recipes
                 if identity in response and identity not in json.loads(about)]
+
+
+@contextmanager
+def locked(instance):
+    """Another connection holds the write lock, as a long save or a backup would."""
+    with closing(sqlite3.connect(instance.path, isolation_level=None)) as other:
+        other.execute("BEGIN IMMEDIATE")
+        yield
+        other.execute("ROLLBACK")
+
+
+@contextmanager
+def impatient(engine):
+    """Wait for a lock for 50 ms instead of 5 s."""
+    def hurry(connection, record, proxy):
+        connection.execute("PRAGMA busy_timeout=50")
+    event.listen(engine, "checkout", hurry)
+    try:
+        yield
+    finally:
+        event.remove(engine, "checkout", hurry)
+
+
+@contextmanager
+def commits(engine):
+    counted = []
+
+    def count(connection):
+        counted.append(connection)
+    event.listen(engine, "commit", count)
+    try:
+        yield counted
+    finally:
+        event.remove(engine, "commit", count)
 
 
 @pytest.fixture
@@ -1578,8 +1620,17 @@ def test_retryable_write_contract(installed, spec, route, kind):
     assert (reserved.status_code, reserved.json()["detail"]["message"]) == (422, "Reserved idempotency key")
     assert installed.dump() == start
 
-    first = installed.alice.request(method, url, json=body)
+    engine = installed.app.state.engine
+    with impatient(engine), locked(installed):
+        busy = installed.alice.request(method, url, json=body)
+        assert (busy.status_code, busy.json()) == (503, BUSY)
+    assert installed.dump() == start
+
+    with commits(engine) as counted:
+        first = installed.alice.request(method, url, json=body)
     assert first.is_success, first.text
+    # More than one commit could save only a part.
+    assert len(counted) == (2 if route in COMMITS_TWICE else 1)
     saved = installed.dump()
     assert saved != start
     unlisted = installed.unlisted_recipes("key")

@@ -166,16 +166,17 @@ def test_a_day_reads_in_a_fixed_order(platform):
     assert listed(client) == tied
 
 
-@pytest.mark.parametrize("day", ["2026-02-30", "20261224", "2026-W52-4", "2026-12-24T00:00:00", "1999-12-31", "3000-01-01",
-                                 "2026-1-1", " 2026-12-24", "2026-12-24\n", "٢٠٢٦-١٢-٢٤", "", 20261224, None])
-def test_only_a_real_day_is_planned(platform, day):
+def test_only_a_real_day_is_planned(platform, subtests):
     client = platform.register()
     soup = make(client)
     saved = plan(client, recipe_id=soup["id"])
     before = everything(platform)
-    refused(ask(client, "bad", recipe_id=soup["id"], planned_on=day), 422, "invalid_request")
-    refused(change(client, saved, planned_on=day), 422, "invalid_request")
-    assert everything(platform) == before
+    for day in ("2026-02-30", "20261224", "2026-W52-4", "2026-12-24T00:00:00", "1999-12-31", "3000-01-01",
+                "2026-1-1", " 2026-12-24", "2026-12-24\n", "٢٠٢٦-١٢-٢٤", "", 20261224, None):
+        with subtests.test(day=day):
+            refused(ask(client, "bad", recipe_id=soup["id"], planned_on=day), 422, "invalid_request")
+            refused(change(client, saved, planned_on=day), 422, "invalid_request")
+            assert everything(platform) == before
 
 
 @pytest.mark.parametrize("day", ["2000-01-01", "2024-02-29", "2999-12-31"])
