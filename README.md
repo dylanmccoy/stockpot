@@ -87,27 +87,27 @@ locked dependencies and caches them:
 - **backend-checks** — `uv run ruff check`, `uv run basedpyright`, the ticket
   check and `uv run pytest -m "alone or docs"`: the time limits that need a quiet
   machine, and the tests that read docs.
-- **frontend** — `npm run test:run`.
+- **frontend** — `npm run test:run`, in two shards.
 - **frontend-checks** — `npm run lint`, `npm run format:check`,
   `npm run api:check`, `npm run build` and the platform build.
-- **platform-browser** — the platform Playwright suite in five shards.
-- **integration** — `npm run test:integration`, in two shards.
+- **platform-browser** — the platform Playwright suite in eight parts, made by
+  `platform-e2e/shard.sh`: every eighth test goes to the same part.
+- **integration** — `npm run test:integration`.
   - The real-backend Playwright suite: real SPA + real FastAPI process through
     the Vite dev proxy, on dedicated ports against a disposable SQLite DB.
   - Local repro: `cd frontend && npm run test:integration` (needs `uv` on PATH).
   - On failure the Playwright report and `test-results/` traces upload as the
-    `playwright-integration-report-<shard>` artifact.
-- **production-smoke** — `npm run build && npm run test:e2e:production`.
-  - Drives the built single-origin deployment (see "Production entry" below).
-  - A separate job, because the dev-proxy `integration` suite never exercises
+    `playwright-integration-report` artifact.
+- **deployment** — `npm run build`, then three suites on that build. Each one runs even if another fails.
+  - `npm run test:e2e:production` drives the built single-origin deployment (see
+    "Production entry" below). The dev-proxy `integration` suite never exercises
     `RECIPE_FRONTEND_DIST` or single-origin routing.
-- **deployment** — `npm run build && npm run test:e2e:deployment`.
-  - Installs and serves the app through the real `deploy/` scripts
+  - `npm run test:e2e:deployment` installs and serves the app through the real `deploy/` scripts
     (`deploy/install.sh --adopt-from` + `deploy/control.sh`), carrying an
     existing household database in via a live snapshot (see "WSL deployment
-    install" below). Distinct from `production-smoke`, which seeds a fresh
+    install" below). Distinct from the production suite, which seeds a fresh
     database in place.
-  - Then `npm run test:e2e:deployment-update` drives `deploy/update.sh` against the same kind of
+  - `npm run test:e2e:deployment-update` drives `deploy/update.sh` against the same kind of
     deployment and checks that its records survive.
   - On failure uploads the `playwright-deployment-report` artifact.
 
@@ -245,7 +245,7 @@ checks through a real browser:
 cd frontend && npm run build && npm run test:e2e:production
 ```
 
-This runs in CI as the `production-smoke` job. See
+This runs in CI in the `deployment` job. See
 `frontend/playwright.production.config.ts` and `frontend/e2e/production-server.mjs`
 for how the two-boot seed sequence works.
 
