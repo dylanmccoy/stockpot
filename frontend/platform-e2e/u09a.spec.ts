@@ -648,106 +648,95 @@ async function inState(page: Page, state: "closed" | "options" | "steps") {
     await options(page).click();
     await button(page, "Adjust layout").click();
     await button(page, "Trace 1 lb chicken (ingredient 1)").click();
+    await expect(page.getByText("Tracing 1 lb chicken")).toBeVisible();
+    await expect(button(page, "Save layout")).toBeVisible();
   }
-  if (state === "steps")
+  if (state === "steps") {
     for (const each of await diagram(page).locator("summary").all())
       await each.click();
+    await expect(diagram(page).locator("details:not([open])")).toHaveCount(0);
+  }
 }
 
-test("the page follows the device", async ({ page }) => {
-  await inState(page, "closed");
-  const color = () =>
-    step(page, "Season")
-      .locator("summary")
-      .evaluate(
-        (each) => getComputedStyle(each.closest("td")!).backgroundColor,
-      );
-  const light = await color();
-  await page.emulateMedia({ colorScheme: "dark" });
-  await expect.poll(color).not.toBe(light);
-});
-
-for (const [device, viewport] of Object.entries(SCREENS)) {
-  test(`the curry on a phone and a desktop · ${device}`, async ({ page }) => {
-    await page.setViewportSize(viewport);
-    await page.emulateMedia({ reducedMotion: "reduce" });
-    await inState(page, "closed");
-    const table = page.getByRole("table");
-    if (device === "phone") {
-      await beside(page, "Season", "Cook until soft");
-      await expect(table).toHaveCount(0);
-    } else {
-      // Across, a step stands right of the one that it needs.
-      await expect(table).toBeVisible();
-      const [first, then] = [step(page, "Season"), step(page, "Brown")];
-      expect((await box(then)).x).toBeGreaterThan((await box(first)).x);
-    }
-    for (const scheme of ["light", "dark"] as const) {
-      await page.emulateMedia({ colorScheme: scheme });
-      await shots(page, `curry-${scheme}-${viewport.width}`);
-    }
-  });
-
+// One page for all of it at each size, because a phone gets another diagram.
+for (const [device, viewport] of Object.entries(SCREENS))
   for (const state of ["closed", "options", "steps"] as const)
-    test(`contrast, focus, names and target sizes · ${state} · ${device}`, async ({
-      page,
-    }) => {
+    test(`each look · ${state} · ${device}`, async ({ page }) => {
       await page.setViewportSize(viewport);
-      await page.emulateMedia({ reducedMotion: "reduce" });
+      await page.emulateMedia({
+        colorScheme: "light",
+        reducedMotion: "reduce",
+      });
       await inState(page, state);
-      await expectReadable(page);
-      await expectTouchable(page);
-      const controls = diagram(page)
-        .locator("a, button, input, summary")
-        .filter({ visible: true });
-      const names = new Set<string>();
-      for (const control of await controls.all()) {
-        await expect(control).toHaveAccessibleName(/\S/);
-        if (await control.evaluate((each) => each.matches("summary"))) {
-          const name = await control.evaluate((each) => each.textContent!);
-          expect(names).not.toContain(name);
-          names.add(name);
+      if (state === "closed")
+        await test.step("the curry on a phone and a desktop", async () => {
+          const table = page.getByRole("table");
+          if (device === "phone") {
+            await beside(page, "Season", "Cook until soft");
+            await expect(table).toHaveCount(0);
+          } else {
+            // Across, a step stands right of the one that it needs.
+            await expect(table).toBeVisible();
+            const [first, then] = [step(page, "Season"), step(page, "Brown")];
+            expect((await box(then)).x).toBeGreaterThan((await box(first)).x);
+          }
+          for (const scheme of ["light", "dark"] as const) {
+            await page.emulateMedia({ colorScheme: scheme });
+            await shots(page, `curry-${scheme}-${viewport.width}`);
+          }
+        });
+      if (state === "closed" && device === "desktop")
+        await test.step("the page follows the device", async () => {
+          const color = () =>
+            step(page, "Season")
+              .locator("summary")
+              .evaluate(
+                (each) => getComputedStyle(each.closest("td")!).backgroundColor,
+              );
+          await page.emulateMedia({ colorScheme: "light" });
+          const light = await color();
+          await page.emulateMedia({ colorScheme: "dark" });
+          await expect.poll(color).not.toBe(light);
+        });
+      await test.step("contrast, focus, names and target sizes", async () => {
+        await expectReadable(page);
+        await expectTouchable(page);
+        const controls = diagram(page)
+          .locator("a, button, input, summary")
+          .filter({ visible: true });
+        const names = new Set<string>();
+        for (const control of await controls.all()) {
+          await expect(control).toHaveAccessibleName(/\S/);
+          if (await control.evaluate((each) => each.matches("summary"))) {
+            const name = await control.evaluate((each) => each.textContent!);
+            expect(names).not.toContain(name);
+            names.add(name);
+          }
+          await control.hover({ force: true });
+          expect(
+            await page.evaluate(() => document.getAnimations().length),
+          ).toBe(0);
         }
-        await control.hover({ force: true });
-        expect(await page.evaluate(() => document.getAnimations().length)).toBe(
-          0,
-        );
-      }
-      await shots(page, `${state}-${viewport.width}`);
+        await shots(page, `${state}-${viewport.width}`);
+      });
+      if (state === "closed") return;
+      if (device === "phone")
+        await test.step("no ID in chef mode", () =>
+          expect(diagram(page)).not.toContainText(
+            /[0-9a-f]{8}-?[0-9a-f]{4}|temp:|_|\brevision\b|\bversion\b|engineering|\ba\d\b/i,
+            { useInnerText: true },
+          ));
+      await test.step("does not scroll sideways", async () => {
+        for (const width of device === "phone" ? [390] : [1280, 768]) {
+          await page.setViewportSize({ width, height: 844 });
+          await expectNoSideways(page);
+        }
+        if (device === "phone") {
+          await large(page);
+          await expectNoSideways(page);
+        }
+      });
     });
-}
-
-test("does not scroll sideways", async ({ page }) => {
-  for (const state of ["options", "steps"] as const) {
-    if (state === "steps") {
-      await page.goto("/settings");
-      await page.getByRole("button", { name: "Sign out" }).click();
-    }
-    await inState(page, state);
-    for (const width of [390, 768, 1280]) {
-      await page.setViewportSize({ width, height: 844 });
-      await expectNoSideways(page);
-    }
-    await page.setViewportSize(SCREENS.phone);
-    await large(page);
-    await expectNoSideways(page);
-  }
-});
-
-test("no ID in chef mode", async ({ page }) => {
-  await page.setViewportSize(SCREENS.phone);
-  for (const state of ["options", "steps"] as const) {
-    if (state === "steps") {
-      await page.goto("/settings");
-      await page.getByRole("button", { name: "Sign out" }).click();
-    }
-    await inState(page, state);
-    await expect(diagram(page)).not.toContainText(
-      /[0-9a-f]{8}-?[0-9a-f]{4}|temp:|_|\brevision\b|\bversion\b|engineering|\ba\d\b/i,
-      { useInnerText: true },
-    );
-  }
-});
 
 /** “…”, a step, a trace, a group, a layout and an arrangement, with one way of pressing. */
 async function journey(page: Page, act: (control: Locator) => Promise<void>) {

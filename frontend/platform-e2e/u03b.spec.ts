@@ -680,57 +680,53 @@ const background = (page: Page) =>
 const steps = (page: Page) =>
   page.locator("a, button, input, select").filter({ visible: true });
 
-for (const name of PAGES) {
-  test(`does not scroll sideways · ${name}`, async ({ page }) => {
-    await pagesOf(page, name);
-    for (const width of [390, 768, 1280]) {
-      await page.setViewportSize({ width, height: 844 });
-      await expectNoSideways(page);
-    }
+// One page for all of it, because making it takes longer than a look at it.
+for (const name of PAGES)
+  test(`each look · ${name}`, async ({ page }) => {
     await page.setViewportSize(SCREENS.phone);
-    await page.addStyleTag({ content: "html { font-size: 200%; }" });
-    await expectNoSideways(page);
-  });
-
-  test(`the pages follow the device · ${name}`, async ({ page }) => {
-    await pagesOf(page, name);
-    await expect.poll(() => background(page)).toBe("rgb(255, 255, 255)");
-    await page.emulateMedia({ colorScheme: "dark" });
-    await expect.poll(() => background(page)).toBe("rgb(27, 18, 12)");
-  });
-
-  for (const [device, viewport] of Object.entries(SCREENS))
-    test(`contrast, focus, names and target sizes · ${name} · ${device}`, async ({
-      page,
-    }) => {
-      await page.setViewportSize(viewport);
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      await pagesOf(page, name);
-      await expectReadable(page);
-      await expectTouchable(page);
-      for (const control of await steps(page).all()) {
-        await expect(control).toHaveAccessibleName(/\S/);
-        if (await control.isEnabled()) await tabTo(page, control);
-      }
-      mkdirSync("shots/u03b", { recursive: true });
-      const path = (scheme: string) =>
-        `shots/u03b/after-${name.replaceAll(" ", "-")}${scheme}-${viewport.width}.png`;
-      await page.screenshot({ path: path(""), fullPage: true });
-      await page.emulateMedia({ colorScheme: "dark" });
-      await page.screenshot({ path: path("-dark"), fullPage: true });
-    });
-
-  test(`nothing moves with reduced motion · ${name}`, async ({ page }) => {
     await page.emulateMedia({ reducedMotion: "reduce" });
     await pagesOf(page, name);
-    for (const control of await steps(page).all()) {
-      await control.hover({ force: true });
-      expect(await page.evaluate(() => document.getAnimations().length)).toBe(
-        0,
-      );
-    }
+    for (const [device, viewport] of Object.entries(SCREENS))
+      await test.step(`contrast, focus, names and target sizes · ${device}`, async () => {
+        await page.setViewportSize(viewport);
+        await expectReadable(page);
+        await expectTouchable(page);
+        for (const control of await steps(page).all()) {
+          await expect(control).toHaveAccessibleName(/\S/);
+          if (await control.isEnabled()) await tabTo(page, control);
+        }
+        mkdirSync("shots/u03b", { recursive: true });
+        const path = (scheme: string) =>
+          `shots/u03b/after-${name.replaceAll(" ", "-")}${scheme}-${viewport.width}.png`;
+        await page.screenshot({ path: path(""), fullPage: true });
+        await page.emulateMedia({ colorScheme: "dark" });
+        await page.screenshot({ path: path("-dark"), fullPage: true });
+        await page.emulateMedia({ colorScheme: "light" });
+      });
+    await test.step("nothing moves with reduced motion", async () => {
+      for (const control of await steps(page).all()) {
+        await control.hover({ force: true });
+        expect(await page.evaluate(() => document.getAnimations().length)).toBe(
+          0,
+        );
+      }
+    });
+    await test.step("the pages follow the device", async () => {
+      await expect.poll(() => background(page)).toBe("rgb(255, 255, 255)");
+      await page.emulateMedia({ colorScheme: "dark" });
+      await expect.poll(() => background(page)).toBe("rgb(27, 18, 12)");
+      await page.emulateMedia({ colorScheme: "light" });
+    });
+    await test.step("does not scroll sideways", async () => {
+      for (const width of [390, 768, 1280]) {
+        await page.setViewportSize({ width, height: 844 });
+        await expectNoSideways(page);
+      }
+      await page.setViewportSize(SCREENS.phone);
+      await page.addStyleTag({ content: "html { font-size: 200%; }" });
+      await expectNoSideways(page);
+    });
   });
-}
 
 test("no ID on any page of this ticket in chef mode", async ({ page }) => {
   await pagesOf(page, "Settings");

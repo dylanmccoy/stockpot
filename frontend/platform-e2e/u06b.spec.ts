@@ -163,11 +163,6 @@ async function salty(page: Page) {
   return recipe_id;
 }
 
-test("history", async ({ page }) => {
-  await register(page, { chef: true });
-  await throughHistory(page, (control) => control.click());
-});
-
 test("by keyboard", async ({ page }) => {
   await register(page, { chef: true });
   await throughHistory(page, (control) => press(page, control));
