@@ -154,7 +154,7 @@ export function useAlarm({
   useEffect(() => {
     const { due, now } = latest.current;
     const ringing = due
-      .filter(({ at }) => turnOf(at, now()) !== null)
+      .filter(({ at }) => now() - at < TIMES * EVERY_MS)
       .map(({ id, at }) => id + at);
     takeBack(({ timers }) => !timers.some((each) => ringing.includes(each)));
   }, [key, wakes, takeBack]);
