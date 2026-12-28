@@ -49,6 +49,8 @@ UNKEYED = {
     "POST /api/evaluation-runs/compare": "read only",
     "POST /api/imports/{import_id}/regenerate/preview": "read only",
     "POST /api/imports/{import_id}/reasons": "read only",
+    "POST /api/imports/{import_id}/chat-answer/preview": "read only",
+    "POST /api/chat-answers/preview": "read only",
     "POST /api/recipes/{recipe_id}/prompt-exchanges/preview": "read only",
     "POST /api/engineering-conversions/{engineering_conversion_id}/transfer/preview": "read only",
     "POST /api/engineering-conversions/{engineering_conversion_id}/availability": "read only, one question to the local queue",
@@ -81,7 +83,7 @@ SAMPLES = {}
 # Other bodies of a route that takes more than one kind, as {(route, kind): sample}.
 MORE_SAMPLES = {}
 # Fields that say what an edit started from.
-STARTING_POINTS = {"base_revision", "default_version", "draft_id", "job_id", "preview_digest",
+STARTING_POINTS = {"base_revision", "default_version", "draft_id", "into_version", "job_id", "preview_digest",
                    "response_digest", "revision_id", "target_revision", "version"}
 # The code each one is refused with, as {route: {field: code}}.
 STALE = {
@@ -111,6 +113,9 @@ STALE = {
     "POST /api/image-sources/{source_id}/recognize/accept": {"version": "transcript_changed"},
     "PUT /api/recipes/{recipe_id}/picture/drawing": {"version": "picture_changed"},
     "DELETE /api/recipes/{recipe_id}/picture": {"version": "picture_changed"},
+    "PATCH /api/tags/{tag_id}": {"version": "tag_changed"},
+    "POST /api/tags/{tag_id}/join": {"version": "tag_changed", "into_version": "tag_changed"},
+    "DELETE /api/tags/{tag_id}": {"version": "tag_changed"},
     "PUT /api/meals/{meal_id}": {"version": "meal_changed"},
     "DELETE /api/meals/{meal_id}": {"version": "meal_changed"},
     "PATCH /api/planned-meals/{planned_meal_id}": {"version": "planned_meal_changed"},
@@ -234,6 +239,13 @@ class Kitchen:
         document = {"title": title, "steps": [{"text": "Simmer"}], "ingredients": [
             {"text": "800 g flour", "interpretation": {"requirements": [{"choices": [choice]}]}}]}
         return self.send("POST", "/api/recipes", {"document": document})
+
+    def tagged(self, *names):
+        """A recipe with these tags, and each of them by its name."""
+        recipe = self.recipe()
+        for name in names:
+            self.send("POST", f"/api/recipes/{recipe['id']}/tags", {"name": name})
+        return recipe, {tag["name"]: tag for tag in self.client.get("/api/tags").json()["tags"]}
 
     def planned(self):
         return self.send("POST", "/api/planned-meals", {
@@ -532,6 +544,36 @@ def choose_a_drawing(k):
 def clear_a_picture(k):
     recipe, picture = k.drawing()
     return {"recipe_id": recipe["id"]}, {"version": picture["version"]}, {}
+
+
+@sample("POST /api/recipes/{recipe_id}/tags")
+def add_a_tag(k):
+    return {"recipe_id": k.recipe()["id"]}, {"name": "Weeknight"}, {}
+
+
+@sample("DELETE /api/recipes/{recipe_id}/tags/{tag_id}")
+def take_a_tag_off(k):
+    recipe, tags = k.tagged("Weeknight", "Christmas")
+    return {"recipe_id": recipe["id"], "tag_id": tags["Weeknight"]["id"]}, {}, {}
+
+
+@sample("PATCH /api/tags/{tag_id}")
+def rename_a_tag(k):
+    _, tags = k.tagged("Weeknight")
+    return {"tag_id": tags["Weeknight"]["id"]}, {"version": tags["Weeknight"]["version"], "name": "Quick"}, {}
+
+
+@sample("POST /api/tags/{tag_id}/join")
+def join_two_tags(k):
+    _, tags = k.tagged("Weeknight", "Weeknights")
+    joined, into = tags["Weeknights"], tags["Weeknight"]
+    return {"tag_id": joined["id"]}, {"version": joined["version"], "into_id": into["id"], "into_version": into["version"]}, {}
+
+
+@sample("DELETE /api/tags/{tag_id}")
+def delete_a_tag(k):
+    _, tags = k.tagged("Weeknight", "Christmas")
+    return {"tag_id": tags["Christmas"]["id"]}, {"version": tags["Christmas"]["version"], "recipe_count": 1}, {}
 
 
 @sample("PATCH /api/image-sources/{source_id}/transcript")

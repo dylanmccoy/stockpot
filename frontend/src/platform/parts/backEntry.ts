@@ -122,6 +122,15 @@ export function backEntry(newest: () => { close: () => void } | undefined) {
     });
   }
 
+  /** In the entry of the page, also while that of a popup lies over it. */
+  function replace(next: State, url?: string, then?: () => void) {
+    if (tell && marked() && stepping === undefined) step(-1, false);
+    move(next, url, () => {
+      window.history.replaceState(next, "", url);
+      then?.();
+    });
+  }
+
   const router = {
     get location() {
       return ahead?.location ?? window.location;
@@ -136,10 +145,8 @@ export function backEntry(newest: () => { close: () => void } | undefined) {
           if (marked()) window.history.replaceState(next, "", url);
           else window.history.pushState(next, "", url);
         }),
-      replaceState(next: State, _: string, url?: string) {
-        if (tell && marked() && stepping === undefined) step(-1, false);
-        move(next, url, () => window.history.replaceState(next, "", url));
-      },
+      replaceState: (next: State, _: string, url?: string) =>
+        replace(next, url),
       go: (by: number) =>
         inTurn(() => step(by < 0 && marked() ? by - 1 : by, "anywhere")),
     },
@@ -153,5 +160,15 @@ export function backEntry(newest: () => { close: () => void } | undefined) {
       window.removeEventListener("popstate", onPop);
     },
   };
-  return { settle, router: router as unknown as Window };
+  return {
+    settle,
+    router: router as unknown as Window,
+    /** Gives the page another address. For the router it stays the same visit, as after a step to where it is. */
+    rename(address: string) {
+      const { pathname, search } = router.location;
+      if (pathname + search === address) return;
+      const { [MARK]: _over, ...own } = router.history.state ?? {};
+      replace(own, address, () => tell?.(new PopStateEvent("popstate")));
+    },
+  };
 }

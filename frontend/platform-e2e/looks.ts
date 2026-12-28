@@ -26,7 +26,11 @@ const axeSource =
  */
 const hideCropped = (page: Page) =>
   page.evaluate(() => {
-    const texts = [...document.querySelectorAll("body *")]
+    const texts = [...document.querySelectorAll<HTMLElement>("body *")]
+      // Not what a closed menu holds, nor words for a screen reader, whose box of 1 px they leave.
+      .filter(
+        (element) => element.checkVisibility() && element.offsetWidth !== 1,
+      )
       .filter((element) =>
         [...element.childNodes].some(
           (node) => node.nodeType === 3 && node.textContent?.trim(),

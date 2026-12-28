@@ -51,6 +51,25 @@ test("every plan of a day in order", async () => {
   );
 });
 
+test("dishes show before the stock is checked", async () => {
+  const soup = planOf({ title: "Soup" });
+  const { hold, asked } = kitchen({
+    plans: [soup],
+    recipes: [recipeOf("Soup", { total_minutes: 15, servings: 6 })],
+  });
+  // What each recipe and plan lacks does not come.
+  hold("GET /recipe-summaries");
+  hold("GET /shopping-offers");
+  await open();
+  expect(day("Today")).toHaveTextContent("15 min");
+  expect(day("Today").querySelector("svg")).not.toBeNull();
+  expect(asked("GET /recipe-cards")).toHaveLength(1);
+  await press("Add to Thursday");
+  const sheet = screen.getByRole("dialog", { name: /^Add/ });
+  await press(/^Soup/, sheet);
+  expect(within(sheet).getByLabelText("Servings")).toHaveValue("6");
+});
+
 test("two quick picks give two dishes", async () => {
   const { world, hold, asked } = kitchen({ ideas: IDEAS });
   await open();

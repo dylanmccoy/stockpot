@@ -294,6 +294,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/chat-answers/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Preview Text */
+        post: operations["preview_text_api_chat_answers_preview_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/chat-request": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read General Request */
+        get: operations["read_general_request_api_chat_request_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/components/review": {
         parameters: {
             query?: never;
@@ -1857,6 +1891,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/imports/{import_id}/chat-answer/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Preview Answer */
+        post: operations["preview_answer_api_imports__import_id__chat_answer_preview_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/imports/{import_id}/chat-request": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Request */
+        get: operations["read_request_api_imports__import_id__chat_request_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/imports/{import_id}/check": {
         parameters: {
             query?: never;
@@ -2758,6 +2826,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/recipe-cards": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Cards
+         * @description What `/api/recipe-summaries` says of each recipe apart from its stock. It never waits for all of them to be judged.
+         */
+        get: operations["list_cards_api_recipe_cards_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/recipe-foods": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Recipes With Foods
+         * @description The recipes that use all of these foods.
+         */
+        get: operations["list_recipes_with_foods_api_recipe_foods_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/recipe-summaries": {
         parameters: {
             query?: never;
@@ -2784,6 +2892,26 @@ export interface paths {
         };
         /** Get Summary */
         get: operations["get_summary_api_recipe_summaries__recipe_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/recipe-words": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Recipes With Words
+         * @description The recipes with every typed word in their title, ingredients or steps, and the lines that have it.
+         */
+        get: operations["list_recipes_with_words_api_recipe_words_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3280,6 +3408,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/recipes/{recipe_id}/tags": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Add Tag */
+        post: operations["add_tag_api_recipes__recipe_id__tags_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/recipes/{recipe_id}/tags/{tag_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Take Off Tag */
+        delete: operations["take_off_tag_api_recipes__recipe_id__tags__tag_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/recipes/{recipe_id}/unarchive": {
         parameters: {
             query?: never;
@@ -3638,6 +3800,58 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/tags": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Tags */
+        get: operations["list_tags_api_tags_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tags/{tag_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete Tag */
+        delete: operations["delete_tag_api_tags__tag_id__delete"];
+        options?: never;
+        head?: never;
+        /** Rename Tag */
+        patch: operations["rename_tag_api_tags__tag_id__patch"];
+        trace?: never;
+    };
+    "/api/tags/{tag_id}/join": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Join Tags */
+        post: operations["join_tags_api_tags__tag_id__join_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/training-consents/allow": {
         parameters: {
             query?: never;
@@ -3842,8 +4056,20 @@ export interface components {
              * @description What the item said before, where `result` is `changed`.
              */
             earlier_amount: string | null;
+            /**
+             * Earlier Estimated
+             * @description That amount was an estimate.
+             * @constant
+             */
+            earlier_estimated?: true;
             /** Earlier Unit */
             earlier_unit?: string | null;
+            /**
+             * Estimated
+             * @description The amount is an estimate, as from what a cup typically weighs. An item with a sure amount lacks this.
+             * @constant
+             */
+            estimated?: true;
             food: components["schemas"]["ListedFood"] | null;
             /** Food Edited */
             food_edited: boolean;
@@ -4594,6 +4820,11 @@ export interface components {
             /** Unmatched Food Count */
             unmatched_food_count?: number;
         };
+        /** CardList */
+        CardList: {
+            /** Recipes */
+            recipes: components["schemas"]["RecipeCard"][];
+        };
         /** CarriedPart */
         CarriedPart: {
             /** Id */
@@ -4842,6 +5073,38 @@ export interface components {
             title: string | null;
             /** Version */
             version: string;
+        };
+        /** ChatReading */
+        ChatReading: {
+            /** Document */
+            document: {
+                [key: string]: unknown;
+            };
+            /** Doubts */
+            doubts: components["schemas"]["ShownDoubt"][];
+            /** Left Out Lines */
+            left_out_lines: string[];
+            /**
+             * Not Used
+             * @description The lines of the answer's recipe that were read as nothing.
+             */
+            not_used: string[];
+            /**
+             * Reason Lines
+             * @description The IDs of the lines that a reason is about.
+             */
+            reason_lines: {
+                [key: string]: string[];
+            };
+            /** Review Reasons */
+            review_reasons: string[];
+            /**
+             * Split Lines
+             * @description By the ID of a doubt about several foods.
+             */
+            split_lines: {
+                [key: string]: string[] | null;
+            };
         };
         /** Check */
         Check: {
@@ -5249,6 +5512,11 @@ export interface components {
         CookRecordLine: {
             /** Actual */
             actual: string;
+            /**
+             * Amount Estimated
+             * @constant
+             */
+            amount_estimated?: true;
             /** Changes */
             changes: components["schemas"]["RecordedTaking"][];
             /** Estimate Accepted */
@@ -5350,6 +5618,11 @@ export interface components {
         CookReviewLine: {
             /** Actual */
             actual: string;
+            /**
+             * Amount Estimated
+             * @constant
+             */
+            amount_estimated?: true;
             /** Available */
             available: string | null;
             /** Changes */
@@ -5667,6 +5940,11 @@ export interface components {
             basis: string;
             /** Estimated */
             estimated: boolean;
+            /**
+             * Measure Estimated
+             * @constant
+             */
+            measure_estimated?: true;
             /** State */
             state: string;
             /** Unit */
@@ -5796,6 +6074,18 @@ export interface components {
         Delete: {
             /** Operation Id */
             operation_id: string;
+            /** Version */
+            version: number;
+        };
+        /** DeleteTag */
+        DeleteTag: {
+            /** Operation Id */
+            operation_id: string;
+            /**
+             * Recipe Count
+             * @description How many recipes the question said would lose it.
+             */
+            recipe_count: number;
             /** Version */
             version: number;
         };
@@ -6064,6 +6354,12 @@ export interface components {
          * @description A draft as a person changed it so far.
          */
         Edited: {
+            document: components["schemas"]["WholeDocument"];
+        };
+        /** EditedImport */
+        EditedImport: {
+            /** Chat Answer */
+            chat_answer?: string | null;
             document: components["schemas"]["WholeDocument"];
         };
         /** EmptiedStock */
@@ -6625,6 +6921,16 @@ export interface components {
              */
             state: "curated" | "draft" | "approved";
         };
+        /**
+         * FoundRecipe
+         * @description Each line is a list of texts, and every second one of them has a typed word. No line has only words of the title.
+         */
+        FoundRecipe: {
+            /** Id */
+            id: string;
+            /** Lines */
+            lines: string[][];
+        };
         /** FrozenCase */
         FrozenCase: {
             /** Blocked */
@@ -6699,6 +7005,11 @@ export interface components {
             text: string;
             /** Units */
             units: string[];
+        };
+        /** GeneralRequest */
+        GeneralRequest: {
+            /** Text */
+            text: string;
         };
         /** Generate */
         Generate: {
@@ -6817,6 +7128,25 @@ export interface components {
             dinner_at: string;
             /** Version */
             version: number;
+        };
+        /**
+         * HouseholdTag
+         * @description `recipe_count` includes archived recipes. `version` changes with the name.
+         */
+        HouseholdTag: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Recipe Count */
+            recipe_count: number;
+            /** Version */
+            version: number;
+        };
+        /** HouseholdTags */
+        HouseholdTags: {
+            /** Tags */
+            tags: components["schemas"]["HouseholdTag"][];
         };
         /** HouseholdWrite */
         HouseholdWrite: {
@@ -6990,6 +7320,8 @@ export interface components {
             version: string;
             /** Warnings */
             warnings: string[];
+            /** Written By Chat */
+            written_by_chat?: boolean;
         };
         /** ImportLink */
         ImportLink: {
@@ -7309,6 +7641,17 @@ export interface components {
             code: string;
             /** Operation Id */
             operation_id: string;
+        };
+        /** JoinTags */
+        JoinTags: {
+            /** Into Id */
+            into_id: string;
+            /** Into Version */
+            into_version: number;
+            /** Operation Id */
+            operation_id: string;
+            /** Version */
+            version: number;
         };
         /** JudgedAnswer */
         JudgedAnswer: {
@@ -7914,6 +8257,12 @@ export interface components {
             amount_edited: boolean;
             /** Basis */
             basis: string;
+            /**
+             * Estimated
+             * @description The amount is an estimate, as from what a cup typically weighs. An item with a sure amount lacks this.
+             * @constant
+             */
+            estimated?: true;
             food: components["schemas"]["ListedFood"] | null;
             /** Food Edited */
             food_edited: boolean;
@@ -8037,6 +8386,8 @@ export interface components {
             revision_id: string;
             /** Source Revision Id */
             source_revision_id: string | null;
+            /** Tags */
+            tags: components["schemas"]["RecipeTag"][];
             /** Title */
             title: string;
         };
@@ -8541,8 +8892,11 @@ export interface components {
              * @enum {string}
              */
             certainty: "exact" | "estimated";
-            /** Context */
-            context: string;
+            /**
+             * Context
+             * @default
+             */
+            context?: string;
             /**
              * Convention
              * @enum {string}
@@ -8873,6 +9227,21 @@ export interface components {
             /** Top */
             top: number;
         };
+        /** PageRequest */
+        PageRequest: {
+            /**
+             * Cut
+             * @description Whether the page is too long to be in the request as a whole.
+             */
+            cut: boolean;
+            /**
+             * Removed Count
+             * @description How many private things were taken out of its words.
+             */
+            removed_count: number;
+            /** Text */
+            text: string;
+        };
         /**
          * Passage
          * @description Words in the pinned source that the reviewer says give one ingredient's amount.
@@ -8908,6 +9277,11 @@ export interface components {
             /** Url */
             url: string;
         };
+        /** Pasted */
+        Pasted: {
+            /** Chat Answer */
+            chat_answer: string;
+        };
         /** PersonalDisplay */
         PersonalDisplay: {
             /**
@@ -8930,6 +9304,15 @@ export interface components {
             mode: "original" | "metric" | "us" | "weight_first";
             /** Operation Id */
             operation_id: string;
+        };
+        /** PickedFood */
+        PickedFood: {
+            /** Form */
+            form: string;
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
         };
         /** PlainAmount */
         PlainAmount: {
@@ -9341,10 +9724,20 @@ export interface components {
             basis: string;
             /** Before */
             before: string;
+            /**
+             * Before Estimated
+             * @constant
+             */
+            before_estimated?: true;
             /** Estimated */
             estimated: boolean;
             /** Food Id */
             food_id: string;
+            /**
+             * Measure Estimated
+             * @constant
+             */
+            measure_estimated?: true;
             /** State */
             state: string;
             /** Unit */
@@ -10078,6 +10471,31 @@ export interface components {
                 [key: string]: components["schemas"]["platform_app__plan_lines__Selection"];
             };
         };
+        /** RecipeCard */
+        RecipeCard: {
+            /** Clean Plates Count */
+            clean_plates_count: number;
+            /** Cooked Count */
+            cooked_count: number;
+            drawing: components["schemas"]["DrawnDish"] | null;
+            /** Id */
+            id: string;
+            /** Last Cooked At */
+            last_cooked_at: string | null;
+            /** Last Rating */
+            last_rating: number | null;
+            picture: components["schemas"]["RecipePicture"];
+            /** Revision Id */
+            revision_id: string;
+            /** Servings */
+            servings: number | null;
+            /** Tags */
+            tags: components["schemas"]["RecipeTag"][];
+            /** Title */
+            title: string;
+            /** Total Minutes */
+            total_minutes: number | null;
+        };
         /** RecipeChange */
         RecipeChange: {
             /** After */
@@ -10244,6 +10662,21 @@ export interface components {
             step_recall: number | null;
             wrong_numbers: components["schemas"]["CountedMistakes"];
         };
+        /** RecipeTag */
+        RecipeTag: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+        };
+        /** RecipeText */
+        RecipeText: {
+            /**
+             * Text
+             * @description The recipe of the answer in the form that was asked for.
+             */
+            text: string;
+        };
         /** RecipeView */
         RecipeView: {
             /**
@@ -10275,6 +10708,24 @@ export interface components {
             recipe_id?: string | null;
             /** Version */
             version: number;
+        };
+        /** RecipesWithFoods */
+        RecipesWithFoods: {
+            /**
+             * Foods
+             * @description Those in use now that the IDs stand for, each once, in the order asked.
+             */
+            foods: components["schemas"]["PickedFood"][];
+            /**
+             * Recipe Ids
+             * @description Archived recipes too.
+             */
+            recipe_ids: string[];
+        };
+        /** RecipesWithWords */
+        RecipesWithWords: {
+            /** Recipes */
+            recipes: components["schemas"]["FoundRecipe"][];
         };
         /** Recognize */
         Recognize: {
@@ -10323,12 +10774,22 @@ export interface components {
             basis: string;
             /** Before */
             before: string;
+            /**
+             * Before Estimated
+             * @constant
+             */
+            before_estimated?: true;
             /** Estimated */
             estimated: boolean;
             /** Food Id */
             food_id: string;
             /** Id */
             id: string;
+            /**
+             * Measure Estimated
+             * @constant
+             */
+            measure_estimated?: true;
             /** State */
             state: string;
             /** Unit */
@@ -10497,6 +10958,15 @@ export interface components {
             deleted: boolean;
             /** Id */
             id: string;
+        };
+        /** RenameTag */
+        RenameTag: {
+            /** Name */
+            name: string;
+            /** Operation Id */
+            operation_id: string;
+            /** Version */
+            version: number;
         };
         /** Replay */
         Replay: {
@@ -11684,6 +12154,8 @@ export interface components {
              * @enum {string}
              */
             status: "ready" | "missing" | "unsure";
+            /** Tags */
+            tags: components["schemas"]["RecipeTag"][];
             /** Title */
             title: string;
             /** Total Minutes */
@@ -11947,6 +12419,7 @@ export interface components {
             resolution?: components["schemas"]["AmountResolution"];
             /** Text */
             text: string;
+            typical_weight?: components["schemas"]["ConversionFact"];
             /** Units */
             units: string[];
         };
@@ -11975,7 +12448,7 @@ export interface components {
              * Rule
              * @enum {string}
              */
-            rule: "no_step_uses" | "two_foods" | "texts_differ" | "local_check";
+            rule: "no_step_uses" | "two_foods" | "texts_differ" | "local_check" | "not_in_original" | "answer_lacks";
         };
         /** ShownMeasurements */
         ShownMeasurements: {
@@ -12024,6 +12497,8 @@ export interface components {
             source_revision_id?: string;
             /** Step Details */
             step_details: components["schemas"]["StepDetails"][];
+            /** Tags */
+            tags: components["schemas"]["RecipeTag"][];
         };
         /** ShownRevision */
         ShownRevision: {
@@ -12783,6 +13258,8 @@ export interface components {
              * @enum {string}
              */
             status: "ready" | "missing" | "unsure";
+            /** Tags */
+            tags: components["schemas"]["RecipeTag"][];
             /** Title */
             title: string;
             /** Total Minutes */
@@ -12803,6 +13280,21 @@ export interface components {
             id: string;
             /** Name */
             name: string;
+        };
+        /** TagRecipe */
+        TagRecipe: {
+            /** Name */
+            name: string;
+            /** Operation Id */
+            operation_id: string;
+        };
+        /**
+         * TagsOfRecipe
+         * @description Every tag that the recipe has now.
+         */
+        TagsOfRecipe: {
+            /** Tags */
+            tags: components["schemas"]["RecipeTag"][];
         };
         /**
          * TakenBackCook
@@ -13293,6 +13785,11 @@ export interface components {
              * @enum {string}
              */
             reason: "form" | "broader" | "different";
+        };
+        /** UntagRecipe */
+        UntagRecipe: {
+            /** Operation Id */
+            operation_id: string;
         };
         /**
          * UnusedStock
@@ -13978,6 +14475,8 @@ export interface components {
          * @description Without `doubts` this is the approval that asks about whole lists.
          */
         platform_app__imports__Approval: {
+            /** Chat Answer */
+            chat_answer?: string | null;
             document?: components["schemas"]["WholeDocument"] | null;
             /** Doubts */
             doubts?: components["schemas"]["platform_app__imports__Answer"][] | null;
@@ -15054,6 +15553,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SavedChallenge"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    preview_text_api_chat_answers_preview_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Pasted"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecipeText"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_general_request_api_chat_request_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GeneralRequest"];
                 };
             };
             /** @description Validation Error */
@@ -18855,6 +19420,76 @@ export interface operations {
             };
         };
     };
+    preview_answer_api_imports__import_id__chat_answer_preview_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                import_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Pasted"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChatReading"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_request_api_imports__import_id__chat_request_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                import_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PageRequest"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     read_import_check_api_imports__import_id__check_get: {
         parameters: {
             query?: never;
@@ -19012,7 +19647,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["Edited"];
+                "application/json": components["schemas"]["EditedImport"];
             };
         };
         responses: {
@@ -21241,6 +21876,70 @@ export interface operations {
             };
         };
     };
+    list_cards_api_recipe_cards_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CardList"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_recipes_with_foods_api_recipe_foods_get: {
+        parameters: {
+            query: {
+                food_id: string[];
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecipesWithFoods"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_summaries_api_recipe_summaries_get: {
         parameters: {
             query?: never;
@@ -21298,6 +21997,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ScaledSummary"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_recipes_with_words_api_recipe_words_get: {
+        parameters: {
+            query: {
+                q: string;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecipesWithWords"];
                 };
             };
             /** @description Validation Error */
@@ -22735,6 +23467,81 @@ export interface operations {
             };
         };
     };
+    add_tag_api_recipes__recipe_id__tags_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                recipe_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TagRecipe"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TagsOfRecipe"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    take_off_tag_api_recipes__recipe_id__tags__tag_id__delete: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                recipe_id: string;
+                tag_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UntagRecipe"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TagsOfRecipe"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     unarchive_recipe_api_recipes__recipe_id__unarchive_post: {
         parameters: {
             query?: never;
@@ -23498,6 +24305,148 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TrackingPreview"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_tags_api_tags_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HouseholdTags"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_tag_api_tags__tag_id__delete: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                tag_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeleteTag"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HouseholdTags"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    rename_tag_api_tags__tag_id__patch: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                tag_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RenameTag"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HouseholdTags"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    join_tags_api_tags__tag_id__join_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                tag_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["JoinTags"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HouseholdTags"];
                 };
             };
             /** @description Validation Error */

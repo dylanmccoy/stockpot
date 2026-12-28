@@ -1,6 +1,7 @@
 import { useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import type { Reply } from "../api";
+import { useAnswerText } from "../chat/ChatHelp";
 import { DishDrawing } from "../dish/DishDrawing";
 import { isImage } from "../images/image";
 import { useMode } from "../mode";
@@ -18,6 +19,7 @@ import { minutesText } from "../recipes/words";
 import { useSavedToast } from "../recipes/SavedToast";
 import { drawInPlace } from "../steadyPage";
 import { usePanelRequest } from "../usePanelRequest";
+import { useMedia } from "../useMedia";
 import { usePoll } from "../usePoll";
 import { ReasonCheck, type Ways } from "./Check";
 import {
@@ -27,11 +29,13 @@ import {
   lineOf,
   openLine,
   takenFrom,
+  unanswered,
   type Box,
   type Field,
   type Import,
 } from "./draft";
 import { Earlier } from "./Earlier";
+import { AskChat, FromChat } from "./FromChat";
 import { ImportTools } from "./ImportTools";
 import { boxId, EditedLines, PlainLines } from "./Lines";
 import { Original, Texts } from "./Original";
@@ -44,6 +48,7 @@ import {
   cameFrom,
   endedText,
   nameOf,
+  needAnswer,
   openOnes,
   reasonOf,
   shortened,
@@ -185,12 +190,16 @@ export function ImportReview({
   const room = useRef<HTMLDivElement>(null);
   /** The button that the original was opened with. The focus goes back there. */
   const shower = useRef<HTMLElement | null>(null);
-  const { next, focusOn } = useThings(page, title);
+  const { next, lead, focusOn } = useThings(page, title);
   const { hear, paused } = useServerCheck(review, room, dev);
   const [original, setOriginal] = useState(false);
   const [earlier, setEarlier] = useState(false);
   const [tapped, setTapped] = useState<string | null>(null);
   const [nameless, setNameless] = useState(false);
+  /** Save was pressed while the original lacked lines that nobody had answered for. */
+  const [stopped, setStopped] = useState(false);
+  const answer = useAnswerText((image ? "image:" : "import:") + item.id);
+  const beside = useMedia("(min-width: 44rem)");
 
   const { draft, newest, newer, closed, found, busy, saving, error } = review;
   const { change, changeWithUndo } = review;
@@ -228,6 +237,7 @@ export function ImportReview({
   };
 
   function saved(made: Import) {
+    answer.change(() => "");
     // Only the recipe of an import can be undone.
     if (recipe || image) say(nameOf(made.document.title) + " is saved");
     else sayHow(made);
@@ -239,8 +249,13 @@ export function ImportReview({
     if (!draft) return;
     const empty = !closeBox(draft).document.title.trim();
     setNameless(empty);
-    if (empty) openBox("title");
-    else void review.save(saved);
+    if (empty) return openBox("title");
+    const first = unanswered(draft, review.view)[0];
+    setStopped(!!first);
+    if (!first) return void review.save(saved);
+    // An open box closes as Save would close it, so that its question shows.
+    if (draft.box) change(closeBox);
+    lead("doubt " + first.id);
   }
   const add = (field: Field, text: string, locator: number) =>
     changeWithUndo("Added: " + shortened(text), (now) => ({
@@ -267,6 +282,7 @@ export function ImportReview({
 
   const shown = closed ? newest.document : draft.document;
   const count = found.doubts.length + found.reasons.length;
+  const waiting = unanswered(draft, review.view).length;
   const facts = [
     shown.servings && "Serves " + shown.servings,
     minutesText(shown.total_minutes ?? null),
@@ -378,6 +394,7 @@ export function ImportReview({
           )}
         </div>
         {!closed && !newer && <OpenOnes review={review} />}
+        {stopped && waiting > 0 && <Problem>{needAnswer(waiting)}</Problem>}
         {error && <Problem>{error}</Problem>}
       </Band>
       <div ref={room} />
@@ -403,6 +420,7 @@ export function ImportReview({
         )}
         {image?.above(review)}
         <SamePage review={review} ways={ways} />
+        {!closed && !newer && <FromChat review={review} />}
         {!closed && !newer && reasonsAt("above").length > 0 && (
           <div className="grid gap-1 rounded-xl bg-notice p-2">
             {reasonsAt("above").map((reason) => (
@@ -494,6 +512,19 @@ export function ImportReview({
               shower.current?.focus();
             }}
             returnTo={() => shower.current}
+            help={
+              !closed &&
+              !image && (
+                <AskChat
+                  review={review}
+                  answer={answer}
+                  onTaken={() => {
+                    // On a phone it lies over the recipe.
+                    if (!beside) setOriginal(false);
+                  }}
+                />
+              )
+            }
             onAdd={closed || newer ? undefined : add}
           />
         </div>

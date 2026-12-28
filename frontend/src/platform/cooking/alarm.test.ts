@@ -1,4 +1,6 @@
 import { act, renderHook } from "@testing-library/react";
+import { createElement } from "react";
+import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { fakeAudio, type FakeAudio } from "./audio.fixture";
 import { useAlarm, type Due } from "./alarm";
@@ -154,6 +156,144 @@ test("blocked until a press, and then it rings if the minute is not over", async
   expect(result.current).toBe("on");
   await pass(0);
   expect(audio.tones()).toBe(3);
+});
+
+const press = () =>
+  act(async () => window.dispatchEvent(new Event("pointerup")));
+
+test("tones of a timer that was stopped do not come with the next one", async () => {
+  const { rerender } = alarm([ended(0)]);
+  await pass(0.1);
+  rerender({ due: [] });
+  await pass(5);
+  rerender({ due: [ended(-15, "next")] });
+  await pass(5);
+  expect(audio.heard()).toBe(1);
+  await pass(6);
+  expect(audio.heard()).toBe(4);
+});
+
+test("of two timers, the one that was stopped is quiet and the other one rings", async () => {
+  const [one, two] = [ended(0, "one"), ended(0, "two")];
+  const { rerender } = alarm([one, two, ended(-5, "three")]);
+  await pass(0.1);
+  // They ring together.
+  rerender({ due: [two, ended(-5, "three")] });
+  await pass(1);
+  expect(audio.heard()).toBe(3);
+  await pass(4);
+  expect(audio.heard()).toBe(4);
+  // This one rang by itself.
+  rerender({ due: [two] });
+  await pass(4);
+  expect(audio.heard()).toBe(4);
+  await pass(2);
+  expect(audio.heard()).toBe(7);
+});
+
+test("cut off while it rings, it rings anew at the first press", async () => {
+  alarm([ended(0)]);
+  await pass(0.1);
+  act(() => audio.cutOff());
+  await pass(5);
+  await press();
+  await pass(1);
+  expect(audio.heard()).toBe(4);
+  await pass(5);
+  expect(audio.heard()).toBe(7);
+});
+
+test("cut off while it rings, the press that stops it plays nothing", async () => {
+  const { rerender } = alarm([ended(0)]);
+  await pass(0.1);
+  act(() => audio.cutOff());
+  await pass(5);
+  await press();
+  rerender({ due: [] });
+  await pass(5);
+  rerender({ due: [ended(-600, "next")] });
+  await pass(5);
+  expect(audio.heard()).toBe(1);
+});
+
+test("cut off until its minute is over, it stays quiet", async () => {
+  const { rerender } = alarm([ended(0)]);
+  await pass(0.1);
+  act(() => audio.cutOff());
+  await pass(70);
+  await press();
+  await pass(5);
+  rerender({ due: [ended(0), ended(-600, "next")] });
+  await pass(5);
+  expect(audio.heard()).toBe(1);
+});
+
+test("the rest of a ring whose minute is over does not play when the sound returns by itself", async () => {
+  alarm([ended(0)]);
+  await pass(0.1);
+  act(() => audio.cutOff());
+  await pass(70);
+  act(() => audio.giveBack());
+  await pass(5);
+  expect(audio.heard()).toBe(1);
+});
+
+test("nor when the device wakes", async () => {
+  const { rerender } = alarm([ended(0)]);
+  await pass(0.1);
+  audio.sleep(true);
+  vi.setSystemTime(NOON + 70_000);
+  audio.sleep(false);
+  rerender({ due: [ended(0)], wakes: 1 });
+  await pass(5);
+  expect(audio.heard()).toBe(1);
+});
+
+test("a clock that moves back cuts no ring", async () => {
+  let offset = 0;
+  const props = { ask: async () => null, now: () => Date.now() + offset };
+  const { rerender } = renderHook(
+    ({ due }: { due: Due[] }) => useAlarm({ ...props, due, wakes: 0 }),
+    { initialProps: { due: [ended(0)] } },
+  );
+  await pass(0);
+  offset = -300;
+  rerender({ due: [ended(0), ended(-600, "far")] });
+  await pass(5);
+  expect(audio.heard()).toBe(3);
+});
+
+test("the sound is off once no timer is left, also when a press never got its answer", async () => {
+  const { rerender } = alarm([ended(0)]);
+  await pass(0.1);
+  audio.block();
+  act(() => audio.cutOff());
+  await press();
+  act(() => audio.giveBack());
+  rerender({ due: [] });
+  await pass(1);
+  expect(audio.state()).toBe("suspended");
+});
+
+test("it rings when the sound comes on before a render shows that it was off", async () => {
+  // `act` renders at once, and a browser does not.
+  vi.useRealTimers();
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", false);
+  audio.answerLate();
+  const Alarm = ({ due }: { due: Due[] }) => {
+    useAlarm({ due, wakes: 0, ask: async () => due, now: () => Date.now() });
+    return null;
+  };
+  const root = createRoot(document.createElement("div"));
+  const show = (...due: Due[]) => root.render(createElement(Alarm, { due }));
+  show({ id: "one", at: Date.now() });
+  await expect.poll(audio.tones).toBe(3);
+  show();
+  await expect.poll(audio.state).toBe("suspended");
+  show({ id: "two", at: Date.now() + 50 });
+  await expect.poll(audio.tones).toBe(6);
+  root.unmount();
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 });
 
 test("a device that slept rings for the minute it wakes in", async () => {

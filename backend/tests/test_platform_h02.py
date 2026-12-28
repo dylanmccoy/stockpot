@@ -167,7 +167,8 @@ def change(path, sql, *values):
 
 def kept_rows(path, like):
     """Every row with its row ID, in the columns that the file `like` has."""
-    names = [name for name, in query(like, "SELECT name FROM sqlite_schema WHERE type='table' AND name NOT GLOB 'sqlite_*'")]
+    names = [name for name, in query(
+        like, "SELECT name FROM pragma_table_list WHERE schema='main' AND type<>'shadow' AND name NOT GLOB 'sqlite_*'")]
     columns = {name: [f'"{row[1]}"' for row in query(like, f'PRAGMA table_info("{name}")')] for name in names}
     return {name: dict((row[0], row[1:]) for row in query(path, f'SELECT rowid, {", ".join(found)} FROM "{name}"'))
             for name, found in columns.items()}

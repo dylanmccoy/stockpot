@@ -267,7 +267,7 @@ pathlib.Path(argv[argv.index("--output") + 1]).write_text(report if isinstance(r
 
 MISMATCHES = [
     "report['run_id'] = 'other'",
-    "report['baseline'] = 'existing_website_import'",
+    "report['baseline'] = 'library_recipe_scrapers'",
     "report['baseline_version'] = 'other/9'",
     "report['manifest_sha256'] = '0' * 64",
     "report['offline'] = False",
@@ -428,7 +428,7 @@ def test_selectors_list_registered_names(platform):
     reason = "Local AI is not configured"
     assert empty == {
         "manifest_ids": ["p09"], "runs": [], "runs_truncated": False,
-        "baselines": ["existing_website_import", "library_recipe_scrapers", "platform_cards"],
+        "baselines": ["library_recipe_scrapers", "platform_cards"],
         "workflows": [{"id": name, "label": label, "available": False, "reason": reason} for name, label in (
             ("constrained-selection", "Constrained selection"), ("structured-generation", "Validated generation"),
             ("hybrid-verification", "Hybrid verification"))],

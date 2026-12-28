@@ -10,7 +10,10 @@ import {
 } from "react";
 import type { Recipe } from "../api";
 import type { Unsettled } from "../BundleImport";
-import type { ShownRecipe } from "../recipes/words";
+import type { Answer, PickedFood } from "../recipes/useUses";
+import type { Found } from "../recipes/useWords";
+import type { CardRecipe } from "../recipes/words";
+import type { RecipeTag } from "../tags/tags";
 import type { Change } from "../stock/useCorrections";
 
 type Shown = {
@@ -31,8 +34,17 @@ type Shown = {
 /** Recipes as it was left, so Back finds it again. */
 type Library = {
   search: string;
+  /** What the server last found for the words in the box. */
+  found: Found | null;
   show: string;
-  recipes: ShownRecipe[] | null;
+  /** The foods that the recipes have to use, and what the server last said of them. */
+  foods: PickedFood[];
+  uses: Answer | null;
+  /** The tags that the recipes have to have. */
+  tags: RecipeTag[];
+  /** The visit of the page whose address named a food. */
+  linked: string;
+  recipes: CardRecipe[] | null;
   /** The recipe at the top of the screen and how far down that was, on which visit of the page. */
   place: { at: string; id: string; top: number } | null;
   /** Reads the page on screen again, for a request that ended after its own page was left. */
@@ -89,7 +101,12 @@ export function VisitProvider({
   const saved = useRef<Recipe | null>(null);
   const library = useRef<Library>({
     search: "",
+    found: null,
     show: "",
+    foods: [],
+    uses: null,
+    tags: [],
+    linked: "",
     recipes: null,
     place: null,
     look: null,

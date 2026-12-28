@@ -14,10 +14,13 @@ HAD, LOW, MISSING, UNSURE = "had", "low", "missing", "unsure"
 def sort(row):
     """Whether the household has what one included row of the stock check asks for.
 
-    The low end of a range is enough, and so is an estimate. Only a counted or checked food can be missing.
+    The low end of a range is enough, and so is an estimate. A typical weight needs more than it says, and a row that is
+    `close` has less than that. Only a counted or checked food can be missing.
     """
     if row["status"] in ("sufficient", "available", "always"):
         return HAD
+    if row.get("close"):
+        return UNSURE
     if row["needed"] and row["allocated"] is not None and F(row["allocated"]) >= F(row["needed"][0]):
         return HAD
     if row["status"] == "low":
@@ -44,6 +47,8 @@ class Need:
     unit: str | None = None
     state: str = ""
     basis: str = ""
+    # Whether that amount is an estimate. One that comes from the recipe and an exact balance is none.
+    estimated: bool = False
     # Every food that would do for it. Only the one the cook picked, if there is one.
     accepts: frozenset = frozenset()
     # The line it is read from. The line keeps its ID when it is worded or read anew, and its needs do not.
@@ -126,9 +131,17 @@ def _line(row, dish, batch, asked):
         whole, share = asked.get((row["dish_id"], row["batch_id"], line["id"]), (None, None))
         if share and share["needed"] and row["mode"] != "presence":
             amount, unit, state, basis = share["needed"][1], share["unit"], whole["state"], whole["basis"]
+    amount, unit = _counted(amount, unit)
+    if status == UNSURE and row.get("close") and not amount:
+        amount = None  # Nobody knows whether any is missing. The unit stays, for an item that also has a number.
     return Need(row["dish_id"], status, row["optional"], *_named(source, line, batch, row["food_id"]), row["food_id"],
-                *_counted(amount, unit), state, basis, _accepted(row, selection), line["ingredient_id"],
+                amount, unit, state, basis, _estimated(row), _accepted(row, selection), line["ingredient_id"],
                 (row["dish_id"], row["batch_id"], row["requirement_id"]))
+
+
+def _estimated(row):
+    """Whether what is short of a row is an estimate: the amount it asks for, what stock has of it, or what other lines leave."""
+    return bool(row.get("amount_estimated") or row.get("shortfall_estimated"))
 
 
 def _counted(amount, unit):

@@ -809,8 +809,9 @@ def fail_every_write(kitchen, saved, act, look):
     shown, before = look(), kitchen.dump()
     with closing(sqlite3.connect(kitchen.path)) as live, closing(sqlite3.connect(saved)) as start:
         live.backup(start)
+        # SQLite takes no trigger on a full-text table and can crash with one beside it.
         tables = [name for name, in live.execute(
-            "SELECT name FROM sqlite_schema WHERE type='table' AND name NOT GLOB 'sqlite_*' AND name<>'platform_version'")]
+            "SELECT name FROM pragma_table_list WHERE schema='main' AND type='table' AND name NOT GLOB 'sqlite_*' AND name<>'platform_version'")]
         live.execute("CREATE TABLE fixture_writes (name TEXT, event TEXT)")
         for table in tables:
             for event in ("INSERT", "UPDATE", "DELETE"):

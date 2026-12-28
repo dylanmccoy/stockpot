@@ -67,7 +67,8 @@ test("scoped evidence, package conversion and usable yield survive reload", asyn
   const form = page.getByRole("group", { name: "New evidence" });
   await form.getByLabel("Food", { exact: true }).fill("Flour");
   await form.getByLabel("State", { exact: true }).fill("sifted");
-  await form.getByLabel("Context", { exact: true }).fill("level");
+  await form.getByLabel("Only in plans that name it").check();
+  await form.getByLabel("Name in the plan").fill("level");
   await form.getByLabel("Source", { exact: true }).fill("kitchen scale");
   await form
     .getByRole("group", { name: "From amount" })
@@ -259,7 +260,8 @@ test.describe("household measurements", () => {
       await form.getByLabel("Food", { exact: true }).fill("Flour");
       await form.getByLabel("State", { exact: true }).fill("sifted");
       await form.getByLabel("Convention").selectOption("metric");
-      await form.getByLabel("Context", { exact: true }).fill("level");
+      await form.getByLabel("Only in plans that name it").check();
+      await form.getByLabel("Name in the plan").fill("level");
       await form.getByLabel("Source", { exact: true }).fill("kitchen scale");
       for (const [name, number, unit] of [
         ["From amount", "1", "cup"],
@@ -304,6 +306,7 @@ test.describe("household measurements", () => {
         step_details: [],
         last_rating: null,
         last_note: null,
+        tags: [],
       });
       expect(await get("/stock")).toEqual(balances);
       expect(await get("/stock/history/food:butter")).toEqual(history);

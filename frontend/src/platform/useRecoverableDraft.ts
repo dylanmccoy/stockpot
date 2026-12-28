@@ -143,6 +143,7 @@ export function dropConfirmed(scope: string, revision: string, id: string) {
  *   stays null and `save` settles that save first.
  * - `spent` says another request has used the draft as it read then. This tab's copy goes,
  *   unless a later edit changed it, on this screen or on one opened since.
+ * - `aside` gives what brings the draft back after `start` took another version, with both to choose from.
  * - `touched` tells whether the draft holds an edit that a save would keep.
  * - `discard` drops the draft and this tab's copy. `close` only leaves it.
  *
@@ -415,6 +416,26 @@ export function useRecoverableDraft<Saved, Value>(
       if (kept?.revision === revision && sameValue(kept.value.value, value))
         removePrivateDraft(scope, revision);
     }
+    /**
+     * Returns what puts the draft back as it is now, beside the record that took its place. Later
+     * edits of that one go.
+     */
+    function aside() {
+      const draft = now.current;
+      return () => {
+        const mine = now.current;
+        if (!draft || mine?.scope !== draft.scope) return;
+        drop(mine);
+        set({
+          ...draft,
+          opened: Symbol("draft"),
+          confirming: false,
+          latest: { record: mine.record },
+        });
+        // This tab keeps it again.
+        update({});
+      };
+    }
     /** Returns the record the draft now edits. */
     function keep(): Saved | null {
       const draft = now.current;
@@ -441,6 +462,7 @@ export function useRecoverableDraft<Saved, Value>(
       save,
       keep,
       spent,
+      aside,
       /** Takes a function too, for a change on top of one that is not drawn yet. */
       change: (value: Value | ((now: Value) => Value)) => {
         if (now.current)

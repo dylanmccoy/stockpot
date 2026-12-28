@@ -1,6 +1,9 @@
 import type { Reply } from "../api";
 
 export type ShownRecipe = Reply<"SummarizedRecipe">;
+/** A recipe on its card. Until it has a `status`, nobody knows what it lacks. */
+export type CardRecipe =
+  ShownRecipe | (Reply<"RecipeCard"> & { status?: undefined });
 export type ImportLink = Reply<"ImportLink">;
 
 const things = (count: number, one: string) =>
@@ -52,6 +55,10 @@ export function foodLine(recipe: Lacking, fits: Fits = () => true) {
   return "Missing " + things(missing_count, "thing");
 }
 
+/** The line about food while nobody knows, and once the stock could not be checked. */
+export const CHECKING = "Checking stock…";
+export const NOT_CHECKED = "Stock not checked";
+
 export function minutesText(minutes: number | null) {
   if (minutes === null) return "";
   const hours = Math.floor(minutes / 60);
@@ -62,7 +69,7 @@ export function minutesText(minutes: number | null) {
 }
 
 /** How the household liked it, for a desktop. */
-export function historyText({ cooked_count, clean_plates_count }: ShownRecipe) {
+export function historyText({ cooked_count, clean_plates_count }: CardRecipe) {
   if (!cooked_count) return "New";
   if (!clean_plates_count) return "";
   const times = ["once", "twice"][clean_plates_count - 1];

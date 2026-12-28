@@ -46,7 +46,8 @@ def stored_sources(resources, order=None):
     """The balances one line draws on, in the order to use them, as its stock row keeps them."""
     ordered = resources if order is None else [resources[index] for index in order]
     return [{"key": list(resource["key"]), "factor": str(resource["factor"]),
-             "conversion": resource["conversion"], "estimated": resource["estimated"]} for resource in ordered]
+             "conversion": resource["conversion"], "estimated": resource["estimated"],
+             **({"measure_estimated": True} if resource.get("measure_estimated") else {})} for resource in ordered]
 
 
 def balance_of(source):

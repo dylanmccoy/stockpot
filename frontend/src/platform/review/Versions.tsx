@@ -20,7 +20,7 @@ const Reading = ({ draft }: { draft: Draft }) => {
 
 /** Someone changed the import elsewhere. Both versions show until the cook chooses. */
 export function Newer({ review }: { review: Review }) {
-  const { newest, draft, keepMine, takeNewest } = review;
+  const { newest, draft, keepMine, takeNewer } = review;
   return (
     <>
       <Card tone="notice" role="alert" className="grid gap-3 p-4">
@@ -32,7 +32,7 @@ export function Newer({ review }: { review: Review }) {
         </p>
         <div className="flex flex-wrap gap-2">
           <Button onClick={keepMine}>Keep my edits</Button>
-          <Button onClick={takeNewest}>Use the newer version</Button>
+          <Button onClick={takeNewer}>Use the newer version</Button>
         </div>
       </Card>
       <div className="grid gap-8 md:grid-cols-2">

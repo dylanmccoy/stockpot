@@ -178,7 +178,10 @@ class _Item:
     def worked_out(self, revision_id, names):
         """The columns that these needs come to."""
         first, amounts, row = self.needs[0], [need.amount for need in self.needs if need.amount is not None], self.row
-        covers = list({encode([*sorted(_spots([each]))]): each for need in (*self.needs, *self.covered) for each in need.covers}.values())
+        # An estimate is one of the item's amount, so what stock covers brings none.
+        estimated = {"estimated": True} if any(need.estimated and need.amount is not None for need in self.needs) else {}
+        covers = list({encode([*sorted(_spots([each]))]): {**each, **estimated}
+                       for need in (*self.needs, *self.covered) for each in need.covers}.values())
         # An item that got its food, or was renamed, keeps its name.
         named = row and (row["food_id"] or row["name"] != self.covers[0].get("words"))
         name = row["name"] if named else names[first.food_id] if first.food_id else first.name
@@ -304,7 +307,7 @@ def add(engine, actor, payload):
         found = _shared_out(listed, wanted)
         names = dict(execute(c, "SELECT id,name FROM foods WHERE id IN (SELECT value FROM json_each(:ids))",
                              ids=encode(sorted({need.food_id for _, need in wanted if need.food_id}))).all())
-        new, told, before = [], {}, {}
+        new, told, before, roughly = [], {}, {}, {}
         for item in found:
             after = item.worked_out(heads[item.recipe_id], names)
             if not item.row:
@@ -312,12 +315,15 @@ def add(engine, actor, payload):
             elif changes := _changes(item, after):
                 shopping.rework(c, actor, item.row, changes, payload.operation_id)
                 before[item.row["id"]] = {name: item.row[name] for name in shopping.WORKED_OUT}
+                if shopping.is_estimated(item.row):
+                    roughly[item.row["id"]] = {"earlier_estimated": True}
         added = shopping.add_worked_out(c, actor, [columns for _, columns in new], payload.operation_id)
         for identity, (item, _) in zip(added, new):
             told[identity] = item
         told.update({item.row["id"]: item for item in found if item.row})
         shown = [{**each, "result": "added" if each["id"] in added else "changed" if each["id"] in before else "kept",
-                  "status": told[each["id"]].deciding.sort, **{"earlier_" + name: before.get(each["id"], {}).get(name) for name in ("amount", "unit")}}
+                  "status": told[each["id"]].deciding.sort, **{"earlier_" + name: before.get(each["id"], {}).get(name) for name in ("amount", "unit")},
+                  **roughly.get(each["id"], {})}
                  for each in shopping.items(c, actor, [*told])]
         return {"kind": ADDED, "items": shown, "before": before}
 
@@ -362,6 +368,7 @@ class AddedItem(shopping.ListedItem):
     status: Literal["missing", "low", "unsure"]
     earlier_amount: Annotated[str | None, Field(description="What the item said before, where `result` is `changed`.")]
     earlier_unit: NotRequired[str | None]  # A reply saved before U05A lacks it, and is sent again as it was.
+    earlier_estimated: NotRequired[Annotated[Literal[True], Field(description="That amount was an estimate.")]]
 
 
 class AddedToList(TypedDict):
