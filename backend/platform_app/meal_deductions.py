@@ -326,7 +326,7 @@ def _raw(connection, actor, snapshot, prepared, chosen_scopes):
             row["scope_id"],
             _view(line["id"], "raw", line["original"], row["food"] if taken else line["food"], unit=unit,
                   requested=requested, optional=line["optional"], estimated=bool(estimated),
-                  **({"amount_estimated": True} if taken and row.get("amount_estimated") else {})),
+                  **{name: True for name in stock_check.ESTIMATES if taken and row.get(name)}),
             row=row if taken else None,
             asked_in=partial(stock_check.asked_in, typical_weights.asked(written[key], choice), conventions[row["scope_id"]], stocked.evidence,
                              line["selection"]["measurement_context"], leaving) if taken else None,
@@ -438,7 +438,7 @@ def _taken(connection, actor, line, edit, operation_id, reason, reviewed=None):
     if unused and effect["reason"] == draw_down.LIMITED:
         effect["reason"] = "Not enough stock that this line can use. It could not use other stock of this food"
     if edit and edit.amount is not None:
-        view = {name: value for name, value in view.items() if name != "amount_estimated"}  # The cook said how much.
+        view = {name: value for name, value in view.items() if name not in stock_check.ESTIMATES}  # The cook said how much.
     return {**view, "requested": effect["requested"], "estimated": estimated,
             "available": str(available),
             "on_hand": [balance for balance, _ in held], "unused": unused, "needs_approval": needs_approval,

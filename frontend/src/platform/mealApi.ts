@@ -72,6 +72,8 @@ export type Contribution = {
   needed: [string, string] | null;
   /** That amount is an estimate, as from what a cup typically weighs. */
   amount_estimated?: true;
+  /** What is missing is an estimate, because another line takes an estimated amount of the same stock. */
+  shortfall_estimated?: true;
   /** All that might be missing, or null when nobody can tell. */
   shortfall: string | null;
   /** What is certainly missing. */

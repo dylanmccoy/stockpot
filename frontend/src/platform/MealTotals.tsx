@@ -33,7 +33,8 @@ export function uncovered(share: Contribution): string {
   if (!share.shortfall && /^(unknown|unresolved)$/.test(share.status))
     return " · stock unknown";
   if (!share.shortfall || share.shortfall === "0") return "";
-  const about = share.amount_estimated ? "about " : "";
+  const about =
+    share.amount_estimated || share.shortfall_estimated ? "about " : "";
   const most = amount(share.shortfall, unit);
   if (share.shortfall_min === share.shortfall)
     return ` · ${about}${most} not covered`;

@@ -2,12 +2,17 @@
 from fractions import Fraction as F
 import json
 import sqlite3
+from types import SimpleNamespace
+from typing import Any, cast
 from uuid import uuid4
 
+from hypothesis import given, strategies as st
 import pytest
 
-from platform_app import typical_weights
+from platform_app import shortages, stock_check, typical_weights
 from platform_app.catalog_seed import FOODS
+from platform_app.measurement_evidence import EvidenceByFood
+from platform_app.plan_lines import resolve_plan
 from tests.platform_fixtures import cook_session, dish_of, installation, platform, recipe, restore_backup
 from tests.test_platform_b10b import undone
 from tests.test_platform_e03b1 import purge
@@ -237,6 +242,35 @@ def test_volume_and_grams_add_up(client):
     assert told(client, "300 g all-purpose flour") == "ready"
 
 
+def shared(amounts, held):
+    """What the stock check says of lines with these amounts of flour, of which this many grams are at home."""
+    document = {"ingredients": [{"id": f"line {n}", "text": "", "interpretation": {"requirements": [{"id": f"need {n}", "choices": [{
+        "id": f"choice {n}", "food": "All-purpose flour", "food_id": AP, "amount": {"kind": "measured", "value": str(value), "unit": unit}}]}]}}
+        for n, (value, unit) in enumerate(amounts)]}
+    stocked = stock_check.Stocked(
+        foods={AP: {"id": AP, "name": "All-purpose flour", "form": ""}}, relations={}, favourites={}, purchase_sizes={}, _modes={AP: "quantity"},
+        balances={AP: [{"food_id": AP, "unit": "g", "state": "", "basis": "", "value": str(held), "estimated": 0, "stale": 0, "version": 1}]},
+        tracking=cast(Any, SimpleNamespace(redirects={})), evidence=EvidenceByFood({}, {}, typical_weights.TypicalWeights({})))
+    return stock_check.allocate_parts(stocked, [stock_check.Part(document, resolve_plan(document))])[1]["rows"]
+
+
+CUPS = st.lists(st.integers(1, 12), min_size=1, max_size=3)  # Quarters of a cup.
+
+
+@given(CUPS, st.lists(st.integers(1, 600), max_size=2), st.integers(0, 2500), st.integers(-3, 3), st.booleans())
+def test_ready_and_missing_keep_their_margins(cups, grams, held, off, near):
+    """However many lines share one balance, whatever their order, and also within grams of a margin."""
+    estimate, exact = sum(F(125 * each, 4) for each in cups), sum(grams)
+    ready, least = exact + estimate * F(5, 4), exact + estimate * F(4, 5)
+    stock = max(F(0), (ready if held % 2 else least) + F(off, 2)) if near else F(held)
+    lines = [(F(each, 4), "cup") for each in cups] + [(F(each), "g") for each in grams]
+    rows = shared(lines[held % len(lines):] + lines[:held % len(lines)], stock)
+    said = "ready" if all(shortages.sort(row) == shortages.HAD for row in rows) else (
+        "missing" if any(shortages.sort(row) == shortages.MISSING for row in rows) else "unsure")
+    assert said == ("ready" if stock >= ready else "missing" if stock < least else "unsure")
+    assert sum(F(row["allocated"]) for row in rows) == min(stock, exact + estimate)
+
+
 # What the household measured
 
 def test_a_measurement_without_a_context_counts_everywhere(client):
@@ -386,6 +420,21 @@ def test_cups_and_grams_share_one_line(client):
     add(client, written(client, "2 cups all-purpose flour"), written(client, "300 g all-purpose flour"))
     assert sum(F(item["amount"]) for item in listed(client)["items"]) == 450
     assert {item["unit"] for item in listed(client)["items"]} == {"g"}
+
+
+@pytest.mark.parametrize(("held", "wanted"), [("200", "350"), ("320", "230"), ("400", "150"), ("500", "50"), ("613", None)])
+@pytest.mark.parametrize("apart", [True, False])
+def test_what_an_estimate_leaves_is_an_estimate(client, held, wanted, apart):
+    """The 300 g are exact, but nobody knows how much flour the cups leave for them."""
+    texts = ["2 cups all-purpose flour", "300 g all-purpose flour"]
+    count(client, AP, held)
+    made = [written(client, text) for text in texts] if apart else [written(client, *texts)]
+    items = [item for item in add(client, *made) if item["amount"]]
+    assert (str(sum(F(item["amount"]) for item in items)) if items else None) == wanted
+    assert all(item["estimated"] for item in items)
+    [need] = plan(client, [dish_of(each) for each in made])["needs"]
+    exact = need["contributions"][1]
+    assert exact.get("shortfall_estimated", False) == bool(wanted) and "amount_estimated" not in exact
 
 
 def test_without_any_at_home_the_unit_stays(client):
@@ -600,10 +649,18 @@ def test_a_typical_weight_is_no_evidence(client):
 
 def test_an_accepted_estimate_and_raw_for_cooked_change_nothing(client):
     count(client, AP, "2000")
-    assert weighs(client, AP, "130", provenance="accepted_estimate").status_code == 422
+    done(weighs(client, AP, "150", key="accepted", provenance="accepted_estimate", certainty="estimated"))
+    assert taken(client, "2 cups all-purpose flour") == (250, "g", True)
     count(client, RICE, "2000")
     done(weighs(client, RICE, "190", state="raw"))
-    assert told(client, "1 cup cooked long-grain rice") != "ready"
+    done(weighs(client, RICE, "190", key="plain"))
+    choice = {"food": "Long-grain rice", "food_id": RICE, "state": "cooked", "amount": {"value": "1", "unit": "cup"}}
+    cooked_rice = recipe(client, "bowl", {"title": "Bowl", "convention": "us_customary", "ingredients": [
+        {"text": "1 cup cooked long-grain rice", "interpretation": {"requirements": [{"choices": [choice]}]}}]})
+    assert (status(client, cooked_rice), takes(client, cooked_rice)[0][1]) == ("unsure", 0)
+    done(weighs(client, RICE, "160", key="cooked", state="cooked"))
+    count(client, RICE, "1000", state="cooked", operation="cooked rice")
+    assert (status(client, cooked_rice), takes(client, cooked_rice)[0][1:3]) == ("ready", (160, "g"))
     written(client, "1 cup all-purpose flour (120 g)")
     assert taken(client, "1 cup all-purpose flour") == (125, "g", True)
 

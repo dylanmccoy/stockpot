@@ -351,7 +351,7 @@ class _Counted:
         share.view = {**share.view, "unit": share.unit, "needed": None if share.needed is None else [str(v) for v in share.needed],
                       "shortfall": None if share.most is None else str(share.most),
                       "shortfall_min": str(share.least), "status": share.status,
-                      **({"amount_estimated": True} if share.row.get("amount_estimated") else {})}
+                      **{name: True for name in stock_check.ESTIMATES if share.row.get(name)}}
         self.shares.append(share)
 
     def needs(self):

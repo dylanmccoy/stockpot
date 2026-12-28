@@ -101,6 +101,20 @@ export const isChanged = (answer: LineAnswer) =>
 
 /** What a line takes from stock with these answers, and whether other changes can make it less, or nothing. */
 export type Taking = { amount: string; upTo?: boolean; orNone?: boolean };
+/**
+ * Whether what a line takes of its stock is an estimate: what the recipe asks for, or what is left
+ * where another line takes an estimate.
+ */
+export const isAbout = (
+  line: Pick<
+    ReviewLine,
+    "amount_estimated" | "shortfall_estimated" | "requested"
+  >,
+  amount: string,
+) =>
+  amount !== "0" &&
+  (!!line.amount_estimated ||
+    (!!line.shortfall_estimated && amount !== line.requested));
 /** With `line`, whose amount can be an estimate until the cook types another one. */
 export const takingWords = (
   { amount, upTo }: Taking,
@@ -109,7 +123,7 @@ export const takingWords = (
   answer?: LineAnswer,
 ) =>
   (upTo ? "up to " : "") +
-  (line?.amount_estimated && answer?.amount === undefined && amount !== "0"
+  (line && answer?.amount === undefined && isAbout(line, amount)
     ? "about "
     : "") +
   measured(amount, unit);

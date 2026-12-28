@@ -47,6 +47,7 @@ class _StockLine(TypedDict):
     optional: bool
     estimated: bool
     amount_estimated: NotRequired[Literal[True]]  # What the line asks for is an estimate, and not only what stock has.
+    shortfall_estimated: NotRequired[Literal[True]]  # Another line takes an estimate of its stock, so what is left for it is one.
     actual: str
     unused: list[UnusedStock]
     reason: str

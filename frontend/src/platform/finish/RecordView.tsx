@@ -8,6 +8,7 @@ import { Failed, Loading } from "../parts/States";
 import { usePanelRequest } from "../usePanelRequest";
 import { measured, readable, toNumber } from "../readableAmount";
 import { Button } from "../parts/Button";
+import { isAbout } from "./answers";
 import { useUndoCook } from "./UndoCooks";
 import {
   cookedOn,
@@ -198,7 +199,7 @@ function Recorded({ line }: { line: RecordLine }) {
       <p>
         <span className="font-bold">{food}</span>{" "}
         {changes.length
-          ? (line.amount_estimated ? "about " : "") + measured(actual, unit)
+          ? (isAbout(line, actual) ? "about " : "") + measured(actual, unit)
           : "took nothing"}
         {line.estimated && !!changes.length && ", an estimate"}
       </p>

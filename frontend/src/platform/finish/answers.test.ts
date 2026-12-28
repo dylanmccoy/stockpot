@@ -279,6 +279,10 @@ test("an estimated amount says about until the cook types one", () => {
   expect(takingWords(taking, "g", flour)).toBe("about 250 g");
   const typed = answer({ amount: "240" });
   expect(takingWords({ amount: "240" }, "g", flour, typed)).toBe("240 g");
+  // What is left where another line takes an estimate is one too, but not all that a line asks for.
+  const rest = lineOf("Flour", "300", { shortfall_estimated: true });
+  expect(takingWords({ amount: "150" }, "g", rest)).toBe("about 150 g");
+  expect(takingWords({ amount: "300" }, "g", rest)).toBe("300 g");
   const before = reviewOf({ ...flour, ...left("0", "0"), requested: "473" });
   expect(movedAmounts(before, review, NOTHING, String)).toEqual([
     "Flour: about 250 g, was 0 g",

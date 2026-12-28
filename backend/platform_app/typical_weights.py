@@ -5,7 +5,8 @@ They are the last choice, after what a recipe states and what the household meas
 would spoil the stock of a household without a word, so whatever is in doubt has none:
 
 - Only weights by volume count. A piece or a stick has no one size, and drained beans are not what a can holds.
-- `said` names what a line asks to weigh, and gives nothing for a line with words that nobody read.
+- `said` names what a line asks to weigh. A line with words that nobody read has none, except for “packed”, “melted” and
+  “softened”, which count where the table has them, and for what says how much more is needed or what it is for.
 - A food that the household made has none, whatever its name. Of merged foods it is what their starter foods agree on.
 """
 from collections.abc import Iterable, Mapping

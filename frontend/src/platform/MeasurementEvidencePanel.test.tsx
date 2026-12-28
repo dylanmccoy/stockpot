@@ -408,6 +408,30 @@ test("one press makes a limited measurement count in every recipe", async () => 
   ).not.toBeInTheDocument();
 });
 
+test.each([
+  [
+    "an accepted estimate counts in no recipe and says no more",
+    [{ ...cup, provenance: "accepted_estimate", certainty: "estimated" }],
+    "Flour · 1 cup = 130 g · estimated · scale · level",
+  ],
+  [
+    "a second weight for every recipe would make each one unsure",
+    [cup, { ...cup, id: "all", context: "", source: "Nan" }],
+    /“level” · Another weight of this food counts in every recipe$/,
+  ],
+])("%s", async (_, evidence, words) => {
+  const user = userEvent.setup();
+  request
+    .mockResolvedValueOnce({ evidence })
+    .mockResolvedValueOnce({ candidates: [] });
+  renderPanel(<MeasurementEvidencePanel />);
+  await user.click(screen.getByText("Food measurement evidence"));
+  expect(await screen.findByText(words)).toBeInTheDocument();
+  expect(
+    screen.queryByRole("button", { name: /Use in every recipe/ }),
+  ).not.toBeInTheDocument();
+});
+
 test("a measurement that someone else corrected is read again", async () => {
   const user = userEvent.setup();
   request

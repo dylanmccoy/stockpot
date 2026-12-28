@@ -140,8 +140,8 @@ def _line(row, dish, batch, asked):
 
 
 def _estimated(row):
-    """Whether what is short of a row is an estimate: the amount it asks for, or what stock has of it."""
-    return bool(row.get("amount_estimated") or row["approximate"] and row["allocated"] and F(row["allocated"]))
+    """Whether what is short of a row is an estimate: the amount it asks for, what stock has of it, or what other lines leave."""
+    return bool(row.get("amount_estimated") or row.get("shortfall_estimated") or row["approximate"] and row["allocated"] and F(row["allocated"]))
 
 
 def _counted(amount, unit):

@@ -54,6 +54,14 @@ const initial = () =>
     supersedes: null as string | null,
   }) satisfies EvidenceInput;
 
+const named = (row: Evidence) => row.food.trim().toLowerCase();
+/** Whether two measurements are of one food, measured in one way. A typed name can be of a known food. */
+const isOfTheSame = (a: Evidence, b: Evidence) =>
+  (a.food_id && b.food_id ? a.food_id === b.food_id : named(a) === named(b)) &&
+  a.state === b.state &&
+  (a.form ?? "") === (b.form ?? "") &&
+  a.basis === b.basis;
+
 const BASES = [
   ["purchase", "Purchase"],
   ["consumption", "Consumption"],
@@ -131,6 +139,18 @@ function FoodEvidence() {
     package_size: row.package_size ?? null,
     supersedes: row.id,
   });
+  const canCountEverywhere = (row: Evidence) =>
+    !!row.context && !row.unassigned && row.provenance !== "accepted_estimate";
+  /** With two that disagree every recipe would say “Not sure”. */
+  const hasOther = (row: Evidence) =>
+    canCountEverywhere(row) &&
+    !!entries?.some(
+      (each) =>
+        !each.context &&
+        !each.unassigned &&
+        each.provenance !== "accepted_estimate" &&
+        isOfTheSame(each, row),
+    );
   const countEverywhere = (row: Evidence) =>
     run(async () => {
       setMessage("");
@@ -399,7 +419,12 @@ function FoodEvidence() {
                   `${amountWords(row.from_amount)} = ${amountWords(row.to_amount)}`,
                   row.certainty,
                   row.source,
-                  row.context && `Only in plans that name “${row.context}”`,
+                  // An accepted estimate counts in no plan. Its context is the line it was accepted for.
+                  row.provenance === "accepted_estimate"
+                    ? row.context
+                    : row.context && `Only in plans that name “${row.context}”`,
+                  hasOther(row) &&
+                    "Another weight of this food counts in every recipe",
                 ]
                   .filter(Boolean)
                   .join(" · ")}
@@ -417,7 +442,7 @@ function FoodEvidence() {
               >
                 Correct evidence
               </Button>
-              {row.context && !row.unassigned && (
+              {canCountEverywhere(row) && !hasOther(row) && (
                 <CountEverywhere
                   food={row.food}
                   busy={busy}

@@ -94,6 +94,10 @@ def unread_package(choice, convention):
     return unit is None or package_size(choice, convention, unit) is None
 
 
+# What a row says is an estimate: the amount that its line asks for, and what other lines leave of its stock.
+ESTIMATES = ("amount_estimated", "shortfall_estimated")
+
+
 def converted(choice, target, convention, evidence, context="", leaving=None):
     """What a choice asks for in another unit, whether that is an estimate and how it was worked out.
 
@@ -929,6 +933,8 @@ def allocate_parts(stocked, parts, reserved=None, purchases=()):
     remaining, least_left, rows = {}, {}, {}
     # The lines whose estimate has its margin already, so that one is ready when it is `sufficient`.
     settled = set()
+    # The balances of which nobody knows how much is left, because a line before took an estimated amount.
+    guessed = set()
     for priority, i in enumerate(order):
         item = items[i]
         req = item["req"]
@@ -944,7 +950,10 @@ def allocate_parts(stocked, parts, reserved=None, purchases=()):
                      "food": candidate["food"], "status": candidate_status, "available": available}
             if option_key not in option_rows or available:
                 option_rows[option_key] = entry
-        remaining = consume(option, remaining, resource_order)
+        left_by_guess = bool(short) and any(resource["key"] in guessed for resource in option.get("resources") or [])
+        before, remaining = remaining, consume(option, remaining, resource_order)
+        if option.get("roughly") or left_by_guess:
+            guessed |= {name for name, left in remaining.items() if left != before.get(name)}
         if status == "sufficient" and i in too_close:
             status = "unknown"
         if i in limited and status not in ("sufficient", "available", "always", "omitted"):
@@ -991,6 +1000,8 @@ def allocate_parts(stocked, parts, reserved=None, purchases=()):
             row["close"] = True
         if option.get("roughly"):
             row["amount_estimated"] = True
+        if left_by_guess:
+            row["shortfall_estimated"] = True
         if option.get("typical"):
             settled.add(i)
         if option.get("package_size"):
