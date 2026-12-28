@@ -3873,6 +3873,11 @@ export interface components {
             /** @description Null for a removed recipe too. `added_from` then still says `recipe`. */
             recipe: components["schemas"]["ItemRecipe"] | null;
             /**
+             * Recipe Lines
+             * @description What its recipe says, in the revision it was added with. A reply saved before U27 lacks it.
+             */
+            recipe_lines?: components["schemas"]["RecipeLine"][];
+            /**
              * Result
              * @enum {string}
              */
@@ -7942,6 +7947,11 @@ export interface components {
             received_unit: string | null;
             /** @description Null for a removed recipe too. `added_from` then still says `recipe`. */
             recipe: components["schemas"]["ItemRecipe"] | null;
+            /**
+             * Recipe Lines
+             * @description What its recipe says, in the revision it was added with. A reply saved before U27 lacks it.
+             */
+            recipe_lines?: components["schemas"]["RecipeLine"][];
             /** State */
             state: string;
             /** Ticked At */
@@ -8287,9 +8297,31 @@ export interface components {
             ready: boolean;
         };
         /** Measure */
-        Measure: {
+        "Measure-Input": {
             /** Amount */
             amount: string;
+            /** Unit */
+            unit: string;
+        };
+        /** Measure */
+        "Measure-Output": {
+            /**
+             * Amount
+             * @description How many of `unit` the line asks for as written. Null for a range or a choice of foods.
+             */
+            amount: string | null;
+            /**
+             * One
+             * @description How much one of them is in the unit of the item, exactly.
+             */
+            one: string;
+            /**
+             * Size
+             * @description What one package holds, in `size_unit`. Both are null without a package.
+             */
+            size: string | null;
+            /** Size Unit */
+            size_unit: string | null;
             /** Unit */
             unit: string;
         };
@@ -10167,6 +10199,23 @@ export interface components {
             /** Revisions */
             revisions: components["schemas"]["ShownRevision"][];
         };
+        /** RecipeLine */
+        RecipeLine: {
+            /**
+             * Beside
+             * @description The other foods that the line asks for.
+             */
+            beside: string[];
+            /** @description Null if the line is no single measure of the item's food, or someone changed the item. */
+            measure: components["schemas"]["Measure-Output"] | null;
+            /**
+             * Recipe
+             * @description The linked recipe that has the line, or null for the item's own.
+             */
+            recipe: string | null;
+            /** Text */
+            text: string;
+        };
         /** RecipeList */
         RecipeList: {
             /** Recipes */
@@ -10183,7 +10232,7 @@ export interface components {
             id?: string | null;
             /** Label */
             label: string;
-            yield?: components["schemas"]["Measure"] | null;
+            yield?: components["schemas"]["Measure-Input"] | null;
         };
         /** RecipePhoto */
         RecipePhoto: {
@@ -14238,7 +14287,7 @@ export interface components {
         platform_app__promotion__Output: {
             /** Label */
             label: string;
-            yield?: components["schemas"]["Measure"] | null;
+            yield?: components["schemas"]["Measure-Input"] | null;
         };
         /** Selection */
         platform_app__promotion__Selection: {

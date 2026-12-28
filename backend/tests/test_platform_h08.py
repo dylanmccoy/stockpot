@@ -80,7 +80,8 @@ def test_only_what_stock_lacks_is_added(platform):
         "id": item["id"], "version": 1, "name": "Butter", "food": {"id": BUTTER, "name": "Butter", "category": {"id": "category:dairy", "name": "Dairy"}},
         "amount": "50", "unit": "g", "state": "", "basis": "", "package_size": None, "packages": None, "amount_edited": False, "food_edited": False,
         "uncertain": False, "optional": False, "recipe": {"id": pie["id"], "revision_id": pie["revision_id"], "title": "Pie"},
-        "added_from": "recipe", "added_by": "alice", "added_at": item["added_at"], "ticked_by": None, "ticked_at": None,
+        "recipe_lines": [{"text": "100 g butter", "recipe": None, "beside": [],
+                          "measure": {"amount": "100", "unit": "g", "size": None, "size_unit": None, "one": "1"}}], "added_from": "recipe", "added_by": "alice", "added_at": item["added_at"], "ticked_by": None, "ticked_at": None,
         "received_purchase_id": None, "received_by": None, "received_at": None, "received_amount": None, "received_unit": None,
         "result": "added", "status": "missing", "earlier_amount": None, "earlier_unit": None}
     assert listed(alice)["items"] == [{name: value for name, value in item.items() if name not in ("result", "status", "earlier_amount", "earlier_unit")}]

@@ -20,12 +20,13 @@ about it. `shopping_purchases` buys items and undoes that.
 """
 from datetime import datetime, timezone
 import json
-from typing import Annotated, Literal, Self, TypedDict, get_args
+from typing import Annotated, Literal, NotRequired, Self, TypedDict, get_args
 
 from fastapi import Depends, HTTPException
+from fastapi.responses import JSONResponse
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
-from platform_app import food_redirects, groceries, line_remarks, operations, stocked_food
+from platform_app import food_redirects, groceries, line_remarks, operations, shopping_words, stocked_food
 from platform_app.catalog import visible
 from platform_app.catalog_values import key, same_but_for_number
 from platform_app.database import one, read_transaction
@@ -131,6 +132,7 @@ def _food_in_use(c, household, redirects, food):
 def _show(c, household, rows):
     """Items as every route shows them, each with the food in use now."""
     redirects = food_redirects.saved(c, household)
+    recipes = shopping_words.Recipes(c, rows, redirects)
     live = {row["food_id"]: food_redirects.resolve(redirects, row["food_id"]) for row in rows if row["food_id"]}
     foods = {row["id"]: {"id": row["id"], "name": row["name"], "category": {
         "id": row["category_id"], "name": row["category"]} if row["category_id"] else None} for row in execute(
@@ -141,7 +143,8 @@ def _show(c, household, rows):
         "amount": row["amount"], **place._asdict(), "state": stocked_food.beside_name(place.state, place.unit, food["name"] if food else ""),
         **{name: row[name] for name in ("package_size", "packages")},
         **{name: bool(row[name]) for name in ("amount_edited", "food_edited", "uncertain", "optional")},
-        "recipe": {"id": row["recipe_id"], "revision_id": row["revision_id"], "title": row["title"]} if row["recipe_id"] else None,
+        "recipe": {"id": row["recipe_id"], "revision_id": row["revision_id"], "title": recipes.title(row)} if row["recipe_id"] else None,
+        "recipe_lines": recipes.lines(row),
         **{name: row[name] for name in ("added_from", "added_by", "added_at", "ticked_by", "ticked_at", "received_purchase_id",
                                         "received_by", "received_at", "received_amount", "received_unit")}} for row in rows
         for food in (foods[live[row["food_id"]]] if row["food_id"] else None,)
@@ -149,10 +152,9 @@ def _show(c, household, rows):
 
 
 def _rows(c, household, narrowed, **values):
-    """Stored items with the names of people and recipes. `narrowed` is always a constant from this module."""
-    return execute(c, """SELECT i.*, a.username AS added_by, t.username AS ticked_by, b.username AS received_by,
-            json_extract(v.document,'$.title') AS title FROM shopping_items i JOIN users a ON a.id=i.added_by
-        LEFT JOIN users t ON t.id=i.ticked_by LEFT JOIN users b ON b.id=i.received_by LEFT JOIN revisions v ON v.id=i.revision_id
+    """Stored items with the names of people. `narrowed` is always a constant from this module."""
+    return execute(c, """SELECT i.*, a.username AS added_by, t.username AS ticked_by, b.username AS received_by
+        FROM shopping_items i JOIN users a ON a.id=i.added_by LEFT JOIN users t ON t.id=i.ticked_by LEFT JOIN users b ON b.id=i.received_by
         WHERE i.household_id=:h AND """ + narrowed, h=household, **values).mappings().all()
 
 
@@ -199,6 +201,8 @@ class ListedItem(TypedDict):
     uncertain: Annotated[bool, Field(description="Nobody knows whether there is enough, or how much is needed.")]
     optional: Annotated[bool, Field(description="The recipe can do without it, or it is only running low.")]
     recipe: Annotated[ItemRecipe | None, Field(description="Null for a removed recipe too. `added_from` then still says `recipe`.")]
+    recipe_lines: NotRequired[Annotated[list[shopping_words.RecipeLine], Field(
+        description="What its recipe says, in the revision it was added with. A reply saved before U27 lacks it.")]]
     added_from: Reason
     added_by: str
     added_at: str
@@ -616,7 +620,8 @@ def install(app, authenticate, engine):
     @app.get("/api/shopping-list", responses={200: {"model": ShoppingList}})
     def shopping_list(actor=Depends(authenticate)):
         with read_transaction(engine) as c:
-            return read(c, actor)
+            # It is plain JSON already. An open page asks every 3 s, and walking through it all again took as long as the read.
+            return JSONResponse(read(c, actor))
 
     @app.post("/api/shopping-list/items", status_code=201, responses={201: {"model": ListedItems}})
     def add_items(payload: Add, actor=Depends(authenticate)):
