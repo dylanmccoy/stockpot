@@ -1,4 +1,9 @@
-import { expect, type Page, type Request } from "@playwright/test";
+import {
+  expect,
+  type Locator,
+  type Page,
+  type Request,
+} from "@playwright/test";
 import { call } from "./dinners";
 import { DEVICES, place, register, test } from "./fixtures";
 import { expectNoSideways, expectReadable, expectTouchable } from "./looks";
@@ -13,6 +18,11 @@ test.use({ viewport: DEVICES.phone, hasTouch: true, isMobile: true });
 
 const GAPS = [150, 300, 450, 600, 800, 2000];
 const NAMES = ["5 lemons", "4 onions", "3 limes", "2 apples"];
+/** The middle of a button that stands where the page has room above and below it. */
+const placeOf = async (control: Locator) => {
+  await control.evaluate((node) => node.scrollIntoView({ block: "center" }));
+  return middle(control);
+};
 const back = (page: Page, name?: string) =>
   page.getByRole("button", { name: new RegExp("^Take back " + (name ?? "")) });
 const inPlace = (page: Page) => page.getByText("Taken back", { exact: true });
@@ -44,7 +54,7 @@ async function twice(page: Page, name: string, start: number, ms: number) {
     if (/received-purchases/.test(request.url())) asked.push(request.url());
   };
   page.on("request", count);
-  const at = await middle(back(page, name));
+  const at = await placeOf(back(page, name));
   await tapAt(page, start, at);
   await expect(back(page, name)).toHaveCount(0);
   await expect(tick(page, name)).toBeVisible();
@@ -61,11 +71,12 @@ for (const ms of GAPS)
     await bought(page);
     await twice(page, NAMES[1], 100_000, ms);
     await expect(inPlace(page)).toHaveCount(1);
-    // The last one, where the page ends.
+    // The last one, where the page ends. The message would cover it.
+    await page.getByRole("button", { name: "Close message" }).tap();
     await twice(page, NAMES[3], 200_000, ms);
     await expect(inPlace(page)).toHaveCount(2);
     // One that is meant.
-    await tapAt(page, 300_000, await middle(back(page, NAMES[2])));
+    await tapAt(page, 300_000, await placeOf(back(page, NAMES[2])));
     await expect(back(page)).toHaveCount(1);
     expect(await left(page)).toEqual([NAMES[0]]);
   });
@@ -81,7 +92,7 @@ test("what others add meanwhile moves no Take back under the finger", async ({
   await tapAt(page, 102_000, at);
   await frame(page);
   expect(await under(page, at)).toBeNull();
-  await tapAt(page, 200_000, await middle(back(page, NAMES[0])));
+  await tapAt(page, 200_000, await placeOf(back(page, NAMES[0])));
   await expect(inPlace(page)).toHaveCount(2);
   expect(await left(page)).toEqual([NAMES[2], NAMES[3]]);
 });
@@ -151,7 +162,7 @@ for (const ms of GAPS)
       [0, 0],
     ]) {
       const count = await undos(page).count();
-      const at = await middle(undos(page).nth(nth));
+      const at = await placeOf(undos(page).nth(nth));
       await tapAt(page, start, at);
       await expect(undos(page)).toHaveCount(count - 1);
       await frame(page);
@@ -176,7 +187,7 @@ test("what others add to the stock moves no other Undo under the finger", async 
   page,
 }) => {
   const asked = await eggHistory(page);
-  const at = await middle(undos(page).nth(2));
+  const at = await placeOf(undos(page).nth(2));
   // This page has not heard of it, so the first tap is refused.
   await add(page, "16");
   await tapAt(page, 100_000, at);
