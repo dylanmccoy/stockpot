@@ -30,9 +30,14 @@ function untilNext(due: Due[], now: number) {
   return waits.length ? Math.min(...waits) : null;
 }
 
-function threeTones(audio: AudioContext) {
+/** Three tones of some timers, which wait in the sound until its own clock, `until`, is past them. */
+type Ring = { timers: string[]; until: number; cut: () => void };
+function threeTones(audio: AudioContext): Omit<Ring, "timers"> {
+  const from = audio.currentTime;
+  const out = audio.createGain();
+  out.connect(audio.destination);
   for (let tone = 0; tone < 3; tone++) {
-    const start = audio.currentTime + tone * 0.3;
+    const start = from + tone * 0.3;
     const wave = audio.createOscillator();
     const volume = audio.createGain();
     wave.frequency.value = 880;
@@ -40,10 +45,11 @@ function threeTones(audio: AudioContext) {
     volume.gain.setValueAtTime(0.0001, start);
     volume.gain.exponentialRampToValueAtTime(0.4, start + 0.02);
     volume.gain.exponentialRampToValueAtTime(0.0001, start + 0.2);
-    wave.connect(volume).connect(audio.destination);
+    wave.connect(volume).connect(out);
     wave.start(start);
     wave.stop(start + 0.2);
   }
+  return { until: from + TONES_MS / 1000, cut: () => out.disconnect() };
 }
 
 type WithSession = Navigator & { audioSession?: { type: string } };
@@ -131,11 +137,37 @@ export function useAlarm({
   }, [silence]);
   const waiting = !!due.length;
   const key = JSON.stringify(due);
+  const rings = useRef<Ring[]>([]);
+  /** Takes back tones that have not sounded yet, and tells of which timers. */
+  const takeBack = useCallback((which: (ring: Ring) => boolean) => {
+    const at = audio.current?.currentTime ?? 0;
+    const waits = rings.current.filter(({ until }) => at < until);
+    const gone = waits.filter(which);
+    for (const { cut } of gone) cut();
+    rings.current = waits.filter((ring) => !gone.includes(ring));
+    return gone.flatMap(({ timers }) => timers);
+  }, []);
+  /** The last resume that was asked for. */
+  const resuming = useRef<Promise<void>>(undefined);
+
+  // Tones stand still while the sound does, and would come with the next timer.
+  useEffect(() => {
+    const { due, now } = latest.current;
+    const ringing = due
+      .filter(({ at }) => turnOf(at, now()) !== null)
+      .map(({ id, at }) => id + at);
+    takeBack(({ timers }) => !timers.some((each) => ringing.includes(each)));
+  }, [key, wakes, takeBack]);
 
   // Opened with the first timer, because a browser warns about one that nobody needs.
   useEffect(() => {
     if (!waiting) {
-      void audio.current?.suspend().catch(() => undefined);
+      // Chromium says “running” but makes no sound any more when both are under way at once.
+      const rest = async () => {
+        await resuming.current;
+        if (!latest.current.due.length) await audio.current?.suspend();
+      };
+      void rest().catch(() => undefined);
       return;
     }
     if (audio.current === undefined) audio.current = openAudio();
@@ -146,7 +178,10 @@ export function useAlarm({
     }
     const tell = () => setSound(own.state === "running" ? "on" : "blocked");
     const resume = () => {
-      if (own.state !== "running") void own.resume().then(tell, tell);
+      if (own.state === "running") return;
+      // A timer still in this turn rings anew.
+      for (const each of takeBack(() => true)) had.current.delete(each);
+      resuming.current = own.resume().then(tell, tell);
     };
     own.addEventListener("statechange", tell);
     for (const press of PRESSES) window.addEventListener(press, resume, true);
@@ -158,7 +193,7 @@ export function useAlarm({
       for (const press of PRESSES)
         window.removeEventListener(press, resume, true);
     };
-  }, [waiting]);
+  }, [waiting, takeBack]);
   useEffect(
     () => () => {
       clearTimeout(ending.current);
@@ -205,7 +240,10 @@ export function useAlarm({
       for (const { key, turn } of now) had.current.set(key, turn);
       if (now.length) {
         silence.start();
-        threeTones(audio.current);
+        rings.current.push({
+          timers: now.map(({ key }) => key),
+          ...threeTones(audio.current),
+        });
         quiet.current = latest.current.now() + TONES_MS;
       }
       settle();

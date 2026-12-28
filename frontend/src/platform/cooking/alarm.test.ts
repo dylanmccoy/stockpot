@@ -156,6 +156,76 @@ test("blocked until a press, and then it rings if the minute is not over", async
   expect(audio.tones()).toBe(3);
 });
 
+const press = () =>
+  act(async () => window.dispatchEvent(new Event("pointerup")));
+
+test("tones of a timer that was stopped do not come with the next one", async () => {
+  const { rerender } = alarm([ended(0)]);
+  await pass(0.1);
+  rerender({ due: [] });
+  await pass(5);
+  rerender({ due: [ended(-15, "next")] });
+  await pass(5);
+  expect(audio.heard()).toBe(1);
+  await pass(6);
+  expect(audio.heard()).toBe(4);
+});
+
+test("of two timers, the one that was stopped is quiet and the other one rings", async () => {
+  const [one, two] = [ended(0, "one"), ended(0, "two")];
+  const { rerender } = alarm([one, two, ended(-5, "three")]);
+  await pass(0.1);
+  // They ring together.
+  rerender({ due: [two, ended(-5, "three")] });
+  await pass(1);
+  expect(audio.heard()).toBe(3);
+  await pass(4);
+  expect(audio.heard()).toBe(4);
+  // This one rang by itself.
+  rerender({ due: [two] });
+  await pass(4);
+  expect(audio.heard()).toBe(4);
+  await pass(2);
+  expect(audio.heard()).toBe(7);
+});
+
+test("cut off while it rings, it rings anew at the first press", async () => {
+  alarm([ended(0)]);
+  await pass(0.1);
+  act(() => audio.cutOff());
+  await pass(5);
+  await press();
+  await pass(1);
+  expect(audio.heard()).toBe(4);
+  await pass(5);
+  expect(audio.heard()).toBe(7);
+});
+
+test("cut off while it rings, the press that stops it plays nothing", async () => {
+  const { rerender } = alarm([ended(0)]);
+  await pass(0.1);
+  act(() => audio.cutOff());
+  await pass(5);
+  await press();
+  rerender({ due: [] });
+  await pass(5);
+  rerender({ due: [ended(-600, "next")] });
+  await pass(5);
+  expect(audio.heard()).toBe(1);
+});
+
+test("cut off until its minute is over, it stays quiet", async () => {
+  const { rerender } = alarm([ended(0)]);
+  await pass(0.1);
+  act(() => audio.cutOff());
+  await pass(70);
+  await press();
+  await pass(5);
+  rerender({ due: [ended(0), ended(-600, "next")] });
+  await pass(5);
+  expect(audio.heard()).toBe(1);
+});
+
 test("a device that slept rings for the minute it wakes in", async () => {
   const { rerender } = alarm([ended(-480)]);
   // Its waits stood still, and only its clock went on.
