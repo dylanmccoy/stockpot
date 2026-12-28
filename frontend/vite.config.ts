@@ -34,6 +34,9 @@ export default defineConfig({
     // More than 8 only wait for the longest file, and more than the CPUs time tests out.
     maxWorkers: Math.min(8, Math.max(1, availableParallelism() - 1)),
     minWorkers: 1,
+    // A worker keeps memory from each file it ran. Above this a new one takes over, which costs no time
+    // and a third less memory. By default a worker could take an equal share of the whole machine.
+    poolOptions: { vmThreads: { memoryLimit: "450MB" } },
     globals: true,
     // The default of 5 s fails long forms on a busy runner. `findBy` and `waitFor` keep their second.
     testTimeout: 15_000,

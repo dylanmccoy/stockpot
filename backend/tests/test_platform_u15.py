@@ -82,6 +82,7 @@ def days(draw):
     return counts, happened, (kept, left - kept)
 
 
+@pytest.mark.long
 @settings(max_examples=10, suppress_health_check=[HealthCheck.function_scoped_fixture])
 @given(day=days())
 def test_a_food_that_got_back_what_it_brought_leaves_no_trace(kitchen, day):

@@ -154,6 +154,7 @@ def test_two_dinners_share_the_stock_once(platform):
 
 
 # Each case has a household of its own and several saves, so it tries fewer than usual.
+@pytest.mark.long
 @settings(max_examples=40)
 @given(asked=st.lists(st.integers(1, 6), min_size=2, max_size=4), spare=st.integers(-6, 2))
 def test_plans_never_take_more_than_there_is(tmp_path_factory, asked, spare):
@@ -1434,6 +1435,7 @@ def grams(amount, unit, estimated=False):
 
 
 # Each case has a household of its own and many saves, so it tries fewer than usual.
+@pytest.mark.long
 @settings(max_examples=40, deadline=None)
 @given(draw=st.randoms(use_true_random=False))
 def test_a_started_cook_needs_what_a_cook_review_would_take(tmp_path_factory, draw):

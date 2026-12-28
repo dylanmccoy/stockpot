@@ -12,7 +12,15 @@ from threading import Event, Thread
 import time
 
 from PIL import Image
+from pwdlib import PasswordHash
+from pwdlib.hashers.argon2 import Argon2Hasher
 import uvicorn
+
+# Nearly every journey registers a person, and the household's hash keeps the four cores of a CI runner busy for it.
+# `accounts` makes its hasher at import, so this comes before it, as in `conftest.py`.
+PasswordHash.recommended = classmethod(
+    lambda cls: cls((Argon2Hasher(time_cost=1, memory_cost=8, parallelism=1),))
+)
 
 from platform_app import conversion_jobs, conversion_suggestions, import_routes, imports, queue_client
 from platform_app.main import create_app

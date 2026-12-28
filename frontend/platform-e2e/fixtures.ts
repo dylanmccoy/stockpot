@@ -2,16 +2,51 @@ import { randomUUID } from "node:crypto";
 import { test as base, type Locator, type Page } from "@playwright/test";
 import { watchFrozen } from "./frozen";
 
-/** A new person in dev mode, where the technical tools show. With `chef` they start as anyone does. */
+/**
+ * A new person in dev mode, where the technical tools show. With `chef` they start as anyone does,
+ * from the form. In dev mode the page is opened once, already signed in. Opening it for the form and
+ * again for the mode cost about a second in each test.
+ */
 export async function register(page: Page, { chef = false } = {}) {
+  const username = "fixture_" + randomUUID();
+  if (!chef) return registerInDevMode(page, username);
   await page.goto("/platform.html");
-  await page.getByLabel("Username").fill("fixture_" + randomUUID());
+  await page.getByLabel("Username").fill(username);
   await page.getByLabel("Password").fill("password123");
   await page.getByLabel("Registration code").fill("p01-fixture");
   await page.getByRole("button", { name: "Register" }).click();
   await page.getByRole("button", { name: "New recipe" }).waitFor();
   recipesByButton(page);
-  if (!chef) await devMode(page);
+}
+
+async function registerInDevMode(page: Page, username: string) {
+  const registered = await page.request.post("/api/register", {
+    headers: { "X-Registration-Code": "p01-fixture" },
+    data: { username, password: "password123" },
+  });
+  if (!registered.ok()) throw new Error(await registered.text());
+  const { token } = (await registered.json()) as { token: string };
+  await chooseDevMode(page, "/api/preferences/interface", token);
+  // What `startSignIn` in src/platform/signIn.ts stores.
+  const signedIn = await page.addInitScript((token) => {
+    localStorage.setItem("stockpot.sign-in", token);
+    sessionStorage.setItem("platform-token-shared", "1");
+    sessionStorage.setItem("platform-token", token);
+  }, token);
+  await page.goto("/platform.html");
+  await signedIn.dispose(); // A later page keeps what the app itself stored.
+  recipesByButton(page);
+  await page.getByRole("button", { name: "New recipe" }).waitFor();
+}
+
+async function chooseDevMode(page: Page, url: string, token: string | null) {
+  const headers = { Authorization: "Bearer " + token };
+  const { version } = await (await page.request.get(url, { headers })).json();
+  const saved = await page.request.put(url, {
+    headers,
+    data: { operation_id: randomUUID(), version, mode: "dev" },
+  });
+  if (!saved.ok()) throw new Error(await saved.text());
 }
 
 const byButton = new WeakSet<Page>();
@@ -36,13 +71,7 @@ export async function devMode(page: Page) {
   recipesByButton(page);
   await page.getByRole("button", { name: "New recipe" }).waitFor();
   const url = new URL("/api/preferences/interface", page.url()).href;
-  const headers = { Authorization: "Bearer " + (await tabToken(page)) };
-  const { version } = await (await page.request.get(url, { headers })).json();
-  const saved = await page.request.put(url, {
-    headers,
-    data: { operation_id: randomUUID(), version, mode: "dev" },
-  });
-  if (!saved.ok()) throw new Error(await saved.text());
+  await chooseDevMode(page, url, await tabToken(page));
   await page.reload();
   await page.getByRole("button", { name: "New recipe" }).waitFor();
 }

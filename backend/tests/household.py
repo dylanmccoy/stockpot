@@ -3,11 +3,14 @@
 `uv`, `npm` and `node` are stand-ins, because the backend job of CI has no packages for the page. A release then uses
 the packages of this test run. The rehearsal in the ticket builds with the real ones.
 """
+import compileall
 import fcntl
 import json
 import os
 from pathlib import Path
+import py_compile
 import random
+import re
 import shutil
 import signal
 import socket
@@ -28,10 +31,16 @@ PASSWORD = "password123"
 NO_ROOM = ("prlimit", "--fsize=0:")  # Every write to a file fails, as on a full disk. No real disk has to fill up.
 PRELOAD = "    ingredient_backup.load()  # Now, so that no cook waits for it.\n"
 
+# The last one starts the threads that a stop has to end.
+BASICS = ("refusals", "account_routes", "health", "recipe_routes", "import_routes")
+PACKAGES = ("platform_app", "platform_deploy", "scripts")
+
 FAKES = {
-    # The marks show what the shell let through.
+    # The marks show what the shell let through. The app's bytecode comes along, because each release that a test builds
+    # would otherwise compile the whole app at its first start. Python checks it against the source.
     "uv": f"""
         mkdir -p .venv/bin site
+        for package in {' '.join(PACKAGES)}; do cp -r "$CHECKOUT/backend/$package/__pycache__" $package/; done
         printf '#!/bin/sh\\nexec {sys.executable} "$@"\\n' > .venv/bin/python
         chmod +x .venv/bin/python
         env > site/environment
@@ -92,30 +101,49 @@ def built_once(factory, name, build):
         return folder, json.loads(done.read_text())
 
 
+def only_the_basics(main):
+    """`main.py` without the features that no deployment test asks for.
+
+    These tests start the app over and over, about twenty times in the longest, and a start is mostly the import of all
+    features and the reading of their routes. One test takes the whole app through the same commands.
+    The ingredient library would still load for the first line that needs it.
+    """
+    assert main.count(PRELOAD) == 1
+    installs = re.findall(r"^    (?:\w+ = )?(\w+)\.install\(", main, re.M)
+    extra = [name for name in installs if name not in BASICS]
+    assert set(BASICS) < set(installs) and len(extra) > 20, "main.py no longer installs its features line by line"
+    main = main.replace(PRELOAD, "")
+    for name in extra:
+        main, count = re.subn(rf"^    {name}\.install\(.*\n(?: {{5,}}.*\n)*", "", main, flags=re.M)
+        assert count == 1, name
+        if not re.search(rf"\b{name}\.", main):
+            main = main.replace(f"    {name},\n", "", 1)
+    return main
+
+
 class Checkout:
     """A repository with this code. Each release under test is a commit of it."""
 
-    def __init__(self, path, first=None):
-        """With `first`, the repository is there already."""
+    def __init__(self, path, first=None, whole=False):
+        """With `first`, the repository is there already. Its app has every feature only if it is `whole`."""
         self.path, self.first = path, first
         if not first:
-            self._make(path)
+            self._make(path, whole)
 
-    def _make(self, path):
+    def _make(self, path, whole):
         backend = path / "backend"
-        for name in ("platform_app", "platform_deploy", "scripts"):
+        for name in PACKAGES:
             shutil.copytree(BACKEND / name, backend / name, ignore=shutil.ignore_patterns("__pycache__"))
-        # The app loads the ingredient library as it starts, which is much of the work. These tests start it over and
-        # over and read no ingredient line. It would still load for the first line that needs it.
-        main = backend / "platform_app" / "main.py"
-        text = main.read_text()
-        assert text.count(PRELOAD) == 1
-        main.write_text(text.replace(PRELOAD, ""))
+        if not whole:
+            main = backend / "platform_app" / "main.py"
+            main.write_text(only_the_basics(main.read_text()))
+        for name in PACKAGES:  # By the content of a source file, because each commit gives it another time.
+            compileall.compile_dir(backend / name, quiet=1, invalidation_mode=py_compile.PycInvalidationMode.CHECKED_HASH)
         (path / "deploy").mkdir()
         shutil.copy2(ROOT / "deploy" / "platform.sh", path / "deploy")
         (path / "frontend").mkdir()
         self.git("init", "-q", "-b", "main")
-        self.first = self.commit({"frontend/page": "first page\n", ".gitignore": ".env\n.env.production\ndeploy.env\n"})
+        self.first = self.commit({"frontend/page": "first page\n", ".gitignore": "__pycache__\n.env\n.env.production\ndeploy.env\n"})
 
     def git(self, *arguments):
         environment = {name: value for name, value in os.environ.items() if not name.startswith("GIT_")}
@@ -162,7 +190,7 @@ class Household:
         fakes = base / "bin"
         fakes.mkdir(exist_ok=True)
         for name, script in FAKES.items():
-            (fakes / name).write_text("#!/bin/sh\nset -e\n" + textwrap.dedent(script) + "\n")
+            (fakes / name).write_text(f"#!/bin/sh\nset -e\nCHECKOUT='{checkout.path}'\n" + textwrap.dedent(script) + "\n")
             (fakes / name).chmod(0o755)
         (base / "user").mkdir(exist_ok=True)
         self.env = {"PATH": f"{fakes}:{os.environ['PATH']}", "HOME": str(base / "user"), "LANG": "C.UTF-8"}

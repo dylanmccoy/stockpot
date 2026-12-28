@@ -12,6 +12,7 @@ import pytest
 from platform_app import database
 from tests import platform_fixtures as fixtures
 from tests.food_references import FOOD_ID, INDIRECT, NO_FOOD_ID, named
+from tests.household import built_once
 from tests.test_platform_p07 import Remote
 from tests.test_platform_write_contract import PROVIDER, SAMPLES, Kitchen
 from tests.platform_fixtures import purge_preview
@@ -56,9 +57,15 @@ def holders(path, table):
         return found
 
 
-@pytest.fixture(scope="module")
+@pytest.fixture(scope="session")
 def full(tmp_path_factory):
-    path, tokens = tmp_path_factory.mktemp("full") / "platform.sqlite", []
+    """A file with the rows of every sample, and who made them. One for the whole run, so copy it to change it."""
+    folder, tokens = built_once(tmp_path_factory, "full", fill_it)
+    return folder / "platform.sqlite", tokens
+
+
+def fill_it(folder):
+    path, tokens = folder / "platform.sqlite", []
     with pytest.MonkeyPatch.context() as patch, fixtures.installation(path, PROVIDER) as instance:
         instance.app.state.import_links.threads.size = 0  # The file has to stay as the samples left it.
         for number, (route, build) in enumerate(SAMPLES.items()):
@@ -74,7 +81,7 @@ def full(tmp_path_factory):
         client = instance.register("photographer")
         tokens.append(client.headers["Authorization"])
         Kitchen(client, None).photo(fixtures.recipe(client))
-    return path, tokens
+    return tokens
 
 
 def test_every_table_is_filled_or_explained(full):

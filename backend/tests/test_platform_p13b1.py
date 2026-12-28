@@ -902,6 +902,7 @@ def test_two_undos_at_once_make_one(kitchen, mia, stocked, merged, key):
     assert len(kitchen.query("SELECT * FROM stock_changes WHERE action='transfer_back'")) == 4
 
 
+@pytest.mark.long
 def test_a_failure_at_any_write_keeps_the_merge(kitchen, mia, tmp_path):
     """Each statement that the undo runs is made to fail once, from the first transfer to the saved reply."""
     merged = kitchen.merge(*full_kitchen(kitchen, mia), "redirect")

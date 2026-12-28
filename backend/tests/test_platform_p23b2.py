@@ -1035,6 +1035,7 @@ def test_compare_covers_the_lines(bench, tmp_path):
     assert evaluation.compare_runs(before, after)["deterministic"] is False
 
 
+@pytest.mark.long
 def test_a_changed_fixture_stops_the_replay(bench, tmp_path):
     page, line = mixed(bench)
     _, folder = unpacked(bench, tmp_path, page, line)
