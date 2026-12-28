@@ -24,8 +24,8 @@ One report for all release slices. Each one adds its own section. Only [R01D](ti
 - All are detached worktrees. `3154fb97` is [#495](https://github.com/dylanmccoy/stockpot/pull/495), which changed product code itself.
 - The prior build is an earlier candidate and not the commit before the last ticket, because that build has evidence of its own.
 - The gap sweep was done at `013cb976` on 2026-12-26. Since then U18, B17 and the fixes [below](#earlier-candidates) merged.
-- The builds have database version 1, with the identity `fbf061440672fca93164161ed04cb3383f5e48945155bb7dba084a9fc958097f`. Each opened a file that the other had written to.
-- The built page, all files together: `b1d3241cd8017ef5b4bd1c39001d2400a94b0f1087a2b8012a994bf21670af25`.
+- All have database version 1, with the identity `fbf061440672fca93164161ed04cb3383f5e48945155bb7dba084a9fc958097f`. `3154fb97` and the prior build each opened a file that the other had written to.
+- The built page of `3154fb97`, all files together: `b1d3241cd8017ef5b4bd1c39001d2400a94b0f1087a2b8012a994bf21670af25`.
 - **CI of the candidate on main** · [CI](https://github.com/dylanmccoy/stockpot/actions/runs/52172103832) passed at the second attempt, [Checks](https://github.com/dylanmccoy/stockpot/actions/runs/52172103809) at the first.
   - Attempt 1 · 1 of 261 tests in `platform-browser (5/5)` failed: `u18.spec.ts` “the rebuilt panels”. It is a [fault of the test](#a-test-that-failed-once), R01C1-G12.
   - Attempt 2 repeated only that job: 261 passed.
@@ -50,7 +50,7 @@ From `3154fb97` ten files of the product changed, all below `frontend/src/platfo
 
 - The built page, all files together: `0dd9ce1e136fcf3b00dec4174bdb10ee703f3adcf43181b77d0acaedc827f806`.
 - **CI on main**, both at the first attempt · [CI](https://github.com/dylanmccoy/stockpot/actions/runs/52216360797): Vitest 4,007 passed in 190 files, browser suite 1,261 passed and 2 skipped (they need the policy `uncertain`). [Checks](https://github.com/dylanmccoy/stockpot/actions/runs/52216360832) passed.
-- The tests are those of `49c5323b`, in Chromium 151.0.7922.34 and WebKit 26.5, on the built page and with invented data. WebKit ran with one worker.
+- The tests are those of `49c5323b`, in Chromium 151.0.7922.34 and WebKit 26.5, on the built page and with invented data. WebKit ran with one worker. For `shop-sizes.sh` the tests take the size of the screen from outside, as before (`gap-checkout.patch`).
 - **Main since then** · [#499](https://github.com/dylanmccoy/stockpot/pull/499) merged after the candidate. It is about CI and tests. One of its files is on the [list](tickets/R01.md#candidate-rules) that pins the candidate, `frontend/vite.platform.config.ts`: an option for builds that are not for production. The page built from `f5e436e6` is the same file for file, with the digest above. No result here comes from its test setup.
 
 **What ran again** on 2026-12-28 from 03:24 UTC, with the page of `candidate-7` and the tests of `49c5323b`. Raw output is in `~/.cache/stockpot/queue/R01C2/runs/c7`, and the last column is a path in it:
@@ -101,7 +101,7 @@ They have no “by touch” in their names, so no run in WebKit had them before.
 | Scrolled with a wheel | Free | Free |
 
 - “What happened” and “Level” came free by themselves. The end of the page can be scrolled above the bar.
-- Limitation · **A text field can stay half behind the cooking bar after a tap.** Scroll a little, and it is free. Nothing is lost.
+- Limitation, for [R01D](tickets/R01D.md) to take over · **A text field can stay half behind the cooking bar after a tap.** Scroll a little, and it is free. Nothing is lost.
 - That is WebKit and Chromium on Linux. A real iPhone, where the keyboard comes up, was not checked.
 
 **What carries over from `3154fb97`**, by the diff:
@@ -110,7 +110,7 @@ They have no “by touch” in their names, so no run in WebKit had them before.
 | --- | --- |
 | AI off, conversion and the outside tool (R01C2-A28 to A33, A49 to A53) | No file of the editor, the conversion, the import text or the backend changed. Their tests by touch ran again in WebKit all the same |
 | Recovery, update, restart and full disk (R01B1, R01B2) | The backend, the deploy files and the database are the same files. `evening.mjs` killed and restarted the real app again |
-| Backend tests of both slices, evaluation, late answer after SIGKILL | They run no file of the frontend |
+| Backend tests of both slices, evaluation, late answer after SIGKILL | They run no file of the frontend. One helper of the tests changed, `fake_queue.py`, by a hook that they do not use. CI passed on `49c5323b` |
 | [Data saved by the version before](#data-saved-by-the-version-before) | The backend reads and writes it, and that did not change |
 | Paper, pictures of recipes and diagrams | No file of the recipe page, the diagram or print changed. The papers are the same, and the pictures as in the table above |
 | The whole suite with one worker (R01C2-A56) | Not repeated here. [R01D](tickets/R01D.md) ran it on this candidate |
@@ -1213,13 +1213,14 @@ Dylan went through these steps on 2026-12-27, on the [phone above](#where-these-
 | 4 · Another app open while a timer of 1 minute runs | No sound there. On return the page says that it ended | “both 3/4 worked” |
 | 5 · Shopping, “Bought lately”, “Take back” twice, quickly | One purchase comes back | “all 5 good”. The database of that copy also has only one taken back |
 
+- “all 5 good” was first said of 3 and 4 too, but until then no timer had been left alone that long. Dylan first skipped them, and then did them.
 - For 3 and 4 two minutes were asked for. The requests of the page show two absences of about one minute, 00:37:43 to 00:38:40 and 00:38:52 to 00:40:00 EST. A timer ended in each, at 00:38:11 and 00:39:50. Which one was the lock and which the other app is not recorded.
 - After each of the two Dylan heard the ring again on starting a new timer. That is R01D-G4, which [R01D](tickets/R01D.md) records.
 
 The other answers carry over from `33a31aa7`. Since `3154fb97` only the ten [files above](#repeated-on-49c5323b) changed:
 
 - `alarm.ts` decides when a tone comes. It draws nothing, and does not keep the screen on or pause a timer.
-- The rest is “Bought lately” on Shopping and the history of a food in Stock. No step but the extra one opens them.
+- The rest is Shopping (“Bought lately”, what an empty list shows, and the line that says it could not be read) and Stock (the history of a food, and sending a kept correction again). No step but the extra one depends on them.
 - `steadyPage.ts` serves every page. What is new in it works only in those two lists: the row of a button that has gone stays where it was. So swipes, sheets, drafts, photos, Ideas and “We eat at” go the same way as before.
 - The page on the phone that does not jump when the PC cancels a timer does not draw through it.
 
