@@ -1,4 +1,6 @@
 import { act, renderHook } from "@testing-library/react";
+import { createElement } from "react";
+import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { fakeAudio, type FakeAudio } from "./audio.fixture";
 import { useAlarm, type Due } from "./alarm";
@@ -271,6 +273,27 @@ test("the sound is off once no timer is left, also when a press never got its an
   rerender({ due: [] });
   await pass(1);
   expect(audio.state()).toBe("suspended");
+});
+
+test("it rings when the sound comes on before a render shows that it was off", async () => {
+  // `act` renders at once, and a browser does not.
+  vi.useRealTimers();
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", false);
+  audio.answerLate();
+  const Alarm = ({ due }: { due: Due[] }) => {
+    useAlarm({ due, wakes: 0, ask: async () => due, now: () => Date.now() });
+    return null;
+  };
+  const root = createRoot(document.createElement("div"));
+  const show = (...due: Due[]) => root.render(createElement(Alarm, { due }));
+  show({ id: "one", at: Date.now() });
+  await expect.poll(audio.tones).toBe(3);
+  show();
+  await expect.poll(audio.state).toBe("suspended");
+  show({ id: "two", at: Date.now() + 50 });
+  await expect.poll(audio.tones).toBe(6);
+  root.unmount();
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 });
 
 test("a device that slept rings for the minute it wakes in", async () => {

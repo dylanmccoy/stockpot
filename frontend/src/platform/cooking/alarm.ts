@@ -220,7 +220,12 @@ export function useAlarm({
       });
     const ring = async () => {
       // Tones for one that waits would all come at its first press.
-      if (audio.current?.state !== "running") return;
+      if (audio.current?.state !== "running") {
+        // The sound can come on before a render shows that it was off, and then none follows.
+        const again = () => active && void ring();
+        audio.current?.addEventListener("statechange", again, { once: true });
+        return;
+      }
       let known: Due[] | null = null;
       // One look decides what rings and how long to wait. A turn that began between two looks would
       // be left out, or ring in a hidden tab that did not ask.

@@ -14,6 +14,7 @@ type Tone = Node & { at: number; heard: boolean };
 export function fakeAudio() {
   const count = { tones: 0, opened: 0, closed: 0 };
   let allowed = true;
+  let late = false;
   const speaker = { to: null } as Node;
   const planned: Tone[] = [];
   let own: Audio | undefined;
@@ -84,6 +85,7 @@ export function fakeAudio() {
     async resume() {
       // A browser that waits for a press leaves this open.
       if (!allowed) return new Promise<void>(() => undefined);
+      if (late) await null;
       this.set("running");
     }
     async suspend() {
@@ -111,6 +113,8 @@ export function fakeAudio() {
     /** The device sleeps or wakes. The sound says “running” all the time, but its clock stands. */
     sleep: (yes: boolean) => own!.sleep(yes),
     state: () => own!.state,
+    /** From now on it comes on a moment after it was asked to, as in a browser. */
+    answerLate: () => void (late = true),
     /** From now on it waits for a press, until `allow`. */
     block: () => void (allowed = false),
     allow: () => void (allowed = true),
