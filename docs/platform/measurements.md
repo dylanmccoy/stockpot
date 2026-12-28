@@ -116,6 +116,22 @@ Keep alternative measurement labels separate from alternative foods. Support one
 6. Scale requirements and allocations before rounding. Preserve practical rounding suggestions independently. Keep package contents fixed while scaling the number needed. A fractional egg remains fractional even if the suggested purchase is two. Fixed/custom scaling is available for incidental ingredients, equipment and batches. A factor the cook gives a line, or “Keep original amount”, replaces the scaling of every step's share of it. Otherwise the recipe's own scaling applies, and a line needs what its steps' scaled shares add up to. If all its shares are fixed, or all have one custom factor, the whole line takes that. In a draft graph whose mixed shares leave part of the line unassigned, the line follows the cooking scale. A step's amount is unknown when its line's foods are scaled apart or only some are left out. Times and temperatures stay fixed by default.
 7. Account in a preferred unit per food when justified. Preserve the source bucket when conversion is uncertain. Avoid storing two spendable balances for equivalent representations. Display original, personal, metric, US or weight-first measurements. A temporary compatible choice changes only presentation. Remember on request per activity and food, then fall back through category and personal defaults. Mark estimates and offer the evidence behind them. Cumulative scale targets are a future cooking enhancement.
 
+## Typical weights
+
+A cup is a volume and stock counts flour in grams. [`stock_check`](../../backend/platform_app/stock_check.py) asks these in turn. The first that gives a weight counts, and two of one kind that disagree stop it:
+
+1. What the recipe states, and what the household measured in a context that the plan names.
+2. What the household measured without a context, first for the food that leaves stock and then for the food of the line.
+3. What a cup of the food that leaves stock [typically weighs](testing.md#reference-weights). It is always an estimate.
+
+| Rule for a typical weight | Why |
+| --- | --- |
+| None for a line with words that nobody read, except how much more is needed or what it is for | “1 cup rice, cooked” would take raw rice |
+| Ready needs 25% more than it says, and missing means less than 80% of it. Between them the line is not sure | Scooped flour weighs a fifth more than spooned flour |
+| Lines that share stock are judged together | Two lines could each pass alone |
+| None for a food that the household made. A merged food has what its starter foods agree on | Nobody knows what it weighs |
+| It never scales a linked recipe, and counts as no evidence | Only an exact amount may |
+
 ## Required examples
 
 P14 verifies the measurement relationships and calculations in isolation. P17 verifies shortages and package suggestions, P18 verifies actual credits, P19 verifies consumption, and R01 checks the full sequence.
