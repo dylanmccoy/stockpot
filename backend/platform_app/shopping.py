@@ -44,7 +44,7 @@ from platform_app.stale import stale_edit
 
 # Why an item is on the list. Saved items keep these words, so only add to them.
 Reason = Literal["typed", "recipe", "ran_out", "buy_soon", "usual", "buy_too"]
-# Stored for `recipe` once the recipe is gone, and what it says of the item with it, if the amount is an estimate.
+# `added_from` of an item with an estimated amount whose recipe is gone. The table allows it no `requirement_ids` then.
 _ROUGHLY = "recipe_estimate"
 BOUGHT_LIMIT = 100
 # What to buy, apart from its name. Changing any of it by hand marks the item as edited.

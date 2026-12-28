@@ -112,16 +112,20 @@ def _agreed(foods: Iterable[str]) -> Weights | None:
 def said(line: dict, choice: dict) -> str | None:
     """What this choice of an ingredient line asks to weigh, in the words of `Weights`, or None when that is in doubt.
 
-    The reader keeps “cooked” in “1 cup rice, cooked” as a remark. Raw rice would spoil the stock, so a remark may only
-    say how much more is needed or what it is for.
+    The reader keeps “cooked” in “1 cup rice, cooked” as a remark. It is no state, so the line would take that weight from
+    raw rice. Outside a state only the few words count that leave the food what it is in stock, and else what says how much
+    more is needed or what it is for.
     """
     if choice.get("size"):
         return None
     left = line_remarks.beyond_more((line.get("interpretation") or {}).get("unresolved") or [])
     stages = [stage for stage in (choice.get("state") or "").split("; ") if stage]
     done = [each for each in choice.get("preparation") or [] if not any(stage.startswith(each + " ") for stage in stages)]
-    words = [*map(key, (*stages, *done)), *left]
-    return words[0] if len(words) == 1 else "" if not words else None
+    beside = [*map(key, done), *left]
+    words = [*map(key, stages), *beside]
+    if len(words) > 1 or not {*beside} <= {*_PACKED, *_SOFT}:
+        return None
+    return words[0] if words else ""
 
 
 def asked(line: dict, choice: dict) -> dict:
