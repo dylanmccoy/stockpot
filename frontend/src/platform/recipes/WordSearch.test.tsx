@@ -249,7 +249,7 @@ test("ingredients and steps that could not be searched", async () => {
   expect(screen.queryByText(NOT_SEARCHED)).toBeNull();
 });
 
-test("a failed second look after an answer without recipes", async () => {
+test("a second look that gets no answer after one without recipes", async () => {
   const { user, calls } = visit({
     [asks("saffron")]: inTurn({ recipes: [] }, lost, { recipes: [] }),
   });
@@ -265,7 +265,7 @@ test("a failed second look after an answer without recipes", async () => {
   expect(asked(calls)).toEqual(["saffron", "saffron", "saffron"]);
 });
 
-test("a failure is over once something else is typed", async () => {
+test("the reason of before is gone once something else is typed", async () => {
   const slow = held();
   const { user, calls } = visit({
     [asks("cumin")]: inTurn(lost, slow.route, lost, slow.route),
