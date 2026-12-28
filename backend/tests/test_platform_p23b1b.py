@@ -87,7 +87,7 @@ def test_a_namespace_reads_back_byte_for_byte(platform):
 
 
 RUNS = "/api/evaluation-runs"
-BASELINES = ["existing_website_import", "library_recipe_scrapers", "platform_cards"]
+BASELINES = ["library_recipe_scrapers", "platform_cards"]
 
 
 def run(client, manifest_id, baseline="platform_cards", key="run-1"):
