@@ -267,7 +267,7 @@ For a trial installation. This deletes its records.
 
 v1 was the first app of the household. Dylan switched to the platform on 2026-12-28, with an empty database. The [guide of that day](https://github.com/dylanmccoy/stockpot/blob/v1-last/docs/platform/operations.md#switch-from-v1) has the steps. One of its checks is left, [H03-G1](followups.md#bugs-and-gaps): [a start with nobody signed in](#check-a-start-with-nobody-signed-in).
 
-The code of v1 is no longer on main. The tag `v1-last` is the last commit that has it, with its specs and plans: `git show v1-last:<path>`. Its [README](https://github.com/dylanmccoy/stockpot/blob/v1-last/README.md#operating-the-server) says how to run v1, and how to restore one of its backups.
+The code of v1 is no longer on main. The tag `v1-last` has all of it, with its specs and plans: `git show v1-last:<path>`. Its [README](https://github.com/dylanmccoy/stockpot/blob/v1-last/README.md#operating-the-server) says how to run v1, and how to restore one of its backups.
 
 ### Where v1 is
 
@@ -280,7 +280,8 @@ Everything of v1 on the household PC is still there. Nothing of the platform rea
 | Copies from before a restore, older pages, logs | `pre-restore`, `builds` and `run` in the same folder |
 | Releases | `~/.local/share/stockpot-releases`, one folder for each commit. The last one is `68621b4c` |
 | Settings, in the checkout | `deploy/deploy.env`, with older copies beside it, `backend/.env` and `frontend/.env` |
-| Page and test database, in the checkout | `frontend/dist` and `backend/recipe.db` |
+| Built page, in the checkout | `frontend/dist` |
+| Development database, in the checkout | `backend/recipe.db`. By default the first install of v1 copied it, so it can hold early records of the household |
 | Its queue for local AI | `~/.local/share/stockpot-local-ai` |
 | Windows tasks | `RecipeAppWslKeeper` and `RecipeAppDailyBackup`, both turned off |
 

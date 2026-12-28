@@ -1,6 +1,6 @@
 # Private platform development installation
 
-`make dev-backend` and `make dev-frontend` start both parts, with `backend/dev.db` and the code `dev`. They ignore exported settings of those two. The rest of this section does it by hand.
+`make dev-backend` and `make dev-frontend` start both parts, with `backend/dev.db` and the code `dev`. They ignore an exported database path or code. The rest of this section does it by hand.
 
 Set an absolute path to a **new** file and
 use a separate file per worktree.
