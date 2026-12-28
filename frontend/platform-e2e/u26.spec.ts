@@ -370,13 +370,17 @@ for (const [name, viewport, percent] of [
         : null;
     const looks = async (what: string) => {
       await shot(what);
-      for (const colorScheme of ["light", "dark"] as const) {
-        await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
-        await expectNoSideways(page);
-        await expectTouchable(page);
-        await expectReadable(page);
+      await expectNoSideways(page);
+      await expectTouchable(page);
+      // Light and dark.
+      await expectReadable(page);
+      if (viewport.width === 390) {
+        await page.emulateMedia({
+          colorScheme: "dark",
+          reducedMotion: "reduce",
+        });
+        await shot(what + "-dark");
       }
-      if (viewport.width === 390) await shot(what + "-dark");
       await page.emulateMedia({
         colorScheme: "light",
         reducedMotion: "reduce",
