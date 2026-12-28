@@ -316,3 +316,10 @@ def every_requirement(document):
     for line in document.get("ingredients") or []:
         for need in needs_in(line.get("interpretation")):
             yield line, need
+
+
+def foods_named(document):
+    """The ID of each food that the ingredients name, as saved. What a file has in `revision_foods` comes from this, so
+    another answer for the same document needs a new schema version that fills the table again.
+    """
+    return {choice["food_id"] for _, need in every_requirement(document) for choice in need["choices"] if choice.get("food_id")}

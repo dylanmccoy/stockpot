@@ -2846,6 +2846,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/recipe-foods": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Recipes With Foods
+         * @description The recipes that use all of these foods.
+         */
+        get: operations["list_recipes_with_foods_api_recipe_foods_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/recipe-summaries": {
         parameters: {
             query?: never;
@@ -2872,6 +2892,26 @@ export interface paths {
         };
         /** Get Summary */
         get: operations["get_summary_api_recipe_summaries__recipe_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/recipe-words": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Recipes With Words
+         * @description The recipes with every typed word in their title, ingredients or steps, and the lines that have it.
+         */
+        get: operations["list_recipes_with_words_api_recipe_words_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -6783,6 +6823,16 @@ export interface components {
              */
             state: "curated" | "draft" | "approved";
         };
+        /**
+         * FoundRecipe
+         * @description Each line is a list of texts, and every second one of them has a typed word. No line has only words of the title.
+         */
+        FoundRecipe: {
+            /** Id */
+            id: string;
+            /** Lines */
+            lines: string[][];
+        };
         /** FrozenCase */
         FrozenCase: {
             /** Blocked */
@@ -9125,6 +9175,15 @@ export interface components {
             /** Operation Id */
             operation_id: string;
         };
+        /** PickedFood */
+        PickedFood: {
+            /** Form */
+            form: string;
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+        };
         /** PlainAmount */
         PlainAmount: {
             /** Approximate */
@@ -10510,6 +10569,24 @@ export interface components {
             recipe_id?: string | null;
             /** Version */
             version: number;
+        };
+        /** RecipesWithFoods */
+        RecipesWithFoods: {
+            /**
+             * Foods
+             * @description Those in use now that the IDs stand for, each once, in the order asked.
+             */
+            foods: components["schemas"]["PickedFood"][];
+            /**
+             * Recipe Ids
+             * @description Archived recipes too.
+             */
+            recipe_ids: string[];
+        };
+        /** RecipesWithWords */
+        RecipesWithWords: {
+            /** Recipes */
+            recipes: components["schemas"]["FoundRecipe"][];
         };
         /** Recognize */
         Recognize: {
@@ -21656,6 +21733,39 @@ export interface operations {
             };
         };
     };
+    list_recipes_with_foods_api_recipe_foods_get: {
+        parameters: {
+            query: {
+                food_id: string[];
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecipesWithFoods"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_summaries_api_recipe_summaries_get: {
         parameters: {
             query?: never;
@@ -21713,6 +21823,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ScaledSummary"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_recipes_with_words_api_recipe_words_get: {
+        parameters: {
+            query: {
+                q: string;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecipesWithWords"];
                 };
             };
             /** @description Validation Error */

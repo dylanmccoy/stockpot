@@ -40,6 +40,7 @@ Chef mode hides the technical tools. That is about looks. The server answers the
 | The menu, the bar with [what is cooked](../cooking/CookBar.tsx), a lost connection, messages | [Frame.tsx](Frame.tsx), around every page. What comes and goes stands at the bottom, so that it moves nothing. A fault in one page stays inside [PageFault](PageFault.tsx) |
 | Something that outlives a page | [visit.tsx](visit.tsx) · gone once the person changes. Unsaved work goes in a [draft](../useRecoverableDraft.ts) instead |
 | Opening a page for something above all pages, such as Undo in a message | `useOpen()` from [address.ts](address.ts), as in [UndoCooks.tsx](../finish/UndoCooks.tsx) |
+| Another address for the page that is open, without loading it anew | `renamePage()` from [closeRequests.ts](../parts/closeRequests.ts), as in [useUses.ts](../recipes/useUses.ts) |
 | The open recipe | `useRecipe()` from [Recipe.tsx](Recipe.tsx), which reads it once for its pages |
 | Whether someone can see the page, or is online | `useVisible()` and `useOnline()` from [useOnline.ts](useOnline.ts) |
 | A recipe that was just saved | `useVisit().saved`, so its page need not read it again |

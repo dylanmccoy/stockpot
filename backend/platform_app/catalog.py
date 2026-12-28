@@ -6,7 +6,6 @@ Everything else here answers for the foods that are in use now.
 from collections.abc import Set
 from datetime import datetime, timezone
 from difflib import SequenceMatcher
-import json
 from fractions import Fraction
 import re
 from typing import Annotated, Literal, NotRequired, TypedDict
@@ -14,7 +13,7 @@ from typing import Annotated, Literal, NotRequired, TypedDict
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
-from platform_app import food_redirects, operations
+from platform_app import food_redirects, operations, recipe_foods
 from platform_app.database import one
 from platform_app.observations import Observation, record
 from platform_app.persistence import encode, execute, uid
@@ -23,7 +22,7 @@ from platform_app.catalog_values import key, same_but_for_number
 from platform_app.ingredient_models import every_requirement
 from platform_app.refusals import refuse
 
-SEARCH_LIMIT, HISTORY_LIMIT = 20, 20
+SEARCH_LIMIT, HISTORY_LIMIT, PICK_LIMIT = 20, 20, 10
 
 
 # What the routes for categories and new foods reply. These only document, as in measurement_evidence.py.
@@ -46,6 +45,17 @@ class SavedFood(TypedDict):
     form: str
     category_id: str | None
     state: Literal["curated", "draft", "approved"]
+
+
+class PickedFood(TypedDict):
+    id: str
+    name: str
+    form: str
+
+
+class RecipesWithFoods(TypedDict):
+    foods: Annotated[list[PickedFood], Field(description="Those in use now that the IDs stand for, each once, in the order asked.")]
+    recipe_ids: Annotated[list[str], Field(description="Archived recipes too.")]
 
 
 class Model(BaseModel):
@@ -467,12 +477,27 @@ def detail(c, household, identity):
                   "target_name": visible(c, "foods", relation["target_id"], household)["name"]}
                  for relation in live_relations(c, household, redirects)
                  if food["id"] in (relation["source_id"], relation["target_id"])]
-    recipes = execute(c, """SELECT r.id,v.document FROM recipes r JOIN revisions v ON v.id=r.head_id
-        WHERE r.household_id=:h AND r.archived=0""", h=household).mappings().all()
-    usage = []
-    for row in recipes:
-        doc = json.loads(row["document"])
-        if any(ch.get("food_id") in foods for _, need in every_requirement(doc) for ch in need["choices"]):
-            usage.append({"id": row["id"], "title": doc["title"]})
-    return {**food, "aliases": [dict(a) for a in aliases], "relations": relations, "recipes": usage,
+    recipes = execute(c, """SELECT r.id, json_extract(v.document, '$.title') AS title FROM recipes r JOIN revisions v ON v.id=r.head_id
+        WHERE r.id IN (SELECT value FROM json_each(:using)) AND r.archived=0 ORDER BY r.rowid""",
+        using=encode(recipe_foods.using(c, household, [foods]))).mappings().all()
+    return {**food, "aliases": [dict(a) for a in aliases], "relations": relations, "recipes": [dict(recipe) for recipe in recipes],
             "merged_from": None if asked["id"] == food["id"] else {"id": asked["id"], "name": asked["name"]}}
+
+
+def recipes_with(c, household, identities):
+    """The recipes that use every one of these foods, with the foods in use now that the IDs stand for.
+
+    A recipe also uses a food when it asks for one that satisfies it, or for one that it satisfies.
+    """
+    asked = [visible(c, "foods", identity, household)["id"] for identity in identities]
+    redirects = food_redirects.saved(c, household)
+    foods = [*dict.fromkeys(food_redirects.resolve(redirects, identity) for identity in asked)]
+    satisfying = [relation for relation in live_relations(c, household, redirects) if relation["kind"] == "satisfies"]
+    wanted = []
+    for food in foods:
+        near = {relation[end] for relation in satisfying if food in (relation["source_id"], relation["target_id"])
+                for end in ("source_id", "target_id")}
+        wanted.append(sorted(same for each in {food, *near} for same in food_redirects.alike(redirects, each)))
+    found = [visible(c, "foods", food, household) for food in foods]
+    return {"foods": [{name: food[name] for name in ("id", "name", "form")} for food in found],
+            "recipe_ids": recipe_foods.using(c, household, wanted)}
