@@ -937,7 +937,7 @@ def steps_of(household, *command):
 UPDATE_STEPS = ["release", "stopping", "backing", "migrating", "trying", "placing platform", "switching",
                 "placing current.json", "waiting", "confirming", "placing platform.sh", "placing current.json"]
 ROLLBACK_STEPS = ["stopping", "backing", "trying", "switching", "placing current.json", "waiting", "confirming",
-                  "placing platform.sh", "placing current.json", "placing refused.json"]
+                  "placing refused.json", "placing platform.sh", "placing current.json"]
 RESTORE_STEPS = ["restoring", "trying", "placing platform", "putting", "placing stopped", "placing current.json"]
 
 
@@ -991,6 +991,8 @@ def test_a_kill_at_any_step_leaves_a_whole_pair(prepared, checkout, newer, migra
         if pair["release"] != old["release"]:
             assert number > steps.index("placing current.json") + 1, name
             assert pair["release"] == (migrated if command == "update" else checkout.first), name
+            if command == "rollback":  # No night takes it again.
+                assert old["release"] in (prepared.home / "run/refused.json").read_text(), name
             if command == "update":
                 prepared.do("rollback", "--leave-records")
             else:

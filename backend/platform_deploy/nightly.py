@@ -13,7 +13,7 @@ import time
 
 from platform_deploy import app, change, copies, nights, settings as operator, webkit
 from platform_deploy.problems import DONE, FAILED, IN_USE, NO_WAY_BACK, NotNow, Problem, Unfit
-from platform_deploy.releases import SOURCE, admin, say
+from platform_deploy.releases import SOURCE, admin, key_of, say
 from platform_deploy.upstream import NoAnswer, Upstream
 
 TOOLS = ("git", "uv", "node", "npm")
@@ -41,10 +41,6 @@ class Ended(NotNow):
     def __init__(self, outcome, message):
         super().__init__(message, FAILED)
         self.outcome = outcome
-
-
-def _soon():
-    return (datetime.now().astimezone() + nights.AGAIN).isoformat(timespec="seconds")
 
 
 def run(installation):
@@ -82,17 +78,22 @@ class Night:
                 raise Ended("cut_off", f"it was cut off {MOST_STARTS} times")
             message = self._go()
         except Later as exc:
-            say(f"later: {exc}")
-            self._note("later", exc.outcome, str(exc), next=_soon())
+            self._put_off(exc.outcome, str(exc))
         except Ended as exc:
             say(f"ended: {exc}")
             self._note("ended", exc.outcome, str(exc))
         except (OSError, RuntimeError, ValueError, sqlite3.Error) as exc:  # Not foreseen, so it may pass.
-            say(f"later: {exc!r}")
-            self._note("later", "not_done", f"something went wrong: {exc}", next=_soon())
+            self._put_off("not_done", f"something went wrong: {exc}")
         else:
             say(message)
             self._note("ended", "installed", message)
+
+    def _put_off(self, outcome, message):
+        say(f"later: {message}")
+        if nights.night_at(nights.wall() + nights.AGAIN, self.installation.settings.nightly_minute) != self.day:
+            return self._note("ended", outcome, f"{message}. The night is over")
+        again = (datetime.now().astimezone() + nights.AGAIN).isoformat(timespec="seconds")
+        self._note("later", outcome, message, next=again)
 
     def _note(self, state, outcome, message, **values):
         self.state = {**self.state, "next": None, **values, "state": state, "outcome": outcome, "message": message,
@@ -153,8 +154,12 @@ class Night:
 
     def _choose(self, upstream):
         refused = {commit: found["reason"] for commit, found in nights.refused(self.installation).items()}
+        for commit in refused:
+            if key := key_of(self.installation.releases / commit):
+                upstream.keys[commit] = key
         begun = self.state.get("begun") or {}
         if len(set(begun.get("nights", ())) - {self.day}) >= MOST_NIGHTS:
+            upstream.keys[begun["commit"]] = begun["key"]
             refused.setdefault(begun["commit"], f"it was begun on {MOST_NIGHTS} nights and never came to an end")
         try:
             upstream.fetch()

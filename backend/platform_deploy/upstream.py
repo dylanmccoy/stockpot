@@ -5,7 +5,6 @@ code. A commit that changes only docs starts no `ci.yml`, so it takes the run of
 skips the suites for code that a pull request passed. The mark that `ci.yml` leaves then proves that they ran.
 """
 from dataclasses import dataclass, field
-import hashlib
 import http.client
 import json
 from pathlib import Path
@@ -17,6 +16,7 @@ import urllib.request
 
 from platform_deploy import processes
 from platform_deploy.problems import Problem
+from platform_deploy.releases import code_key
 from platform_deploy.settings import clean_environment
 
 CI, CHECKS = ".github/workflows/ci.yml", ".github/workflows/checks.yml"
@@ -61,7 +61,7 @@ class Upstream:
     folder: Path
     home: Path  # Of the installation, for the processes that this starts.
     marks: list[str] = field(default_factory=list)  # Code keys whose mark was seen. GitHub deletes one after a week.
-    keys: dict[str, str] = field(default_factory=dict)
+    keys: dict[str, str] = field(default_factory=dict)  # By commit. Main need not contain one that failed.
 
     # --- Git ------------------------------------------------------------------
 
@@ -169,14 +169,13 @@ class Upstream:
             return None
         if not self.contains(OURS, commit):
             return None
-        return self._git("rev-list", "--first-parent", f"{commit}..{OURS}").split()
+        with_it = set(self._git("rev-list", "--ancestry-path", f"{commit}..{OURS}").split())
+        # A merge also brings commits from before it, which lack the one in use.
+        return [each for each in self._git("rev-list", "--first-parent", f"{commit}..{OURS}").split() if each in with_it]
 
     def key(self, commit):
-        """What `code-key.sh` prints for this commit: the same for two that differ only in docs."""
         if commit not in self.keys:
-            kept = [line + "\n" for line in self._git("ls-tree", "-r", "--full-tree", commit).splitlines()
-                    if _is_code(line.split("\t")[1])]
-            self.keys[commit] = hashlib.sha256("".join(kept).encode()).hexdigest()
+            self.keys[commit] = code_key(self._git("ls-tree", "-r", "--full-tree", commit))
         return self.keys[commit]
 
     def _blob(self, commit, path):
@@ -239,7 +238,7 @@ class Upstream:
         ours = self.key(installed)
         if not any(self.key(commit) != ours for commit in commits):
             return Choice(outcome="nothing_new", reason="main has no newer code")
-        bad = {self.key(commit): commit for commit in refused if self._has(commit)}
+        bad = {self.key(commit): commit for commit in refused if commit in self.keys or self._has(commit)}
         runs = self._runs(set(commits))
         first_problem, waits = None, None
         before, asked = self.version(installed), 0
@@ -323,7 +322,3 @@ def _all_ended_well(rows, fine=frozenset({"success"})):
             raise _NotGreen("unfinished", f"“{name}” has not ended")
         if row["conclusion"] not in fine:
             raise _NotGreen("not_green", f"“{name}” ended as {row['conclusion']}")
-
-
-def _is_code(path):
-    return path.startswith("backend/tests/fixtures/") or not (path.startswith("docs/") or path.endswith(".md"))

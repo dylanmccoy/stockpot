@@ -1,6 +1,7 @@
 """One look at the whole installation, without secrets."""
 from platform_deploy import app, copies, nights, processes
 from platform_deploy.installation import read_json
+from platform_deploy.upstream import VERSIONS
 from platform_deploy.problems import DONE, FAILED, TOO_OLD
 from platform_deploy.releases import admin, is_complete
 
@@ -106,7 +107,7 @@ def _last_night(installation, state, minute):
 
 def _version_of(installation, pair):
     """The number of the database version that this release has."""
-    folder = installation.release(pair) / "backend" / "platform_app" / "schema_versions"
+    folder = installation.release(pair) / VERSIONS
     return max((int(path.stem) for path in folder.glob("*.json")), default=0)
 
 

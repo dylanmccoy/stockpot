@@ -8,19 +8,21 @@ import signal
 import sqlite3
 import subprocess
 import sys
+from threading import Thread
 from types import SimpleNamespace
 
 import pytest
 from sqlalchemy import text
 
 from platform_app import cook_sessions, readings
-from platform_deploy import app, compare, copies, keeper, nightly, nights, processes, settings as operator, webkit
+from platform_deploy import app, change, compare, copies, keeper, nightly, nights, processes, settings as operator, webkit
 from platform_deploy.installation import Installation, holder
 from platform_deploy.problems import IN_USE, Problem, Unfit
 from platform_deploy.upstream import NoAnswer, Upstream
 from tests import platform_fixtures as fixtures
 from tests.fake_github import FORK, SYNC, FakeGitHub
 from tests.household import BACKEND, CODE, PASSWORD, ROOT, Checkout, Household, alive, built_once, rows, until
+from tests.test_platform_h03 import ROLLBACK_STEPS
 
 READ = ("planned_meals", "cook_sessions_routes", "stock_routes", "shopping")  # What an update compares.
 NIGHTLY = ("STOCKPOT_NIGHTLY", "STOCKPOT_NIGHTLY_TIME", "STOCKPOT_NIGHTLY_SOURCE", "STOCKPOT_NIGHTLY_PATH", "STOCKPOT_BACKUP_COPIES")
@@ -377,18 +379,26 @@ def test_a_release_that_main_does_not_have_stays(github, pick, then, newer):
     assert pick(installed="a" * 40).outcome == "elsewhere"
 
 
+def test_a_merge_brings_no_commit_that_lacks_the_release_in_use(github, pick, checkout, then):
+    """A21: the commit before the merge is green, but was made without it."""
+    installed = then(base=checkout.first)
+    before = github.push(then(base=checkout.first))
+    checkout.git("-c", "user.name=x", "-c", "user.email=x@example.invalid", "merge", "-q", "-s", "ours", "-m", "merge", installed)
+    merge = github.push(checkout.git("rev-parse", "HEAD").strip(), ci="failure")
+    assert (choice := pick(installed=installed)).commit is None and merge in choice.reason and before not in choice.reason
+
+
 def test_a_change_of_the_key_needs_a_person(github, pick, then, checkout):
     """A45: this release cannot work out the key any more."""
     github.push(then({".github/code-key.sh": lambda text: text + "\n"}, base=checkout.first))
     assert pick().outcome == "other_rule" and "by hand" in pick().reason
 
 
-def test_the_key_is_that_of_ci(home):
+def test_the_key_is_that_of_ci(tmp_path):
     """The script and this module read the same commit of the real repository."""
     script = subprocess.run(["bash", str(ROOT / ".github/code-key.sh")], cwd=ROOT, capture_output=True, text=True, check=True)
-    home.home.joinpath("nightly").mkdir()
-    ours = Upstream("https://github.com/someone/kitchen", ROOT, home.home).key("HEAD")
-    assert not (ROOT.parent / "git-home/x").exists() and ours == script.stdout.strip()
+    (tmp_path / "checkout").symlink_to(ROOT)  # What Git needs is made beside it.
+    assert Upstream("https://github.com/someone/kitchen", tmp_path / "checkout", tmp_path).key("HEAD") == script.stdout.strip()
 
 
 def test_a_version_of_the_database_waits(github, pick, checkout, migrated, newer):
@@ -489,6 +499,26 @@ def test_a_silent_github_costs_no_checkout(github, home, newer):
     assert (folder / ".git").is_dir()
     with pytest.raises(NoAnswer):
         Upstream(github.url, folder, home.home).choose(github.checkout.first, {})
+
+
+def test_no_login_is_sent_when_github_asks_for_one(github, home, monkeypatch):
+    """A50: a helper would answer now."""
+    (Path(home.env["HOME"]) / ".gitconfig").write_text('[credential]\n helper = "!echo username=alice; echo password=hunter2; #"\n')
+    monkeypatch.setenv("HOME", home.env["HOME"])
+    github.wants_login = True
+    (home.home / "nightly").mkdir()
+    with pytest.raises(NoAnswer):
+        Upstream(github.url, home.home / "nightly/checkout", home.home).fetch()
+    assert github.requests and not any("uthorization" in name for _, headers in github.requests for name in headers)
+
+
+def test_a_release_that_cannot_read_tells_no_record(household, github, checkout):
+    """A7, A13: its own error quotes a recipe."""
+    github.push(checkout.commit({"backend/platform_app/readings.py": lambda text: text.replace(
+        "async def _recipes(get, _):\n", "async def _recipes(get, _):\n    int((await get('/api/recipes'))['recipes'][0]['title'])\n")},
+        base=checkout.first))
+    assert household.night()["outcome"] == "failed" and "ValueError" in household.said
+    assert "Soup" not in household.said and "Soup" not in json.dumps(household.state())
 
 
 def test_no_request_holds_a_login_or_a_name(github, home, newer):
@@ -692,6 +722,37 @@ def test_a_cook_that_starts_during_the_tests_is_left_alone(household, github, ch
     assert household.pids("app") == [app]
     household.sql("DELETE FROM cook_sessions")
     assert household.night()["outcome"] == "installed" and len(household.tested()) == 1  # The tests do not run twice.
+
+
+@pytest.mark.long
+@pytest.mark.parametrize("phase", ["build", "wait for a backup"])
+def test_a_cook_that_starts_later_is_left_alone(here, household, github, checkout, monkeypatch, phase):
+    """A27."""
+    slow = github.push(checkout.commit({"frontend/slow-node": ""} if phase == "build" else OTHER, base=checkout.first))
+    app_, = household.pids("app")
+
+    def cook():
+        household.sql(COOK.format(datetime.now(timezone.utc).isoformat()))
+    if phase == "build":
+        def start_and_go_on():
+            sleeper = household.home / "releases" / slow / "frontend/sleeper"
+            asleep = int(until(lambda: sleeper.exists() and sleeper.read_text(), 120))
+            cook()
+            os.kill(asleep, signal.SIGTERM)
+        Thread(target=start_and_go_on, daemon=True).start()
+    else:
+        monkeypatch.setattr(change, "_let_backup_finish", lambda _: cook())
+    assert here()["outcome"] == "cooking"
+    assert household.pids("app") == [app_] and household.health()["build"] == checkout.first
+
+
+def test_the_last_half_hour_promises_no_other_try(here, household, github, newer, monkeypatch):
+    """A12."""
+    github.push(newer)
+    household.sql(COOK.format(datetime.now(timezone.utc).isoformat()))
+    monkeypatch.setattr(nights, "wall", lambda: datetime.now() + timedelta(hours=2, minutes=30))
+    found = here()
+    assert (found["state"], found["outcome"], found["next"]) == ("ended", "cooking", None) and "The night is over" in found["message"]
 
 
 def test_an_app_that_is_stopped_stays_so(here, household, github, newer, monkeypatch):
@@ -941,6 +1002,34 @@ def test_a_rollback_stays(household, github, checkout, newer, docs):
     later = github.push(checkout.commit({"frontend/page": "third\n"}))
     assert household.night(again=True)["outcome"] == "installed"
     household.kept(later)
+
+
+@pytest.mark.long
+def test_a_branch_that_was_left_does_not_come_back_through_main(household, github, checkout):
+    """A22: the night's checkout has only main, so the release itself has to tell its code."""
+    branch = checkout.commit({"frontend/page": "of a branch\n"}, base=checkout.first)
+    household.update(branch)
+    household.do("rollback")
+    github.push(checkout.commit({"frontend/page": "of a branch\n", "docs/a.md": "squashed\n"}, base=checkout.first))
+    assert household.night()["outcome"] == "failed" and "rollback left it" in household.told()["last_night"]
+    household.kept(checkout.first)
+
+
+@pytest.mark.long
+def test_a_rollback_that_was_killed_stays_too(household, github, checkout, newer):
+    """A22, A26: killed before it confirmed, so the next start does that."""
+    github.push(newer)
+    assert household.night()["outcome"] == "installed"
+    number = ROLLBACK_STEPS.index("confirming") + 1
+    done = subprocess.run([sys.executable, str(BACKEND / "tests/household_break.py"), "kill", str(number), str(household.file), "rollback"],
+                          cwd=household.home / "releases" / newer / "backend", env=household.env, stdin=subprocess.DEVNULL,
+                          capture_output=True, text=True, timeout=240)
+    assert "breaking at confirming" in done.stderr, done.stderr
+    household.close()
+    household.run()
+    household.settled()
+    assert household.night(again=True)["outcome"] == "failed"
+    household.kept(checkout.first)
 
 
 @pytest.mark.long

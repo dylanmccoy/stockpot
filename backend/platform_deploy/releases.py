@@ -1,5 +1,6 @@
 """Builds a release: one commit in its own folder, with its dependencies and page, needing nothing from a checkout."""
 from contextlib import suppress
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -43,6 +44,21 @@ def git(checkout, *arguments):
 
 def commit_of(checkout, name):
     return git(checkout, "rev-parse", "--verify", "--end-of-options", name + "^{commit}")
+
+
+def code_key(listing):
+    """What `.github/code-key.sh` makes of `git ls-tree -r --full-tree`: the same for two commits that differ only in docs."""
+    kept = [line + "\n" for line in listing.splitlines() if _is_code(line.split("\t")[1])]
+    return hashlib.sha256("".join(kept).encode()).hexdigest()
+
+
+def _is_code(path):
+    return path.startswith("backend/tests/fixtures/") or not (path.startswith("docs/") or path.endswith(".md"))
+
+
+def key_of(folder):
+    """The code key of a release, or None for one from before it was noted."""
+    return (read_json(folder / COMPLETE) or {}).get("key")
 
 
 def is_complete(folder):
@@ -89,7 +105,8 @@ def _build(installation, hold, checkout, commit, folder):
         raise Problem("the build of the page left no platform.html")
     shutil.rmtree(folder / "frontend" / "node_modules")
     os.sync()  # A power cut must not leave a complete release with empty files.
-    write(folder / COMPLETE, json.dumps({"commit": commit, "built": now()}) + "\n")
+    key = code_key(git(checkout, "ls-tree", "-r", "--full-tree", commit))
+    write(folder / COMPLETE, json.dumps({"commit": commit, "built": now(), "key": key}) + "\n")
 
 
 def task(installation, hold, command, folder):

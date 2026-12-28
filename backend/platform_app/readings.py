@@ -20,6 +20,10 @@ from platform_app.main import create_app
 from platform_app.persistence import execute
 
 
+class _NoAnswer(RuntimeError):
+    """Its text names only a route."""
+
+
 class Part(NamedTuple):
     version: int
     read: Callable  # Takes `get`, which asks a route, and the days with planned meals. Returns a list.
@@ -99,7 +103,16 @@ def _days(engine, household):
 async def _read_all(app, token, days):
     async def get(path, **query):
         return await _get(app, path, query, token)
-    return [(name, await part.read(get, days)) for name, part in PARTS.items()]
+    return [(name, await _read_part(name, part, get, days)) for name, part in PARTS.items()]
+
+
+async def _read_part(name, part, get, days):
+    try:
+        return await part.read(get, days)
+    except _NoAnswer:
+        raise
+    except Exception as exc:  # Its text can quote a record, and the caller keeps it in a log.
+        raise RuntimeError(f"{name} cannot be read: {type(exc).__name__}") from None
 
 
 async def _get(app, path, query, token):
@@ -121,5 +134,5 @@ async def _get(app, path, query, token):
                "headers": [(b"host", b"localhost"), (b"authorization", f"Bearer {token}".encode())],
                "client": ("127.0.0.1", 1), "server": ("127.0.0.1", 80)}, receive, send)
     if status != 200:
-        raise RuntimeError(f"GET {path} answers {status}")
+        raise _NoAnswer(f"GET {path} answers {status}")
     return json.loads(body)

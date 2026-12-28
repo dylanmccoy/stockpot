@@ -20,7 +20,7 @@ import time
 import httpx
 import pytest
 
-from platform_app import accounts, admin, backup, build, database, migrations, readings, schema, upgrade
+from platform_app import accounts, admin, backup, build, cook_sessions, database, migrations, readings, schema, upgrade
 from platform_app.schema import Feature
 from tests import later_build, platform_fixtures as fixtures
 from tests.platform_fixtures import platform, queue
@@ -417,6 +417,19 @@ def test_what_an_update_at_night_asks(command, tmp_path, home, monkeypatch):
     assert command("readings", database=copy) == 0 and command.out["recipes/1/1"].startswith("1 ")
     monkeypatch.setitem(readings.PARTS, "recipes", readings.Part(1, lambda get, _: get("/api/nothing")))
     assert command("readings", database=copy) == 1 and "answers 404" in command.problem
+
+    def quotes_a_record(*_):
+        raise ValueError("Soup")
+    monkeypatch.setitem(readings.PARTS, "recipes", readings.Part(1, quotes_a_record))
+    assert command("readings", database=copy) == 1 and "ValueError" in command.problem and "Soup" not in command.problem
+    monkeypatch.setattr(cook_sessions, "somebody_cooks", quotes_a_record)
+    assert command("cooking", database=home, hours=3) == 1 and "ValueError" in command.problem and "Soup" not in command.problem
+
+
+def test_whether_somebody_cooks_waits_for_a_locked_file(command, home):
+    with closing(sqlite3.connect(home, isolation_level=None)) as other:
+        other.execute("BEGIN EXCLUSIVE")
+        assert command("cooking", database=home, hours=3) == 3 and "locked" in command.problem
 
 
 def test_restore_needs_an_unused_path_and_signs_out(command, tmp_path, home, archives):
@@ -1146,6 +1159,8 @@ CODES = {
     ("migrate", 3): test_migrate_refuses_a_running_app_or_worker,
     ("migrate", 4): test_an_unusable_file_is_refused_unchanged,
     ("cooking", 0): test_what_an_update_at_night_asks,
+    ("cooking", 1): test_what_an_update_at_night_asks,
+    ("cooking", 3): test_whether_somebody_cooks_waits_for_a_locked_file,
     ("cooking", 2): test_a_missing_file_is_not_created,
     ("cooking", 4): test_an_unusable_file_is_refused_unchanged,
     ("readings", 0): test_what_an_update_at_night_asks,

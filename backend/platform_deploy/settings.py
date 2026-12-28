@@ -73,7 +73,7 @@ def load(text):
         tailscale=values["STOCKPOT_TAILSCALE"],
         https_port=_number(values, "STOCKPOT_HTTPS_PORT", 1, 65535),
         app={name: values[name] for name in APP if values.get(name)},
-        nightly=_switch(values, "STOCKPOT_NIGHTLY"),
+        nightly=_switch(values, NIGHTLY),
         nightly_minute=_time(values, "STOCKPOT_NIGHTLY_TIME"),
         nightly_source=_source(values["STOCKPOT_NIGHTLY_SOURCE"]),
         nightly_path=_folders(values.get(NIGHTLY_PATH)),

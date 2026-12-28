@@ -17,7 +17,7 @@ class FakeGitHub:
         self.repository.parent.mkdir(parents=True)
         self._git("init", "-q", "--bare", "-b", "main", self.repository, cwd=folder)
         self.runs, self.checks, self.marks, self.requests = [], {}, {}, []
-        self.answers, self.limit, self.cuts_off = True, None, False
+        self.answers, self.limit, self.cuts_off, self.wants_login = True, None, False, False
 
         class Handler(SimpleHTTPRequestHandler):
             def __init__(handler, *arguments):
@@ -27,6 +27,10 @@ class FakeGitHub:
                 self.requests.append((handler.path, dict(handler.headers)))
                 if not self.answers:
                     handler.send_error(503)
+                elif self.wants_login:
+                    handler.send_response(401)
+                    handler.send_header("WWW-Authenticate", "Basic")
+                    handler.end_headers()
                 elif handler.path.startswith("/api/v3/repos" + NAME):
                     self._tell(handler)
                 else:  # Git reads a folder of files.

@@ -12,6 +12,7 @@ import math
 from pathlib import Path
 import sqlite3
 import sys
+import traceback
 from typing import Annotated
 import warnings
 
@@ -239,6 +240,10 @@ def main(argv=None):
             upgrade.UpgradeError) as exc:
         _complain(str(exc))
         return _code(exc)
+    except Exception as exc:  # Its text can quote a record, and what reads this keeps it in a log.
+        last = traceback.extract_tb(exc.__traceback__)[-1]
+        _complain(f"{options.command} failed: {type(exc).__name__} in {Path(last.filename).name}:{last.lineno}")
+        return FAILED
     lines, code = result if isinstance(result, tuple) else (result, DONE)
     for name, value in lines:
         print(f"{name}: {value}")

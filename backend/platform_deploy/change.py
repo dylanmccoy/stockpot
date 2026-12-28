@@ -103,9 +103,7 @@ def rollback(installation, leave_records, ask):
                 copy = folder / "copy.sqlite"
                 shutil.copyfile(installation.database(pair), copy)
                 app.try_out(installation, hold, {**pair, "database": _within(installation, copy)})
-            _switch(installation, hold, record, {"pairs": [*earlier, pair]})
-    with suppress(OSError):  # A full disk must not make this look like a failure.
-        nights.refuse(installation, current["release"], "a rollback left it")
+            _switch(installation, hold, record, {"pairs": [*earlier, pair], "left": current["release"]})
     lines = _shown(installation, pair)
     return [*lines, ("left_behind", installation.database(current))] if loses else lines
 
@@ -419,6 +417,8 @@ def _confirm(installation, hold, record):
         if "compared" in record and (problem := _reads_wrongly(installation, hold, record)):
             return problem
         say("confirming")
+        if "left" in record:  # By a rollback, which can have been killed. An older release would not note it.
+            nights.refuse(installation, record["left"], "a rollback left it")
         _launch_from(installation, pair["release"])
         installation.save({"pairs": record["pairs"]})
     except (OSError, RuntimeError, sqlite3.Error) as exc:

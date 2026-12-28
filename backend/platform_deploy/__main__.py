@@ -125,7 +125,7 @@ COMMANDS = {
         ("action", {"choices": ("show", "map", "unmap")}),
         ("--replace", {"action": "store_true", "help": "take the port over from another program"}))),
 }
-# These are for `run` alone. `night` is also where a later program can ask for an update.
+# These are for `run` alone.
 INTERNAL = {"supervise": lambda options: ([], keeper.supervise(options.installation)),
             "settle": lambda options: change.settle(options.installation),
             "night": lambda options: nightly.run(options.installation),

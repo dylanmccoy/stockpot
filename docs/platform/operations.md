@@ -47,10 +47,10 @@ The only place that settings come from. `.env` files and exported variables chan
 | Command | Does |
 | --- | --- |
 | `install --checkout <folder> --commit <commit>` | Builds a release and creates an empty database |
-| `run` | Keeps the app, worker and daily backup running. Windows starts this one |
+| `run` | Keeps the app, worker and daily backup running, and starts the [copies and nights](#update-each-night) that are set. Windows starts this one |
 | `status` | Shows what runs and whether it is well |
 | `start` | Lets the app and worker run, and waits until the app answers |
-| `stop` | Stops both until `start` or the next boot. `--all` also ends `run`. If WSL then shuts down, the Windows task starts it within five minutes, which counts as a boot |
+| `stop` | Stops both until `start` or the next boot. `--all` also ends `run` and a night. If WSL then shuts down, the Windows task starts it within five minutes, which counts as a boot |
 | `update --checkout <folder> --commit <commit>` | Moves to that commit, or stays where it is |
 | `rollback` | Goes back to the release before. `--leave-records` answers its question with yes |
 | `backup` | Saves a checked copy now |
@@ -191,7 +191,7 @@ A rollback to a release with the same database version first lets a running back
 
 ## Update each night
 
-Off until you turn it on. Then the household has a green commit of main the next morning, and nobody runs a command.
+Off until you turn it on. Then the household has a green commit of main the next morning, and nobody runs a command. The PC has to be on and awake for it. If it sleeps, `status` says that the night did not take place.
 
 > **Whoever can push to main can run any program as Dylan’s Linux user on this PC within a day, and read and change every record and backup.** That includes anyone who gets into the GitHub account, or an agent that merges. The tests and checks do not stop somebody who means harm. Main has no protection today.
 
@@ -221,7 +221,7 @@ STOCKPOT_NIGHTLY_PATH=<the folder of uv>:<the folder of node>
 STOCKPOT_NIGHTLY=on
 ```
 
-**Turn it off** · Set `STOCKPOT_NIGHTLY=off`. A night that runs then does not switch.
+**Turn it off** · Set `STOCKPOT_NIGHTLY=off`. A night that runs then stops before it touches the app. If it has stopped the app already, it finishes within a minute.
 
 **Before a rollback to a release without this section**, take out every line that starts with `STOCKPOT_NIGHTLY` or `STOCKPOT_BACKUP_COPIES`. An older release refuses an operator file with settings that it does not know.
 
@@ -230,7 +230,17 @@ STOCKPOT_NIGHTLY=on
 1. It asks GitHub, without a login, for the newest commit of main whose checks passed and whose code CI tested.
 2. It waits while somebody cooks, the app is down or stopped, or the newest copy of a backup is too old. It looks again every 30 minutes.
 3. It runs the tests in WebKit on a checkout of its own, `$HOUSEHOLD/nightly`.
-4. It updates as [`update`](#update) does. Then the old and the new release read the same copy of the database, and any difference in what is stored sends it back.
+4. It updates as [`update`](#update) does. The old and the new release also read one copy of the database, before and after the switch. If they read something else, the old release comes back.
+
+| Compared | Not compared |
+| --- | --- |
+| Recipes: title, tags, revision, archived or not | What is in a recipe, such as its ingredients and steps |
+| What is in stock | The history of the stock |
+| What is still on the shopping list | What was bought |
+| Planned meals | Saved meals |
+| Cooks that run, with their timers | Finished cooks |
+
+A fault in the right column shows only when somebody uses the app. Then use [`rollback`](#roll-back). A backup is made before each update.
 
 **What stays with you**
 
