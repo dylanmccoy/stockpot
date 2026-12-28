@@ -23,6 +23,16 @@ const placeOf = async (control: Locator) => {
   await control.evaluate((node) => node.scrollIntoView({ block: "center" }));
   return middle(control);
 };
+/** Remembers where the row of a button is. The result checks that it has not moved on the screen. */
+async function held(control: Locator) {
+  const row = await control.evaluateHandle((node) => node.closest("li")!);
+  const top = () => row.evaluate((node) => node.getBoundingClientRect().top);
+  const before = await top();
+  return () =>
+    expect
+      .poll(async () => Math.abs((await top()) - before))
+      .toBeLessThanOrEqual(1);
+}
 const back = (page: Page, name?: string) =>
   page.getByRole("button", { name: new RegExp("^Take back " + (name ?? "")) });
 const inPlace = (page: Page) => page.getByText("Taken back", { exact: true });
@@ -64,10 +74,12 @@ async function twice(page: Page, name: string, start: number, ms: number) {
   };
   page.on("request", count);
   const at = await placeOf(back(page, name));
+  const inItsPlace = await held(back(page, name));
   await tapAt(page, start, at);
   await expect(back(page, name)).toHaveCount(0);
   await expect(tick(page, name)).toBeVisible();
   await frame(page);
+  await inItsPlace();
   await tapAt(page, start + ms, at);
   await frame(page);
   expect(asked).toHaveLength(1);
@@ -105,9 +117,11 @@ test("what others add meanwhile moves no Take back under the finger", async ({
 }) => {
   await bought(page);
   const at = await twice(page, NAMES[1], 100_000, 400);
+  const inItsPlace = await held(inPlace(page));
   await typed(page, "eggs", "flour", "butter");
   await expect(tick(page, "butter")).toBeVisible();
   await frame(page);
+  await inItsPlace();
   await tapAt(page, 102_000, at);
   await frame(page);
   expect(await under(page, at)).toBeNull();
@@ -121,19 +135,23 @@ test("a list that cannot be read moves no Take back under the finger", async ({
 }) => {
   await bought(page);
   const at = await placeOf(back(page, NAMES[1]));
+  const inItsPlace = await held(back(page, NAMES[1]));
   const list = "**/api/shopping-list";
   const note = page.getByText("This may not be the latest list");
   await page.route(list, (route) => route.fulfill({ status: 500 }));
   await expect(note).toBeVisible();
+  await inItsPlace();
   await tapAt(page, 100_000, at);
   await expect(inPlace(page)).toHaveCount(1);
   await tapAt(page, 103_000, at);
   await page.unroute(list);
   await expect(note).toHaveCount(0);
   await expect(tick(page, NAMES[1])).toBeVisible();
+  await inItsPlace();
   await tapAt(page, 106_000, at);
   await page.route(list, (route) => route.fulfill({ status: 500 }));
   await expect(note).toBeVisible();
+  await inItsPlace();
   await tapAt(page, 109_000, at);
   await page.unroute(list);
   await tapAt(page, 200_000, await placeOf(back(page, NAMES[0])));
@@ -224,9 +242,11 @@ for (const ms of GAPS)
     ]) {
       const count = await undos(page).count();
       const at = await placeOf(undos(page).nth(nth));
+      const inItsPlace = await held(undos(page).nth(nth));
       await tapAt(page, start, at);
       await expect(undos(page)).toHaveCount(count - 1);
       await frame(page);
+      await inItsPlace();
       await tapAt(page, start + ms, at);
       await frame(page);
       expect(asked).toHaveLength(5 - count);
@@ -249,11 +269,13 @@ test("what others add to the stock moves no other Undo under the finger", async 
 }) => {
   const asked = await eggHistory(page);
   const at = await placeOf(undos(page).nth(2));
+  const inItsPlace = await held(undos(page).nth(2));
   // This page has not heard of it, so the first tap is refused.
   await add(page, "16");
   await tapAt(page, 100_000, at);
   await expect(undos(page)).toHaveCount(5);
   await frame(page);
+  await inItsPlace();
   await tapAt(page, 102_000, at);
   await expect(undos(page)).toHaveCount(4);
   expect(await eggs(page)).toBe(29);
@@ -262,6 +284,7 @@ test("what others add to the stock moves no other Undo under the finger", async 
   await context.setOffline(false);
   await expect(undos(page)).toHaveCount(5);
   await frame(page);
+  await inItsPlace();
   await tapAt(page, 104_000, at);
   await frame(page);
   expect(await eggs(page)).toBe(61);
@@ -275,10 +298,12 @@ test("an answer that got lost moves no other Undo under the finger", async ({
 }) => {
   const asked = await eggHistory(page);
   const at = await placeOf(undos(page).nth(1));
+  const inItsPlace = await held(undos(page).nth(1));
   await page.route("**/api/stock/change", (route) => route.abort());
   await tapAt(page, 100_000, at);
   const box = page.getByText(/^It is not certain that Egg/);
   await expect(box).toBeVisible();
+  await inItsPlace();
   await page.unroute("**/api/stock/change");
   // It is sent again by itself.
   await context.setOffline(true);
@@ -286,6 +311,7 @@ test("an answer that got lost moves no other Undo under the finger", async ({
   await expect(box).toHaveCount(0);
   await expect(undos(page)).toHaveCount(3);
   await frame(page);
+  await inItsPlace();
   await tapAt(page, 102_000, at);
   await frame(page);
   expect(new Set(asked).size).toBe(1);
