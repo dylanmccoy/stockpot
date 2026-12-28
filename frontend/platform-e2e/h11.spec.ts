@@ -333,6 +333,29 @@ test("another page keeps its text and offers the new version", async ({
   await expect(title).toHaveValue("Half a soup");
 });
 
+test("a page that stays in view offers it within 5 minutes", async ({
+  signedInPage: page,
+}) => {
+  await page.clock.install();
+  await page.reload();
+  const pc = await installation(page, nothing);
+  await expect(place(page, "Recipes")).toBeVisible();
+  pc.newer = true;
+  await page.clock.runFor("05:00");
+  await expect(bar(page)).toBeVisible();
+});
+
+test("a page that has its connection back offers it", async ({
+  signedInPage: page,
+  context,
+}) => {
+  const pc = await installation(page, nothing);
+  await context.setOffline(true);
+  pc.newer = true;
+  await context.setOffline(false);
+  await expect(bar(page)).toBeVisible();
+});
+
 test("the bar goes again if the app went back to the version before", async ({
   signedInPage: page,
 }) => {
