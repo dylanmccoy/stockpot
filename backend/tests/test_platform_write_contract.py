@@ -1577,6 +1577,16 @@ def commits(engine):
         event.remove(engine, "commit", count)
 
 
+def waiting_update(base):
+    """What an installation tells the app while an update waits."""
+    folder = base / "updates"
+    folder.mkdir()
+    (folder / "shown.json").write_text(json.dumps({
+        **dict.fromkeys(("updated_at", "looked_at", "running", "problem", "whats_new")), "holds_writes": False, "looks": True,
+        "update": {"offer": OFFER, "changes_database": True, "can_install": True}}))
+    return folder
+
+
 @pytest.fixture
 def installed(tmp_path, signed_up, monkeypatch):
     template, alice, bob = signed_up
@@ -1584,11 +1594,7 @@ def installed(tmp_path, signed_up, monkeypatch):
     monkeypatch.setattr("platform_app.import_routes.fetch_public", remote.fetch)
     path = tmp_path / "platform.sqlite"
     shutil.copy(template, path)
-    updates = tmp_path / "updates"
-    updates.mkdir()
-    (updates / "shown.json").write_text(json.dumps({**dict.fromkeys(("updated_at", "looked_at", "running", "problem", "whats_new")),
-        "holds_writes": False, "looks": True, "update": {"offer": OFFER, "changes_database": True, "can_install": True}}))
-    app = create_app(path, "fixture-code", inference=PROVIDER, updates_folder=updates)
+    app = create_app(path, "fixture-code", inference=PROVIDER, updates_folder=waiting_update(tmp_path))
     app.state.import_links.threads.size = 0  # A page read meanwhile would look like an effect of a retry.
     with TestClient(app) as first, TestClient(app) as second, TestClient(app) as guest:
         first.headers["Authorization"], second.headers["Authorization"] = alice["authorization"], bob["authorization"]

@@ -302,7 +302,10 @@ class Household:
                         headers={"X-Registration-Code": CODE})["token"]
 
     def save_recipe(self, token, title):
-        return self.ask("POST", "/api/recipes", {"operation_id": title, "document": {"title": title}}, token)
+        """Sent again while an update to another database is not confirmed yet, as a page does."""
+        request = "POST", "/api/recipes", {"operation_id": title, "document": {"title": title}}, token
+        until(lambda: self.call(*request)[0] != 503, 20, "the app to save")
+        return self.ask(*request)
 
     def titles(self, token):
         return sorted(recipe["title"] for recipe in self.ask("GET", "/api/recipes", token=token)["recipes"])

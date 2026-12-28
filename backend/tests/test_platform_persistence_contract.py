@@ -14,7 +14,7 @@ from tests import platform_fixtures as fixtures
 from tests.food_references import FOOD_ID, INDIRECT, NO_FOOD_ID, named
 from tests.household import built_once
 from tests.test_platform_p07 import Remote
-from tests.test_platform_write_contract import PROVIDER, SAMPLES, Kitchen
+from tests.test_platform_write_contract import PROVIDER, SAMPLES, Kitchen, waiting_update
 from tests.platform_fixtures import purge_preview
 
 # Tables these writes leave empty, with the reason or the suite that proves them.
@@ -66,7 +66,8 @@ def full(tmp_path_factory):
 
 def fill_it(folder):
     path, tokens = folder / "platform.sqlite", []
-    with pytest.MonkeyPatch.context() as patch, fixtures.installation(path, PROVIDER) as instance:
+    with pytest.MonkeyPatch.context() as patch, fixtures.installation(
+            path, PROVIDER, updates_folder=waiting_update(path.parent)) as instance:
         instance.app.state.import_links.threads.size = 0  # The file has to stay as the samples left it.
         for number, (route, build) in enumerate(SAMPLES.items()):
             remote = Remote()
