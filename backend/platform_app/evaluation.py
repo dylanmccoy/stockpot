@@ -450,26 +450,9 @@ def _run_library_recipe_scrapers(raw: bytes, media_type: str, origin: str | None
     return {"title": title, "ingredients": ingredients, "steps": steps, "error": None}
 
 
-def _run_existing_website_import(raw: bytes, media_type: str, origin: str | None) -> dict[str, Any]:
-    if media_type != "text/html":
-        return {"title": "", "ingredients": [], "steps": [], "error": "Unsupported media type"}
-    # Here, so that only this baseline needs v1.
-    from app.services.website_import import extract_recipe as legacy_extract_recipe
-
-    html = raw.decode("utf-8-sig")
-    _orig, proposal, _attr = legacy_extract_recipe(html, origin or "https://stockpot.invalid/recipe")
-    return {
-        "title": proposal.get("title", ""),
-        "ingredients": [{"text": line, "group": None} for line in proposal.get("ingredients", [])],
-        "steps": [{"text": line, "group": None} for line in proposal.get("steps", [])],
-        "error": None,
-    }
-
-
 BASELINES: dict[str, tuple[str, Callable[[bytes, str, str | None], dict[str, Any]]]] = {
     "platform_cards": (CARDS_VERSION, _run_platform_cards),
     "library_recipe_scrapers": (f"recipe-scrapers/{_package_version('recipe-scrapers')}", _run_library_recipe_scrapers),
-    "existing_website_import": ("website-import/legacy-1", _run_existing_website_import),
 }
 
 

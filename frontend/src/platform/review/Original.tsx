@@ -162,8 +162,11 @@ export function Original({
   open,
   onClose,
   returnTo,
+  help,
   ...texts
 }: Props & {
+  /** What helps when it was read badly. */
+  help?: ReactNode;
   open: boolean;
   onClose: () => void;
   returnTo: () => HTMLElement | null;
@@ -183,6 +186,7 @@ export function Original({
           // It scrolls by itself, to the line that was tapped.
           className="grid min-h-32 shrink! gap-2 overflow-y-auto"
         >
+          {help}
           <Texts {...texts} />
         </div>
       </Sheet>
@@ -208,6 +212,7 @@ export function Original({
         data-original
         className="grid gap-2 overflow-y-auto overscroll-contain"
       >
+        {help}
         <Texts {...texts} />
       </div>
     </aside>

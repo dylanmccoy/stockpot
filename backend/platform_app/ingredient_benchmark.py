@@ -5,13 +5,10 @@ import json
 from pathlib import Path
 import re
 
-from app.services.ingredient_parse import parse_ingredient
 from platform_app.ingredient_backup import left_unread, read_line
-from platform_app.ingredient_models import Amount, Choice, Interpretation, Requirement, needs_in
+from platform_app.ingredient_models import Amount, Interpretation, needs_in
 from platform_app.ingredient_parser import interpret, names_food, SAYS_AMOUNT, VERSION
 from platform_app.units import unit_info
-
-SPECIALIST_VERSION = "stockpot-ingredient-parser-1"
 
 def projection(value):
     data = value.model_dump()
@@ -28,13 +25,6 @@ def projection(value):
                     for term in amount.get("sum") or []:
                         term.pop("source_unit", None)
     return data
-
-
-def specialist(text):
-    parsed = parse_ingredient(text)
-    quantity = parsed["quantity"]
-    amount = Amount(value=str(Fraction(str(quantity))), unit=parsed["unit"]) if quantity else Amount(kind="unspecified")
-    return Interpretation(requirements=[Requirement(choices=[Choice(food=parsed["item"], amount=amount)])])
 
 
 def differences(expected, actual, path="$"):
@@ -54,17 +44,14 @@ def replay(corpus):
     for case in corpus["cases"]:
         expected = projection(Interpretation.model_validate(case["expected"]))
         actual = projection(interpret(case["input"]))
-        baseline = projection(specialist(case["input"]))
         fields = differences(expected, actual)
         critical = [p for p in fields if (".amount" in p or ".package" in p)
                     and (p.endswith((".value", ".min", ".max", ".unit", ".kind")) or p.endswith("]"))]
         results.append({"input": case["input"], "expected": expected, "rules": actual,
-                        "specialist": baseline, "mismatched_fields": fields, "critical_quantity_errors": len(critical),
-                        "rules_match": actual == expected, "specialist_match": baseline == expected})
-    return {"dataset": corpus["version"], "rules_version": VERSION,
-            "specialist_version": SPECIALIST_VERSION, "cases": results,
+                        "mismatched_fields": fields, "critical_quantity_errors": len(critical),
+                        "rules_match": actual == expected})
+    return {"dataset": corpus["version"], "rules_version": VERSION, "cases": results,
             "rules_correct": sum(r["rules_match"] for r in results),
-            "specialist_correct": sum(r["specialist_match"] for r in results),
             "critical_quantity_errors": sum(r["critical_quantity_errors"] for r in results), "total": len(results)}
 
 

@@ -64,6 +64,16 @@ export function doubtText(
       return page_text !== null || data_text === null
         ? "Only one part of the page has this line."
         : "The page does not show this line.";
+    case "not_in_original":
+      if (data_text !== null)
+        return "The answer may have this line more often than the original.";
+      return page_text === null
+        ? "No line of the original says exactly this."
+        : "No line of the original says exactly this. The nearest one:";
+    case "answer_lacks":
+      return data_text === null
+        ? "The answer lacks this line of the original."
+        : `The answer lacks this line of the original, which also says “${shortened(data_text)}”.`;
     case "local_check":
       return line_id
         ? "A second look did not find this line."
@@ -202,6 +212,18 @@ const REASONS: Record<string, Reason> = {
     place: "line",
     offers: ["unnumbered"],
   },
+  steps_moved: {
+    words:
+      "The answer has the steps in another order than the original. Compare them.",
+    place: "steps",
+    offers: ["original"],
+  },
+  written_by_chat: {
+    words:
+      "A chat wrote this, and nothing compared it with the original. Check each amount.",
+    place: "above",
+    offers: ["original"],
+  },
   steps_run_together: {
     words: "Several steps may stand in one.",
     place: "line",
@@ -238,7 +260,9 @@ export function reasonOf(code: string, item: Import): Reason {
 }
 
 /** What Save does with the doubts that are still open. */
-export function openOnes({ doubts }: Pick<StillOpen, "doubts">) {
+export function openOnes({ doubts: all }: Pick<StillOpen, "doubts">) {
+  const doubts = all.filter((doubt) => doubt.rule !== "not_in_original");
+  const must = all.length - doubts.length;
   const count = (of: (doubt: Doubt) => boolean) => doubts.filter(of).length;
   /** Two doubts can be about one line, and one about several. */
   const linesOf = (all: Doubt[]) =>
@@ -266,6 +290,7 @@ export function openOnes({ doubts }: Pick<StillOpen, "doubts">) {
   const one = (n: number, single: string, several: string) =>
     n ? `${n} ${n === 1 ? single : several}` : "";
   return [
+    must && needAnswer(must),
     one(
       marked,
       "ingredient you leave open is saved as not sure.",
@@ -287,8 +312,11 @@ export function openOnes({ doubts }: Pick<StillOpen, "doubts">) {
       "step that the page does not show stays out.",
       "steps that the page does not show stay out.",
     ),
-  ].filter(Boolean);
+  ].filter((words) => !!words);
 }
+/** Why nothing is saved yet. */
+export const needAnswer = (count: number) =>
+  `${things(count, "line")} ${count === 1 ? "needs" : "need"} an answer first. Compare ${count === 1 ? "it" : "them"} with the original.`;
 
 type Why = NonNullable<Body<"platform_app__imports__Rejection">["reason"]>;
 export const WHY: Array<[Why, string]> = [
