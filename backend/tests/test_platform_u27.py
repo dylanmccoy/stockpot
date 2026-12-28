@@ -325,26 +325,46 @@ def test_a_cup_without_a_known_weight_has_no_measure(platform):
     assert [each["recipe_lines"][0]["measure"] for each in listed(alice)["items"] if each["unit"] == "g"] == [None]
 
 
-def test_the_weights_are_read_once_and_only_for_a_cup_in_grams(platform, beans):
+@pytest.mark.parametrize("before, after", [
+    (None, {}), ("140", {}), ("140", {"to_amount": {"value": "120", "unit": "g", "approximate": True}})])
+def test_a_later_weight_leaves_what_is_on_the_list(platform, before, after):
+    """The grams of the item are from when it was added, and so is the weight of its cup."""
+    alice = platform.register()
+    if before:
+        done(weighs(alice, FLOUR, before))
+    count(alice, FLOUR, "0")
+    made = written(alice, "2 cups all-purpose flour")
+    add(alice, asked(made))
+    then = listed(alice)["items"]
+    assert then[0]["recipe_lines"][0]["measure"]["one"] == str(F(then[0]["amount"]) / 2) == (before or "125")
+    done(weighs(alice, FLOUR, "150", key="again", **after))
+    assert listed(alice)["items"] == then
+    if not before:
+        add(alice, asked(made), key="once more")
+        [item] = listed(alice)["items"]
+        assert (item["amount"], item["recipe_lines"][0]["measure"]["one"]) == ("300", "150")
+
+
+@pytest.mark.parametrize("text, food, one", [
+    ("2 cups chopped onion", "food:onion", None), ("1 cup walnuts, chopped", "food:walnuts", "100"),
+    ("1/4 cup melted butter", BUTTER, "227")])
+def test_a_cup_of_a_cut_food_is_no_cup_of_the_food(platform, text, food, one):
+    """The title names the food alone, and a cup of chopped onion is not a cup of onions."""
+    alice = platform.register()
+    count(alice, food, "0")
+    add(alice, asked(written(alice, text)))
+    [item] = listed(alice)["items"]
+    assert (item["unit"], item["estimated"]) == ("g", True)
+    found = item["recipe_lines"][0]["measure"]
+    assert (found and found["one"]) == one
+
+
+def test_the_list_reads_no_weights(platform, beans):
     alice, _ = beans
+    count(alice, FLOUR, "0")
+    add(alice, asked(written(alice, "1 cup all-purpose flour")))
     asked_of = []
     event.listen(platform.app.state.engine, "before_cursor_execute", lambda c, cursor, sql, *_: asked_of.append(sql))
+    assert only_line(alice)["measure"]["one"] == "125"
+    assert asked_of and not [sql for sql in asked_of if "measurement" in sql]
 
-    def reads():
-        asked_of.clear()
-        listed(alice)
-        return len(asked_of)
-
-    def listed_in_grams(text):
-        made = written(alice, text)
-        [need] = made["document"]["ingredients"][0]["interpretation"]["requirements"]
-        put(platform, text, food_id=FLOUR, amount="125", unit="g", recipe_id=made["id"], revision_id=made["revision_id"],
-            requirement_ids=json.dumps([{"path": [], "requirement_id": need["id"]}]))
-
-    listed_in_grams("300 g all-purpose flour")
-    without = reads()
-    listed_in_grams("1 cup all-purpose flour")
-    one = reads()
-    assert one > without
-    listed_in_grams("2 cups all-purpose flour")
-    assert reads() == one

@@ -1,7 +1,7 @@
 """What the recipe of a shopping item says of it: the words of its lines, and the measure they ask in.
 
-Nothing here is stored. `requirement_ids` of an item names the lines, and they are read from the revision that the
-item was added with. These are facts, and the page writes the words. An item keeps its exact amount: nothing here
+`requirement_ids` of an item names the lines, and they are read from the revision that the item was added with. Only
+what a cup weighs is stored there, by `weighed`, because the household may measure another weight later. These are facts, and the page writes the words. An item keeps its exact amount: nothing here
 says how much to buy, only how much one can or cup of the recipe is in the unit of the item.
 """
 from collections.abc import Iterable
@@ -60,7 +60,6 @@ class Recipes:
 
     def __init__(self, c, household, rows: Iterable, redirects):
         self._connection, self._household, self._redirects = c, household, redirects
-        self._weighed: dict[str, F | None] = {}
         self._covers = {row["id"]: [each for each in json.loads(row["requirement_ids"] or "[]") if not each["path"] or each.get("revision_id")]
                         for row in rows}
         wanted = {row["revision_id"] for row in rows if row["revision_id"]} | {
@@ -105,35 +104,42 @@ class Recipes:
         amount = fitting[0]["amount"]
         if amount.get("kind", "measured") != "measured" or amount.get("sum"):
             return None
-        found = _one(amount.get("unit") or "unit", fitting[0], row["unit"], convention) or self._weight_of_one(
-            line, fitting[0], row["unit"], convention)
+        found = _one(amount.get("unit") or "unit", fitting[0], row["unit"], convention) or _by_weight(amount, convention, covers)
         if found is None:
             return None
         found["amount"] = amount.get("value") if len(choices) == 1 else None
         return found
 
-    def _weight_of_one(self, line, choice, listed, convention) -> LineMeasure | None:
-        """One cup or spoon of a food that the list counts in grams, as stock weighs it, or None where nobody knows its weight."""
-        amount = choice["amount"]
+    def weighed(self, row) -> str:
+        """The `requirement_ids` of an item that is being added, where each line in cups that it counts in grams has the weight of `one`."""
+        covers = json.loads(row["requirement_ids"])
+        for cover in covers:
+            revision = self._revisions.get(cover["revision_id"] if cover["path"] and cover.get("revision_id") else row["revision_id"])
+            place = revision and revision.place(cover)
+            if revision is None or place is None:
+                continue
+            line = revision.lines[place]
+            fitting = [choice for need in needs_in(line.get("interpretation")) if need.get("id") == cover.get("requirement_id")
+                       for choice in need["choices"] if self._in_use(choice.get("food_id")) == self._in_use(row["food_id"])]
+            if row["food_id"] and len(fitting) == 1 and (one := self._weight_of_one(line, fitting[0], row["unit"], revision.convention)):
+                cover["one"] = str(one)
+        return encode(covers)
+
+    def _weight_of_one(self, line, choice, listed, convention) -> F | None:
+        """What stock counts for one cup or spoon, or None where nobody knows, or where it is one of the food after it was cut."""
+        amount, inside = choice["amount"], _unit(listed, convention)
         known, value = _unit(amount.get("unit"), convention), amount.get("value")
-        inside = _unit(listed, convention)
         if (choice.get("package") or choice.get("per_item") or choice.get("basis") not in (None, "", "consumption") or not F(value or 0)
-                or not (known and inside and (known[1], inside[1]) == ("volume", "mass"))):
+                or not (known and inside and (known[1], inside[1]) == ("volume", "mass")) or not typical_weights.as_bought(line, choice)):
             return None
-        choice = food_redirects.live_choice(self._redirects, choice)
-        # Many recipes have the same cup of flour, and working one out takes longer than all else about an item.
-        asked = encode([convention, listed, {**typical_weights.asked(line, choice), "id": None}])
-        if asked not in self._weighed:
-            shown = shown_conversion(line, choice, listed, convention, self._evidence, "consumption", "")
-            total = bounds(shown.get("amount")) if shown["status"] in ("exact", "estimated") else None
-            # “2 cups (260 g)” weighs all of its cups, and not one.
-            self._weighed[asked] = total[0] / F(value) if total and total[0] == total[1] else None
-        one = self._weighed[asked]
-        return {"amount": None, "unit": known[0], "size": None, "size_unit": None, "one": str(one)} if one else None
+        shown = shown_conversion(line, food_redirects.live_choice(self._redirects, choice), listed, convention, self._evidence, "consumption", "")
+        total = bounds(shown.get("amount")) if shown["status"] in ("exact", "estimated") else None
+        # “2 cups (260 g)” weighs all of its cups, and not one.
+        return total[0] / F(value) if total and total[0] == total[1] else None
 
     @cached_property
     def _evidence(self):
-        """What the household measured. A list asks for it only if one of its lines needs it, and then once."""
+        """What the household measured, read once and only if a line needs it."""
         return usable_evidence(self._connection, {"household_id": self._household})
 
     def _in_use(self, food):
@@ -162,6 +168,12 @@ def _one(unit, choice, listed, convention) -> LineMeasure | None:
     full = F(size) * one if one else None
     return {"amount": None, "unit": key(unit), "size": size, "size_unit": inside[0] if inside else key(package["unit"]),
             "one": str(full)} if full else None
+
+
+def _by_weight(amount, convention, covers) -> LineMeasure | None:
+    """One cup or spoon as it weighed when the item was added, if the item has that."""
+    known, one = _unit(amount.get("unit"), convention), next((cover["one"] for cover in covers if cover.get("one")), None)
+    return {"amount": None, "unit": known[0], "size": None, "size_unit": None, "one": one} if known and one else None
 
 
 def _in(unit, listed, convention) -> F | None:

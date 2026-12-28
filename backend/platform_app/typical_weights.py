@@ -134,6 +134,12 @@ def asked(line: dict, choice: dict) -> dict:
     return {**choice, "weighed_as": said(line, choice), "unread": bool(unread(line))}
 
 
+def as_bought(line: dict, choice: dict) -> bool:
+    """Whether a cup of this choice is a cup of the food as it is bought. A cup of chopped onion is not, nor one in doubt."""
+    words = said(line, choice)
+    return words is not None and (words in ("", *_PACKED, *_SOFT) or words.endswith(_AFTER))
+
+
 def unread(line: dict) -> list[str]:
     """The remarks of a line that can change what a cup of its food weighs."""
     return line_remarks.beyond_more((line.get("interpretation") or {}).get("unresolved") or [])
