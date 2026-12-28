@@ -10,9 +10,11 @@ import json
 import shutil
 
 from platform_deploy.installation import holder, now, read_json, write
+from platform_deploy.problems import Problem
 
 LENGTH = timedelta(hours=3)
 AGAIN = timedelta(minutes=30)
+LEFT = "a rollback left it"
 LITTLE_ROOM = 1024**3  # Below this a failure can come from the disk, so no commit is blamed.
 
 
@@ -103,7 +105,11 @@ def was_expected(installation, day, minute):
 def _refusals(installation):
     with open(installation.run / "refused.lock", "a", encoding="utf-8") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        yield refused(installation)
+        try:
+            found = refused(installation)
+        except ValueError:
+            raise Problem(f"{installation.run / 'refused.json'} cannot be read. Move it away") from None
+        yield found
 
 
 def refused(installation):
@@ -116,10 +122,19 @@ def has_room(installation):
 
 
 def refuse(installation, commit, reason, *, open=False):
-    """While it is `open`, nobody has seen yet that the release from before works better."""
+    """While it is `open`, nobody has seen yet that the release from before works better. One that is not stays as it is."""
     with _refusals(installation) as found:
-        found[commit] = {"at": now(), "reason": reason, **({"open": True} if open else {})}
+        if commit not in found or "open" in found[commit]:
+            found[commit] = {"at": now(), "reason": reason, **({"open": True} if open else {})}
         write(installation.run / "refused.json", json.dumps(found, indent=1) + "\n")
+
+
+def allow(installation, commit):
+    """The household went on from this release, so a rollback that would have left it never happened or was taken back."""
+    with _refusals(installation) as found:
+        if found.get(commit, {}).get("reason") == LEFT:
+            del found[commit]
+            write(installation.run / "refused.json", json.dumps(found, indent=1) + "\n")
 
 
 def is_open(installation):

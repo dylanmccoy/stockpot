@@ -70,6 +70,8 @@ def update(installation, checkout, commit, night=None):
         archive = _back_up(installation, hold, current["release"], installation.database(current))["archive"]
         with _workspace(installation) as folder:
             pair = _prepare_pair(installation, hold, commit, current, archive, folder, compared=bool(night))
+        if "before" not in record:  # It was confirmed, so no rollback from it stands.
+            nights.allow(installation, current["release"])
         _switch(installation, hold, record, {"pairs": [*record["pairs"], pair], **({"compared": True} if night else {})})
     return [*_shown(installation, pair), ("archive", archive)]
 
@@ -103,7 +105,9 @@ def rollback(installation, leave_records, ask):
                 copy = folder / "copy.sqlite"
                 shutil.copyfile(installation.database(pair), copy)
                 app.try_out(installation, hold, {**pair, "database": _within(installation, copy)})
-            _switch(installation, hold, record, {"pairs": [*earlier, pair], "left": current["release"]})
+            # Before the switch, so that nothing after it can lose this. While the release stays in use it does no harm.
+            nights.refuse(installation, current["release"], nights.LEFT)
+            _switch(installation, hold, record, {"pairs": [*earlier, pair]})
     lines = _shown(installation, pair)
     return [*lines, ("left_behind", installation.database(current))] if loses else lines
 
@@ -128,7 +132,7 @@ def restore(installation, archive):
         say("putting it in use")
         installation.set_stopped(True)
         # A release that never answered stays unconfirmed, so the next start can still go back from it.
-        unconfirmed = {"before": record["before"]} if "before" in record else {}
+        unconfirmed = {name: record[name] for name in ("before", "compared") if name in record}
         installation.save({"pairs": [*record["pairs"][:-1], pair], **unconfirmed})
     kept = installation.database(current)
     return [*_shown(installation, pair), ("kept", kept if kept.exists() else "nothing, the file was missing")]
@@ -417,8 +421,6 @@ def _confirm(installation, hold, record):
         if "compared" in record and (problem := _reads_wrongly(installation, hold, record)):
             return problem
         say("confirming")
-        if "left" in record:  # By a rollback, which can have been killed. An older release would not note it.
-            nights.refuse(installation, record["left"], "a rollback left it")
         _launch_from(installation, pair["release"])
         installation.save({"pairs": record["pairs"]})
     except (OSError, RuntimeError, sqlite3.Error) as exc:

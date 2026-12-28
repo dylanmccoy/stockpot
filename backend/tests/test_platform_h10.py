@@ -933,6 +933,7 @@ def test_a_way_back_that_was_cut_off_is_judged_later(here, household, github, ne
     github.push(newer)
     nights.refuse(household.installation, newer, "it did not answer", open=True)
     assert here()["outcome"] == "failed" and not nights.is_open(household.installation)
+    (household.home / "run/refused.json").unlink()
     nights.refuse(household.installation, newer, "it did not answer", open=True)
     household.tomorrow()
     monkeypatch.setattr(nightly, "START_SECONDS", 0)
@@ -1013,6 +1014,97 @@ def test_a_branch_that_was_left_does_not_come_back_through_main(household, githu
     github.push(checkout.commit({"frontend/page": "of a branch\n", "docs/a.md": "squashed\n"}, base=checkout.first))
     assert household.night()["outcome"] == "failed" and "rollback left it" in household.told()["last_night"]
     household.kept(checkout.first)
+
+
+@pytest.fixture
+def three(home, checkout, newer):
+    """Three releases in turn, with the last in use and everything stopped."""
+    third = checkout.commit({"frontend/page": "third page\n"}, base=newer)
+    home.run()
+    home.update(newer)
+    home.update(third)
+    home.do("stop")
+    return home, newer, third
+
+
+@pytest.mark.long
+@pytest.mark.parametrize("then_do", ["restore", "rollback", "update", "migrate"])
+def test_a_rollback_while_stopped_stays_after_the_next_command(three, checkout, then_do):
+    """A22: the next start confirms the rollback, and another command can come before that."""
+    home, second, third = three
+    archive = home.do("backup")["archive"]
+    home.do("rollback")
+    assert set(nights.refused(home.installation)) == {third}
+    fourth = checkout.commit({"frontend/page": "fourth page\n"}, base=third)
+    home.do(*{"restore": ("restore", "--archive", archive), "rollback": ("rollback",), "migrate": ("migrate",),
+              "update": ("update", "--checkout", checkout.path, "--commit", fourth)}[then_do])
+    home.do("start")
+    home.settled()
+    assert set(nights.refused(home.installation)) == ({second, third} if then_do == "rollback" else {third})
+
+
+@pytest.mark.long
+def test_a_rollback_that_goes_back_does_no_harm_later(household, github, checkout, then):
+    """A22, A25: the release before it does not answer, so the one in use stays. Its code can come again."""
+    ruined = household.home / "ruined"
+    broken_ = checkout.commit({"backend/platform_app/main.py": lambda text: text.replace(
+        "def from_environment():\n", "def from_environment():\n    if os.environ.get('STOCKPOT_PLATFORM_REGISTRATION_CODE') and "
+        f"os.path.exists({str(ruined)!r}):\n        raise SystemExit(9)\n")}, base=checkout.first)
+    household.update(broken_)
+    good = then({"frontend/page": "good\n"})
+    household.update(good)
+    ruined.touch()
+    household.do("rollback", code=1)
+    household.kept(good)
+    other = then({"frontend/page": "other\n"})
+    github.push(other)
+    assert household.night()["outcome"] == "installed"
+    github.push(then({"frontend/page": "good\n"}))
+    assert household.night(again=True)["outcome"] == "installed", household.state()
+
+
+def test_what_a_refusal_turns_into(home):
+    """A8, A25: a doubt never weakens what is known, and going on from a release takes back only a rollback."""
+    here = home.installation
+    nights.refuse(here, "a", "a test failed")
+    nights.refuse(here, "a", "it did not answer", open=True)
+    nights.refuse(here, "b", "it did not answer", open=True)
+    nights.refuse(here, "b", nights.LEFT)
+    nights.refuse(here, "c", "it did not answer", open=True)
+    nights.judge(here, answers=False)
+    assert set(nights.refused(here)) == {"a", "b"}
+    nights.allow(here, "a")
+    nights.allow(here, "b")
+    assert set(nights.refused(here)) == {"a"}
+
+
+@pytest.mark.parametrize("fault", ["cannot be written", "cannot be read"])
+def test_a_rollback_that_cannot_note_what_it_leaves_changes_nothing(household, checkout, newer, monkeypatch, fault):
+    household.update(newer)
+    before = household.record()
+    path = household.home / "run/refused.json"
+    path.mkdir() if fault == "cannot be written" else path.write_text("{")
+    household.do("rollback", code=1)
+    assert household.record() == before
+    household.kept(newer)
+
+
+@pytest.mark.long
+@pytest.mark.parametrize("bad", ["reads wrongly", "does not answer"])
+def test_a_restore_after_a_cut_off_night_still_compares(household, github, checkout, night_steps, bad):
+    """A26, A37: the app is stopped before anyone saw the new release work."""
+    commit = github.push(checkout.commit(reads_wrongly("read.sqlite"), base=checkout.first) if bad == "reads wrongly" else fails_live(checkout))
+    archive = household.do("backup")["archive"]
+    done = broken_night(household, "kill", night_steps.index("waiting") + 1)
+    assert "breaking at waiting" in done.stderr
+    household.close()
+    household.do("stop")
+    household.do("restore", "--archive", archive)
+    (household.home / "run/stopped").unlink()
+    household.run(up=False)
+    until(lambda: household.record()["pairs"][-1]["release"] == checkout.first, 150, "the way back")
+    household.up(checkout.first)
+    assert commit in nights.refused(household.installation)
 
 
 @pytest.mark.long

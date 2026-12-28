@@ -245,7 +245,7 @@ A fault in the right column shows only when somebody uses the app. Then use [`ro
 **What stays with you**
 
 - An update that changes the version of the database. `update_waits` names it. Its tests in WebKit have not run, so run them first, then install it by hand.
-- A commit that failed is never tried again, nor is one that `rollback` left. The next one with other code is. To install it all the same, use `update`.
+- A commit that failed is never tried again, nor is one that `rollback` left. The next one with other code is. To install it all the same, use `update`. Going on from it by hand also takes back that a `rollback` left it.
 - After a `rollback`, the next night still installs a newer commit. To stay on the old release, turn nights off.
 - After an update of Playwright, or of Node with `nvm`, repeat steps 2 and 5. `last_night` names what is missing.
 - Old releases stay on the disk, one more for each night with news. Below 5 GB of free room nothing is built.
