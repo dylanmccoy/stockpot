@@ -488,7 +488,8 @@ test("a card that changes moves nothing under a finger", async ({ page }) => {
   now.links = [one(FAILED), two()];
   await page.waitForResponse("**/api/imports/links");
   await page.waitForResponse("**/api/imports/links").catch(() => undefined);
-  expect(await place(pressed)).toBe(before);
+  // A scroll goes in whole pixels, so what is drawn in place can be off by a part of one.
+  expect(Math.abs((await place(pressed)) - before)).toBeLessThanOrEqual(1);
   await page.mouse.up();
   await expect(page).toHaveURL(/made-up-1$/);
 });

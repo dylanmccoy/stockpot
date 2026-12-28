@@ -173,6 +173,8 @@ for (const [name, act, viewport] of [
       );
       await openLibrary(page, act ?? undefined);
       await expect(page.getByText(FAILED).last()).toBeVisible();
+      // Whatever the page asked for on arrival has failed by now.
+      await page.waitForLoadState("networkidle");
       asked = 0;
       busy = false;
       await use("Try again");
@@ -270,8 +272,8 @@ test.describe("2,500 recipes", () => {
             ),
           y,
         );
-      expect(await at(120)).toBe(true);
-      expect(await at(600)).toBe(true);
+      await expect.poll(() => at(120)).toBe(true);
+      await expect.poll(() => at(600)).toBe(true);
     }
     await expect(recipe(page, 2499)).toBeInViewport();
     expect(
