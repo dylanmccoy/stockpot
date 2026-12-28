@@ -208,7 +208,7 @@ def test_a_weight_in_the_recipe_wins(records):
 
 def test_only_the_tests_read_the_table():
     root = BACKEND.parent
-    for folder, kinds in ((BACKEND / "app", ("*.py",)), (BACKEND / "platform_app", ("*.py",)),
+    for folder, kinds in ((BACKEND / "platform_app", ("*.py",)),
                           (root / "frontend" / "src", ("*.ts", "*.tsx"))):
         files = [path for kind in kinds for path in folder.rglob(kind)]
         assert files

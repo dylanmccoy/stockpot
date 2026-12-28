@@ -5,8 +5,8 @@
 #
 # STOCKPOT_PLATFORM_DB (inside that directory) and STOCKPOT_PLATFORM_INFERENCE_URL
 # (loopback) come from the environment. Commands, exit codes and files are in
-# docs/platform/install.md. It never sources lib.sh, which loads the household
-# configuration, and it registers nothing to start at boot.
+# docs/platform/install.md. It never reads the settings of the household and
+# registers nothing to start at boot.
 
 set -euo pipefail
 backend="$(cd "$(dirname "${BASH_SOURCE[0]}")/../backend" && pwd)"
