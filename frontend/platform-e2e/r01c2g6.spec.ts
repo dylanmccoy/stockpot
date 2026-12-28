@@ -292,6 +292,41 @@ test("what others add to the stock moves no other Undo under the finger", async 
   expect(new Set(asked).size).toBe(1);
 });
 
+test("stock that is read late moves no other Undo under the finger", async ({
+  page,
+}) => {
+  const asked = await eggHistory(page);
+  const egg = page
+    .getByRole("list", { name: "Stock" })
+    .getByRole("button", { name: /^Egg / });
+  // The food is in sight too. It gets the focus once the button has gone, and it says more, on one
+  // line more, once the stock is read.
+  await egg.evaluate((node) => node.scrollIntoView({ block: "start" }));
+  const at = await middle(undos(page).nth(1));
+  const inItsPlace = await held(undos(page).nth(1));
+  let read = () => undefined as void;
+  const late = new Promise<void>((done) => (read = done));
+  await page.route("**/api/stock?view=all", async (route) => {
+    await late;
+    await route.continue();
+  });
+  await tapAt(page, 100_000, at);
+  await expect(undos(page)).toHaveCount(3);
+  await expect(egg).toBeFocused();
+  await inItsPlace();
+  const { height } = (await egg.boundingBox())!;
+  read();
+  await expect
+    .poll(async () => (await egg.boundingBox())!.height)
+    .toBeGreaterThan(height);
+  await frame(page);
+  await inItsPlace();
+  await tapAt(page, 102_000, at);
+  await frame(page);
+  expect(asked).toHaveLength(1);
+  expect(await eggs(page)).toBe(11);
+});
+
 test("an answer that got lost moves no other Undo under the finger", async ({
   context,
   page,

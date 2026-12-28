@@ -63,6 +63,8 @@ export function usePastLimit(waiting: boolean) {
 
 let press: { over: Promise<void>; end: () => void } | null = null;
 let used: Element | null = null;
+/** The row that stands in for a pressed control that has gone, until something else is used. */
+let standIn: Element | null = null;
 /** A click is being handled, so what changes now is the cook's own doing. */
 let acting = false;
 
@@ -71,6 +73,8 @@ const endPress = () => {
   press = null;
 };
 const use = (event: Event) => {
+  // The focus of what has gone was put elsewhere. The finger is still over the row.
+  if (event.type === "focusin" && standIn && used === standIn) return;
   const control =
     event.target instanceof Element ? event.target.closest(CONTROLS) : null;
   // What lies over the page does not move with it, so what opened it is still the one to keep.
@@ -83,6 +87,7 @@ if (typeof window !== "undefined") {
   const on = (type: string, act: (event: Event) => void) =>
     window.addEventListener(type, act, { capture: true, passive: true });
   on("focusin", use);
+  on("keydown", () => (standIn = null));
   on("pointerdown", (event) => {
     use(event);
     window.clearTimeout(afterwards);
@@ -367,7 +372,7 @@ export function drawInPlace(change: () => void, room: HTMLElement | null) {
   own();
   flushSync(change);
   if (row?.isConnected && !kept?.isConnected) {
-    kept = used = row;
+    kept = used = standIn = row;
     before = rowBefore;
   }
   const isThere = () => !!kept?.getClientRects().length;
