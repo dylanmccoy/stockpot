@@ -1503,7 +1503,7 @@ test("uncertain, estimated and unmeasured needs never read as definite", async (
         need({ food_id: null, status: "unknown", shortfall: null }),
         // Another line takes an estimate of the same stock. What is needed is exact.
         need({
-          shortfall_estimated: true,
+          ...{ shortfall_estimated: true, allocated_estimated: true },
           contributions: [
             { ...shares(["c", "130", "30"])[0], shortfall_estimated: true },
           ],

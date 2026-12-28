@@ -477,6 +477,7 @@ def candidates(choice, food_id, stocked, convention, context=""):
         resources = []
         accepted = []
         roughly, typical = estimate, is_typical(conversion)
+        weighs = _weighs(target, estimate)
         for row, physical, multiplier, row_need, row_estimate, row_conversion, _ in compatible:
             if not row_need[1]:
                 continue
@@ -484,14 +485,14 @@ def candidates(choice, food_id, stocked, convention, context=""):
             if need[0] != row_need[0] * ratio:
                 continue
             identity = draw_down.BalanceKey(actual, row["unit"], row["state"], row["basis"])
-            resources.append({"key": identity, "capacity": F(row["value"]), "factor": ratio * multiplier, "conversion": row_conversion, "estimated": row_estimate or bool(row["estimated"]), "guessed": bool(row["estimated"])})
+            resources.append({"key": identity, "capacity": F(row["value"]), "factor": ratio * multiplier, "conversion": row_conversion, "estimated": row_estimate or bool(row["estimated"]), "guessed": bool(row["estimated"]), "weighs": _weighs(physical, row_estimate)})
             accepted.append(row)
             typical |= is_typical(row_conversion)
             estimate |= row_estimate or bool(row["estimated"])
         uncertain = any(r["stale"] or (F(r["value"]) > 0 and r not in accepted) for r in rows)
         result.append({**base, "status": "quantity", "resources": resources, "need": need,
             "unit": target, "state": state, "basis": basis_in_stock(choice.get("size"), target),
-            "estimated": estimate, "roughly": roughly, "typical": typical, "uncertain_stock": uncertain, "stock_detail": stock_details(rows),
+            "estimated": estimate, "roughly": roughly, "weighs": weighs, "typical": typical, "uncertain_stock": uncertain, "stock_detail": stock_details(rows),
             "package_size": package_size(choice, convention, target)})
     return result
 
@@ -577,6 +578,31 @@ def consume(option, remaining, order=None):
         nxt[identity] = available - used
         needed -= used * factor
     return nxt
+
+
+def _weighs(unit, estimated):
+    """How an amount in this unit goes with the weight of a cup, if it is worked out with one: grams up and a volume down."""
+    return (1 if unit == "g" else -1) if estimated else 0
+
+
+# What is off when an estimate is: the weight of a cup, and what a balance holds that is an estimate itself.
+_OFF = [(weight, held) for weight in (TOO_LITTLE, ENOUGH) for held in (TOO_LITTLE, ENOUGH)]
+
+
+def draw(option, left, order, weight, held):
+    """What a line asks for and takes where its estimates are off by so much, in its unit. It takes that from `left`.
+
+    A line is one part of each balance's own amount for it, so no factor between two units is needed.
+    """
+    whole, part = option["need"][1] * weight ** option["weighs"], F(1)
+    for index in order if option["status"] == "quantity" else ():
+        resource = option["resources"][index]
+        alone = option["need"][1] / resource["factor"] * weight ** resource["weighs"]
+        there = left.get(resource["key"], resource["capacity"] * (held if resource["guessed"] else 1))
+        used = min(there, part * alone)
+        left[resource["key"]] = there - used
+        part -= used / alone
+    return whole, whole * (1 - part)
 
 
 def penalty(status, fraction):
@@ -923,7 +949,7 @@ def _part_items(stocked, part, reserved):
 
 def check_parts(c, actor, parts, reserved=None, purchases=()):
     """Allocate the household's stock as it is now. See `allocate_parts`."""
-    choices, checked, _ = allocate_parts(load(c, actor), parts, reserved, purchases)
+    choices, checked, *_ = allocate_parts(load(c, actor), parts, reserved, purchases)
     return choices, checked
 
 
@@ -932,7 +958,8 @@ def allocate_parts(stocked, parts, reserved=None, purchases=()):
 
     `reserved` is what linked uses already take from each balance, and `purchases`
     are the prepared portions the plan buys. Returns each part's chosen alternatives, one check, and the food
-    that each line of a part relies on. That last one is in no row, because replies and saved plans keep those.
+    that each line of a part relies on, and what each takes: as shown, and then where the estimates are off. Those last two
+    are in no row, because replies and saved plans keep those.
     """
     choices, relied, items = [{} for _ in parts], [{} for _ in parts], []
     for position, part in enumerate(parts):
@@ -944,10 +971,10 @@ def allocate_parts(stocked, parts, reserved=None, purchases=()):
     too_close, close_at_least = (_too_close(items, chosen, order, end) for end in (1, 0))
     # `least_left` follows the shown choices with every range at its low end.
     remaining, least_left, rows = {}, {}, {}
+    # What is left where the estimates are off. An amount is an estimate if it is another one there.
+    off, takes = [(*each, {}) for each in _OFF], [{} for _ in parts]
     # The lines whose estimate has its margin already, so that one is ready when it is `sufficient`.
     settled = set()
-    # The balances of which nobody knows how much is left, because a line before took an estimated amount. One can also be an estimate itself.
-    guessed = set()
     for priority, i in enumerate(order):
         item = items[i]
         req = item["req"]
@@ -963,13 +990,9 @@ def allocate_parts(stocked, parts, reserved=None, purchases=()):
                      "food": candidate["food"], "status": candidate_status, "available": available}
             if option_key not in option_rows or available:
                 option_rows[option_key] = entry
-        held = {resource["key"]: resource["capacity"] for resource in option.get("resources") or []}
-        rough = guessed | {resource["key"] for resource in option.get("resources") or [] if resource["guessed"]}
-        # One that is empty also at the low end of what the lines before took gives nothing for sure.
-        by_guess = any(name in rough and (remaining.get(name, most) or least_left.get(name, most)) for name, most in held.items())
-        before, remaining = remaining, consume(option, remaining, resource_order)
-        if option.get("roughly") or by_guess:
-            guessed |= {name for name, most in held.items() if remaining.get(name, most) != before.get(name, most)}
+        remaining = consume(option, remaining, resource_order)
+        drawn = [draw(option, left, resource_order, weight, held) for weight, held, left in off] if option.get("need") else []
+        takes[item["part"]][req["id"]] = [used, *(taken for _, taken in drawn)]
         if status == "sufficient" and i in too_close:
             status = "unknown"
         if i in limited and status not in ("sufficient", "available", "always", "omitted"):
@@ -1016,7 +1039,7 @@ def allocate_parts(stocked, parts, reserved=None, purchases=()):
             row["close"] = True
         if option.get("roughly"):
             row["amount_estimated"] = True
-        if short and by_guess:
+        if short and any(asked - taken != short for asked, taken in drawn):
             row["shortfall_estimated"] = True
         if option.get("typical"):
             settled.add(i)
@@ -1042,7 +1065,7 @@ def allocate_parts(stocked, parts, reserved=None, purchases=()):
         if part and item["req"]["included"]:
             (optional if item["optional"] else required).append("short")
     return choices, {"required": summarize(required), "optional": summarize(optional), "rows": ordered_rows,
-                     "suggestions": suggestions, "search_limited": bool(limited)}, relied
+                     "suggestions": suggestions, "search_limited": bool(limited)}, relied, takes
 
 
 # A status that says something about stock. The others mean nobody has looked, or cannot tell.

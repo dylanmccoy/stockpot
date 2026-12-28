@@ -94,6 +94,8 @@ type Amounts = {
 export type Need = Amounts & {
   /** What is missing is an estimate, though what is needed can be exact. */
   shortfall_estimated?: true;
+  /** What stock gives is an estimate. Lines that share it can take one exact amount together. */
+  allocated_estimated?: true;
   food_id: string | null;
   food: string;
   state: string;

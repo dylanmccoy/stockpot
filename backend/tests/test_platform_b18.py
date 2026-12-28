@@ -282,7 +282,7 @@ def test_a_shortage_is_an_estimate_where_the_weight_of_a_cup_changes_it(needs, h
         short = [each - min(each, some) for each, some in zip(asked, left)]
         before, left = left, [some - min(each, some) for each, some in zip(asked, left)]
         assert F(rows[f"need {n}"]["shortfall"]) == short[0]
-        assert rows[f"need {n}"].get("shortfall_estimated", False) == bool(short[0] and before[0] != before[1])
+        assert rows[f"need {n}"].get("shortfall_estimated", False) == bool(short[0] and (cups or before[0] != before[1]))
 
 
 # What the household measured
@@ -502,6 +502,30 @@ def test_what_is_missing_either_way_is_exact(client, held_, bought, about):
     assert (grams["amount"], grams.get("estimated", False)) == (bought, about)
     buy(client, done(tick(client, grams)))
     assert held(client) == (str(int(held_) + int(bought)), about)
+
+
+@pytest.mark.parametrize(("grams", "volume", "text", "short"), [
+    ("100", "200", "300 g all-purpose flour", 94.3), ("0", "200", "300 g all-purpose flour", 194.3), ("50", "400", "300 g all-purpose flour", 38.7),
+    ("100", "200", "2 cups all-purpose flour", 83.9)])
+def test_a_shortage_beside_a_volume_is_an_estimate(client, grams, volume, text, short):
+    """The line and both balances are exact. How much of one the other is, is not."""
+    count(client, AP, grams)
+    recount(client, AP, volume, "ml", operation="ml")
+    made = written(client, text)
+    [item] = add(client, made)
+    assert (round(float(F(item["amount"])), 1), item["estimated"]) == (short, True)
+    [need] = plan(client, [dish_of(made)])["needs"]
+    assert need["shortfall_estimated"] and need["allocated_estimated"]
+    buy(client, done(tick(client, item)))
+    [flour] = [each for each in done(client.get("/api/stock", params={"view": "all"}))["foods"] if each["id"] == AP]
+    assert any(row["estimated"] for row in flour["balances"])
+
+
+@pytest.mark.parametrize(("home", "about"), [("100", False), ("200", False), ("240", True), ("2000", True)])
+def test_a_dinner_that_uses_up_exact_stock_takes_an_exact_amount(client, home, about):
+    count(client, AP, home)
+    [need] = plan(client, [dish_of(written(client, "2 cups all-purpose flour"))])["needs"]
+    assert need.get("allocated_estimated", False) == about
 
 
 def test_a_total_says_about_as_its_line_does(client):
@@ -759,3 +783,48 @@ def test_a_page_shows_grams_for_cups(client):
     first, second = [shown[line["id"]][0] for line in made["document"]["ingredients"]]
     assert (first["text"], first["estimated"]) == ("250 g", True) and "g" in first["units"]
     assert "g" not in second["units"]
+
+
+OFF = [F(4, 5), F(9, 10), F(1), F(11, 10), F(5, 4)]
+
+
+@given(st.lists(st.tuples(st.integers(1, 9), st.booleans(), st.booleans()), min_size=1, max_size=4),
+       st.lists(st.tuples(st.sampled_from(["g", "ml"]), st.integers(0, 20), st.booleans()), min_size=1, max_size=2, unique_by=lambda each: each[0]))
+def test_an_amount_is_an_estimate_where_another_weight_changes_it(needs, home):
+    """What is really there, in grams, for cups up to 20% lighter and 25% heavier, and as much for a balance that is an estimate."""
+    cup = F("236.5882365")
+    document = {"ingredients": [{"id": f"line {n}", "text": "", "interpretation": {"requirements": [{
+        "id": f"need {n}", "optional": optional, "choices": [{"id": f"choice {n}", "food": "All-purpose flour", "food_id": AP, "amount": {
+            "kind": "measured", "value": str(F(size, 2) if cups else size * 50), "unit": "cup" if cups else "g"}}]}]}}
+        for n, (size, cups, optional) in enumerate(needs)]}
+    lines_ = resolve_plan(document)
+    lines_["requirements"] = [{**each, "included": True} for each in lines_["requirements"]]
+    stocked = stock_check.Stocked(
+        foods={AP: {"id": AP, "name": "All-purpose flour", "form": ""}}, relations={}, favourites={}, purchase_sizes={},
+        balances={AP: [{"food_id": AP, "unit": unit, "state": "", "basis": "", "value": str(value * 50), "estimated": int(about), "stale": 0, "version": 1}
+                       for unit, value, about in home]},
+        tracking=cast(Any, SimpleNamespace(redirects={}, choose=lambda food: {"value": "quantity"})), evidence=EvidenceByFood({}, {}, typical_weights.TypicalWeights({})))
+    _, checked, _, [takes_] = stock_check.allocate_parts(stocked, [stock_check.Part(document, lines_)])
+    rows = sorted(checked["rows"], key=lambda row: row["deduction_priority"])
+
+    def really(weight, held):
+        """What each line lacks and takes, in the unit of its row."""
+        grams = {"g": F(1), "ml": 125 * weight / cup}
+        left, found = {unit: value * 50 * grams[unit] * (held if about else 1) for unit, value, about in home}, {}
+        for row in rows:
+            size, cups, _ = needs[int(row["requirement_id"].split()[1])]
+            lacks = asked = F(125 * size, 2) * weight if cups else F(size * 50)
+            for source in row["deduction_resources"]:
+                used = min(left[source["key"][1]], lacks)
+                left[source["key"][1]] -= used
+                lacks -= used
+            found[row["requirement_id"]] = [round(each / grams[row["unit"]], 6) for each in (lacks, asked - lacks)]
+        return found
+    shown, others = really(F(1), F(1)), [really(weight, held) for weight in OFF for held in OFF]
+    for row in rows:
+        name = row["requirement_id"]
+        assert [round(F(row[each]), 6) for each in ("shortfall", "allocated")] == shown[name]
+        assert row.get("shortfall_estimated", False) == bool(shown[name][0] and any(each[name][0] != shown[name][0] for each in others))
+    if len({row["unit"] for row in rows}) == 1:
+        total = lambda found: round(sum(taken_ for _, taken_ in found.values()), 4)
+        assert (len({round(sum(each), 4) for each in zip(*takes_.values())}) > 1) == any(total(each) != total(shown) for each in others)

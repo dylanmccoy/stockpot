@@ -240,19 +240,6 @@ function Worked({
   );
 }
 
-/** Whether what leaves stock for a need is an estimate. */
-function takesAbout(need: Need): boolean {
-  const told = need.accounting ?? need;
-  if (!told.shortfall || told.shortfall === "0") return told.estimated;
-  // It takes all that is left. That is exact, unless something outside this need took an estimate before.
-  return (
-    need.contributions.some((share) => share.shortfall_estimated) &&
-    !need.contributions.some(
-      (share) => share.amount_estimated && !share.shortfall_estimated,
-    )
-  );
-}
-
 function NeedRow({
   need,
   from,
@@ -280,7 +267,7 @@ function NeedRow({
         {told.allocated && told.allocated !== "0" && (
           <>
             {" "}
-            · {takesAbout(need) && "about "}
+            · {need.allocated_estimated && "about "}
             {amount(told.allocated, told.unit)} from stock
           </>
         )}

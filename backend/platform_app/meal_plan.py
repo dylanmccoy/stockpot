@@ -63,6 +63,8 @@ class _Lines:
     # A food to stay with, by requirement.
     keeping: dict = field(default_factory=dict)
     rows: list = field(default_factory=list)
+    # What each line takes, as shown and where the estimates are off.
+    takes: dict = field(default_factory=dict)
 
     @property
     def scope(self):
@@ -143,9 +145,9 @@ def work_out(household, dishes, keeping=None):
             if group.scope == {"dish_id": dish_id, "batch_id": batch_id}:
                 group.keeping[requirement_id] = food
     _check_precision(groups)
-    choices, checked, relied = stock_check.allocate_parts(household.stocked, [group.part for group in groups],
+    choices, checked, relied, takes = stock_check.allocate_parts(household.stocked, [group.part for group in groups],
                                                           shelf.reserved() if shelf else {}, purchases)
-    for group, foods in zip(groups, relied):
+    for group, foods, group.takes in zip(groups, relied, takes):
         group.dish.relied.update({(*group.scope.values(), requirement_id): food_id for requirement_id, food_id in foods.items()})
     by_scope = {tuple(group.scope.values()): group for group in groups}
     for row in checked["rows"]:
@@ -296,6 +298,8 @@ class _Share:
     convention: str
     # Whether the line has words that nobody read, so that no weight of its food is right for it.
     unread: bool = False
+    # What it takes, as `allocate_parts` says it.
+    takes: list | None = None
 
 
 class _Counted:
@@ -329,7 +333,7 @@ class _Counted:
                 unit, stocked_food.state_of(asked, unit, self.foods.get(asked.get("food_id"), {}).get("name", "")),
                 stocked_food.basis_in_stock(asked.get("size"), unit), usable, asked.get("state") or "", needed,
                 None if row["allocated"] is None else Fraction(row["allocated"]),
-                least, most, row["status"], estimated, row, convention, line["id"] in unread))
+                least, most, row["status"], estimated, row, convention, line["id"] in unread, group.takes.get(line["id"])))
 
     def add_bought(self, dish, purchases):
         """Prepared portions the cook chose to buy, one share per linked use."""
@@ -384,7 +388,9 @@ class _Counted:
                           "low" if states <= {"sufficient", "always", "available", "low"} else "unknown",
                 "estimated": any(share.estimated for share in shares),
                 **({"shortfall_estimated": True} if any(share.row.get(name) for share in shares if share.most
-                                                        for name in stock_check.ESTIMATES) else {})}
+                                                        for name in stock_check.ESTIMATES) else {}),
+                # Lines that share stock can take one exact amount together, whatever each of them takes of it.
+                **({"allocated_estimated": True} if len({*map(sum, zip(*(share.takes for share in shares if share.takes)))}) > 1 else {})}
         return {**need, "accounting": self._accounting(shares, needed, sum(taken, Fraction()) if taken else None, least, most),
                 "contributions": [share.view for share in shares]}
 

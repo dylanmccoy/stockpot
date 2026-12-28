@@ -304,7 +304,7 @@ def _raw(connection, actor, snapshot, prepared, chosen_scopes):
             key = draw_down.balance_of(source)
             reserved[key._replace(food_id=food_redirects.resolve(redirects, key.food_id))] += Fraction(line.row["requested"]) / Fraction(source["factor"])
     stocked = stock_check.load(connection, actor)
-    _, checked, _ = stock_check.allocate_parts(stocked, parts, reserved)
+    _, checked, *_ = stock_check.allocate_parts(stocked, parts, reserved)
     written = {(part.scope["scope_id"], need["id"]): line for part in parts for line, need in every_requirement(part.document)}
     conventions = {part.scope["scope_id"]: part.document.get("convention") or "us_customary" for part in parts}
     found = []
