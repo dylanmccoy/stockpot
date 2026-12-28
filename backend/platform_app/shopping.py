@@ -16,6 +16,7 @@ may have chosen, and `output_id` is what it makes. An item without a food keeps 
 by, or the `substitute` that the cook typed, and names the ingredient line beside its need if it is the whole line.
 `estimated` says that the amount of the item is an estimate, as from what a cup typically weighs. Every entry of the item has it then.
 `one` says what a cup or spoon of the line weighed when the item was added, in the unit of the item, if stock counts the food by weight.
+A cut food, such as chopped onion, or one without a known weight has none.
 
 A bought item is a record of the past. It cannot change until its purchase is undone, and no food merge asks
 about it. `shopping_purchases` buys items and undoes that.

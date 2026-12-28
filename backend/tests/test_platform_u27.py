@@ -345,6 +345,24 @@ def test_a_later_weight_leaves_what_is_on_the_list(platform, before, after):
         assert (item["amount"], item["recipe_lines"][0]["measure"]["one"]) == ("300", "150")
 
 
+def test_adding_again_keeps_an_item_from_before(platform):
+    """An item from before has no weight of its cup. That alone does not change it, but another amount does."""
+    alice = platform.register()
+    count(alice, FLOUR, "0")
+    made = written(alice, "2 cups all-purpose flour")
+    add(alice, asked(made))
+    with platform.app.state.engine.begin() as c:
+        c.exec_driver_sql("UPDATE shopping_items SET requirement_ids=json_remove(requirement_ids,'$[0].one')")
+    [before] = listed(alice)["items"]
+    assert before["recipe_lines"][0]["measure"] is None
+    [again] = add(alice, asked(made), key="again")
+    assert (again["result"], again["version"]) == ("kept", before["version"])
+    assert listed(alice)["items"] == [before]
+    count(alice, FLOUR, "125", operation="some", version=1)
+    [less] = add(alice, asked(made), key="less")
+    assert (less["result"], less["amount"], less["recipe_lines"][0]["measure"]["one"]) == ("changed", "125", "125")
+
+
 @pytest.mark.parametrize("text, food, one", [
     ("2 cups chopped onion", "food:onion", None), ("1 cup walnuts, chopped", "food:walnuts", "100"),
     ("1/4 cup melted butter", BUTTER, "227")])

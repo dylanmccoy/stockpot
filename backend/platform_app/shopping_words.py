@@ -1,8 +1,9 @@
 """What the recipe of a shopping item says of it: the words of its lines, and the measure they ask in.
 
-`requirement_ids` of an item names the lines, and they are read from the revision that the item was added with. Only
-what a cup weighs is stored there, by `weighed`, because the household may measure another weight later. These are facts, and the page writes the words. An item keeps its exact amount: nothing here
-says how much to buy, only how much one can or cup of the recipe is in the unit of the item.
+These are facts, and the page writes the words. An item keeps its exact amount: nothing here says how much to buy, only
+how much one can or cup of the recipe is in the unit of the item. `requirement_ids` of an item names the lines, and they
+are read from the revision that the item was added with. Only what a cup weighs is kept there, by `weighed` when the
+item is added, because the household may measure another weight later.
 """
 from collections.abc import Iterable
 from fractions import Fraction as F
@@ -56,7 +57,7 @@ class _Revision:
 
 
 class Recipes:
-    """The recipes that these stored items came from. One read, however many items there are."""
+    """The recipes that these items came from, stored or about to be. One read, however many items there are."""
 
     def __init__(self, c, household, rows: Iterable, redirects):
         self._connection, self._household, self._redirects = c, household, redirects
@@ -76,8 +77,7 @@ class Recipes:
         found: dict[tuple, _Covered] = {}
         for cover in self._covers[row["id"]]:
             linked = bool(cover["path"])
-            revision = self._revisions.get(cover["revision_id"] if linked else row["revision_id"])
-            place = revision and revision.place(cover)
+            revision, place = self._found(row, cover)
             if revision is not None and place is not None:
                 own = cover["revision_id"] if linked else ""
                 found.setdefault((linked, own, place), _Covered(revision, revision.lines[place], linked, [])).covers.append(cover)
@@ -98,7 +98,7 @@ class Recipes:
         if len(needs) != 1 or row["amount_edited"] or row["food_edited"] or any(cover.get("substitute") for cover in covers):
             return None
         choices = needs[0]["choices"]
-        fitting = [choice for choice in choices if self._in_use(choice.get("food_id")) == self._in_use(row["food_id"])]
+        fitting = self._fitting(row, needs[0])
         if len(fitting) != 1 or not row["unit"]:
             return None
         amount = fitting[0]["amount"]
@@ -114,13 +114,12 @@ class Recipes:
         """The `requirement_ids` of an item that is being added, where each line in cups that it counts in grams has the weight of `one`."""
         covers = json.loads(row["requirement_ids"])
         for cover in covers:
-            revision = self._revisions.get(cover["revision_id"] if cover["path"] and cover.get("revision_id") else row["revision_id"])
-            place = revision and revision.place(cover)
+            revision, place = self._found(row, cover)
             if revision is None or place is None:
                 continue
             line = revision.lines[place]
             fitting = [choice for need in needs_in(line.get("interpretation")) if need.get("id") == cover.get("requirement_id")
-                       for choice in need["choices"] if self._in_use(choice.get("food_id")) == self._in_use(row["food_id"])]
+                       for choice in self._fitting(row, need)]
             if row["food_id"] and len(fitting) == 1 and (one := self._weight_of_one(line, fitting[0], row["unit"], revision.convention)):
                 cover["one"] = str(one)
         return encode(covers)
@@ -141,6 +140,15 @@ class Recipes:
     def _evidence(self):
         """What the household measured, read once and only if a line needs it."""
         return usable_evidence(self._connection, {"household_id": self._household})
+
+    def _found(self, row, cover):
+        """The revision that a cover of an item is about, and where its line is there. Either is None if it is gone."""
+        revision = self._revisions.get(cover.get("revision_id") if cover["path"] else row["revision_id"])
+        return revision, revision and revision.place(cover)
+
+    def _fitting(self, row, need):
+        """The choices of a need that are the food of the item."""
+        return [choice for choice in need["choices"] if self._in_use(choice.get("food_id")) == self._in_use(row["food_id"])]
 
     def _in_use(self, food):
         return food and food_redirects.resolve(self._redirects, food)

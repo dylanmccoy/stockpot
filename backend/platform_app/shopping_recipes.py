@@ -271,10 +271,16 @@ def _split(item, others):
 
 
 def _same(before, after):
-    """Whether two lists of covers say the same, apart from the revision they were read in."""
+    """Whether two lists of covers say the same, apart from the revision they were read in.
+
+    An item from before U27 has no weight of `one`. That alone is no change either.
+    """
+    old, new = json.loads(before), json.loads(after)
+    apart = {"revision_id"} if any("one" in each for each in old) else {"revision_id", "one"}
+
     def bare(covers):
-        return sorted(encode({name: value for name, value in each.items() if name != "revision_id"}) for each in covers)
-    return bare(json.loads(before)) == bare(json.loads(after))
+        return sorted(encode({name: value for name, value in each.items() if name not in apart}) for each in covers)
+    return bare(old) == bare(new)
 
 
 def _changes(item, after):
