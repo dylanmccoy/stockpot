@@ -86,7 +86,10 @@ for (const [name, viewport, size] of [
     await lists(page, recipes, undefined, checked.opened);
     await openLibrary(page);
     await expect(list(page).getByText(CHECKING)).toHaveCount(recipes.length);
-    await expect(button(page, "Can make now")).toBeVisible();
+    // Its empty number stands beside the words and not under them.
+    const height = async (name: string) =>
+      (await button(page, name).locator("span").first().boundingBox())!.height;
+    expect(await height("Can make now")).toBe(await height("All 21"));
     const before = await layout(page);
     for (const line of before.lines)
       expect(line).toMatchObject({ says: CHECKING, rows: 1, cut: false });

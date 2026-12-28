@@ -87,7 +87,7 @@ export function RecipeLibrary({
           <Chips label="Show" className="max-md:w-full md:grow">
             {CHIPS.map(([id, name, fits]) => (
               <Chip key={id} chosen={show === id} onClick={() => onShow(id)}>
-                <span>
+                <span className="whitespace-nowrap">
                   {name}{" "}
                   <span
                     // Its number comes later than the others, and may move nothing then.
