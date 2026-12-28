@@ -5,10 +5,11 @@ from typing import TypedDict
 from fastapi import HTTPException
 from pydantic import Field
 
-from platform_app import automatic_foods, history, import_doubts, operations
+from platform_app import automatic_foods, chat_comparison, history, import_doubts, operations
 from platform_app.contracts import StrictModel
 from platform_app.database import one, read_transaction
-from platform_app.imports import correct, doubts_of, now, operation, read_import, remove_import, save_as_recipe
+from platform_app.imports import (as_sent, correct, doubts_of, now, operation, read_by_chat, read_import, remove_import,
+    save_as_recipe)
 from platform_app.observations import Observation, record
 from platform_app.recipes import execute, normalize, read_recipe, with_empty_fields
 from platform_app.refusals import refuse
@@ -82,7 +83,7 @@ def already_saved(recipe_id):
     return refuse(409, "already_closed", "This was saved before. Open the recipe to change it.", recipe_id=recipe_id)
 
 
-def _closed(current):
+def closed(current):
     if current["state"] == "approved":
         return already_saved(current["recipe_id"])
     return refuse(409, "already_closed", "This import was rejected", recipe_id=None)
@@ -96,7 +97,7 @@ def _draft(connection, actor, import_id, draft_id):
     row = one(connection, "SELECT document FROM import_drafts WHERE id = :id AND import_id = :import", id=draft_id,
               **{"import": import_id})
     if current["state"] == "rejected" or not row:
-        raise _closed(current)
+        raise closed(current)
     return {**current, "document": json.loads(row["document"])}
 
 
@@ -114,10 +115,25 @@ def _documents(view, checked, payload):
     """The document that a request leaves as the draft, and the recipe that it saves."""
     original, draft = view["original_document"], view["document"]
     document = normalize(payload.document, draft) if payload.document else with_empty_fields(draft)
+    if payload.chat_answer is not None:
+        return document, _made_from_answer(view, payload, as_sent(document, payload.document))
     # The recipe of a saved import is only compared.
     return document, recipe_to_save(document, original, draft, doubts_of(view, checked), payload.doubts,
                                     lambda found: import_doubts.shown(found, original, draft),
                                     known=view["state"] == "review")
+
+
+def _made_from_answer(view, payload, document):
+    """The recipe to save of a document that a person made from a chat's answer. `document` has the IDs that were sent,
+    which name the lines in doubt."""
+    read = read_by_chat(view, payload.chat_answer)
+    recipe = recipe_to_save(document, read.document, read.document, read.doubts, payload.doubts,
+                            lambda found: import_doubts.shown(found, read.document, read.document), known=view["state"] == "review")
+    given = {each.id: each.answer for each in payload.doubts}
+    if waiting := [doubt for doubt in chat_comparison.unanswered(read.doubts, document) if given.get(doubt.identity) is None]:
+        raise refuse(422, "answer_needed", "Some lines are not in the original. Say what to do with them first.",
+                     doubts=import_doubts.shown(waiting, read.document, read.document))
+    return recipe
 
 
 def _approve(engine, actor, import_id, payload, inference):
@@ -136,10 +152,11 @@ def _approve(engine, actor, import_id, payload, inference):
         if current["state"] == "approved" and current["recipe_id"] and same_recipe(connection, current["recipe_id"], recipe):
             return {**current, "unmatched_food_count": 0}
         if current["state"] != "review":
-            raise _closed(current)
+            raise closed(current)
         if current["draft_id"] != payload.draft_id:
             raise stale_edit("import_changed", "Import changed", current_draft_id=current["draft_id"])
-        if finished(connection, actor, import_id) != checked:
+        # A chat's answer has its own doubts, whatever the local AI finds.
+        if payload.chat_answer is None and finished(connection, actor, import_id) != checked:
             raise _Finished
         if correct(connection, actor, payload.operation_id, current, document):
             current = read_import(connection, actor, import_id)

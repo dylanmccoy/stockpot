@@ -3,6 +3,7 @@
 import hashlib
 import json
 import zlib
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from typing import Annotated, Any, Literal, NotRequired, TypedDict
 from urllib.parse import urlsplit, urlunsplit
@@ -12,10 +13,11 @@ from pydantic import AfterValidator, Field, model_validator
 
 from platform_app.capture import MAX_BYTES, HoldsCredential
 from platform_app.cards import extract_cards
+from platform_app.chat_answer import ChatAnswer
 from platform_app.contracts import StrictModel
 from platform_app.database import one, read_transaction, write_transaction
 from platform_app.lists import capped
-from platform_app import (automatic_foods, challenge_decisions, conversion_suggestions,
+from platform_app import (automatic_foods, challenge_decisions, chat_answer, chat_comparison, conversion_suggestions,
     import_decisions, import_doubts, operations, recipe_drawings, review_records)
 from platform_app.food_uses import EDITABLE, IMMUTABLE, Use, reading
 from platform_app.observations import Choice, Observation, record
@@ -68,6 +70,14 @@ class Answered(StrictModel):
 class Approval(Answered, Review):
     """Without `doubts` this is the approval that asks about whole lists."""
     reviewed_conflicts: bool = False
+    # What a chat answered, when the document was made from that. Its doubts are worked out from it again.
+    chat_answer: ChatAnswer | None = None
+
+    @model_validator(mode="after")
+    def document_with_answer(self):
+        if self.chat_answer is not None and self.document is None:
+            raise ValueError("Send the document that was made from the answer")
+        return self
 
 
 class Candidate(Review):
@@ -81,6 +91,10 @@ class Correction(Review):
 class Edited(StrictModel):
     """A draft as a person changed it so far."""
     document: WholeDocument
+
+
+class EditedImport(Edited):
+    chat_answer: ChatAnswer | None = None
 
 
 def now():
@@ -163,7 +177,52 @@ def for_review(engine, actor, view):
             **_reasons_of(view, view["document"], earlier, left_out)}
 
 
-def reasons_now(engine, actor, import_id, document):
+@contextmanager
+def told_apart():
+    """Refuses a chat's answer that is no recipe, or too long a one."""
+    try:
+        yield
+    except chat_answer.NoRecipe as exc:
+        raise refuse(422, "no_recipe", "This answer has no recipe. It needs ingredients or steps under their headings.") from exc
+    except chat_answer.TooMany as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+
+def read_by_chat(view, text):
+    """What a chat's answer makes of an import. See chat_comparison.compare."""
+    with told_apart():
+        return chat_comparison.compare(view, text)
+
+
+def as_sent(edited, document):
+    """A normalized document in which the lines have the IDs that were sent."""
+    return {**edited, **{field: [{**line, "id": own.id or line["id"]} for line, own in zip(edited[field], getattr(document, field))]
+                         for field in import_doubts.FIELDS}}
+
+
+def preview_answer(engine, actor, view, text):
+    """An answer as the recipe of its import, with what a person should look at. Nothing is stored."""
+    read = read_by_chat(view, text)
+    _, earlier = _looked_up(engine, actor, view)
+    document = read.document
+    return {"document": document, "doubts": import_doubts.shown(read.doubts, document, document),
+            "split_lines": import_doubts.split_lines(read.doubts, document), "left_out_lines": read.left_out,
+            "not_used": read.not_used, **_reasons_of(view, document, earlier, read.left_out)}
+
+
+def _reasons_with_answer(engine, actor, view, document, text):
+    read = read_by_chat(view, text)
+    _, earlier = _looked_up(engine, actor, view)
+    edited = as_sent(normalize(document, view["document"]), document)
+    # A line in doubt keeps its doubt when it moves.
+    held = import_doubts.held([doubt for doubt in read.doubts if doubt.rule != import_doubts.NOT_IN_ORIGINAL], read.document,
+                              read.document, edited) + chat_comparison.unanswered(read.doubts, edited)
+    ids = {doubt.identity for doubt in held}
+    return {**_reasons_of(view, edited, earlier, read.left_out), "doubt_ids": [each.identity for each in read.doubts if each.identity in ids],
+            "doubt_lines": import_doubts.doubt_lines(edited)}
+
+
+def reasons_now(engine, actor, import_id, document, answer=None):
     """What still needs a look in a document that a person made of the draft. Nothing is stored.
 
     Lines are named as `document` names them.
@@ -172,16 +231,18 @@ def reasons_now(engine, actor, import_id, document):
         view = read_import(connection, actor, import_id)
     if view["state"] != "review":
         return {"review_reasons": [], "reason_lines": {}, "doubt_ids": [], "doubt_lines": {}}
+    if answer is not None:
+        return _reasons_with_answer(engine, actor, view, document, answer)
     checked, earlier = _looked_up(engine, actor, view)
     edited = normalize(document, view["document"])
     sent = {line["id"]: own.id for field in import_doubts.FIELDS for line, own in zip(edited[field], getattr(document, field))}
     told = _reasons_of(view, edited, earlier)
     held = import_doubts.held(doubts_of(view, checked), view["original_document"], view["document"], edited)
 
-    def as_sent(found):
+    def named(found):
         return {code: [sent[line] for line in lines if sent[line]] for code, lines in found.items()}
-    return {**told, "reason_lines": as_sent(told["reason_lines"]), "doubt_ids": [doubt.identity for doubt in held],
-            "doubt_lines": as_sent(import_doubts.doubt_lines(edited))}
+    return {**told, "reason_lines": named(told["reason_lines"]), "doubt_ids": [doubt.identity for doubt in held],
+            "doubt_lines": named(import_doubts.doubt_lines(edited))}
 
 
 def _looked_up(engine, actor, view):
@@ -420,7 +481,7 @@ class ImportSource(TypedDict):
 
 class ShownDoubt(TypedDict):
     id: str
-    rule: Literal["no_step_uses", "two_foods", "texts_differ", "local_check"]
+    rule: Literal["no_step_uses", "two_foods", "texts_differ", "local_check", "not_in_original", "answer_lacks"]
     field: Literal["ingredients", "steps"]
     line_id: str | None
     more_line_ids: list[str]
@@ -472,6 +533,7 @@ class ImportEvidence(TypedDict):
     recheck_of: NotRequired[str]
     refresh_of: NotRequired[str]
     regeneration: NotRequired[dict[str, Any]]
+    written_by_chat: NotRequired[bool]
 
 
 class CapturedImport(TypedDict):

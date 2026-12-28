@@ -301,7 +301,7 @@ def redact_text(value: str, extra=(), first=(), keep_dates=False) -> tuple[str, 
     return text, total, categories
 
 
-def _redact_prompt(value: str) -> tuple[str, int, list[str]]:
+def redact_outgoing(value: str) -> tuple[str, int, list[str]]:
     """Also removes session values and long tokens, as a bundle does, and keeps dates."""
     return redact_text(value, (*SESSIONS, ("token", UUID, mark), LONG_TOKEN), NESTED_SESSIONS, keep_dates=True)
 
@@ -337,7 +337,7 @@ def _redacted_export(document: dict[str, Any]):
     def visit(path, field, value):
         if field in _CODE_FIELDS:
             return value
-        cleaned, count, categories = _redact_prompt(value)
+        cleaned, count, categories = redact_outgoing(value)
         if count:
             removed.append({"path": path, "categories": sorted(categories), "count": count})
         return cleaned
@@ -437,7 +437,7 @@ def build_prompt_preview(
     exported, redacted, redactions = _redacted_export(document)
     refuse_split_keys(exported)
     redacted_yaml = yaml.safe_dump(redacted, allow_unicode=True, sort_keys=False, default_flow_style=False)
-    note, note_count, note_categories = _redact_prompt(instructions.strip()) if instructions.strip() else ("", 0, [])
+    note, note_count, note_categories = redact_outgoing(instructions.strip()) if instructions.strip() else ("", 0, [])
     if note_count:
         redactions.append({"path": "instructions", "categories": sorted(note_categories), "count": note_count})
     refuse_leaks(redacted, note)

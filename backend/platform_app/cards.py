@@ -15,7 +15,7 @@ from platform_app import card_lines, page_lines, recipe_facts
 from platform_app.capture import BLOCKS, extract, part_fractions
 from platform_app.text_repair import repaired, without_half_emoji
 
-VERSION = "recipe-cards/6"
+VERSION = "recipe-cards/7"
 LINE_LIMIT = card_lines.LONGEST
 STEP_LIMIT = 500
 STEP_LABEL = re.compile(r"[\s#]*(?:(?:step|direction)[\s:.#]*)?\d+[\s:.]*", re.I)
