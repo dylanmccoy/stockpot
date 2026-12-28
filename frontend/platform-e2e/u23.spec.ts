@@ -246,7 +246,10 @@ test("every size, light and dark", async ({ page }) => {
         await picker(page).getByLabel("Search foods").fill("onion");
         await button(page, "Find foods").click();
         await expect(
-          picker(page).getByRole("button", { name: "Onion (fresh)" }),
+          picker(page).getByRole("button", {
+            name: "Onion (fresh)",
+            exact: true,
+          }),
         ).toBeVisible();
         await expectNoSideways(page);
         await expectReadable(page);

@@ -107,7 +107,11 @@ const leave = async () => {
   await userEvent.click(screen.getByRole("link", { name: "Settings" }));
   await waitFor(() => expect(screen.queryByRole("searchbox")).toBeNull());
 };
-const back = () => act(async () => window.history.back());
+async function back() {
+  await act(async () => window.history.back());
+  await waitFor(() => expect(window.location.pathname).not.toBe("/settings"));
+  await act(async () => {});
+}
 
 test("picks foods and takes them away", async () => {
   const { calls } = visit();
@@ -230,7 +234,7 @@ test("a read that fails", async () => {
     screen
       .getAllByText("Recipes with Butter could not load.")
       .map((each) => each.closest("[role]")?.getAttribute("role")),
-  ).toEqual(["status", null]);
+  ).toEqual(["status", undefined]);
   calls.length = 0;
   await press("Try again");
   await shows("Dal");
