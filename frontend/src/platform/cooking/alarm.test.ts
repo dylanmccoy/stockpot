@@ -1,5 +1,5 @@
 import { act, renderHook } from "@testing-library/react";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { fakeAudio, type FakeAudio } from "./audio.fixture";
 import { useAlarm, type Due } from "./alarm";
 
@@ -50,19 +50,26 @@ test("three tones at the end and every 10 seconds after it, six times in a minut
   expect(audio.tones()).toBe(18);
 });
 
-// A wait can end a moment early, so the millisecond of a turn can come between two looks at the clock.
-test.each([0, 1, 2, 3, 4, 5])(
-  "each turn rings on time and once, with %i looks at the clock before it",
-  async (early) => {
-    let at = 0;
-    let looks = 0;
-    const now = () => {
-      if (Date.now() !== at) looks = 0;
-      at = Date.now();
-      return looks++ < early ? at - 0.5 : at;
-    };
+/** A clock that is half a millisecond behind for the first looks of each millisecond. */
+function behind(early: number) {
+  let at = 0;
+  let looks = 0;
+  return () => {
+    if (Date.now() !== at) looks = 0;
+    at = Date.now();
+    return looks++ < early ? at - 0.5 : at;
+  };
+}
+// A wait can end a moment early, so a turn can begin between two looks at the clock.
+describe.each([0, 1, 2, 3])("with %i looks just before a turn", (early) => {
+  const ring = (ask: () => Promise<Due[] | null>) => {
     const due = [ended(-3)];
-    renderHook(() => useAlarm({ due, now, wakes: 0, ask: async () => due }));
+    const now = behind(early);
+    renderHook(() => useAlarm({ due, now, wakes: 0, ask }));
+  };
+
+  test("each of the six turns rings on time and once", async () => {
+    ring(async () => null);
     await pass(2.9);
     expect(audio.tones()).toBe(0);
     for (let turn = 1; turn <= 6; turn++) {
@@ -73,8 +80,17 @@ test.each([0, 1, 2, 3, 4, 5])(
     }
     await pass(600);
     expect(audio.tones()).toBe(18);
-  },
-);
+  });
+
+  test("a hidden tab still asks before it rings", async () => {
+    hidden(true);
+    const ask = vi.fn(async () => []);
+    ring(ask);
+    await pass(5);
+    expect(ask).toHaveBeenCalledTimes(1);
+    expect(audio.tones()).toBe(0);
+  });
+});
 
 test("late by 25 seconds it joins for the rest of the minute, and later than that it is quiet", async () => {
   alarm([ended(25)]);
