@@ -316,8 +316,9 @@ import sys
 from platform_deploy import proxy, settings
 from platform_deploy.installation import Installation
 proxy.run(Installation(settings.load({str(file)!r})))"""
-    process = subprocess.Popen([sys.executable, "-c", code], cwd=BACKEND)
     port = installation.settings.proxy_port
+    process = subprocess.Popen([sys.executable, "-c", code], cwd=BACKEND, env={
+        **os.environ, proxy.PLAN: json.dumps([app.server_port, [port]])})
     until(lambda: processes.listeners(port), message="the proxy")
     installation.app, installation.pid = app, process.pid
     yield installation
@@ -561,9 +562,54 @@ def test_a_killed_switch_is_finished_by_the_next_map(household):
     household.wish()
     said = household.try_to("status")
     assert said.returncode == FAILED and "domain_problem: no address is mapped on port 443" in said.stdout
+    household.do("address", "show")  # A look does not take that away.
+    assert household.try_to("status").stdout == said.stdout
     household.do("address", "map")
     household.both_answer()
     until(lambda: household.try_to("status").returncode == DONE, 30, "the status to be well")
+    assert "cut off" not in household.try_to("status").stdout
+
+
+@pytest.mark.parametrize("how", ["killed", "refused"])
+def test_a_move_to_another_proxy_port_keeps_the_old_one(household, how):
+    """A16, A18, A34: until Tailscale is seen to lead to the new one."""
+    household.mapped()
+    before = household.serves()
+    household.proxy_port = free_port()
+    household.set(STOCKPOT_PROXY_PORT=str(household.proxy_port))
+    until(lambda: processes.listeners(household.proxy_port), message="the proxy on the new port")
+    if how == "killed":
+        household.wish(serve_seconds=5)
+        process = household.begin("address", "map")
+        until(lambda: [words for words in household.called("tailscale") if f"tcp://127.0.0.1:{household.proxy_port}" in words[0]],
+              message="Tailscale to be asked")
+        process.kill()
+        process.communicate()
+        subprocess.run(["pkill", "-f", str(household.base / "bin/tailscale")])
+    else:
+        household.wish(refuse=["tcp on"])
+        done = household.try_to("address", "map")
+        assert done.returncode == FAILED and "from before is back" in done.stderr
+    household.wish()
+    assert household.serves() == before
+    household.both_answer()
+    household.do("stop")
+    household.do("start")
+    household.both_answer()
+    if how == "killed":
+        assert "was cut off" in household.try_to("status").stdout
+    household.do("address", "map")
+    household.both_answer()
+    assert household.serves()["TCP"]["443"] == household.through_proxy != before["TCP"]["443"]
+    household.do("address", "map", "--without-domain")
+    assert household.answers(OLD)
+
+
+def test_one_address_command_at_a_time(household):
+    household.run()
+    with address._alone(household.installation):
+        assert household.try_to("address", "map").returncode == IN_USE
+        household.do("address", "show")
 
 
 def test_a_trial_leaves_the_usual_port_alone(household):
@@ -801,6 +847,17 @@ def download(alone, monkeypatch):
     return packed.getvalue(), asked
 
 
+def test_a_download_that_is_cut_short_is_told(alone, download, monkeypatch):
+    """A24: and the other certificate comes all the same."""
+    class Cut(io.BytesIO):
+        def read(self, *_):
+            raise http.client.IncompleteRead(b"")
+
+    monkeypatch.setattr(certificates.urllib.request, "urlopen", lambda *_, **__: Cut())
+    assert certificates.renew(alone.installation)["problems"] == {"domain": "IncompleteRead"}
+    assert certificates.noted(alone.installation)["problems"] and alone.certificate(OLD).exists()
+
+
 def test_another_checksum_is_never_run(alone, download, monkeypatch):
     """A30."""
     content, asked = download
@@ -897,7 +954,8 @@ def test_a_name_that_leads_elsewhere_is_told(alone, monkeypatch, found, says):
 
 # --- The operator file and other releases ------------------------------------------------------------------------
 
-@pytest.mark.parametrize("edit", ["taken out", "another domain", "another port", "another token file"])
+@pytest.mark.parametrize("edit", ["taken out", "another domain", "a typo in the domain", "another port", "a typo in the port",
+                                  "another token file"])
 def test_an_edited_file_cuts_nothing_off(household, edit):
     """A34."""
     household.mapped()
@@ -905,6 +963,8 @@ def test_an_edited_file_cuts_nothing_off(household, edit):
         household.without_domain()
     else:
         household.set(**{"another domain": {"STOCKPOT_DOMAIN": "kitchen.example.com"},
+                         "a typo in the domain": {"STOCKPOT_DOMAIN": f"https://{DOMAIN}/"},
+                         "a typo in the port": {"STOCKPOT_PROXY_PORT": "80 11"},
                          "another port": {"STOCKPOT_PROXY_PORT": str(free_port())},
                          "another token file": {"STOCKPOT_DNS_TOKEN_FILE": str(household.base / "nothing")}}[edit])
     household.both_answer()
@@ -914,14 +974,18 @@ def test_an_edited_file_cuts_nothing_off(household, edit):
     if edit != "another token file":
         assert "the operator file says something else than the address in use" in household.try_to("status").stdout
     household.status(code=0)
+    household.do("address", "map", "--without-domain")
+    assert household.answers(OLD)
 
 
 def test_the_proxy_follows_the_port_of_the_app(household):
-    """A35."""
+    """A35: once the app itself has moved, and not when the file changes."""
     household.mapped()
-    household.do("stop")
     household.port = free_port()
     household.set(STOCKPOT_PORT=str(household.port))
+    time.sleep(1.5)
+    assert household.answers(DOMAIN) and household.answers(OLD)
+    household.do("stop")
     household.do("start")
     household.both_answer()
 
@@ -1097,14 +1161,16 @@ def test_who_gets_what(alone):
 @pytest.mark.parametrize("value", ["https://stockpot.example.com", "stockpot.example.com:443", "*.example.com", "pc.example.ts.net",
                                    "localhost", "a_b.example.com", "example..com"])
 def test_a_domain_that_cannot_be_one_is_refused(household, value):
+    """A31: by `map` and in `status`, while the app goes on."""
     household.set(STOCKPOT_DOMAIN=value)
-    done = household.try_to("status")
-    assert done.returncode == UNUSABLE and "STOCKPOT_DOMAIN must be" in done.stderr and value not in done.stderr
+    for done in (household.try_to("address", "map"), household.try_to("status")):
+        assert "STOCKPOT_DOMAIN must be" in done.stdout + done.stderr and value not in done.stdout + done.stderr
+    assert household.try_to("address", "map").returncode == UNUSABLE
 
 
 def test_the_proxy_has_a_port_of_its_own(household):
     household.set(STOCKPOT_DOMAIN=DOMAIN, STOCKPOT_PROXY_PORT=str(household.port))
-    assert "another one than STOCKPOT_PORT" in household.try_to("status").stderr
+    assert "another one than STOCKPOT_PORT" in household.try_to("status").stdout
 
 
 # --- The guide ------------------------------------------------------------------------------------------------------

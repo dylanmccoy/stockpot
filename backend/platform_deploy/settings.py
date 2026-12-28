@@ -44,6 +44,7 @@ class Settings:
     nightly_path: tuple[str, ...] = ()  # Folders with `uv`, `node` and `npm`.
     copies: Path | None = None  # The second folder of the backups.
     domain: str | None = None
+    domain_problem: str | None = None  # Why the settings of the domain cannot be used. It stops neither app nor address.
     dns_token_file: Path = Path("/dev/null")
     proxy_port: int = 8011
 
@@ -70,6 +71,7 @@ def load(text):
     if found.st_mode & 0o077:
         raise refuse(f"other users can use the operator file {path}. Run: chmod 600 {path}")
     values = _parse(path, content)
+    domain, token_file, proxy_port, domain_problem = _of_the_domain(values, path)
     return Settings(
         file=path, home=_home(values.get("STOCKPOT_HOME")),
         port=_number(values, "STOCKPOT_PORT", 1024, 65535),
@@ -83,9 +85,7 @@ def load(text):
         nightly_source=_source(values["STOCKPOT_NIGHTLY_SOURCE"]),
         nightly_path=_folders(values.get(NIGHTLY_PATH)),
         copies=_copies(values.get(COPIES), values.get("STOCKPOT_HOME")),
-        domain=_domain(values.get(DOMAIN)),
-        dns_token_file=_token_file(values.get(TOKEN_FILE), path),
-        proxy_port=_proxy_port(values))
+        domain=domain, dns_token_file=token_file, proxy_port=proxy_port, domain_problem=domain_problem)
 
 
 def _parse(path, content):
@@ -156,6 +156,14 @@ def _copies(text, home):
     if home and Path(os.path.normpath(text)).is_relative_to(os.path.normpath(home)):
         raise refuse(f"{COPIES} must be outside of STOCKPOT_HOME, on another disk")
     return Path(text)
+
+
+def _of_the_domain(values, path):
+    """A mistake here is noted and not refused, because the address in use may lead through the proxy."""
+    try:
+        return _domain(values.get(DOMAIN)), _token_file(values.get(TOKEN_FILE), path), _proxy_port(values), None
+    except Problem as exc:
+        return None, _token_file(None, path), int(DEFAULTS["STOCKPOT_PROXY_PORT"]), str(exc)
 
 
 def _domain(text):

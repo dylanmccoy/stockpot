@@ -80,8 +80,8 @@ def renew(installation, wait=0):
                 get(installation, name)
             except Problem as exc:
                 problems[kind] = str(exc)
-            except OSError as exc:  # Such as a full disk. The other certificate may still have room.
-                problems[kind] = f"it could not be saved: {exc.strerror or type(exc).__name__}"
+            except Exception as exc:  # Such as a full disk or a download that was cut short. The other one goes on.
+                problems[kind] = f"{getattr(exc, 'strerror', None) or type(exc).__name__}"
         if addresses and (domain := settings.domain or mapped.get("domain")):
             leads = _leads_elsewhere(domain, addresses)
         found = {"at": now(), "old": old or mapped.get("old") or noted(installation).get("old"),

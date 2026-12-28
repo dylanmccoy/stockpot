@@ -12,6 +12,7 @@ from dataclasses import dataclass
 import hashlib
 import http.client
 import json
+import os
 import signal
 import socket
 import ssl
@@ -20,8 +21,9 @@ import time
 from platform_deploy import processes
 from platform_deploy.installation import now, read_json, write
 from platform_deploy.problems import DONE, Problem
+from platform_deploy.settings import clean_environment
 
-ROLE = "proxy"
+ROLE, PLAN = "proxy", "STOCKPOT_PROXY_PLAN"
 AUTHORITIES = None  # Those that this Linux trusts. A test puts its own here.
 CHUNK = 64 * 1024
 MOST = 400  # Connections. Each needs two of the 1024 files that a process may open.
@@ -49,13 +51,20 @@ class Layout:
     """What `address` last did or saw: which ports of Tailscale lead to which port of the proxy, and for which names."""
     ports: dict
     names: dict  # `domain` and `old`.
-    switching: int | None = None  # A port whose change began and was not seen to end.
+    # A port whose change began and was not seen to end, with the port of the proxy that it may lead to.
+    switching: tuple[int, int] | None = None
+
+    @property
+    def listening(self):
+        """Every port of the proxy that Tailscale may lead to."""
+        return {*self.ports.values(), *([self.switching[1]] if self.switching else [])}
 
 
 def layout(installation):
     found = read_json(installation.home / "proxy" / "layout.json") or {}
+    switching = found.get("switching")
     return Layout({int(port): to for port, to in found.get("ports", {}).items()}, found.get("names", {}),
-                  found.get("switching"))
+                  (switching[0], switching[1]) if switching else None)
 
 
 def note_layout(installation, found):
@@ -63,12 +72,18 @@ def note_layout(installation, found):
         write(folder(installation) / "layout.json", json.dumps(vars(found)))
 
 
-def plan(installation, settings):
+def plan(installation, settings, app_port):
     """The port of the app and the ports to listen on, or None while nobody needs the proxy."""
-    ports = set(layout(installation).ports.values())
+    ports = layout(installation).listening
     if settings.domain:
         ports.add(settings.proxy_port)
-    return (settings.port, tuple(sorted(ports))) if ports else None
+    return (app_port, tuple(sorted(ports))) if ports else None
+
+
+def start(installation, launcher, planned, log):
+    """It gets the plan, because the operator file can say something else before the app follows it."""
+    return processes.start(installation.home, ROLE, [launcher, installation.settings.file, "proxy"], folder="/",
+                           environment=clean_environment(**{PLAN: json.dumps(planned)}), log=log)
 
 
 # --- The program ------------------------------------------------------------------------
@@ -160,10 +175,8 @@ async def _copy(reader, writer, seen):
 
 def run(installation):
     """Serve until told to stop. `supervise` starts this."""
-    planned = plan(installation, installation.settings)
-    if not planned:
-        return [], DONE
-    asyncio.run(_serve(installation, *planned))
+    app_port, ports = json.loads(os.environ[PLAN])
+    asyncio.run(_serve(installation, app_port, ports))
     return [], DONE
 
 

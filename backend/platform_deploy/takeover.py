@@ -21,7 +21,8 @@ except problems.Problem as exc:
 def refuse_unready(installation, release):
     """Raise Problem when the release would leave the household without its address, or without the app."""
     backend = installation.releases / release / "backend"
-    ports = proxy.layout(installation).ports
+    found = proxy.layout(installation)
+    ports = {*found.ports, *([found.switching[0]] if found.switching else [])}
     if ports and not (backend / "platform_deploy" / "proxy.py").is_file():
         usual = installation.settings.https_port
         first = [f"address unmap --port {port}" for port in sorted(ports) if port != usual]

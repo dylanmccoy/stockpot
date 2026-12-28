@@ -181,7 +181,7 @@ class Service:
 
     def __init__(self, name, installation, supervisor):
         self.name, self.installation, self.supervisor = name, installation, supervisor
-        self.process = self.reason = self.since = None
+        self.process = self.reason = self.since = self.port = None
         self.delay = self.failures = self.started = self.next_try = 0
 
     def turn(self, wanted, pair, refused=None):
@@ -233,7 +233,7 @@ class Service:
                 self.process = processes.start(
                     installation.home, self.name, command, log=log, folder=installation.release(pair) / "backend",
                     environment=app.environment(installation, pair, **settings.app))
-        self.started, self.since = time.monotonic(), now()
+        self.started, self.since, self.port = time.monotonic(), now(), settings.port
         say(f"started the {self.name}")
 
     def ask_to_end(self):
@@ -260,8 +260,8 @@ class Proxy(Service):
         super().__init__(proxy.ROLE, installation, supervisor)
         self.plan = None
 
-    def keep(self, wanted, settings):
-        plan = proxy.plan(self.installation, settings) if wanted else None
+    def keep(self, wanted, settings, app_port):
+        plan = proxy.plan(self.installation, settings, app_port) if wanted else None
         if plan != self.plan:
             self.end()
             self.plan = plan
@@ -274,9 +274,7 @@ class Proxy(Service):
 
     def _start(self, pair):
         with open_log(self.installation.run / "proxy.log") as log:
-            self.process = processes.start(
-                self.installation.home, self.name, [SOURCE / "deploy" / "platform.sh", self.installation.settings.file, "proxy"],
-                folder="/", environment=operator.clean_environment(), log=log)
+            self.process = proxy.start(self.installation, SOURCE / "deploy" / "platform.sh", self.plan, log)
         self.started = time.monotonic()
         say(f"started the {self.name}")
 
@@ -322,7 +320,7 @@ class Supervisor:
         self.backup.turn(wanted, pair)
         self._tell()
         try:
-            self.proxy.keep(wanted, settings)
+            self.proxy.keep(wanted, settings, self.app.port or settings.port)  # Where the app is, whatever the file says.
             self.certificates.turn(wanted, settings)
         except Exception as exc:  # The app goes on, whatever is wrong with the domain.
             say(f"no proxy and no certificates for now: {exc!r}")
@@ -472,7 +470,7 @@ class Certificates:
                 return
             self.process = None
             self.next_look = time.monotonic() + (certificates.TRY_AGAIN if code else certificates.LOOK_AGAIN)
-        if not wanted or not proxy.plan(self.installation, settings):
+        if not wanted or not proxy.plan(self.installation, settings, settings.port):
             self.seen = None  # The next start looks at once.
             return
         seen = settings.domain, settings.dns_token_file, _changed(settings.dns_token_file)
