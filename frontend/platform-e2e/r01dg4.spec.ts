@@ -30,8 +30,12 @@ function listen() {
     let from = 0;
     let loud = -1;
     setInterval(() => {
-      // Just after a pause the meter still shows what came before it.
-      if (audio.state !== "running") from = audio.currentTime + 0.03;
+      if (audio.state !== "running") {
+        // Just after a pause the meter still shows what came before it.
+        from = audio.currentTime + 0.03;
+        // What comes after it is another tone, also when it was cut off in the middle of one.
+        loud = -1;
+      }
       if (audio.currentTime < from) return;
       meter.getFloatTimeDomainData(wave);
       if (!wave.some((value) => Math.abs(value) > 0.02)) return;
