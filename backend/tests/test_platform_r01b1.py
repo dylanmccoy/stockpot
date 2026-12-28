@@ -371,9 +371,9 @@ def test_nothing_goes_away_with_age(apps, path):
     assert max(datetime.fromisoformat(each["created_at"]).year for each in edited) >= datetime.now().year + 10
     after = dump(path)
     assert not set(before["sessions"]) & set(after["sessions"])
-    # Every other row is still there. A recipe, its foods and a balance are what is current, so the second cook changed them.
+    # Every other row is still there. A recipe, its foods, its words and a balance are what is current, so the second cook changed them.
     assert {table for table, rows in before.items() if not set(rows) <= set(after[table])} == {
-        "sessions", "recipes", "revision_foods", "stock_balances"}
+        "sessions", "recipes", "revision_foods", "recipe_words", "stock_balances"}
     assert len(after["recipes"]) == len(before["recipes"])
 
 

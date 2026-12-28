@@ -1069,7 +1069,7 @@ def test_a_failure_leaves_nothing_half_done(platform):
 
 def everything(instance):
     with instance.app.state.engine.connect() as db:
-        tables = db.exec_driver_sql("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").scalars().all()
+        tables = db.exec_driver_sql("SELECT name FROM pragma_table_list WHERE schema = 'main' AND type <> 'shadow' AND name <> 'sqlite_schema' ORDER BY name").scalars().all()
         return {table: db.exec_driver_sql(f'SELECT * FROM "{table}"').all() for table in tables}
 
 

@@ -1421,7 +1421,7 @@ def test_a_failure_at_any_write_keeps_the_merge(kitchen, mia, tmp_path):
     body = kitchen.split_body(merged, *answers)
     with closing(sqlite3.connect(kitchen.path)) as db:
         tables = [name for name, in db.execute(
-            "SELECT name FROM sqlite_schema WHERE type='table' AND name NOT GLOB 'sqlite_*' AND name<>'platform_version'")]
+            "SELECT name FROM sqlite_schema WHERE type='table' AND name NOT GLOB 'sqlite_*' AND name<>'platform_version' AND sql NOT GLOB 'CREATE VIRTUAL *'")]
     shown = kitchen.asked(merged, *answers)
     before, saved = kitchen.dump(), tmp_path / "start.sqlite"
     with closing(sqlite3.connect(kitchen.path)) as live, closing(sqlite3.connect(saved)) as start:

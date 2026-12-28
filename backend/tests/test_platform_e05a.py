@@ -59,7 +59,7 @@ def rows(platform, sql):
 
 def everything(platform):
     with sqlite3.connect(platform.path) as db:
-        names = [n for n, in db.execute("SELECT name FROM sqlite_schema WHERE type='table'")]
+        names = [n for n, in db.execute("SELECT name FROM pragma_table_list WHERE schema='main' AND type<>'shadow' AND name<>'sqlite_schema'")]
         return {name: sorted(map(repr, db.execute(f'SELECT * FROM "{name}"'))) for name in names}
 
 

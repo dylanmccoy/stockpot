@@ -461,7 +461,7 @@ function OneCard({
           </span>
         </p>
         {!!lines?.length && (
-          <ul className="mt-1 grid gap-1 border-t border-line pt-2 text-sm">
+          <ul className="mt-1 grid gap-1 text-sm">
             {lines.map((texts, i) => (
               <li key={i} className="wrap-anywhere">
                 {texts.map((text, i) =>
