@@ -238,6 +238,7 @@ export function Recipes() {
   const first = usePlace(at, !!recipes);
   const imports = useImports({ at, room, onRecipes: again });
   const { put, keep, showPastes, look } = imports;
+  const { refresh: refreshTags } = tags;
   useSavedRecipes(recipes, imports.links, again);
 
   // The list in full is asked for once someone looks at what else there is.
@@ -308,6 +309,7 @@ export function Recipes() {
     const lookNow = () => {
       refreshDrafts();
       showPastes();
+      refreshTags();
       void again();
       void look();
     };
@@ -315,7 +317,7 @@ export function Recipes() {
     return () => {
       if (visit.look === lookNow) visit.look = null;
     };
-  }, [library, refreshDrafts, showPastes, again, look]);
+  }, [library, refreshDrafts, showPastes, refreshTags, again, look]);
 
   function textSaved(made: Captured) {
     const { about } = panel;

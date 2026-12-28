@@ -6,7 +6,11 @@ import { Input } from "../parts/Field";
 import { Problem } from "../parts/Section";
 import { useKept } from "../recipes/useKept";
 import { errorText, usePanelRequest, whyRefused } from "../usePanelRequest";
-import { type useHouseholdTags, type HouseholdTag, type RecipeTag } from "./tags";
+import {
+  type useHouseholdTags,
+  type HouseholdTag,
+  type RecipeTag,
+} from "./tags";
 import type { TagChange } from "./usePickedTags";
 
 type All = ReturnType<typeof useHouseholdTags> & { tags: HouseholdTag[] };

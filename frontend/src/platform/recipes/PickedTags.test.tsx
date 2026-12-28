@@ -341,6 +341,37 @@ test("deleting asks first, and takes the tag off the picked ones", async () => {
   expect(picked()).toEqual([]);
 });
 
+test("a change that ends on another visit of the list shows there", async () => {
+  const slow = held();
+  visit({
+    "DELETE /tags/weeknight": slow.route,
+    "GET /recipe-summaries": inTurn(
+      { recipes: ALL },
+      { recipes: ALL },
+      { recipes: [recipe("Dal", "Quick"), recipe("Pilaf"), ALL[2]] },
+    ),
+  });
+  await shows("Dal", "Pilaf", "Soup");
+  await pick("Weeknight");
+  const sheet = await editTags();
+  await userEvent.click(
+    sheet.getByRole("button", { name: "Delete Weeknight" }),
+  );
+  await userEvent.click(
+    (await asks("Delete “Weeknight”?")).getByRole("button", {
+      name: "Delete it",
+    }),
+  );
+  await act(async () => window.history.pushState(null, "", "/settings"));
+  await act(async () => window.dispatchEvent(new PopStateEvent("popstate")));
+  await waitFor(() => expect(screen.queryByRole("searchbox")).toBeNull());
+  await act(async () => window.history.back());
+  await shows("Dal", "Pilaf");
+  await slow.answer(known(["Festive", 1], ["Quick", 1]));
+  await shows("Dal", "Pilaf", "Soup");
+  expect(picked()).toEqual([]);
+});
+
 const CHANGED = refuse(409, {
   code: "tag_changed",
   message: "This tag was changed. Look at it again.",

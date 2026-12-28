@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { startTransition, useCallback, useMemo, useState } from "react";
 import { useVisit } from "../pages/visit";
 import type { ListedRecipe } from "../recipes/OtherRecipes";
 import type { CardRecipe } from "../recipes/words";
@@ -49,27 +49,33 @@ export const hasAll = (recipe: { tags: RecipeTag[] }, tags: RecipeTag[]) =>
 export function usePickedTags(recipes: CardRecipe[] | null) {
   const { library } = useVisit();
   const [asked, setAsked] = useState(library.current.tags);
+  /** Shows what is kept. With thousands of recipes that may take a while, so the press goes first. */
+  const refresh = useCallback(
+    () => startTransition(() => setAsked(library.current.tags)),
+    [library],
+  );
   const picked = useMemo(() => {
     if (!asked.length || !recipes) return asked;
-    const names = new Map(
-      recipes.flatMap(({ tags }) => tags.map(({ id, name }) => [id, name])),
-    );
-    return asked.map(({ id, name }) => ({ id, name: names.get(id) ?? name }));
+    return asked.map((picked) => {
+      const same = ({ id }: RecipeTag) => id === picked.id;
+      const having = recipes.find(({ tags }) => tags.some(same));
+      return idOnly(having?.tags.find(same) ?? picked);
+    });
   }, [asked, recipes]);
-  library.current.tags = picked;
-  const change = (next: RecipeTag[]) => {
-    // Also for a request that ends after its page was left.
-    library.current.tags = next;
-    setAsked(next);
+  const change = (next: (tags: RecipeTag[]) => RecipeTag[]) => {
+    // Kept at once, also for a request that ends after its page was left.
+    library.current.tags = next(library.current.tags);
+    refresh();
   };
   return {
     picked,
-    pick: (tag: RecipeTag) => {
-      if (!picked.some(({ id }) => id === tag.id))
-        change([...picked, idOnly(tag)]);
-    },
-    drop: (id: string) => change(picked.filter((tag) => tag.id !== id)),
-    clear: () => change([]),
-    changed: (made: TagChange) => change(changed(library.current.tags, made)),
+    pick: (tag: RecipeTag) =>
+      change((tags) =>
+        tags.some(({ id }) => id === tag.id) ? tags : [...tags, idOnly(tag)],
+      ),
+    drop: (id: string) => change((tags) => tags.filter((tag) => tag.id !== id)),
+    clear: () => change(() => []),
+    changed: (made: TagChange) => change((tags) => changed(tags, made)),
+    refresh,
   };
 }
