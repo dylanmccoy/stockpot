@@ -139,8 +139,8 @@ export function FoodHistory(fix: Fix) {
                     busy={
                       undoing && corrections.sending.has(food.id) && "Undoing…"
                     }
-                    // The same press again sends the same request.
-                    // What went wrong before goes with it, from above the list.
+                    // The same press again sends the same request. The problem
+                    // that stood above the list goes with it.
                     onClick={() =>
                       drawInPlace(
                         () =>
