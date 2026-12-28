@@ -13,11 +13,11 @@ from types import SimpleNamespace
 import pytest
 
 from platform_app import cook_sessions
-from platform_deploy import change, compare, copies, keeper, nightly, nights, processes, settings as operator, webkit
+from platform_deploy import compare, copies, keeper, nightly, nights, processes, settings as operator, webkit
 from platform_deploy.installation import Installation, holder
-from platform_deploy.problems import FAILED, IN_USE
+from platform_deploy.problems import IN_USE
 from platform_deploy.upstream import NoAnswer, Upstream
-from tests.fake_github import CI, FORK, SYNC, FakeGitHub
+from tests.fake_github import FORK, SYNC, FakeGitHub
 from tests.household import BACKEND, CODE, PASSWORD, ROOT, Checkout, Household, alive, built_once, rows, until
 
 READ = ("planned_meals", "cook_sessions_routes", "stock_routes", "shopping")  # What an update compares.
@@ -779,6 +779,16 @@ def test_an_update_by_hand_during_the_tests_wins(household, github, checkout, ne
 
 
 @pytest.mark.long
+def test_a_rollback_by_hand_during_the_tests_wins(household, github, checkout, newer):
+    """A11, A38."""
+    household.update(newer)
+    commit = github.push(checkout.commit(during(OTHER, by_hand(household, "rollback")), base=newer))
+    assert household.night()["outcome"] == "by_hand"
+    household.kept(checkout.first)
+    assert household.night(again=True)["outcome"] == "installed" and household.health()["build"] == commit
+
+
+@pytest.mark.long
 def test_a_restore_by_hand_during_the_tests_wins(household, github, checkout):
     """A11, A38."""
     archive = household.do("backup")["archive"]
@@ -1189,6 +1199,14 @@ def test_the_supervisor_starts_one_night(home, github, newer, monkeypatch):
     assert len(started) == 1
 
 
-def test_an_earlier_night_leaves_no_trace_of_change(household):
-    assert change.update.__defaults__ == (None,)  # By hand there is no night, so nothing new is asked or compared.
-    assert FAILED == 1 and CI.endswith("ci.yml")
+@pytest.mark.docs
+def test_the_guide_says_what_dylan_has_to_know():
+    """A51, A52."""
+    guide = (ROOT / "docs/platform/operations.md").read_text().split("\n## Update each night\n")[1].split("\n## ")[0]
+    for words in ("Whoever can push to main can run any program as Dylan’s Linux user on this PC within a day, and read and change every "
+                  "record and backup", "--with-deps webkit", "STOCKPOT_NIGHTLY=on", "STOCKPOT_NIGHTLY=off", "Before a rollback", "/mnt/c"):
+        assert words in guide
+    status = (BACKEND / "platform_deploy/status.py").read_text()
+    named = {line.split("`")[1] for line in guide.splitlines() if line.startswith("| `")}
+    assert named == {"nightly", "nightly_problem", "last_night", "update_waits", "copies", "copies_problem", "copies_note"}
+    assert all(f'("{name}"' in status for name in named)

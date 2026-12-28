@@ -1,4 +1,5 @@
 """Runs the tests in WebKit, the engine of Safari, on a checkout. It needs no command lock, so everything else goes on."""
+import os
 import time
 
 from platform_deploy import app, processes
@@ -11,8 +12,10 @@ MOST_MEMORY = 6 * 1024**3
 FREE_MEMORY = 4 * 1024**3
 PREPARE_SECONDS = 1800
 POLL = 0.5
+SOUND = "/usr/lib/x86_64-linux-gnu/gstreamer-1.0"  # Has a silent device. What Windows starts has no other.
 # Starts WebKit as the tests do, because its files can be there without the system libraries that it needs.
-PROBE = ("require('@playwright/test').webkit.launch().then((browser) => browser.close())"
+PROBE = ("require('@playwright/test').webkit.launch({ executablePath: process.env.PLATFORM_TEST_WEBKIT })"
+         ".then((browser) => browser.close())"
          ".catch((problem) => { console.error(problem.message); process.exit(1); })")
 
 
@@ -40,11 +43,13 @@ def test(installation, checkout):
             if go(command, folder, PREPARE_SECONDS):
                 raise Problem(f"{command[0]} {command[1]} failed in the checkout. See {log_path}")
         if go(["node", "-e", PROBE], frontend, 120):
-            raise NoBrowser(f"WebKit does not start on this PC. See {log_path}")
+            raise NoBrowser("WebKit does not start on this PC. Run `npx playwright install --with-deps webkit` in "
+                            f"{frontend}. See {log_path}")
         ours = installation.settings.port
         api = app.free_port(ours)
+        sound = {"GST_PLUGIN_PATH_1_0": SOUND} if os.path.isdir(SOUND) else {}
         code = go(["npm", "run", "test:e2e:webkit"], frontend, MINUTES * 60, PLATFORM_TEST_API_PORT=str(api),
-                  PLATFORM_TEST_WEB_PORT=str(app.free_port(ours, api)))
+                  PLATFORM_TEST_WEB_PORT=str(app.free_port(ours, api)), **sound)
     if code >= 128:
         raise OverLimit(f"the tests in WebKit were ended by signal {code - 128}. See {log_path}")
     if code:
