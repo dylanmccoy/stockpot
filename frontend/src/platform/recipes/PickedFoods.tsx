@@ -1,14 +1,14 @@
 import { useState, type ReactNode, type RefObject } from "react";
-import { FoodPicker } from "../Catalog";
+import { FoodPicker, foodTitle } from "../Catalog";
 import { Button } from "../parts/Button";
 import { Chip, Chips } from "../parts/Chip";
 import { Sheet } from "../parts/Dialog";
 import { focusInPlace } from "../steadyPage";
 import { useFocusLost } from "../useFocusLost";
-import { MOST_FOODS, nameOf, type Uses } from "./useUses";
+import { MOST_FOODS, type Uses } from "./useUses";
 
 /** What goes by a press. The focus then moves `to` a control that stays. */
-export function Passing({
+export function KeepsFocus({
   to,
   children,
 }: {
@@ -76,9 +76,9 @@ export function PickedFoods({
         <div className="mt-3 grid gap-1">
           <Chips label="Picked foods" wrap>
             {picked.map((food) => {
-              const name = nameOf(food) || "This food";
+              const name = foodTitle(food) || "This food";
               return (
-                <Passing key={food.id} to={button}>
+                <KeepsFocus key={food.id} to={button}>
                   <Chip
                     aria-label={"Take away " + name}
                     onClick={() => drop(food.id)}
@@ -86,7 +86,7 @@ export function PickedFoods({
                     {name}
                     <span aria-hidden>×</span>
                   </Chip>
-                </Passing>
+                </KeepsFocus>
               );
             })}
           </Chips>
@@ -99,7 +99,7 @@ export function PickedFoods({
         {notFound &&
           (picked.length
             ? "One food was not found."
-            : "This food was not found, so every recipe shows.")}
+            : "This food was not found, so no food is picked.")}
       </p>
     </>
   );

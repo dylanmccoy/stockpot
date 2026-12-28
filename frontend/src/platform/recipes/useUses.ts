@@ -1,6 +1,13 @@
-import { useCallback, useRef, useState, type RefObject } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type RefObject,
+} from "react";
 import { useLocation } from "react-router-dom";
 import { RequestError, type Reply } from "../api";
+import { foodTitle } from "../Catalog";
 import { listed } from "../recipe/shoppingWords";
 import { renamePage } from "../parts/closeRequests";
 import { useVisit } from "../pages/visit";
@@ -29,8 +36,8 @@ export type Uses = {
   drop: (id: string) => void;
   clear: () => void;
   retry: () => void;
-  /** The list was read, or a part of it that was new. */
-  again: () => void;
+  /** To be told that the list was read, or a part of it that was new. */
+  listRead: () => void;
 };
 
 /** As many as the server takes. */
@@ -39,9 +46,7 @@ const idsOf = (foods: PickedFood[]) => foods.map(({ id }) => id).join(" ");
 
 /** “Butter and Rice (cooked)”. */
 export const namesOf = (foods: PickedFood[]) =>
-  listed(foods.map(nameOf).map((name) => name || "this food"));
-export const nameOf = ({ name, form }: PickedFood) =>
-  name && form ? `${name} (${form})` : name;
+  listed(foods.map((food) => foodTitle(food) || "this food"));
 
 /**
  * The foods that the listed recipes have to use. They stay in this tab as the search does. An
@@ -58,14 +63,14 @@ export function useUses(
   /** Whether to ask by now. Before the recipes are in, their foods say nothing. */
   const ready = useRef(false);
   const [opened, setOpened] = useState("");
+  const linked = new URLSearchParams(search).get("food");
   if (opened !== at) {
     setOpened(at);
     setNotFound(false);
-    const id = new URLSearchParams(search).get("food");
-    if (id && library.current.linked !== at) {
+    if (linked && library.current.linked !== at) {
       library.current.linked = at;
       ready.current = false;
-      setAsked([{ id, name: "", form: "" }]);
+      setAsked([{ id: linked, name: "", form: "" }]);
       onLinked();
     }
   }
@@ -74,12 +79,14 @@ export function useUses(
   const change = useCallback((next: PickedFood[]) => {
     ready.current = true;
     setAsked(next);
-    // A reload would bring back what was taken away.
-    renamePage("/recipes");
   }, []);
   const of = idsOf(asked);
   const now = useRef(of);
   now.current = of;
+  useEffect(() => {
+    // Else a reload would bring back what was taken away, here or on another visit of the list.
+    if (linked && linked !== of) renamePage("/recipes");
+  }, [linked, of]);
   const { data, problem, again, retry } = useSteadyLoad<Answer>(
     async (read, before, show) => {
       if (!of || !ready.current) return null;
@@ -124,7 +131,7 @@ export function useUses(
     setNotFound(false);
     change([...picked, food]);
   };
-  const refresh = useCallback(() => {
+  const listRead = useCallback(() => {
     ready.current = true;
     void again();
   }, [again]);
@@ -137,6 +144,6 @@ export function useUses(
     drop: (id) => change(picked.filter((food) => food.id !== id)),
     clear: () => change([]),
     retry: () => void retry(),
-    again: refresh,
+    listRead,
   };
 }

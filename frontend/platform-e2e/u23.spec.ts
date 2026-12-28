@@ -142,7 +142,7 @@ test("the address and a reload", async ({ page }) => {
   await expect(away(page, "Rice")).toHaveCount(0);
   await page.goto("/recipes?food=nobody-knows-it");
   await expect(
-    page.getByText("This food was not found, so every recipe shows."),
+    page.getByText("This food was not found, so no food is picked."),
   ).toBeVisible();
   await expect(button(page, "All 5")).toBeVisible();
   expect(address(page)).toBe("/recipes");

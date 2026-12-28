@@ -13,7 +13,7 @@ import { Card, CardLink } from "./parts/Card";
 import { Chip, Chips } from "./parts/Chip";
 import { Button } from "./parts/Button";
 import { Failed } from "./parts/States";
-import { Passing, PickedFoods, PickFood } from "./recipes/PickedFoods";
+import { KeepsFocus, PickedFoods, PickFood } from "./recipes/PickedFoods";
 import { namesOf, type Uses } from "./recipes/useUses";
 import { FOOD_LINE, useFoodLines, WORDS } from "./recipes/useFoodLines";
 import { useNearCards } from "./recipes/useNearCards";
@@ -128,7 +128,9 @@ export function RecipeLibrary({
     if (picked.length && (!answered || !recipes))
       return `Looking for recipes with ${names}…`;
     if (picked.length && !used.length)
-      return `No recipe uses ${names}${picked.length > 1 ? " together" : ""}.`;
+      return using?.size
+        ? `No recipe in this list uses ${names}, but an archived or new one does.`
+        : `No recipe uses ${names}${picked.length > 1 ? " together" : ""}.`;
     if (waiting)
       return checking
         ? "Your stock is still being checked. What you can make now shows up here."
@@ -174,29 +176,33 @@ export function RecipeLibrary({
           : unknown && checking && "Checking your stock…"}
       </p>
       {children}
-      {(recipes?.length || (!recipes && checking && !!picked.length)) && (
+      {(recipes?.length || (!!picked.length && (recipes || checking))) && (
         <>
           <p role="status" className={usesProblem ? "sr-only" : "empty:hidden"}>
             {says()}
           </p>
           {usesProblem && (
-            <Passing to={pickFood}>
+            <KeepsFocus to={pickFood}>
               <Failed title={notRead} quiet onRetry={uses.retry}>
                 <p>{usesProblem}</p>
               </Failed>
-            </Passing>
+            </KeepsFocus>
           )}
+          {recipes &&
+            !!picked.length &&
+            answered &&
+            !shown.length &&
+            !waiting && (
+              <KeepsFocus to={pickFood}>
+                <Button className="justify-self-start" onClick={uses.clear}>
+                  {picked.length > 1 ? "Clear these foods" : "Clear this food"}
+                </Button>
+              </KeepsFocus>
+            )}
         </>
       )}
       {!!recipes?.length && (
         <>
-          {!!picked.length && answered && !shown.length && !waiting && (
-            <Passing to={pickFood}>
-              <Button className="justify-self-start" onClick={uses.clear}>
-                {picked.length > 1 ? "Clear these foods" : "Clear this food"}
-              </Button>
-            </Passing>
-          )}
           <RecipeCards
             recipes={recipes}
             shown={shown}

@@ -219,7 +219,7 @@ export function Recipes() {
   const { recipes, problem, partly, again, retry } = useRecipes(
     at,
     room,
-    uses.again,
+    uses.listRead,
   );
   const first = usePlace(at, !!recipes);
   const imports = useImports({ at, room, onRecipes: again });
@@ -396,7 +396,7 @@ export function Recipes() {
               <p>{problem}</p>
             </Failed>
           )}
-          {none && (
+          {none && !uses.picked.length && (
             <NoRecipes
               others={others}
               archived={archived}

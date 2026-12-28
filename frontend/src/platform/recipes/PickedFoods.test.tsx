@@ -423,6 +423,26 @@ test("Back leads to the food page, also after another look at the list", async (
   await screen.findByRole("heading", { name: "Butter", level: 1 });
 });
 
+test("a food taken away on a later visit does not come back by a reload", async () => {
+  const { user } = visit(FOOD_PAGE, "/foods/food%3Abutter");
+  await user.click(
+    await screen.findByRole("link", { name: "Find recipes with Butter" }),
+  );
+  await shows("Dal", "Pilaf");
+  await user.click(screen.getByRole("link", { name: "Recipes" }));
+  await waitFor(() => expect(window.location.search).toBe(""));
+  await press("Take away Butter");
+  const { idx } = window.history.state;
+  await act(async () => window.history.back());
+  await waitFor(() => expect(window.history.state.idx).toBe(idx - 1));
+  await waitFor(() => expect(window.location.search).toBe(""));
+  await shows("Dal", "Pilaf", "Soup");
+  expect(foods()).toEqual([]);
+  // That was the visit with the food in its address.
+  await act(async () => window.history.back());
+  await screen.findByRole("heading", { name: "Butter", level: 1 });
+});
+
 test("a merged food shows as the one that was kept, and goes with one press", async () => {
   const { calls } = visit(
     {
@@ -445,7 +465,7 @@ test("an unknown food in the address", async () => {
     { "GET /recipe-foods?food_id=nope": refuse(404) },
     "/recipes?food=nope",
   );
-  await screen.findByText("This food was not found, so every recipe shows.");
+  await screen.findByText("This food was not found, so no food is picked.");
   await shows("Dal", "Pilaf", "Soup");
   expect(foods()).toEqual([]);
   expect(window.location.search).toBe("");
@@ -601,6 +621,50 @@ test("archived recipes are found by foods too", async () => {
     ["Old dal (archived)"],
   );
   expect(chips()[0]).toBe("All 1");
+});
+
+const OLD_DAL = {
+  recipes: [
+    listed({ id: "old", archived: true, document: { title: "Old dal" } }),
+  ],
+};
+test("only an archived recipe uses the food", async () => {
+  visit({ ["GET " + BUTTER]: answer(["Butter"], "old") });
+  await shows("Dal", "Pilaf", "Soup");
+  await pick("Butter");
+  await screen.findByText(
+    "No recipe in this list uses Butter, but an archived or new one does.",
+  );
+  expect(button("Clear this food")).toBeVisible();
+});
+
+test("every recipe is archived", async () => {
+  visit({
+    ...list(),
+    "GET /recipes?include_archived=true": OLD_DAL,
+    ["GET " + BUTTER]: inTurn(
+      lost,
+      answer(["Butter"], "old"),
+      answer(["Butter"]),
+    ),
+  });
+  await userEvent.click(
+    await screen.findByRole("button", { name: "Show archived recipes" }),
+  );
+  const archived = within(
+    await screen.findByRole("region", { name: "Archived recipes" }),
+  );
+  await archived.findByRole("link");
+  await pick("Butter");
+  await screen.findByText("The server gave no answer.");
+  expect(screen.queryByText(/They are listed below/)).toBeNull();
+  await press("Try again");
+  await archived.findByRole("link", { name: "Old dal (archived)" });
+  await userEvent.click(screen.getByRole("link", { name: "Recipes" }));
+  await screen.findByText("No recipe uses Butter.");
+  await press("Clear this food");
+  await screen.findByText(/They are listed below/);
+  await archived.findByRole("link", { name: "Old dal (archived)" });
 });
 
 test("signing out clears the foods", async () => {
