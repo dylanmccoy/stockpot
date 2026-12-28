@@ -163,6 +163,12 @@ Write the smallest failing public test. Make it pass using the existing path.
 Run the relevant [failure cases](testing.md#choose-the-test) before moving on.
 Apply only the sections below that the change touches.
 
+### What a nightly update compares
+
+An [update at night](operations.md#update-each-night) lets the old and the new release read one copy of the database, and goes back if they differ.
+If your change reads recipes, stock, the shopping list, plans or running cooks differently on purpose, raise the version of that part in
+[readings.py](../../backend/platform_app/readings.py). Otherwise no night installs it, nor anything after it.
+
 ### Ask the owner
 
 - **Another module** · Use only its public names. If you need a private one, give it a public

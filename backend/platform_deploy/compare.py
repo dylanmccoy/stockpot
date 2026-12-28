@@ -17,6 +17,8 @@ def snapshot(database, copy):
 def readings(installation, hold, release, copy):
     """What a release reads from this copy, by part, version of the part and household. None if it cannot read it."""
     code, lines = admin(installation, release, "readings", "--database", copy, locks=hold.files)
+    if code >= 128:
+        raise Problem(f"release {release} was ended by signal {code - 128} while it read")
     return lines if code == DONE else None
 
 

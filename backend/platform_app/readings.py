@@ -42,9 +42,8 @@ async def _stock(get, _):
 
 
 async def _shopping(get, _):
-    found = await get("/api/shopping-list")
-    return [_picked(found[name], "id", "name", "amount", "unit", "ticked_at", "received_at", "version")
-            for name in ("items", "bought_items")]
+    """Without what was bought, which is a list of the last few."""
+    return _picked((await get("/api/shopping-list"))["items"], "id", "name", "amount", "unit", "ticked_at", "version")
 
 
 async def _plans(get, days):
@@ -59,7 +58,8 @@ async def _plans(get, days):
 
 
 async def _cooks(get, _):
-    return [[cook["id"], cook["version"], [[part["recipe_id"], sorted(part["done_step_ids"])] for part in cook["parts"]],
+    """Without the done steps, because a timer that runs out between two readings changes them."""
+    return [[cook["id"], cook["version"], sorted(part["recipe_id"] for part in cook["parts"]),
              _picked(cook["timers"], "id", "label", "state", "duration_seconds")]
             for cook in (await get("/api/cook-sessions"))["cook_sessions"]]
 
@@ -81,7 +81,8 @@ def read(path: Path):
             with write_transaction(engine) as connection:
                 token = accounts.start_session(connection, person, int(time.time()))["token"]
             for name, found in asyncio.run(_read_all(app, token, _days(engine, household))):
-                digest = hashlib.sha256(json.dumps(found, sort_keys=True).encode()).hexdigest()
+                rows = sorted(json.dumps(row, sort_keys=True) for row in found)  # Another order is no other content.
+                digest = hashlib.sha256("\n".join(rows).encode()).hexdigest()
                 lines.append((f"{name}/{PARTS[name].version}/{number}", f"{len(found)} {digest}"))
         return lines
     finally:

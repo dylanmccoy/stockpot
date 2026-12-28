@@ -6,6 +6,7 @@ skips the suites for code that a pull request passed. The mark that `ci.yml` lea
 """
 from dataclasses import dataclass, field
 import hashlib
+import http.client
 import json
 from pathlib import Path
 import shutil
@@ -23,6 +24,7 @@ KEY_RULE = ".github/code-key.sh"
 VERSIONS = "backend/platform_app/schema_versions"
 FINE = frozenset({"success", "skipped", "neutral"})  # For one check. A run has to be a success.
 PER_PAGE, MOST_PAGES = 100, 10
+MOST_ASKED = 12  # Commits that a look asks about. Without a login GitHub answers 60 requests in an hour.
 SECONDS = 30
 MAIN, OURS = "refs/heads/main", "refs/upstream/main"
 # A repository that moved is another one until a person says so.
@@ -106,7 +108,9 @@ class Upstream:
         if not (self.folder / ".git").is_dir():
             return False
         try:
-            return self._git("rev-parse", "--show-toplevel").strip() == str(self.folder.resolve())
+            top = self._git("rev-parse", "--show-toplevel").strip()
+            self._git("fsck", "--no-dangling", "--no-progress")  # A power cut can leave an empty object. It takes a second.
+            return top == str(self.folder.resolve())
         except Damaged:
             return False
 
@@ -195,7 +199,7 @@ class Upstream:
         try:
             with urllib.request.build_opener(_NoRedirect()).open(request, timeout=SECONDS) as answer:
                 return json.load(answer)
-        except (OSError, ValueError) as exc:
+        except (OSError, ValueError, http.client.HTTPException) as exc:
             said = exc.code if isinstance(exc, urllib.error.HTTPError) else type(exc).__name__
             raise NoAnswer(f"GitHub gives no answer to go by ({said})") from None
 
@@ -238,22 +242,27 @@ class Upstream:
         bad = {self.key(commit): commit for commit in refused if self._has(commit)}
         runs = self._runs(set(commits))
         first_problem, waits = None, None
+        before, asked = self.version(installed), 0
         for place, commit in enumerate(commits):
+            number, identity = self.version(commit)
+            if waits and identity != before[1]:
+                continue  # One that waits is enough to name, and each question counts.
             try:
-                self._check(commit, commits[place:], runs, installed)
+                self._check_runs(commit, commits[place:], runs, installed)
+                if self.key(commit) == ours:  # What came between was taken back.
+                    break
+                if (same := bad.get(self.key(commit))) is not None:
+                    return Choice(outcome="failed", waits=waits, reason=f"commit {commit} is not tried again: {refused[same]}")
+                asked += 1
+                if asked > MOST_ASKED:
+                    break
+                self._check_the_rest(commit)
             except _NotGreen as exc:
                 first_problem = first_problem or (commit, exc)
                 continue
-            if self.key(commit) == ours:  # What came between was taken back.
-                break
-            if (same := bad.get(self.key(commit))) is not None:
-                return Choice(outcome="failed", waits=waits, reason=f"commit {commit} is not tried again: {refused[same]}")
-            number, identity = self.version(commit)
-            before = self.version(installed)
-            if identity != before[1]:
-                waits = waits or {"commit": commit, "version": number, "from": before[0]}
-                continue
-            return Choice(commit=commit, waits=waits)
+            if identity == before[1]:
+                return Choice(commit=commit, waits=waits)
+            waits = {"commit": commit, "version": number, "from": before[0]}
         if waits:
             return Choice(outcome="waits", waits=waits, reason=f"commit {waits['commit']} changes the database version")
         if first_problem:
@@ -261,8 +270,8 @@ class Upstream:
             return Choice(outcome=problem.outcome, reason=f"commit {commit}: {problem}")
         return Choice(outcome="nothing_new", reason="main has no newer code")
 
-    def _check(self, commit, older, runs, installed):
-        """Whether this commit is green. Raises why not."""
+    def _check_runs(self, commit, older, runs, installed):
+        """Whether this commit can be green, by what is known already. Raises why not."""
         own = runs.get(commit, [])
         _all_ended_well(own)
         if CHECKS not in {run["path"] for run in own}:
@@ -271,6 +280,9 @@ class Upstream:
         if self._blob(commit, KEY_RULE) != self._blob(installed, KEY_RULE):
             raise _NotGreen("other_rule", f"it changes {KEY_RULE}, so this release cannot tell which code CI tested. "
                                          "Update by hand once")
+
+    def _check_the_rest(self, commit):
+        """What GitHub has to be asked about each commit."""
         if not self._is_marked(self.key(commit)):
             raise _NotGreen("no_mark", "nothing proves that CI tested its code. A mark lasts a week")
         for rows in self._pages(f"commits/{commit}/check-runs", "check_runs"):

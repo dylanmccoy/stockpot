@@ -43,6 +43,10 @@ class Ended(NotNow):
         self.outcome = outcome
 
 
+def _soon():
+    return (datetime.now().astimezone() + nights.AGAIN).isoformat(timespec="seconds")
+
+
 def run(installation):
     """Go through tonight as far as it goes now. Returns nothing to print, because `status` tells it."""
     with open(nights.lock_file(installation), "a", encoding="utf-8") as lock:
@@ -79,11 +83,13 @@ class Night:
             message = self._go()
         except Later as exc:
             say(f"later: {exc}")
-            again = (datetime.now().astimezone() + nights.AGAIN).isoformat(timespec="seconds")
-            self._note("later", exc.outcome, str(exc), next=again)
+            self._note("later", exc.outcome, str(exc), next=_soon())
         except Ended as exc:
             say(f"ended: {exc}")
             self._note("ended", exc.outcome, str(exc))
+        except (OSError, RuntimeError, ValueError, sqlite3.Error) as exc:  # Not foreseen, so it may pass.
+            say(f"later: {exc!r}")
+            self._note("later", "not_done", f"something went wrong: {exc}", next=_soon())
         else:
             say(message)
             self._note("ended", "installed", message)
@@ -104,6 +110,7 @@ class Night:
                 return f"release {commit} was installed"
             if commit in nights.refused(installation):
                 raise Ended("failed", f"commit {commit} did not work: {nights.refused(installation)[commit]['reason']}")
+        self._judge_what_was_cut_off()
         self._find_tools()
         upstream = Upstream(installation.settings.nightly_source, installation.home / "nightly" / "checkout",
                             installation.home, self.state.get("marks", []))
@@ -128,6 +135,17 @@ class Night:
                 raise Later("busy", "the last change is still unconfirmed")
             time.sleep(0.5)
 
+    def _judge_what_was_cut_off(self):
+        """A kill during a way back leaves open whether the release from before works."""
+        if nights.is_open(self.installation) and self.installation.should_run():
+            nights.judge(self.installation, not self._problem_of_the_app(START_SECONDS))
+
+    def _problem_of_the_app(self, seconds):
+        deadline = time.monotonic() + seconds
+        while (problem := app.health(self.installation, self.pair, self.installation.settings.port)[1]) and time.monotonic() < deadline:
+            time.sleep(0.2)
+        return problem
+
     def _find_tools(self):
         os.environ["PATH"] = ":".join([*self.installation.settings.nightly_path, os.environ.get("PATH", os.defpath)])
         if missing := [tool for tool in TOOLS if not shutil.which(tool)]:
@@ -143,10 +161,12 @@ class Night:
             choice = upstream.choose(self.pair["release"], refused)
         except NoAnswer as exc:
             raise Later("no_answer", str(exc)) from None
+        finally:
+            self.state["marks"] = upstream.marks[-50:]  # The next try need not ask for these again.
         old = self.state.get("waits")
         if not choice.waits and old and not (choice.commit and upstream.contains(choice.commit, old["commit"])):
             choice.waits = old  # GitHub deletes the mark of its code after a week. It waits all the same.
-        self.state = {**self.state, "waits": choice.waits, "marks": upstream.marks[-50:]}
+        self.state["waits"] = choice.waits
         if choice.commit:
             say(f"commit {choice.commit} is next")
             return choice.commit
@@ -179,6 +199,8 @@ class Night:
         except NotNow:
             raise
         except Unfit as exc:
+            if not nights.has_room(self.installation):
+                raise Later("no_room", f"the disk filled up: {exc}") from exc
             nights.refuse(self.installation, self.commit, str(exc))
             raise Ended("failed", f"commit {self.commit} does not work here: {exc}") from exc
         except webkit.NoBrowser as exc:
@@ -226,10 +248,7 @@ class Night:
         installation = self.installation
         if not installation.should_run():
             raise Later("stopped", "the app was stopped by hand")
-        deadline = time.monotonic() + seconds
-        while (problem := app.health(installation, self.pair, installation.settings.port)[1]) and time.monotonic() < deadline:
-            time.sleep(0.2)
-        if problem:
+        if problem := self._problem_of_the_app(seconds):
             raise Later("down", f"the app is down already: {problem}")
         code, found = admin(installation, self.pair["release"], "cooking", "--database", installation.database(self.pair),
                             "--hours", COOK_HOURS)

@@ -246,10 +246,14 @@ def _prepare_pair(installation, hold, release, current, archive, folder, compare
     pair = {"release": release, "database": current["database"], "version": moved["version"], "since": now(),
             "baseline": None}
     say("trying the new release")
+    trial = _within(installation, copy)
     try:
-        app.try_out(installation, hold, {**pair, "database": _within(installation, copy)})
+        app.try_out(installation, hold, {**pair, "database": trial})
     except Problem as exc:
-        raise (Unfit(str(exc)) if compared else exc) from exc
+        if not compared:
+            raise
+        app.try_out(installation, hold, {**current, "database": trial})  # If this fails too, the PC is at fault.
+        raise Unfit(str(exc)) from exc
     if compared and (wrong := compare.difference(read, compare.readings(installation, hold, release, copy))):
         raise Unfit(wrong)
     if "from" in moved:
@@ -357,10 +361,14 @@ def _switch(installation, hold, before, record):
         say("the installation is stopped. The next start confirms this change or goes back")
 
 
+class _NobodysFault(str):
+    """Why a change is undone that says nothing about the new release."""
+
+
 def _settle(installation, hold, problem=None):
     """Confirm the pair in use once it answers. Go back while it does not, or at once from a known problem."""
     ignore_signals()
-    undone, left = [], None
+    undone, blamed = [], False
     try:
         while "before" in (record := installation.record()):
             pair = record["pairs"][-1]
@@ -376,19 +384,21 @@ def _settle(installation, hold, problem=None):
             hold.take()
             stop_programs(installation)
             before = record["before"]
-            if "compared" in record:  # Noted first, or a kill could leave a commit that the next night takes again.
+            # Noted first, or a kill could leave a commit that the next night takes again.
+            if "compared" in record and not isinstance(problem, _NobodysFault) and nights.has_room(installation):
+                blamed = True
                 with suppress(OSError):
-                    nights.refuse(installation, pair["release"], problem)
+                    nights.refuse(installation, pair["release"], problem, open=True)
             undone.append(f"release {pair['release']} did not work: {problem}{_left(installation, pair, before)}")
             say("going back")
             installation.save({**before, "note": f"{now()} went back, because {'; '.join(undone)}"})
             _launch_from(installation, before["pairs"][-1]["release"])
-            problem, left = None, pair["release"] if "compared" in record else None
+            problem = None
         if undone and installation.should_run():
             hold.lend()
             problem = wait_for(installation, installation.pair())
-            if problem and left:  # Neither answers, so the new one is not at fault.
-                nights.forgive(installation, left)
+            if blamed and installation.should_run():  # If neither answers, the new one is not at fault.
+                nights.judge(installation, answers=not problem)
     except (OSError, RuntimeError) as exc:
         problem = str(exc)
     if problem:
@@ -423,13 +433,16 @@ def _reads_wrongly(installation, hold, record):
     """What the pair in use reads wrongly, or None. Both releases read one copy, so what is saved meanwhile is no difference."""
     say("comparing what it reads with the release before")
     pair = record["pairs"][-1]
-    with _workspace(installation) as folder:
-        copy = folder / "read.sqlite"
-        compare.snapshot(installation.database(pair), copy)
-        read = compare.readings(installation, hold, record["before"]["pairs"][-1]["release"], copy)
-        if not read:
-            return "the release before cannot read what is recorded since"
-        return compare.difference(read, compare.readings(installation, hold, pair["release"], copy))
+    try:
+        with _workspace(installation) as folder:
+            copy = folder / "read.sqlite"
+            compare.snapshot(installation.database(pair), copy)
+            read = compare.readings(installation, hold, record["before"]["pairs"][-1]["release"], copy)
+            if not read:
+                return "the release before cannot read what is recorded since"
+            return compare.difference(read, compare.readings(installation, hold, pair["release"], copy))
+    except (OSError, RuntimeError, sqlite3.Error) as exc:
+        return _NobodysFault(f"what it reads could not be compared: {exc}")
 
 
 def _left(installation, pair, before):

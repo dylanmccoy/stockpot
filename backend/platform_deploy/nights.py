@@ -7,11 +7,13 @@ from contextlib import contextmanager
 from datetime import datetime, time, timedelta
 import fcntl
 import json
+import shutil
 
 from platform_deploy.installation import holder, now, read_json, write
 
 LENGTH = timedelta(hours=3)
 AGAIN = timedelta(minutes=30)
+LITTLE_ROOM = 1024**3  # Below this a failure can come from the disk, so no commit is blamed.
 
 
 def wall():
@@ -109,14 +111,24 @@ def refused(installation):
     return read_json(installation.run / "refused.json") or {}
 
 
-def refuse(installation, commit, reason):
+def has_room(installation):
+    return shutil.disk_usage(installation.home).free >= LITTLE_ROOM
+
+
+def refuse(installation, commit, reason, *, open=False):
+    """While it is `open`, nobody has seen yet that the release from before works better."""
     with _refusals(installation) as found:
-        found[commit] = {"at": now(), "reason": reason}
+        found[commit] = {"at": now(), "reason": reason, **({"open": True} if open else {})}
         write(installation.run / "refused.json", json.dumps(found, indent=1) + "\n")
 
 
-def forgive(installation, commit):
-    """Take a refusal back, because something else was at fault."""
+def is_open(installation):
+    return any("open" in each for each in refused(installation).values())
+
+
+def judge(installation, answers):
+    """The release from before answers, so the commits that it replaced are at fault. If not, something else is."""
     with _refusals(installation) as found:
-        if found.pop(commit, None):
-            write(installation.run / "refused.json", json.dumps(found, indent=1) + "\n")
+        kept = {commit: {name: value for name, value in each.items() if name != "open"}
+                for commit, each in found.items() if answers or "open" not in each}
+        write(installation.run / "refused.json", json.dumps(kept, indent=1) + "\n")

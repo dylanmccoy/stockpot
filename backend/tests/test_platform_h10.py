@@ -14,9 +14,9 @@ import pytest
 from sqlalchemy import text
 
 from platform_app import cook_sessions, readings
-from platform_deploy import compare, copies, keeper, nightly, nights, processes, settings as operator, webkit
+from platform_deploy import app, compare, copies, keeper, nightly, nights, processes, settings as operator, webkit
 from platform_deploy.installation import Installation, holder
-from platform_deploy.problems import IN_USE
+from platform_deploy.problems import IN_USE, Problem, Unfit
 from platform_deploy.upstream import NoAnswer, Upstream
 from tests import platform_fixtures as fixtures
 from tests.fake_github import FORK, SYNC, FakeGitHub
@@ -414,7 +414,35 @@ def test_failed_code_does_not_come_back(github, pick, then, docs):
     assert pick(refused={failed: "it was bad"}).commit == fixed
 
 
-@pytest.mark.parametrize("damage", ["head", "objects", "index lock", "half made"])
+def test_many_commits_behind_a_new_version_cost_few_questions(github, pick, checkout, newer):
+    """A4, A20: GitHub answers 60 questions in an hour without a login."""
+    older = github.push(newer)
+    github.push(checkout.next_version(newer))
+    for number in range(35):
+        last = github.push(checkout.commit({"frontend/page": f"behind {number}\n"}))
+    github.limit = 10
+    choice = pick()
+    assert choice.commit == older and choice.waits["commit"] == last
+
+
+def test_a_look_ends_before_github_refuses(github, pick, then):
+    """Many commits without a mark, as when the marks are a week old."""
+    github.push(then(base=github.checkout.first))
+    for _ in range(30):
+        github.push(then(), mark=None)
+    github.limit = 30
+    assert pick().outcome == "no_mark"
+
+
+def test_an_answer_that_is_cut_off_is_none(github, pick, newer):
+    """A3, A24."""
+    github.push(newer)
+    github.cuts_off = True
+    with pytest.raises(NoAnswer):
+        pick()
+
+
+@pytest.mark.parametrize("damage", ["head", "objects", "empty object", "index lock", "half made"])
 def test_a_damaged_checkout_is_made_again(github, home, newer, damage):
     """A35."""
     github.push(newer)
@@ -428,6 +456,15 @@ def test_a_damaged_checkout_is_made_again(github, home, newer, damage):
     elif damage == "objects":
         shutil.rmtree(folder / ".git/objects")
         (folder / ".git/objects").mkdir()
+    elif damage == "empty object":  # As after a power cut.
+        tree = subprocess.run(["git", "rev-parse", f"{github.checkout.first}^{{tree}}"], cwd=folder, capture_output=True, text=True).stdout.strip()
+        for pack in (folder / ".git/objects/pack").glob("*.pack"):
+            moved = pack.rename(folder / "moved.pack")
+            with moved.open("rb") as file:
+                subprocess.run(["git", "unpack-objects", "-q"], cwd=folder, stdin=file, check=True)
+        found = folder / ".git/objects" / tree[:2] / tree[2:]
+        found.chmod(0o600)
+        found.write_bytes(b"")
     elif damage == "index lock":
         (folder / ".git/index.lock").touch()
         (folder / "frontend/page").write_text("changed")
@@ -475,6 +512,18 @@ def test_no_request_holds_a_login_or_a_name(github, home, newer):
 
 
 # --- Whether somebody cooks --------------------------------------------------------------------
+
+def test_another_order_reads_the_same(tmp_path, monkeypatch):
+    path = tmp_path / "platform.sqlite"
+    with fixtures.installation(path) as platform:
+        fixtures.linked_recipes(platform.register())
+    before = readings.read(path)
+
+    async def backwards(get, days, read=readings.PARTS["recipes"].read):
+        return (await read(get, days))[::-1]
+    monkeypatch.setitem(readings.PARTS, "recipes", readings.Part(1, backwards))
+    assert readings.read(path) == before
+
 
 PLAN = ("INSERT INTO planned_meals(id, household_id, version, created_by, created_at, planned_on, slot, position, kind, recipe_id, scale) "
         "SELECT :id, household_id, 1, id, :now, :day, 'dinner', 0, 'cook', :recipe, '1' FROM users WHERE username = 'bob'")
@@ -790,6 +839,48 @@ def test_a_broken_way_back_blames_nobody(household, github, checkout):
     ruined.rename(complete)
 
 
+@pytest.mark.long
+@pytest.mark.parametrize("fault", ["full disk after the switch", "nothing starts", "killed while it reads", "no room"])
+def test_a_fault_of_the_pc_blames_no_commit(here, household, github, newer, monkeypatch, fault):
+    """A24, A25."""
+    github.push(newer)
+
+    def fails(problem):
+        def fail(*_):
+            raise problem
+        return fail
+    with monkeypatch.context() as patch:
+        if fault == "full disk after the switch":
+            patch.setattr(compare, "snapshot", fails(sqlite3.OperationalError("database or disk is full")))
+        elif fault == "nothing starts":
+            patch.setattr(app, "try_out", fails(Problem("it did not answer")))
+        elif fault == "killed while it reads":
+            patch.setattr(compare, "admin", lambda *_, **__: (137, {}))
+        else:
+            patch.setattr(app, "try_out", fails(Unfit("it did not answer")))
+            patch.setattr(nights, "LITTLE_ROOM", 10**18)
+        found = here()
+    assert (found["state"], found["outcome"]) == ("later", "no_room" if fault == "no room" else "not_done"), found
+    assert not nights.refused(household.installation)
+    household.kept(household.checkout.first)
+    assert household.night()["outcome"] == "installed"
+    household.kept(newer)
+
+
+def test_a_way_back_that_was_cut_off_is_judged_later(here, household, github, newer, monkeypatch):
+    """A25, A26: a kill came before the release from before could answer."""
+    github.push(newer)
+    nights.refuse(household.installation, newer, "it did not answer", open=True)
+    assert here()["outcome"] == "failed" and not nights.is_open(household.installation)
+    nights.refuse(household.installation, newer, "it did not answer", open=True)
+    household.tomorrow()
+    monkeypatch.setattr(nightly, "START_SECONDS", 0)
+    pid, = household.pids("app")
+    os.kill(pid, signal.SIGSTOP)
+    assert here()["outcome"] == "down" and not nights.refused(household.installation)
+    os.kill(pid, signal.SIGCONT)
+
+
 def test_a_build_that_fails_gets_three_nights(household, github, checkout):
     """A23."""
     github.push(checkout.commit({**OTHER, "backend/uv.lock": "", "frontend/broken-npm": ""}, base=checkout.first))
@@ -869,6 +960,21 @@ def test_commands_during_the_update_of_a_night(household, github, checkout):
     os.kill(asleep, signal.SIGTERM)  # The build goes on.
     assert night.wait(120) == 0
     household.kept(slow)
+
+
+@pytest.mark.long
+def test_stopping_everything_ends_an_update_of_the_night(household, github, checkout):
+    """A34: also while the night has the lock."""
+    slow = github.push(checkout.commit({"frontend/slow-node": ""}, base=checkout.first))
+    night = processes.start_alone(household.home, "night", household.night_command, environment=household.env, log=subprocess.DEVNULL)
+    sleeper = household.home / "releases" / slow / "frontend/sleeper"
+    asleep = int(until(lambda: sleeper.exists() and sleeper.read_text()))
+    household.do("stop", "--all")
+    assert night.wait(10) and not alive(asleep) and not processes.running(household.home, "night", "task", "app")
+    assert "was cut off" in household.told()["last_night"]
+    (household.home / "run/stopped").unlink()
+    household.run()
+    household.kept(checkout.first)
 
 
 @pytest.mark.long

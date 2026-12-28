@@ -64,14 +64,21 @@ def _start(options):
 def _stop(options):
     installation = options.installation
     installation.pair()
+    if options.all:
+        _end_the_night(installation)  # It can have the lock.
     with installation.lock():
         installation.set_stopped(True)
         change.stop_programs(installation)
         if options.all:
             keeper.end(installation)
-            for role in ("night", webkit.ROLE):  # `run` did not start these itself.
-                processes.end(installation.home, (role,))
+            _end_the_night(installation)  # `run` can have started it again.
     return [("state", "stopped")]
+
+
+def _end_the_night(installation):
+    """`run` leaves it alone, because an update at night replaces `supervise`."""
+    for role in ("night", webkit.ROLE):
+        processes.end(installation.home, (role,))
 
 
 def _backup(options):

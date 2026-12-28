@@ -17,7 +17,7 @@ class FakeGitHub:
         self.repository.parent.mkdir(parents=True)
         self._git("init", "-q", "--bare", "-b", "main", self.repository, cwd=folder)
         self.runs, self.checks, self.marks, self.requests = [], {}, {}, []
-        self.answers = True
+        self.answers, self.limit, self.cuts_off = True, None, False
 
         class Handler(SimpleHTTPRequestHandler):
             def __init__(handler, *arguments):
@@ -90,9 +90,13 @@ class FakeGitHub:
             wanted, rows = "check_runs", self.checks.get(what.split("/")[1], [])
         else:
             return handler.send_error(404)
+        if self.limit is not None:
+            self.limit -= 1
+            if self.limit < 0:
+                return handler.send_error(403)
         size, page = int(asked["per_page"]), int(asked["page"])
         body = json.dumps({"total_count": len(rows), wanted: rows[(page - 1) * size:page * size]}).encode()
         handler.send_response(200)
         handler.send_header("Content-Length", str(len(body)))
         handler.end_headers()
-        handler.wfile.write(body)
+        handler.wfile.write(body[:20] if self.cuts_off else body)
