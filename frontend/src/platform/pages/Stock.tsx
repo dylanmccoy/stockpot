@@ -99,7 +99,11 @@ export function Stock() {
   const { foods, kinds, again } = stock;
   const buying = useBuySoon(room);
   const { check } = buying;
-  const corrections = useCorrections(stock, (changed) => void check(changed));
+  const corrections = useCorrections(
+    stock,
+    (changed) => void check(changed),
+    room,
+  );
   const { entries, sending } = corrections;
   const { stockPage } = useVisit();
 
@@ -194,6 +198,7 @@ export function Stock() {
       food={openFood}
       corrections={corrections}
       onLook={() => void again()}
+      room={room}
       onTracked={onTracked}
       onFocusLost={() => putFocus(openFood.id, false)}
     />

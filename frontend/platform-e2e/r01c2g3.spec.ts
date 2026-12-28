@@ -4,53 +4,10 @@ import { DEVICES, register, test } from "./fixtures";
 import { pressEnter } from "./keyboard";
 import { recipeLoaded } from "./loaded";
 import { openShopping, tick, typed } from "./shopping";
+import { frame, middle, ownClock, tapAt, under } from "./taps";
 
 // R01C2-G3. The second tap of a double tap does nothing on what came under the finger meanwhile.
 
-/** Lets a test say when the finger came down, so that a slow machine changes nothing. */
-const ownClock = (page: Page) =>
-  page.addInitScript(() => {
-    const { get } = Object.getOwnPropertyDescriptor(
-      Event.prototype,
-      "timeStamp",
-    )!;
-    Object.defineProperty(Event.prototype, "timeStamp", {
-      get(this: Event) {
-        const { tapAt } = window as { tapAt?: number };
-        const now = get!.call(this) as number;
-        const press = this.type === "pointerdown" || this.type === "click";
-        return press ? (tapAt ?? now) : now;
-      },
-    });
-  });
-const tapAt = async (page: Page, at: number, [x, y]: readonly number[]) => {
-  await page.evaluate((at) => Object.assign(window, { tapAt: at }), at);
-  await page.touchscreen.tap(x, y);
-};
-const middle = async (control: Locator, down = 0.5) => {
-  await control.click({ trial: true });
-  const { x, y, width, height } = (await control.boundingBox())!;
-  return [x + width / 2, y + height * down] as const;
-};
-/** Until what a tap changed is drawn. */
-const frame = (page: Page) =>
-  page.evaluate(
-    () =>
-      new Promise<void>((done) =>
-        requestAnimationFrame(() => requestAnimationFrame(() => done())),
-      ),
-  );
-/** The control that a tap there would press now, by its name. */
-const under = (page: Page, [x, y]: readonly number[]) =>
-  page.evaluate(
-    ([x, y]) => {
-      const node = document.elementFromPoint(x, y);
-      const label = node?.closest("label");
-      const found = node?.closest("a, button, summary") ?? label;
-      return found?.getAttribute("aria-label") ?? found?.textContent ?? null;
-    },
-    [x, y],
-  );
 type Cook = {
   id: string;
   version: number;
@@ -224,6 +181,10 @@ test.describe("what lies over the page", () => {
     await timer(page, "Rice", 600);
     await typed(page, "salt");
     await openShopping(page);
+    // It comes later than the list, and moves that down.
+    await expect(
+      page.getByRole("region", { name: "Buy this too" }),
+    ).toBeVisible();
     const line = page.getByRole("checkbox", { name: "Tick salt" });
     const at = await middle(line);
     await bar(page).getByRole("button", { name: /Rice/ }).tap();

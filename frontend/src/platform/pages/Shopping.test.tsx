@@ -675,6 +675,169 @@ describe("what stays on the list", () => {
     );
   });
 
+  describe("what was taken back keeps its place", () => {
+    const undo = (id: string) =>
+      `POST /shopping-list/received-purchases/${id}/undo`;
+    const [p, q, r] = [eggs, lemons, salt].map((one, i): Item => ({
+      ...ticked(one),
+      ...{ received_purchase_id: "pqr"[i], received_by: "alice" },
+      ...{ received_amount: one.amount, received_unit: one.unit },
+      received_at: `2026-12-25T1${2 - i}:00:00Z`,
+    }));
+    const rows = () =>
+      [...document.querySelectorAll("details [data-rooms] > li")].map((row) => [
+        row.querySelector("ul")?.textContent,
+        row.querySelector("button")?.textContent ??
+          row.querySelector("ul ~ *, div ~ *")?.textContent,
+      ]);
+    const takeBack = (name: string) =>
+      button(new RegExp("^Take back " + name + ", bought on"));
+    const section = () => screen.findByText("Bought lately");
+
+    test("without a button, and the focus goes to the next that has one", async () => {
+      let now = list([], [p, q, r]);
+      const { user, calls } = await open({
+        [LIST]: () => now,
+        [undo("q")]: () => {
+          now = list([lemons], [p, r]);
+          return { items: [lemons] };
+        },
+        [undo("p")]: () => {
+          now = list([lemons, eggs], [r]);
+          return { items: [eggs] };
+        },
+        [undo("r")]: () => {
+          now = list([lemons, eggs, salt]);
+          return { items: [salt] };
+        },
+      });
+      await user.click(await section());
+      await user.click(takeBack("3 lemons"));
+      await says("1 thing back on the list");
+      await box("3 lemons");
+      expect(rows()).toEqual([
+        ["2 eggs", "Take back"],
+        ["3 lemons", "Taken back"],
+        ["salt", "Take back"],
+      ]);
+      expect(takeBack("salt")).toHaveFocus();
+      // A press where the button was does nothing.
+      await user.click(screen.getByText("Taken back"));
+      await user.click(takeBack("2 eggs"));
+      await box("2 eggs");
+      // The one between them has no button any more.
+      expect(takeBack("salt")).toHaveFocus();
+      expect(rows().map(([, end]) => end)).toEqual([
+        ...["Taken back", "Taken back", "Take back"],
+      ]);
+      expect(sent(calls, undo("q"))).toHaveLength(1);
+      expect(sent(calls, undo("r"))).toHaveLength(0);
+      // It ends once nothing is left.
+      await user.click(takeBack("salt"));
+      await waitFor(() =>
+        expect(screen.queryByText("Bought lately")).toBeNull(),
+      );
+      expect(screen.getByRole("heading", { name: "Shopping" })).toHaveFocus();
+    });
+
+    test("until the section is closed", async () => {
+      let now = list([], [p, q]);
+      const { user } = await open({
+        [LIST]: () => now,
+        [undo("p")]: () => {
+          now = list([eggs], [q]);
+          return { items: [eggs] };
+        },
+      });
+      await user.click(await section());
+      await user.click(takeBack("2 eggs"));
+      await screen.findByText("Taken back");
+      await user.click(await section());
+      await waitFor(() => expect(screen.queryByText("Taken back")).toBeNull());
+      await user.click(await section());
+      expect(rows()).toEqual([["3 lemons", "Take back"]]);
+    });
+
+    test("not when it was refused, and what is bought again is a new row", async () => {
+      let now = list([], [p, q]);
+      const { user } = await open({
+        [LIST]: () => now,
+        [undo("p")]: inTurn(
+          refuse(409, { code: "purchase_protected", message: "Counted." }),
+          () => {
+            now = list([eggs], [q]);
+            return { items: [eggs] };
+          },
+        ),
+      });
+      await user.click(await section());
+      await user.click(takeBack("2 eggs"));
+      await says("Counted.");
+      expect(await screen.findAllByText("Take back")).toHaveLength(2);
+      expect(takeBack("2 eggs")).toHaveFocus();
+      // It is no longer among the last hundred. Nobody took it back.
+      now = list([], [q], true);
+      await comeBack();
+      await waitFor(() => expect(rows()).toEqual([["3 lemons", "Take back"]]));
+      now = list([], [p, q]);
+      await comeBack();
+      await user.click(
+        await screen.findByRole("button", { name: /^Take back 2 eggs/ }),
+      );
+      await screen.findByText("Taken back");
+      const again = {
+        ...{ ...p, received_purchase_id: "s" },
+        received_at: "2026-12-25T13:00:00Z",
+      };
+      now = list([], [again, q]);
+      await comeBack();
+      await waitFor(() =>
+        expect(rows()).toEqual([
+          ["2 eggs", "Take back"],
+          ["2 eggs", "Taken back"],
+          ["3 lemons", "Take back"],
+        ]),
+      );
+    });
+
+    test("when somebody else had done it, or the reply got lost", async () => {
+      let now = list([], [p, q, r]);
+      const { user } = await open({
+        [LIST]: () => now,
+        [undo("p")]: () => {
+          now = list([eggs], [q, r]);
+          return refuse(404, "This purchase was already undone.");
+        },
+        [undo("q")]: inTurn(
+          () => {
+            now = list([eggs, lemons], [r]);
+            return lost();
+          },
+          { items: [lemons] },
+        ),
+      });
+      await user.click(await section());
+      await user.click(takeBack("2 eggs"));
+      await says("This purchase was already undone.");
+      await box("2 eggs");
+      expect(rows()[0]).toEqual(["2 eggs", "Taken back"]);
+      await user.click(takeBack("3 lemons"));
+      // The list is read before the request is sent again.
+      await comeBack();
+      await box("3 lemons");
+      expect(rows().map(([name]) => name)).toEqual([
+        ...["2 eggs", "3 lemons", "salt"],
+      ]);
+      expect(rows()[2]).toEqual(["salt", "Take back"]);
+      // What another device takes back goes.
+      now = list([eggs, lemons, salt], []);
+      await comeBack();
+      await waitFor(() =>
+        expect(screen.queryByText("Bought lately")).toBeNull(),
+      );
+    });
+  });
+
   test("a refusal buys nothing and says why", async () => {
     const { user } = await open({
       [LIST]: inTurn(

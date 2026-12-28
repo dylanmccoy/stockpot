@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { ReactNode, RefObject } from "react";
 import { Button } from "../parts/Button";
 import { LEVELS } from "../stockLevels";
 import type { Corrections, Entry, Exact } from "./useCorrections";
@@ -9,11 +9,15 @@ export type Fix = {
   corrections: Corrections;
   /** Reads the stock again. */
   onLook: () => void;
+  /** Stands above everything on the page. See `drawInPlace`. */
+  room: RefObject<HTMLElement | null>;
 };
 
 /** Whether something of this food is on its way or waits for an answer. */
-export const isHeld = ({ food, corrections }: Fix) =>
-  !!corrections.entries[food.id]?.change;
+export const isHeld = ({
+  food,
+  corrections,
+}: Pick<Fix, "food" | "corrections">) => !!corrections.entries[food.id]?.change;
 
 export const ACTIONS: Record<Exact["action"], string> = {
   recalibrate: "Counted",
