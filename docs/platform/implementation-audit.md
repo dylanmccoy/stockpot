@@ -137,6 +137,8 @@ These are estimates for after the [individual triggers](tickets/README.md#deferr
 | Ticket | Lead | Checks | Focus for the Ready check and tests |
 | --- | --- | ---: | --- |
 | [H04](tickets/H04.md) · Retire v1 | Guided | 9 | Move the shared parser first and prove equal results. Leave the v1 files on the PC alone. |
+| [H10](tickets/H10.md) · Nightly update | Expert | 13 | End the night at every step and show the old release running with every record. Off until Dylan turns it on. |
+| [H11](tickets/H11.md) · Update in Settings | Guided | 9 | The app only asks for an update and cannot change its own release. Two requests make one update. |
 | [P27A](tickets/P27A.md) · Renderer isolation | Expert | 24 | Prove the disposable network boundary, subrequest limits and teardown before enabling rendering. |
 | [P27B](tickets/P27B.md) · Rendered capture | Guided | 20 | Reuse the proven adapter. Check explicit consent, revision binding, quotas and separate inert evidence. |
 | [P30](tickets/P30.md) · Subscription adapter | Expert | 33 | Prove the chosen CLI can enforce account mode, isolation and no paid fallback with a fake executable. This ticket concerns the app itself. |

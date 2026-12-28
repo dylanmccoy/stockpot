@@ -23,7 +23,7 @@ import zlib
 from platform_app import build
 from platform_app.capture import MAX_BYTES
 from platform_app.database import is_other_version, open_known, overwrite_deleted
-from platform_app.schema import SchemaError, discard, side_files
+from platform_app.schema import SchemaError, discard, helper_tables, side_files
 
 MANIFEST_SCHEMA_VERSION = 1
 RETENTION_POLICY = "indefinite"
@@ -116,11 +116,12 @@ def inspect(db_path: Path) -> dict[str, Any]:
                 )
             artifact_digests.append(digest)
 
+        helpers = helper_tables(conn)
         table_counts = {
             table: conn.execute(f'SELECT count(*) FROM "{table}"').fetchone()[0]
             for (table,) in conn.execute(
                 "SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT GLOB 'sqlite_*' ORDER BY name"
-            ).fetchall()
+            ).fetchall() if table not in helpers
         }
         categories = {
             category: count

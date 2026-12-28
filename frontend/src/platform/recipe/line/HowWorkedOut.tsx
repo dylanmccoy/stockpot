@@ -26,17 +26,34 @@ const STATUS: Record<Way["status"], string> = {
 /** The server leaves out what a source does not say. */
 export const said = (amount: unknown) => amountWords(amount as Amount);
 
+/** The server's name for what a cup of a food typically weighs. */
+const TYPICAL = "typical-weight";
+type Fact = Reply<"ConversionFact">;
+
+function TypicalWeight({ fact }: { fact: Fact }) {
+  return (
+    <p>
+      Typical weight: {said(fact.from_amount)} is about {said(fact.to_amount)}.
+      The figure is from USDA, the US food agency. If you save what yours
+      weighs, that counts instead.
+    </p>
+  );
+}
+
 /** How an amount came to its unit, with every source that it rests on. */
 export function Evidence({ way }: { way: Way }) {
+  const typical = way.evidence?.find(({ id }) => id === TYPICAL);
+  const others = (way.evidence ?? []).filter((each) => each !== typical);
   return (
     <div className="grid gap-1">
       <p>
         {STATUS[way.status]}
         {way.reason && ". " + way.reason}
       </p>
-      {!!way.evidence?.length && (
+      {typical && <TypicalWeight fact={typical} />}
+      {others.length > 0 && (
         <ul className="grid list-disc gap-1 pl-5">
-          {way.evidence.map((each) => (
+          {others.map((each) => (
             <li key={each.id}>
               {each.from_amount &&
                 each.to_amount &&
@@ -81,6 +98,7 @@ export function HowWorkedOut({
         const written = choices.find((choice) => choice.id === each.id);
         const ways = each.ways.flatMap(({ resolution }) => resolution ?? []);
         const [way] = ways;
+        const typical = each.ways.find((shown) => shown.typical_weight);
         return (
           <div key={each.id} className="grid gap-1">
             <p>
@@ -97,6 +115,9 @@ export function HowWorkedOut({
                 Other units of the same kind need no other source. They are
                 rounded for reading.
               </p>
+            )}
+            {typical && !way?.evidence?.some(({ id }) => id === TYPICAL) && (
+              <TypicalWeight fact={typical.typical_weight!} />
             )}
           </div>
         );

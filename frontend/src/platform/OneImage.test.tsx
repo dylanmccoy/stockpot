@@ -879,3 +879,78 @@ test("a recipe names its attribution and opens its image", async () => {
   await press("View source image");
   expect(onOpen).toHaveBeenCalledOnce();
 });
+
+test("Undo after the newer version", async () => {
+  const typed = words("Red curry", 3);
+  visit({
+    [ONE]: inTurn(image({ version: 2 }), image({ version: 3 })),
+    [TEXT]: inTurn(words(), typed),
+    [APPROVE]: refuse(409, { code: "transcript_changed", message: "Changed" }),
+  });
+  await screen.findByRole("button", { name: "Save recipe" });
+  await press(/^Edit step 1/);
+  await userEvent.clear(screen.getByLabelText("Step"));
+  await userEvent.type(screen.getByLabelText("Step"), "Mix it all.");
+  await press("Done");
+  await press("Save recipe");
+  await userEvent.click(
+    await screen.findByRole("button", { name: "Use the newer version" }),
+  );
+  expect(screen.queryByText("Mix it all.")).toBeNull();
+  await press("Undo");
+  expect(
+    await screen.findByRole("region", { name: "Your edits" }),
+  ).toHaveTextContent("Mix it all.");
+  expect(
+    screen.getByRole("region", { name: "The newer version" }),
+  ).toBeVisible();
+});
+
+test("the answer about a photo goes into the box", async () => {
+  visit({
+    "GET /chat-request": { text: "Write down the recipe" },
+    "POST /chat-answers/preview": inTurn(
+      refuse(422, { code: "no_recipe", message: "This answer has no recipe." }),
+      { text: "Recipe: Curry" },
+    ),
+  });
+  const text = await box();
+  await userEvent.type(text, "Mine");
+  await userEvent.click(
+    screen.getByText("Let ChatGPT or Claude read the photo"),
+  );
+  expect(screen.getByText(/^Stockpot does not send the photo/)).toBeVisible();
+  await userEvent.type(screen.getByLabelText("The answer of the chat"), "Sure");
+  await press("Use this answer");
+  expect(await screen.findByText("This answer has no recipe.")).toBeVisible();
+  await press("Use this answer");
+  await userEvent.click(
+    await screen.findByRole("button", { name: "Replace it" }),
+  );
+  expect(text).toHaveValue("Recipe: Curry");
+  await press("Undo");
+  expect(text).toHaveValue("Mine");
+});
+
+test("what is typed while an answer is read stays", async () => {
+  const reading = held();
+  visit({
+    "GET /chat-request": { text: "Write down the recipe" },
+    "POST /chat-answers/preview": reading.route,
+  });
+  const text = await box();
+  await userEvent.click(
+    screen.getByText("Let ChatGPT or Claude read the photo"),
+  );
+  await userEvent.type(screen.getByLabelText("The answer of the chat"), "Mix");
+  await press("Use this answer");
+  await userEvent.type(text, "Mine");
+  await reading.answer({ text: "Recipe: Curry" });
+  expect(text).toHaveValue("Mine");
+  await userEvent.click(
+    await screen.findByRole("button", { name: "Replace it" }),
+  );
+  await userEvent.type(text, " and rice");
+  await press("Undo");
+  expect(text).toHaveValue("Recipe: Curry and rice");
+});

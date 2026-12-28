@@ -233,12 +233,15 @@ export function FoodPicker({
   initial,
   subject,
   atOnce = false,
+  plain = false,
   onSelect,
 }: {
   initial: string;
   subject?: string;
   /** Search for `initial` when it opens. */
   atOnce?: boolean;
+  /** Only picks a food that is there, with one press. */
+  plain?: boolean;
   onSelect: (food: Food) => void;
 }) {
   const named = (control: string) =>
@@ -334,28 +337,38 @@ export function FoodPicker({
       {results && (
         <>
           <p role="status">
-            {results.length
-              ? "Choose a matching food explicitly."
-              : "No match. Keep this ingredient unresolved or create a draft."}
+            {plain
+              ? results.length
+                ? "Press a food to pick it."
+                : "No food has a name like that."
+              : results.length
+                ? "Choose a matching food explicitly."
+                : "No match. Keep this ingredient unresolved or create a draft."}
           </p>
           {truncated && <SearchCut shown={results.length} />}
           <ul className="grid gap-2">
             {results.map((food) => (
               <li key={food.id}>
-                <Found
-                  food={food}
-                  busy={busy}
-                  onSelect={select}
-                  onDetails={() =>
-                    void run(async () =>
-                      setDetail(
-                        await read<Detail>(
-                          "/catalog/foods/" + encodeURIComponent(food.id),
+                {plain ? (
+                  <Button onClick={() => select(food)}>
+                    {foodTitle(food)}
+                  </Button>
+                ) : (
+                  <Found
+                    food={food}
+                    busy={busy}
+                    onSelect={select}
+                    onDetails={() =>
+                      void run(async () =>
+                        setDetail(
+                          await read<Detail>(
+                            "/catalog/foods/" + encodeURIComponent(food.id),
+                          ),
                         ),
-                      ),
-                    )
-                  }
-                />
+                      )
+                    }
+                  />
+                )}
               </li>
             ))}
           </ul>
@@ -394,7 +407,7 @@ export function FoodPicker({
           </Card>
         </section>
       )}
-      {creating ? (
+      {plain ? null : creating ? (
         <DraftFood
           initial={query}
           named={named}

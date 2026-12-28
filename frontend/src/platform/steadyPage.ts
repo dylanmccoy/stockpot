@@ -68,6 +68,11 @@ let standIn: Element | null = null;
 /** A click is being handled, so what changes now is the cook's own doing. */
 let acting = false;
 
+/** Counts as the control last used, such as the card that Back goes to, so `drawInPlace` keeps it. */
+export const countAsUsed = (node: Element) => {
+  used = node;
+};
+
 const endPress = () => {
   press?.end();
   press = null;

@@ -1,7 +1,7 @@
-"""What the recipe list shows of each recipe: its facts, its cooks, its drawing and what it lacks.
+"""What a recipe lacks: how each of its lines stands against the stock of the household. Reads only.
 
-Every recipe is worked out alone at its own scale, against stock that is loaded once, so recipes never compete
-and 300 of them take as many queries as three. `shortages` judges each line as shopping does. Reads only.
+Every recipe is worked out alone at its own scale, so recipes never compete. `shortages` judges each line as shopping
+does. `recipe_list` does this for all recipes at once.
 """
 from dataclasses import dataclass, field
 from fractions import Fraction as F
@@ -11,17 +11,15 @@ from typing import Annotated, Literal, TypedDict
 from fastapi import HTTPException
 from pydantic import Field
 
-from platform_app import (component_batches, cook_plan, food_redirects, line_remarks, meal_plan, meals, preferences,
-                          recipe_drawings, recipe_facts, recipe_pictures, saved_choices)
+from platform_app import (component_batches, cook_plan, food_redirects, line_remarks, meal_plan, meals, preferences, recipe_cards,
+                          saved_choices)
+from platform_app.database import one
 from platform_app.food_matching import Foods
 from platform_app.ingredient_models import needs_in
-from platform_app.persistence import execute
 from platform_app.plan_lines import factor
 from platform_app.shortages import HAD, LOW, MISSING, needs
 
 READY, UNSURE = "ready", "unsure"
-CLEAN_PLATES = 5  # The rating a cook gives when everything was eaten.
-NEVER = {"cooked_count": 0, "last_cooked_at": None, "last_rating": None, "clean_plates_count": 0, "last_note": None}
 
 
 # What the routes reply. These only document, as in measurement_evidence.py.
@@ -42,18 +40,7 @@ class UnsureLine(TypedDict):
     remarks: Annotated[list[str], Field(description="Words of the line that nobody could read. Adding leaves them off the list.")]
 
 
-class SummarizedRecipe(TypedDict):
-    id: str
-    revision_id: str
-    title: str
-    servings: int | None
-    total_minutes: int | None
-    picture: recipe_pictures.RecipePicture
-    drawing: recipe_pictures.DrawnDish | None
-    cooked_count: int
-    last_cooked_at: str | None
-    last_rating: int | None
-    clean_plates_count: int
+class SummarizedRecipe(recipe_cards.RecipeCard):
     status: Literal["ready", "missing", "unsure"]
     food_count: int
     missing_count: int
@@ -91,18 +78,6 @@ class SummaryList(TypedDict):
     recipes: list[SummarizedRecipe]
 
 
-def read_all(connection, actor):
-    """A summary of every recipe that is not archived, in the order of the recipe list."""
-    household = component_batches.Household(connection, actor)
-    household.read_all()
-    return [summary for summary, _ in with_taken(household)]
-
-
-def with_taken(household):
-    """Each summary of `read_all`, with the foods that the recipe would take from stock. The household has run `read_all`."""
-    return _summaries(household, _recipes(household.connection, household.actor, archived=False), "1")
-
-
 def read_one(connection, actor, recipe_id, scale, *, plan=False, cook_session_id=None):
     """The summary of one recipe at a cooking scale, also when it is archived.
 
@@ -111,17 +86,23 @@ def read_one(connection, actor, recipe_id, scale, *, plan=False, cook_session_id
     scale = str(factor(scale))
     if plan and cook_session_id is not None:
         raise HTTPException(422, "Ask for a plan or a cook, not both")
-    rows = _recipes(connection, actor, archived=True, recipe_id=recipe_id)
-    if not rows:
+    row = one(connection, """SELECT r.id, v.id AS revision_id, v.document FROM recipes r JOIN revisions v ON v.id = r.head_id
+        WHERE r.household_id = :household AND r.id = :recipe""", household=actor["household_id"], recipe=recipe_id)
+    if not row:
         raise HTTPException(404, "Recipe not found")
     household, version, chosen = component_batches.Household(connection, actor), None, None
     if plan and (saved := saved_choices.saved(connection, actor, recipe_id)):
         version, chosen = saved.version, food_redirects.live_picks(saved.redirects, saved.saved)
     elif cook_session_id is not None:
         used = saved_choices.of_cook(connection, actor, cook_session_id, recipe_id)
-        chosen = used if used and used["revision_id"] == rows[0]["revision_id"] else None
-    [(summary, _)] = _summaries(household, rows, scale, chosen)
-    return {**summary, "plan_version": version}
+        chosen = used if used and used["revision_id"] == row["revision_id"] else None
+    inclusion, remarks = _to_judge_with(household)
+    document = food_redirects.live_document(household.redirects, json.loads(row["document"]))
+    checked = check(household, inclusion, remarks, row, document, scale, chosen)
+    names = {food_id: food["name"] for food_id, food in household.stocked.foods.items()}
+    card = recipe_cards.Cards(connection, actor["household_id"], [(recipe_id, row["revision_id"])], names).of(
+        recipe_id, row["revision_id"], row["document"])
+    return {**card, **checked.shown(names), "plan_version": version}
 
 
 def with_summary(connection, actor, recipe_id, plan):
@@ -131,7 +112,7 @@ def with_summary(connection, actor, recipe_id, plan):
     document = household.document(recipe_id, plan["revision_id"])
     if not document:  # The recipe was removed since this reply was saved.
         return plan
-    inclusion, remarks = to_judge_with(household)
+    inclusion, remarks = _to_judge_with(household)
     found, worked_out = _check(household, inclusion, remarks, row, document, plan["scale"], plan)
     names = {food_id: food["name"] for food_id, food in household.stocked.foods.items()}
     return {**plan, "summary": {**found.shown(names), "lines": _lines(worked_out) if worked_out else []}}
@@ -149,89 +130,17 @@ def _lines(plan):
             for line in source.get("requirements") or []]
 
 
-def _recipes(connection, actor, *, archived, recipe_id=None):
-    return execute(connection, """SELECT r.id, v.id AS revision_id, v.document FROM recipes r JOIN revisions v ON v.id = r.head_id
-        WHERE r.household_id = :household AND (:recipe IS NULL OR r.id = :recipe) AND (:archived OR NOT r.archived) ORDER BY r.id""",
-        household=actor["household_id"], recipe=recipe_id, archived=archived).mappings().all()
-
-
-def _summaries(household, rows, scale, chosen=None):
-    connection, actor = household.connection, household.actor
-    only = rows[0]["id"] if len(rows) == 1 else None
-    pictures = recipe_pictures.pictures(connection, actor["household_id"], [row["id"] for row in rows])
-    cooks = _cooks(connection, actor["household_id"], only)
-    inclusion, remarks = to_judge_with(household)
-    names = {food_id: food["name"] for food_id, food in household.stocked.foods.items()}
-    summaries = []
-    for row in rows:
-        document = food_redirects.live_document(household.redirects, json.loads(row["document"]))
-        picture = pictures[row["id"]]
-        checked = check(household, inclusion, remarks, row, document, scale, chosen)
-        summaries.append(({
-            "id": row["id"], "revision_id": row["revision_id"], "title": document["title"],
-            **{name: document.get(name) for name in recipe_facts.FIELDS}, "picture": picture,
-            "drawing": picture["drawing"] or recipe_drawings.draw(document, names),
-            **{name: value for name, value in cooks.get(row["id"], NEVER).items() if name != "last_note"},
-            **checked.shown(names)}, checked.taken()))
-    return summaries
-
-
-# How often it was cooked
-
-
-def _cooks(connection, household, recipe_id=None):
-    """How often each recipe was cooked and what cooks last said of it.
-
-    A cook session counts once for a recipe, also with several dishes of it, by the rating given last. That is the one
-    of its latest record, or in one record the one of the later dish. A rating has the time of the record that holds it.
-    """
-    found = {}
-    for row in execute(connection, """
-            SELECT recipe_id, id AS cook, created_at, json_extract(result, '$.rating') AS rating,
-                json_extract(result, '$.feedback') AS note, rowid AS place, 0 AS dish FROM cook_records
-            WHERE household_id = :household AND (:recipe IS NULL OR recipe_id = :recipe)
-        UNION ALL
-            SELECT json_extract(scope.value, '$.recipe_id'), s.id, r.created_at, json_extract(scope.value, '$.rating'),
-                json_extract(scope.value, '$.note'), r.rowid, scope.key
-            FROM meal_cook_records r JOIN cook_sessions s ON s.id = r.cook_session_id, json_each(r.result, '$.scopes') scope
-            WHERE s.household_id = :household AND json_extract(scope.value, '$.batch_id') IS NULL
-                AND (:recipe IS NULL OR json_extract(scope.value, '$.recipe_id') = :recipe)
-                AND r.id NOT IN (SELECT record_id FROM meal_cook_undos)
-            ORDER BY created_at, place, dish""", household=household, recipe=recipe_id).mappings():
-        said = found.setdefault(row["recipe_id"], {"ratings": {}, "last": {}})
-        said["ratings"].setdefault(row["cook"], None)
-        said["last"]["last_cooked_at"] = row["created_at"]
-        if row["rating"] is not None:
-            said["ratings"][row["cook"]] = said["last"]["last_rating"] = row["rating"]
-        if (row["note"] or "").strip():
-            said["last"]["last_note"] = row["note"].strip()
-    return {recipe: {**NEVER, **said["last"], "cooked_count": len(said["ratings"]),
-                     "clean_plates_count": [*said["ratings"].values()].count(CLEAN_PLATES)} for recipe, said in found.items()}
-
-
-def last_said(connection, household, recipe_id):
-    """The newest rating and the newest note that a cook gave this recipe. One without a note hides no older one."""
-    cooks = _cooks(connection, household, recipe_id).get(recipe_id, NEVER)
-    return {name: cooks[name] for name in ("last_rating", "last_note")}
-
-
-def to_judge_with(household):
-    """What this cook usually includes and a reader of remarks. `check` and `judge` take both, for any number of recipes."""
-    inclusion = preferences.read(household.connection, household.actor, "cook.optional")
+def usually_included(connection, actor):
+    """What this cook usually includes, which `check` takes."""
+    inclusion = preferences.read(connection, actor, "cook.optional")
     inclusion.known()  # Reads its tables now, whether or not a recipe has an optional line.
-    return inclusion, line_remarks.Remarks(Foods(household.connection, household.actor["household_id"]))
+    return inclusion
 
 
-def missing_one_food(household, inclusion, remarks):
-    """Each food that is all a recipe lacks, with those recipes. The household has run `read_all`."""
-    found = {}
-    for row in _recipes(household.connection, household.actor, archived=False):
-        document = food_redirects.live_document(household.redirects, json.loads(row["document"]))
-        checked = check(household, inclusion, remarks, row, document, "1")
-        if len(checked.missing) == 1 and not checked.unsure:
-            [food_id] = checked.missing
-            found.setdefault(food_id, []).append({"id": row["id"], "title": document["title"]})
-    return found
+def _to_judge_with(household):
+    """What `check` takes beside a household."""
+    connection, actor = household.connection, household.actor
+    return usually_included(connection, actor), line_remarks.Remarks(Foods(connection, actor["household_id"]))
 
 
 # What it lacks

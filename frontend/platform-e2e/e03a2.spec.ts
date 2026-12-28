@@ -6,10 +6,10 @@ import { pressEnter } from "./keyboard";
 import {
   onEachDevice,
   openLibrary,
-  devMode,
   signOut,
   tap,
   test,
+  register,
 } from "./fixtures";
 import { saveImport } from "./imports";
 import { expectRevision, fromMenu, recipeLoaded } from "./loaded";
@@ -24,18 +24,6 @@ type Recipe = {
   revision_id: string;
   document: { ingredients: Array<{ id: string; text: string }> };
 };
-
-async function register(page: Page) {
-  const username = "e03a2_" + randomUUID();
-  await page.goto("/platform.html");
-  await page.getByLabel("Username").fill(username);
-  await page.getByLabel("Password").fill(PASSWORD);
-  await page.getByLabel("Registration code").fill("p01-fixture");
-  await pressEnter(page.getByRole("button", { name: "Register" }));
-  await expect(page.getByRole("button", { name: "New recipe" })).toBeEnabled();
-  await devMode(page);
-  return username;
-}
 
 async function signIn(page: Page, username: string) {
   await page.goto("/platform.html");
@@ -374,7 +362,8 @@ test("two devices share the saved response and keep unsaved corrections", async 
   page,
   browser,
 }) => {
-  const username = await register(page);
+  await register(page);
+  const { username } = await api<{ username: string }>(page, "/account");
   const recipe = await seed(page, "Shared butter");
   await openRecipe(page, "Shared butter");
   await fromMenu(page, "Convert to engineering");

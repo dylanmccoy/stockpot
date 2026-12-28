@@ -116,6 +116,32 @@ Keep alternative measurement labels separate from alternative foods. Support one
 6. Scale requirements and allocations before rounding. Preserve practical rounding suggestions independently. Keep package contents fixed while scaling the number needed. A fractional egg remains fractional even if the suggested purchase is two. Fixed/custom scaling is available for incidental ingredients, equipment and batches. A factor the cook gives a line, or “Keep original amount”, replaces the scaling of every step's share of it. Otherwise the recipe's own scaling applies, and a line needs what its steps' scaled shares add up to. If all its shares are fixed, or all have one custom factor, the whole line takes that. In a draft graph whose mixed shares leave part of the line unassigned, the line follows the cooking scale. A step's amount is unknown when its line's foods are scaled apart or only some are left out. Times and temperatures stay fixed by default.
 7. Account in a preferred unit per food when justified. Preserve the source bucket when conversion is uncertain. Avoid storing two spendable balances for equivalent representations. Display original, personal, metric, US or weight-first measurements. A temporary compatible choice changes only presentation. Remember on request per activity and food, then fall back through category and personal defaults. Mark estimates and offer the evidence behind them. Cumulative scale targets are a future cooking enhancement.
 
+## Typical weights
+
+A cup is a volume and stock counts flour in grams. [`stock_check`](../../backend/platform_app/stock_check.py) asks these in turn. The first that gives a weight counts, and two of one kind that disagree stop it:
+
+1. What the recipe states, and what the household measured in a context that the plan names.
+2. What the household measured without a context, first for the food that leaves stock and then for the food of the line.
+3. What a cup of the food that leaves stock [typically weighs](testing.md#reference-weights). It is always an estimate.
+
+| Rule for a typical weight | Why |
+| --- | --- |
+| None for a line with words that nobody read, except how much more is needed, what it is for, and the words below | “1 cup rice, cooked” would take raw rice |
+| Ready needs 25% more than it says, and missing means less than 80% of it. Between them the line is not sure | Scooped flour weighs a fifth more than spooned flour |
+| Lines that share stock are judged together | Two lines could each pass alone |
+| None for a food that the household made. A merged food has what its starter foods agree on | Nobody knows what it weighs |
+| “Packed” counts where the table was packed, as for brown sugar. “Melted” and “softened” count for butter, also where the reader left them over | A cup of it weighs the same |
+| What a line lacks, takes or leaves is an estimate only if it is another amount with cups of 80% or 125% of the weight | 300 g beside 2 cups: with 400 g at home about 150 g is missing, with 100 g it is 300 g |
+| A later plan of the week is “not enough” or “then out” only if it is so with cups of 80% of the weight too | 540 g at home, 2 cups on Monday and 300 g on Tuesday: “Buy soon” says nothing |
+| It never scales a linked recipe, and counts as no evidence | Only an exact amount may |
+| A balance in another unit that only a typical weight compares stays out where the others are enough | An exact line would become an estimate for nothing |
+
+A weight that the household measured without a context follows these too:
+
+- It is not for a cup or a weight with words that nobody read. A cup of raw rice says nothing of “1 cup rice, cooked”.
+- It counts for melted and softened butter and for packed brown sugar, which the table weighs alike. One saved as packed goes first there.
+- A typed food name is of the one food that has exactly that name.
+
 ## Required examples
 
 P14 verifies the measurement relationships and calculations in isolation. P17 verifies shortages and package suggestions, P18 verifies actual credits, P19 verifies consumption, and R01 checks the full sequence.

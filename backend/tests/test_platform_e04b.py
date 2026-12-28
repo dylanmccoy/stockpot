@@ -375,16 +375,16 @@ def leaves(plan, line_text="3 bay leaves"):
     (({"quantity": "1"}, {"quantity": "2", "scale_mode": "proportional"}), ["3", "6"]),
     (({"quantity": "1"}, {"quantity": "2", "scale_mode": "custom", "custom_factor": "2"}), ["3", "6"]),
 ])
-@pytest.mark.parametrize("scale", ["1", "2", "1/2"])
-def test_a_draft_step_follows_the_cooks_own_factor(platform, shares, steps, scale):
+def test_a_draft_step_follows_the_cooks_own_factor(platform, shares, steps):
     """E04B-G4. The factor replaces the recipe's scale for the whole line, once."""
     client = platform.register()
     red = recipe(client, "sauce", fixed_leaves(*shares))
 
-    plan = preview(client, red, scale=scale, selections=scaled(red, "3 bay leaves", "custom", custom_factor="3"))
-    assert leaves(plan) == (["9"], steps)
-    held = preview(client, red, scale=scale, selections=scaled(red, "3 bay leaves", "fixed"))
-    assert leaves(held)[0] == ["3"] and sum(map(Fraction, leaves(held)[1])) == 3
+    for scale in ("1", "2", "1/2"):
+        plan = preview(client, red, scale=scale, selections=scaled(red, "3 bay leaves", "custom", custom_factor="3"))
+        assert leaves(plan) == (["9"], steps), scale
+        held = preview(client, red, scale=scale, selections=scaled(red, "3 bay leaves", "fixed"))
+        assert leaves(held)[0] == ["3"] and sum(map(Fraction, leaves(held)[1])) == 3, scale
 
 
 def stocked(client, document, unit="unit"):
@@ -411,19 +411,19 @@ def shopping(plan):
     (({"quantity": "1"}, {"quantity": "2", "scale_mode": "custom", "custom_factor": "2"}), ["3", "6"]),
     (({"quantity": "3", "scale_mode": "custom", "custom_factor": "2"},), ["9"]),
 ])
-@pytest.mark.parametrize("scale", ["1", "2", "1/2"])
-def test_the_cooks_own_factor_wins_in_a_complete_recipe(platform, shares, steps, scale):
+def test_the_cooks_own_factor_wins_in_a_complete_recipe(platform, shares, steps):
     """E04B-G6. "Keep original amount" is the cook's own factor too, and "normal" is the recipe's scaling."""
     client = platform.register()
     red = recipe(client, "sauce", stocked(client, fixed_leaves(*shares, complete=True)))
-    plan = preview(client, red, scale=scale, selections=scaled(red, "3 bay leaves", "custom", custom_factor="3"))
-    assert leaves(plan) == (["9"], steps) and shopping(plan) == (["9"], ["8"])
-    kept = preview(client, red, scale=scale, selections=scaled(red, "3 bay leaves", "fixed"))
-    assert leaves(kept) == (["3"], [str(Fraction(step) / 3) for step in steps]) and shopping(kept) == (["3"], ["2"])
-    for plan in (plan, kept):
-        assert not any("keeps this amount" in d for r in plan["requirements"] for d in r["details"])
-    usual = preview(client, red, scale=scale, selections=scaled(red, "3 bay leaves", "normal"))
-    assert leaves(usual) == leaves(preview(client, red, scale=scale))
+    for scale in ("1", "2", "1/2"):
+        plan = preview(client, red, scale=scale, selections=scaled(red, "3 bay leaves", "custom", custom_factor="3"))
+        assert leaves(plan) == (["9"], steps) and shopping(plan) == (["9"], ["8"]), scale
+        kept = preview(client, red, scale=scale, selections=scaled(red, "3 bay leaves", "fixed"))
+        assert leaves(kept) == (["3"], [str(Fraction(step) / 3) for step in steps]) and shopping(kept) == (["3"], ["2"]), scale
+        for shown in (plan, kept):
+            assert not any("keeps this amount" in d for r in shown["requirements"] for d in r["details"])
+        usual = preview(client, red, scale=scale, selections=scaled(red, "3 bay leaves", "normal"))
+        assert leaves(usual) == leaves(preview(client, red, scale=scale)), scale
 
 
 MIXED = ({"quantity": "1"}, {"quantity": "2", "scale_mode": "proportional"})

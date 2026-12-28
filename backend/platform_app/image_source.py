@@ -3,7 +3,6 @@
 Identical bytes are stored once per household. Every upload owns its own transcript.
 Nothing here reads the picture. `recognition` does, on request. Only saved text becomes a recipe.
 """
-from collections import Counter
 from datetime import datetime, timezone
 import hashlib
 import unicodedata
@@ -153,7 +152,7 @@ def picture(connection, actor, source_id):
 
 def _read(text):
     """The recipe that approving this text would save, and the evidence it was read from."""
-    return extract(text.encode(), "text/plain")
+    return extract(text.encode(), "text/plain", form=True)
 
 
 def reading(text):
@@ -169,18 +168,7 @@ def _reading(document, evidence):
 
 
 def _named(document):
-    """The document with an ID for each line, so that a doubt can name it.
-
-    A line gets it from its own words, because the text can change while a person edits the recipe of an older one.
-    """
-    named, seen = dict(document), Counter()
-    for field in import_doubts.FIELDS:
-        named[field] = []
-        for line in document[field]:
-            identity = "temp:" + hashlib.sha256(f"{field}\n{line['text']}".encode()).hexdigest()[:32]
-            seen[identity] += 1
-            named[field].append({"id": identity if seen[identity] == 1 else f"{identity}-{seen[identity]}", **line})
-    return with_empty_fields(named)
+    return with_empty_fields(import_doubts.named(document))
 
 
 def _doubts(draft):

@@ -5,12 +5,12 @@ from fastapi import Depends, Header, HTTPException, Request, Response
 from pydantic import Field
 from starlette.concurrency import run_in_threadpool
 
-from platform_app import import_links, import_saving, operations, refresh, stages
+from platform_app import chat_imports, import_links, import_saving, operations, refresh, stages
 from platform_app.capture import MAX_BYTES
 from platform_app.contracts import StrictModel
 from platform_app.database import read_transaction
 from platform_app.imports import (
-    Approval, Candidate, CapturedImport, Correction, Edited, ImportList, ReasonsNow, Rejection, capture, capture_identity, delete_import,
+    Approval, Candidate, CapturedImport, Correction, EditedImport, ImportList, ReasonsNow, Rejection, capture, capture_identity, delete_import,
     existing_url_matches, for_review, imported_before, list_imports, read_import, reasons_now,
     record_url_failure, review, select_candidate, saved_url_reply, source_bytes,
 )
@@ -30,6 +30,7 @@ class URLImport(StrictModel):
 
 
 def install(app, authenticate, engine, path, inference, clock):
+    chat_imports.install(app, authenticate, engine)
     import_links.install(app, authenticate, engine, inference, clock, lambda url: fetch_public(url))
 
     @app.post("/api/recipes/{recipe_id}/refresh", responses={200: {"model": refresh.PageCheck}})
@@ -113,8 +114,8 @@ def install(app, authenticate, engine, path, inference, clock):
         return select_candidate(engine, actor, import_id, payload, inference=inference)
 
     @app.post("/api/imports/{import_id}/reasons", responses={200: {"model": ReasonsNow}})
-    def read_reasons(import_id: str, payload: Edited, actor=Depends(authenticate)):
-        return reasons_now(engine, actor, import_id, payload.document)
+    def read_reasons(import_id: str, payload: EditedImport, actor=Depends(authenticate)):
+        return reasons_now(engine, actor, import_id, payload.document, payload.chat_answer)
 
     @app.put("/api/imports/{import_id}", responses={200: {"model": CapturedImport}})
     def correct_import(import_id: str, payload: Correction, actor=Depends(authenticate)):

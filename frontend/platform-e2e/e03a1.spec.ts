@@ -1,19 +1,7 @@
 import { expect, type Locator, type Page } from "@playwright/test";
 import { pressEnter } from "./keyboard";
-import { openLibrary, devMode, signOut, test } from "./fixtures";
+import { openLibrary, signOut, test, register } from "./fixtures";
 import { expectRevision, fromMenu } from "./loaded";
-
-async function register(page: Page) {
-  await page.goto("/platform.html");
-  await page
-    .getByLabel("Username")
-    .fill("e03a1_" + Date.now() + "_" + Math.floor(Math.random() * 1000));
-  await page.getByLabel("Password").fill("password123");
-  await page.getByLabel("Registration code").fill("p01-fixture");
-  await pressEnter(page.getByRole("button", { name: "Register" }));
-  await expect(page.getByRole("button", { name: "New recipe" })).toBeEnabled();
-  await devMode(page);
-}
 
 async function addAction(
   page: Page,

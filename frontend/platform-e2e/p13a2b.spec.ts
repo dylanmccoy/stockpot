@@ -124,6 +124,18 @@ test.describe("on a phone", () => {
       name: /^Different saved package sizes/,
     });
     await size.getByText(/^Keep the surviving food’s: 75 g/).tap();
+    await expect(merge.getByRole("status").last()).toHaveText(
+      "Preview updated.",
+    );
+    await expect(size.getByLabel(/^Keep the surviving food’s/)).toBeChecked();
+    // Someone buys more, and the preview is asked for again before the merge.
+    await send(page, "/stock/change", bought(foods[0], "50", 1));
+    await button(merge, "Preview again").tap();
+    await expect(
+      merge.getByRole("region", { name: "Changed since the last preview" }),
+    ).toContainText("Stock amount Garden scallions · g changed.");
+    await expect(merge).toContainText("Proposed total · 300 g");
+    await more(merge, "Everything this merge changes").tap();
     const confirm = button(merge, "Merge foods");
     await expect(confirm).toBeEnabled();
     await noSidewaysScroll(page);
@@ -134,9 +146,9 @@ test.describe("on a phone", () => {
     ).toBeVisible();
     await expect(title(page, "Market scallions")).toBeInViewport();
     await expect(
-      page.getByRole("listitem").filter({ hasText: /^250 g/ }),
+      page.getByRole("listitem").filter({ hasText: /^300 g/ }),
     ).toBeVisible();
     await noSidewaysScroll(page);
-    await mergedInto(page, foods, "75", "250");
+    await mergedInto(page, foods, "75", "300");
   });
 });

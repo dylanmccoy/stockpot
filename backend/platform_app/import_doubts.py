@@ -1,4 +1,5 @@
 """What a person should look at before an import becomes a recipe. Pure functions, and nothing here is stored.
+What a chat's answer adds to that is in chat_comparison.py.
 
 A *doubt* belongs to one place in the recipe and has its answers. A *reason to wait* is about the whole import.
 The words of a page are only compared here, never followed.
@@ -18,6 +19,7 @@ FIELDS = ("ingredients", "steps")
 MOST_LINES = 500
 Answer = Literal["page", "data", "keep", "remove", "add", "leave_out", "split"]
 WORDED, HELD, LACKED = ("page", "data"), ("keep", "remove"), ("add", "leave_out")
+NOT_IN_ORIGINAL = "not_in_original"  # The one rule whose doubts must be answered before a recipe is saved (U26-D2).
 # Lines that no step has to name.
 _ON_THE_SIDE = re.compile(r"\bfor\s+(?:garnish\w*|serving)\b|\bto\s+(?:serve|taste)\b", re.I)
 _WATER = re.compile(r"(?:(?:cold|cool|chilled|iced?|warm|hot|lukewarm|tepid|boiling|boiled|simmering|filtered|tap|fresh|clean|plain|"
@@ -70,11 +72,20 @@ def doubts(original, draft, candidate, checked):
     `original` is the draft as it was read, `candidate` its recipe in the evidence and `checked` the recipe that the
     latest finished local AI check found, or None. What a person changed since in those lines is no longer in doubt.
     """
-    found = _differing(original, candidate)
+    found = differing(original, candidate)
     found += _checked(original, checked, found)
     typed = _typed_in(found, original, original, draft)
     found = [doubt for n, doubt in enumerate(found) if n not in typed and _unchanged(doubt, original, draft)]
-    found += _unused(draft) + _several_foods(draft)
+    return in_order(found + of_lines(draft), original, draft)
+
+
+def of_lines(draft):
+    """The doubts that depend only on the lines of a recipe."""
+    return _unused(draft) + _several_foods(draft)
+
+
+def in_order(found, original, draft):
+    """The doubts in the order of the lines of the draft, each with an ID of its own."""
     places = {line["id"]: n for field in FIELDS for n, line in enumerate(draft[field])}
 
     def place(doubt):
@@ -149,7 +160,22 @@ def _said_key(text):
     return card_lines.key(text), tuple(card_lines.numbers(text))
 
 
-def _differing(original, candidate):
+def named(document):
+    """The document with an ID for each line, so that a doubt can name it.
+
+    A line gets it from its own words, because the text can change while a person edits the recipe of an older one.
+    """
+    result, seen = dict(document), Counter()
+    for field in FIELDS:
+        result[field] = []
+        for line in document[field]:
+            identity = "temp:" + hashlib.sha256(f"{field}\n{line['text']}".encode()).hexdigest()[:32]
+            seen[identity] += 1
+            result[field].append({"id": identity if seen[identity] == 1 else f"{identity}-{seen[identity]}", **line})
+    return result
+
+
+def differing(original, candidate):
     """One doubt for each place where the page and its data disagree. The evidence has only the two whole lists."""
     found = []
     for conflict in (candidate or {}).get("conflicts") or []:
@@ -196,7 +222,8 @@ def _checked(original, checked, known):
     """
     found = []
     for field in FIELDS:
-        theirs = [line["text"] for line in (checked or {}).get(field, [])]
+        # The check can quote the last line of a recipe that a chat wrote.
+        theirs = [line["text"] for line in (checked or {}).get(field, []) if card_lines.key(line["text"]) != "endofrecipe"]
         lines = original[field]
         if not theirs:
             continue
@@ -281,6 +308,7 @@ def reasons(draft, evidence, media_type, *, earlier, left_out=None):
         "lines_left_out": bool(left_out) or bool(chosen.get("lines_missing")),
         "no_page_data": media_type == "text/html" and not chosen.get("structured_source"),
         "no_amounts": bool(draft["ingredients"]) and not any(card_lines.numbers(line["text"]) for line in draft["ingredients"]),
+        "written_by_chat": bool(evidence.get("written_by_chat")),
         **{code: code in lines for code in LINE_REASONS},
     }
     return [code for code, holds in found.items() if holds]
@@ -357,23 +385,24 @@ def left_out_lines(evidence, media_type):
 def _listed_beside(chosen, spans):
     """The lines that the page lists beside those of the recipe and that are in neither the recipe nor a doubt.
 
-    Text behind a list does not count: on all pages measured it was a note or a button.
+    Text behind the last list does not count: on all pages measured it was a note or a button.
     """
+    between = _between_lists(chosen, spans)
     if not chosen.get("structured_source"):
-        return []  # It waits for that.
+        return list(dict.fromkeys(text for _, text in between))  # It waits for that.
     group, visible = None, {field: [] for field in FIELDS}
     for place, entry in enumerate(chosen.get("locators") or []):
         span = spans.get(entry["locator"], {"kind": None, "text": ""})
-        if entry.get("role") == "around":
-            continue  # The reader knows that it is a button, a kitchen tool or the like.
+        if entry.get("role") in ("around", "beside"):
+            continue  # The reader knows that it is a button, a kitchen tool or the like, or it is in `between`.
         if entry.get("role") == "line":
             visible[entry["field"]].append((place, span["text"], group, span["kind"]))
         else:
-            group = span["text"] if entry.get("role") == "group" else None
+            group = span["text"] if entry.get("role") in ("group", "name") else None
     # A page can list its recipe twice.
     known = {(field, card_lines.key(line["text"])) for field in FIELDS for line in chosen["document"][field]}
     known |= {(conflict["field"], card_lines.key(text)) for conflict in chosen.get("conflicts") or [] for text in conflict["visible"]}
-    more = []
+    more = between
     for field, found in visible.items():
         steps = field == "steps"
         beside = card_lines.beside([line["text"] for line in chosen["document"][field]], [text for _, text, _, _ in found], steps=steps)
@@ -384,6 +413,25 @@ def _listed_beside(chosen, spans):
                 known.add(own)
                 more.append((place, words))
     return list(dict.fromkeys(words for _, words in sorted(more)))
+
+
+def _between_lists(chosen, spans):
+    """The texts before and between the lists of a field that the recipe does not have, each with its place among the locators."""
+    known = {(field, card_lines.key(text)) for field in FIELDS for line in chosen["document"][field] for text in (line["text"], line.get("group") or "")}
+    known |= {(conflict["field"], card_lines.key(text)) for conflict in chosen.get("conflicts") or [] for text in conflict["visible"]}
+    lines = {field: [card_lines.key(line["text"]) for line in chosen["document"][field]] for field in FIELDS}
+
+    def said(field, own, text):
+        """Whether a line has this text. A page can also print its ingredients, or parts of them, between the steps."""
+        return own in lines["steps"] or own in lines["ingredients"] or (
+            field == "steps" and len(card_lines.wording(text)) > 1 and any(own in line for line in lines["ingredients"]))
+    # Where the page has data, the reader looked whether a text between two lists can be a line. The name of a part
+    # that no line has as its section is always one that is lost. An import from before has neither role.
+    roles = ("name",) if chosen.get("structured_source") and not chosen.get("lines_missing") else ("name", "beside")
+    found = [(place, entry["field"], entry["role"], spans[entry["locator"]]["text"]) for place, entry in enumerate(chosen.get("locators") or [])
+             if entry.get("role") in roles and entry["locator"] in spans]
+    return [(place, text) for place, field, role, text in found if (field, own := card_lines.key(text)) not in known
+            and not (role == "beside" and said(field, own, text)) and not page_lines.surely_no_line(text)]
 
 
 def _only_an_amount(text):
@@ -410,7 +458,7 @@ def _repeats(lines):
 def held(found, original, draft, document):
     """Which of these doubts about `draft` a document that a person made of it did not settle."""
     typed = _typed_in(found, original, draft, document)
-    from_lines = {doubt.identity for doubt in _unused(document) + _several_foods(document)}
+    from_lines = {doubt.identity for doubt in of_lines(document)}
     return [doubt for n, doubt in enumerate(found) if n not in typed and (
         doubt.identity in from_lines if doubt.rule in ("no_step_uses", "two_foods") else _unchanged(doubt, draft, document))]
 

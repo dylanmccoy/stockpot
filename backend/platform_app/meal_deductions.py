@@ -15,11 +15,10 @@ from functools import partial
 import hashlib
 import json
 
-from platform_app import catalog, component_batches, draw_down, food_redirects, split_answers, stock, stock_check, stocked_food
+from platform_app import catalog, component_batches, draw_down, food_redirects, split_answers, stock, stock_check, stocked_food, typical_weights
 from platform_app.database import one
 from platform_app.food_uses import Pick, use_line
-from platform_app.ingredient_models import requirements
-from platform_app.measurement_evidence import usable_evidence
+from platform_app.ingredient_models import every_requirement, requirements
 from platform_app.measurements import trusted_estimates
 from platform_app.persistence import encode
 
@@ -304,31 +303,33 @@ def _raw(connection, actor, snapshot, prepared, chosen_scopes):
         for source in line.row["deduction_resources"] if line.row else ():
             key = draw_down.balance_of(source)
             reserved[key._replace(food_id=food_redirects.resolve(redirects, key.food_id))] += Fraction(line.row["requested"]) / Fraction(source["factor"])
-    _, checked = stock_check.check_parts(connection, actor, parts, reserved)
+    stocked = stock_check.load(connection, actor)
+    _, checked, *_ = stock_check.allocate_parts(stocked, parts, reserved)
+    written = {(part.scope["scope_id"], need["id"]): line for part in parts for line, need in every_requirement(part.document)}
     conventions = {part.scope["scope_id"]: part.document.get("convention") or "us_customary" for part in parts}
-    evidence = usable_evidence(connection, actor)
     found = []
     for row in draw_down.proposed(checked["rows"]):
         key = row["scope_id"], row["requirement_id"]
         line, before = planned[key], frozen[key]
         taken = not row["default_skip"]
         choice = food_redirects.live_choice(redirects, line["choice"])
-        # Another food that satisfies the line is not measured with the evidence of this one, as in `stock_check`.
-        facts = evidence if row["food_id"] == choice.get("food_id") else []
+        # Another food that satisfies the line has measurements and a weight of its own, as in `stock_check`.
+        leaving = stocked.foods[row["food_id"]] if row["food_id"] not in (None, choice.get("food_id")) else None
         unit, requested, estimated = row["unit"], row["requested"], row["estimated"]
         if not taken:
             # Still an input of the dish or batch, such as tap water.
             unit, needed, estimated = stock_check.planned_amount(
-                choice, conventions[row["scope_id"]], evidence, line["selection"]["measurement_context"]
+                choice, conventions[row["scope_id"]], stocked.evidence, line["selection"]["measurement_context"]
             ) if line["included"] else (None, None, False)
             unit, requested = (unit, str(needed[1])) if needed else (None, None)
         found.append(Line(
             row["scope_id"],
             _view(line["id"], "raw", line["original"], row["food"] if taken else line["food"], unit=unit,
-                  requested=requested, optional=line["optional"], estimated=bool(estimated)),
+                  requested=requested, optional=line["optional"], estimated=bool(estimated),
+                  **({"amount_estimated": True} if taken and row.get("amount_estimated") else {})),
             row=row if taken else None,
-            asked_in=partial(stock_check.asked_in, choice, conventions[row["scope_id"]], facts, line["selection"]["measurement_context"])
-            if taken else None,
+            asked_in=partial(stock_check.asked_in, typical_weights.asked(written[key], choice), conventions[row["scope_id"]], stocked.evidence,
+                             line["selection"]["measurement_context"], leaving) if taken else None,
             explicit=bool(line["explicit"]), suggestion=_default_food(line, before),
             alternatives=stock_check.available(row, "food_id") if stock_check.availability_known(row) else None,
             food_id=(row["food_id"] or before["food_id"]) if line["included"] and not line["selection"]["substitute"] else None,
@@ -436,10 +437,12 @@ def _taken(connection, actor, line, edit, operation_id, reason, reviewed=None):
     unused = _unused(connection, actor, line.row) if available < Fraction(effect["requested"]) else []
     if unused and effect["reason"] == draw_down.LIMITED:
         effect["reason"] = "Not enough stock that this line can use. It could not use other stock of this food"
+    if edit and edit.amount is not None:
+        view = {name: value for name, value in view.items() if name != "amount_estimated"}  # The cook said how much.
     return {**view, "requested": effect["requested"], "estimated": estimated,
             "available": str(available),
             "on_hand": [balance for balance, _ in held], "unused": unused, "needs_approval": needs_approval,
-            "actual": effect["actual"], "changes": [_change(connection, actor, change) for change in effect["changes"]],
+            "actual": effect["actual"], "changes": [_change(connection, actor, line.row, change) for change in effect["changes"]],
             "reason": "Skipped by the cook" if edit and edit.skip else draw_down.NOT_APPROVED if skip else effect["reason"]}
 
 
@@ -450,8 +453,13 @@ def _on_hand(connection, actor, row):
         key = draw_down.balance_of(source)
         balance = stock.balance(connection, actor["household_id"], *key)
         if balance and not balance["stale"] and Fraction(balance["value"]):
-            held.append((_shown(balance, "unit", "state", "basis", "value", "estimated"), Fraction(source["factor"])))
+            held.append(({**_shown(balance, "unit", "state", "basis", "value", "estimated"), **_measured(source)}, Fraction(source["factor"])))
     return held
+
+
+def _measured(source):
+    """Whether what a balance gives the line is an estimate, as 200 ml of flour are for a line in grams."""
+    return {"measure_estimated": True} if source.get("measure_estimated") else {}
 
 
 def _unused(connection, actor, row):
@@ -467,12 +475,15 @@ def _shown(balance, *names):
     return {name: bool(balance[name]) if name in ("estimated", "stale") else balance[name] for name in names}
 
 
-def _change(connection, actor, change):
+def _change(connection, actor, row, change):
     """One balance before and after, with the food it belongs to and the form and package that tell it apart.
 
     The food is the one in use, so a review made before two foods became one no longer matches.
     """
-    kept = one(connection, "SELECT food_id, state, basis FROM stock_changes WHERE id=:id", id=change["id"])
+    kept = one(connection, "SELECT food_id, state, basis, before_estimated FROM stock_changes WHERE id=:id", id=change["id"])
     food_id = food_redirects.resolve(food_redirects.saved(connection, actor["household_id"]), kept["food_id"])
+    place = stocked_food.place(change["unit"], kept["state"], kept["basis"])
+    source = next((each for each in row["deduction_resources"] if draw_down.balance_of(each)[1:] == tuple(place)), {})
     return {**{name: change[name] for name in ("id", "unit", "before", "after", "amount", "estimated")},
-            "food_id": food_id, **stocked_food.place(change["unit"], kept["state"], kept["basis"])._asdict()}
+            **({"before_estimated": True} if kept["before_estimated"] else {}), **_measured(source),
+            "food_id": food_id, **place._asdict()}

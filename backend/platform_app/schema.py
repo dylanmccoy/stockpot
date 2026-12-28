@@ -13,6 +13,9 @@ import sqlite3
 from tempfile import TemporaryDirectory
 
 MARKER = "CREATE TABLE platform_version (version TEXT NOT NULL)"
+# SQLite keeps the index of a full-text (FTS5) table in helper tables beside it, and makes them with it. Another
+# SQLite may write their SQL otherwise, so only their columns count. `content` has one for each column of the table.
+HELPER_COLUMNS = {"config": ("k", "v"), "data": ("id", "block"), "docsize": ("id", "sz"), "idx": ("segid", "term", "pgno")}
 
 
 @dataclass(frozen=True)
@@ -57,6 +60,7 @@ class _Expected:
     identity: str
     objects: dict
     seed_ids: dict
+    helpers: dict
 
 
 def create(connection, features):
@@ -131,6 +135,12 @@ def definitions(features):
     return dict(_expected(features).objects)
 
 
+def helper_tables(connection):
+    """The tables in which SQLite keeps the index of a full-text table. It knows their names, so no other table is one."""
+    return {name for name, in connection.execute(
+        "SELECT name FROM pragma_table_list WHERE schema = 'main' AND type = 'shadow'")}
+
+
 def _claimed(connection):
     """The identity a file gives itself, or None if it is not a platform file."""
     if "table platform_version" not in _objects(connection):
@@ -169,9 +179,16 @@ def _build(connection, features):
 
 
 def _objects(connection):
-    """Every table, index, trigger and view with its stored SQL, which holds all of its rules."""
+    """Every table, index, trigger and view with its stored SQL, which holds all of its rules. Helper tables follow from another."""
+    helpers = helper_tables(connection)
     return {f"{kind} {name}": sql for kind, name, sql in connection.execute(
-        "SELECT type, name, sql FROM sqlite_schema WHERE name NOT GLOB 'sqlite_*' ORDER BY type, name")}
+        "SELECT type, name, sql FROM sqlite_schema WHERE name NOT GLOB 'sqlite_*' ORDER BY type, name")
+        if kind != "table" or name not in helpers}
+
+
+def _columns(connection, table, hidden=True):
+    return tuple(name for name, in connection.execute(
+        "SELECT name FROM pragma_table_xinfo(?) WHERE hidden = 0 OR ? ORDER BY cid", (table, hidden)))
 
 
 def _ids(connection, table):
@@ -191,7 +208,13 @@ def _expected(features):
             if seeded:
                 digest.update(repr((table, seeded)).encode())
                 seed_ids[table] = _ids(connection, table)
-        return _Expected(digest.hexdigest(), objects, seed_ids)
+        helpers = {}
+        for name, sql in objects.items():
+            if sql.startswith("CREATE VIRTUAL TABLE"):
+                table = name.removeprefix("table ")
+                content = ("id", *(f"c{place}" for place in range(len(_columns(connection, table, hidden=False)))))
+                helpers |= {f"{table}_{part}": columns for part, columns in {**HELPER_COLUMNS, "content": content}.items()}
+        return _Expected(digest.hexdigest(), objects, seed_ids, helpers)
 
 
 def _check_objects(connection, features, claimed):
@@ -199,6 +222,12 @@ def _check_objects(connection, features, claimed):
     problems = [f"missing {name}" for name in expected if name not in actual]
     problems += [f"unexpected {name}" for name in actual if name not in expected]
     problems += [f"different {name}" for name in expected if name in actual and actual[name] != expected[name]]
+    helpers = helper_tables(connection)
+    for table, columns in _expected(features).helpers.items():
+        if table not in helpers:
+            problems.append(f"missing table {table}")
+        elif _columns(connection, table) != columns:
+            problems.append(f"different table {table}")
     if "table platform_version" not in actual:
         raise SchemaError("it is not a platform database")
     if problems:

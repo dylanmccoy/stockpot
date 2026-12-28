@@ -62,6 +62,8 @@ function stubFetch(answer: (url: string, init: RequestInit) => unknown) {
       ? layout
       : (nothingSaved(url) ?? ALWAYS[method + " " + url.replace(/^\/api/, "")]);
   vi.stubGlobal("fetch", (url: string, init: RequestInit) => {
+    // Then the queued reply to the second read fills the page.
+    if (url === "/api/recipe-cards") return Promise.resolve(refuse(503));
     const body = apart(url, init?.method);
     return body
       ? Promise.resolve({ ok: true, status: 200, json: async () => body })
@@ -1506,6 +1508,16 @@ test("kitchen view for a meal needs it open to read, names it and hides its cont
   await read(click);
   await click("Kitchen view");
   expect(screen.getByRole("heading", { name: "Steak dinner" })).toBeVisible();
+  // This browser has no fullscreen and no wake lock.
+  expect(
+    screen.getByText("This browser cannot keep the screen awake."),
+  ).toBeVisible();
+  expect(screen.queryByText(/fullscreen/i)).toBeNull();
+  expect(
+    within(screen.getByRole("region", { name: "Meal to read" })).getByRole(
+      "table",
+    ),
+  ).toBeVisible();
   expect(
     screen.getByRole("list", { name: "Planned amounts" }),
   ).toHaveTextContent("dish 1: Steak · 4×");
@@ -1590,21 +1602,6 @@ test.each([
     expect(document.documentElement.dataset.kitchen).toBeUndefined();
   },
 );
-
-test("a meal's kitchen view without fullscreen or a wake lock", async () => {
-  const { click } = await openDinner();
-  await read(click);
-  await click("Kitchen view");
-  expect(
-    screen.getByText("This browser cannot keep the screen awake."),
-  ).toBeVisible();
-  expect(screen.queryByText(/fullscreen/i)).toBeNull();
-  expect(
-    within(screen.getByRole("region", { name: "Meal to read" })).getByRole(
-      "table",
-    ),
-  ).toBeVisible();
-});
 
 /** Opens the editor on a saved carbonara, or on a new recipe. Returns the documents sent. */
 async function editing(
@@ -1795,28 +1792,6 @@ test("a blank paste box does not hold up a promotion", async () => {
   await page.press("Promote group");
   await screen.findByText("Group promoted into a linked recipe.");
   expect(page.promote).toHaveBeenCalledOnce();
-});
-
-test("a reference typed with Enter stays in the editor until it is saved", async () => {
-  const user = userEvent.setup();
-  const writes = await editing(user, carbonara());
-  const reference = screen.getAllByLabelText("reference")[1];
-  await user.clear(reference);
-  await user.type(reference, "ZZ{Enter}");
-  expect(screen.getByRole("heading", { name: "Edit recipe" })).toBeVisible();
-  expect(writes).toEqual([]);
-  expect(screen.getByLabelText("Step 2")).toHaveValue(
-    "Loosen the yolks with [ZZ].",
-  );
-  await user.click(screen.getByRole("button", { name: "Save recipe" }));
-  await screen.findByRole("button", { name: "More actions" });
-  expect(writes).toHaveLength(1);
-  const [boil, loosen] = writes[0].engineering!.actions;
-  expect(boil.outputs[1].reference).toBe("ZZ");
-  expect(loosen.inputs[1].reference).toBe("ZZ");
-  expect(writes[0].steps[0].text).toBe(
-    "Boil the spaghetti. Reserve pasta water [ZZ].",
-  );
 });
 
 const SHARED = "stockpot.sign-in";

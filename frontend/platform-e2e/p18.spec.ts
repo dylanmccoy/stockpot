@@ -1,5 +1,5 @@
 import { expect, type PlaywrightTestArgs } from "@playwright/test";
-import { SCREENS, devMode, register, test, openLibrary } from "./fixtures";
+import { SCREENS, register, test, openLibrary } from "./fixtures";
 import { button } from "./dinners";
 import { fillExact, openFood, saveChange } from "./pantry";
 import { pressEnter } from "./keyboard";
@@ -117,13 +117,7 @@ test("two cups read as 473 ml from plan to receipt and settle exactly", async ({
   request,
 }, info) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto("/platform.html");
-  await page.getByLabel("Username").fill("cups_" + Date.now());
-  await page.getByLabel("Password").fill("password123");
-  await page.getByLabel("Registration code").fill("p01-fixture");
-  await pressEnter(page.getByRole("button", { name: "Register" }));
-  await devMode(page);
-  await expect(page.getByRole("button", { name: "New recipe" })).toBeVisible();
+  await register(page);
   const token = await page.evaluate(() =>
     sessionStorage.getItem("platform-token"),
   );
@@ -192,13 +186,7 @@ test("a pound reads as 454 g, plans without long fractions and can be removed", 
   request,
 }, info) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto("/platform.html");
-  await page.getByLabel("Username").fill("pound_" + Date.now());
-  await page.getByLabel("Password").fill("password123");
-  await page.getByLabel("Registration code").fill("p01-fixture");
-  await pressEnter(page.getByRole("button", { name: "Register" }));
-  await devMode(page);
-  await expect(page.getByRole("button", { name: "New recipe" })).toBeVisible();
+  await register(page);
   const token = await page.evaluate(() =>
     sessionStorage.getItem("platform-token"),
   );

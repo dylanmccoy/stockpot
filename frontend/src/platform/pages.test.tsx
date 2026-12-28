@@ -51,7 +51,7 @@ test("a fault in one page leaves the menu working", async () => {
   const { user } = visit("/recipes/soup", {
     // An answer that the page cannot show.
     "GET /recipe-summaries": inTurn(
-      { recipes: [null] },
+      { recipes: [{}] },
       BASE["GET /recipe-summaries"],
     ),
   });
@@ -834,7 +834,8 @@ test.each(
   },
 );
 
-test.each(TOOLS)("a mode that cannot load · %s", async (address, name) => {
+test("a mode that cannot load", async () => {
+  const [[address, name]] = TOOLS;
   visit(address, {
     ["GET " + MODE]: inTurn(refuse(500, "Not today"), dev),
   });

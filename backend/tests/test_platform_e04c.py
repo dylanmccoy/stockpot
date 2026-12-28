@@ -743,7 +743,7 @@ def test_old_and_lost_replies_replay(platform):
     assert confirm(client, dinner, version, choices, "stale").status_code == 409
 
 
-@pytest.mark.parametrize("change, status", [
+INVALID_SOURCING = [
     ({"sourcing": "borrow"}, 422),
     ({"stock_amount": "-1"}, 422),
     ({"stock_amount": "lots"}, 422),
@@ -753,25 +753,28 @@ def test_old_and_lost_replies_replay(platform):
     ({"retained_food_id": "food:butter"}, 422),
     ({"extra_amount": "1", "retained_food_id": "food:missing"}, 404),
     ({"extra_amount": "1", "retained_food_id": "foreign"}, 404),
-])
-def test_foreign_and_invalid_sourcing_changes_nothing(platform, change, status):
+]
+
+
+def test_foreign_and_invalid_sourcing_changes_nothing(platform):
     client = platform.register()
     _, red, dinner, filling, _, _ = confirmed(client)
     other = platform.register("bob")
     foreign = prepared_food(other, "Bob sauce")
-    change = {name: foreign if value == "foreign" else value for name, value in change.items()}
     before = snapshot(platform)
-    choices = [chosen(filling, red, **change)]
+    for change, status in INVALID_SOURCING:
+        change = {name: foreign if value == "foreign" else value for name, value in change.items()}
+        choices = [chosen(filling, red, **change)]
 
-    for response in (
-        client.post(plan_url(dinner) + "/preview", json={
-            "base_revision": dinner["revision_id"], "version": 0, "scale": "1", "selections": {},
-            "checked": [], "component_choices": choices}),
-        confirm(client, dinner, 0, choices),
-    ):
-        assert response.status_code == status, response.text
-        assert "Bob" not in response.text
-    assert snapshot(platform) == before
+        for response in (
+            client.post(plan_url(dinner) + "/preview", json={
+                "base_revision": dinner["revision_id"], "version": 0, "scale": "1", "selections": {},
+                "checked": [], "component_choices": choices}),
+            confirm(client, dinner, 0, choices),
+        ):
+            assert response.status_code == status, (change, response.text)
+            assert "Bob" not in response.text
+        assert snapshot(platform) == before, change
 
 
 def test_extra_needs_a_yield(platform):

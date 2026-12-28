@@ -29,7 +29,12 @@ export default defineConfig({
     // just gone, and nothing is tried again.
     actionTimeout: 15_000,
     // CI uploads these. No retries, so a flaky journey still fails and gets fixed.
-    trace: process.env.CI ? "retain-on-failure" : "off",
+    // A trace shows the page before and after each step. The film between them is left out, because
+    // filming every test cost much of the time of the suite. The picture is of the end.
+    trace: process.env.CI
+      ? { mode: "retain-on-failure", screenshots: false }
+      : "off",
+    screenshot: process.env.CI ? "only-on-failure" : "off",
   },
   webServer: [
     {

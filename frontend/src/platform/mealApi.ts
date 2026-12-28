@@ -70,6 +70,10 @@ export type Contribution = {
   unit: string | null;
   /** The lowest and highest amount, or null without a measured one. */
   needed: [string, string] | null;
+  /** That amount is an estimate, as from what a cup typically weighs. */
+  amount_estimated?: true;
+  /** What is missing is an estimate: another weight of a cup would change it. */
+  shortfall_estimated?: true;
   /** All that might be missing, or null when nobody can tell. */
   shortfall: string | null;
   /** What is certainly missing. */
@@ -88,6 +92,10 @@ type Amounts = {
   estimated: boolean;
 };
 export type Need = Amounts & {
+  /** What is missing is an estimate, though what is needed can be exact. */
+  shortfall_estimated?: true;
+  /** What stock gives is an estimate. Lines that share it can take one exact amount together. */
+  allocated_estimated?: true;
   food_id: string | null;
   food: string;
   state: string;

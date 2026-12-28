@@ -18,13 +18,13 @@ from zoneinfo import ZoneInfo
 from fastapi import Depends, HTTPException
 from pydantic import AfterValidator, Field
 
-from platform_app import (component_batches, cook_plan, cook_remainder, cook_start, draw_down, food_redirects, meal_plan, meals,
-                          planned_meals, recipe_summaries, session_schedule, shopping, stock, stock_check)
+from platform_app import (cook_plan, cook_remainder, cook_start, draw_down, food_redirects, meal_plan, meals,
+                          planned_meals, recipe_list, recipe_summaries, session_schedule, shopping, stock, stock_check)
 from platform_app.lists import capped
 from platform_app.persistence import execute
 from platform_app.plan_lines import factor
 from platform_app.shortages import HAD, MISSING, UNSURE, needs
-from platform_app.turns import read_in_turn
+from platform_app.turns import read_every_recipe
 
 WEEK_DAYS, USUAL_DAYS = 7, 90
 # On how many days a food has to be bought before that says anything.
@@ -51,18 +51,24 @@ def _zone(value):
 Zone = Annotated[str, AfterValidator(_zone)]
 
 
-def read(connection, actor, today, time_zone):
+def begin(connection, actor, today, time_zone, kept):
+    """What to buy from one day on, for `turns.read_every_recipe`."""
     calendar = Calendar(date.fromisoformat(today), ZoneInfo(time_zone))
     plans = planned_meals.between(connection, actor, today, (calendar.today + timedelta(WEEK_DAYS - 1)).isoformat())
     saved = meals.every(connection, actor, {plan["meal_id"] for plan in plans} - {None})
-    household = component_batches.Household(connection, actor)
-    household.read_all(chosen=_revisions(saved.values()))
-    inclusion, remarks = recipe_summaries.to_judge_with(household)
+    library = recipe_list.Library(connection, actor, kept, chosen=_revisions(saved.values()))
+    household = library.household
     under_way = cook_remainder.under_way(household, {plan["cook_session_id"] for plan in plans if plan["status"] == "cooking"})
     foods, listed = _Foods(connection, household, calendar), shopping.listed(connection, actor, household.redirects)
+    return _work_out(library, plans, saved, under_way, foods, listed)
 
+
+def _work_out(library, plans, saved, under_way, foods, listed):
+    one_short = recipe_list.missing_one_food(summary for summary, _ in (yield from library.judged()))
+    household = library.household
     week, needed, counted = [], _Needed(household), {}
     for plan in plans:
+        yield
         shown = {"planned_meal_id": plan["id"], **{name: plan[name] for name in ("planned_on", "title")}}
         if plan["kind"] != "cook" or plan["status"] == "cooked":
             week.append({**shown, **_nothing(NOTHING_NEEDED)})
@@ -79,7 +85,7 @@ def read(connection, actor, today, time_zone):
                 needed.add(plan, further.steps(), further.portions)
                 before |= rest.scopes
             else:
-                steps = [partial(meal_plan.work_out, dishes=_to_cook(household, inclusion, plan, saved.get(plan["meal_id"])))]
+                steps = [partial(meal_plan.work_out, dishes=_to_cook(household, library.inclusion, plan, saved.get(plan["meal_id"])))]
                 alone = _Needed(household).add(plan, steps)
                 needed.add(plan, steps)
         except HTTPException as exc:
@@ -87,9 +93,8 @@ def read(connection, actor, today, time_zone):
             problem = code if code in PROBLEMS else "cannot_calculate"
             week.append({**shown, **_nothing(NOT_WORKED_OUT), "problem": problem, "reason": PROBLEMS[problem]})
             continue
-        week.append({**shown, **_lacks(*alone, remarks, foods.names, begun=begun, single=plan["recipe_id"] is not None)})
+        week.append({**shown, **_lacks(*alone, library.remarks, foods.names, begun=begun, single=plan["recipe_id"] is not None)})
     offered = partial(filterfalse, listed)
-    one_short = recipe_summaries.missing_one_food(household, inclusion, remarks)
     return {"buy_soon": [foods.entry(food_id, needed, *why) for food_id, why in _soon(foods, needed, offered)],
             "usual": [{"food": foods.shown(food_id), "purchase_day_count": len(foods.lately(food_id))} for food_id in sorted(
                 offered(filter(foods.usual, foods.bought)), key=lambda food_id: (-len(foods.lately(food_id)), *foods.by_name(food_id)))],
@@ -192,11 +197,38 @@ class _Need:
             self.amounts[unit] = before + amount, roughly or estimated
 
 
+def _is_missing(need):
+    return need.sort == MISSING and bool(need.food_id) and not need.optional
+
+
+def _either_way(lacking, least):
+    """Which of the needs that a plan lacks it lacks too if typical weights are too high, as `least` has them then.
+
+    Another line can go without there, and its food can have another name. So after the same lines, each of the others in `least`
+    stands for one that shares a food with it.
+    """
+    found, rest = [], []
+    for need in lacking:
+        same = next((each for each in least if need.checked_as and each.checked_as == need.checked_as), None)
+        (found if same else rest).append(need)
+        least = [each for each in least if each is not same]
+    for need in rest:
+        shared = [each for each in least if (each.accepts | {each.food_id}) & (need.accepts | {need.food_id})]
+        other = min(shared, key=lambda each: need.food_id not in each.accepts, default=None)  # One that the named food would do for.
+        if other:
+            found.append(need)
+            least = [each for each in least if each is not other]
+    return found
+
+
 class _Needed:
-    """The plans of the week, each taking what it needs from what the earlier ones leave."""
+    """The plans of the week, each taking what it needs from what the earlier ones leave.
+
+    A typical weight can be too high, so `least` has what they take if it is. A food runs out only if it does either way.
+    """
 
     def __init__(self, household):
-        self.household, self.taken, self.foods = household, {}, {}
+        self.household, self.taken, self.least, self.foods = household, {}, {}, {}
 
     def add(self, plan, steps, portions=()):
         """Take what a plan needs: first the portions that were set aside, then one step after the other.
@@ -204,34 +236,46 @@ class _Needed:
         Returns each step as it was worked out, and each portion with how it stands once the whole plan has taken its share.
         """
         given = [(portion, self._set_aside(plan, portion)) for portion in portions]
-        worked_out = [self._add(plan, step(self.household.without(self.taken))) for step in steps]
+        worked_out = [self._add(plan, step) for step in steps]
         return worked_out, [(portion, self._standing(plan, portion, amount)) for portion, amount in given]
 
-    def _add(self, plan, worked_out):
+    def _add(self, plan, step):
+        worked_out = step(self.household.without(self.taken))
+        asked = needs(worked_out)
+        lacking = [*filter(_is_missing, asked)]
+        if lacking and self.least != self.taken:
+            lacking = _either_way(lacking, [*filter(_is_missing, needs(step(self.household.without(self.least))))])
         self._prepared(plan, worked_out)
         for row in sorted(worked_out["rows"], key=lambda row: row["deduction_priority"]):
             if row["included"] and not row["optional"] and row["food_id"]:
                 self._line(plan, row)
-        for need in needs(worked_out):
+        for need in asked:
             if need.food_id and not need.optional:
                 found = self._of(need.food_id)
                 if need.sort == MISSING:
-                    found.missed_by = found.missed_by or plan
                     found.ask(plan)
-                found.unsure |= need.sort == UNSURE
+                if any(need is each for each in lacking):
+                    found.missed_by = found.missed_by or plan
+                elif need.sort in (UNSURE, MISSING):
+                    found.unsure = True
         return worked_out
 
     def _of(self, food_id):
         return self.foods.setdefault(food_id, _Need())
 
-    def _take(self, plan, place, amount):
-        """Take up to this much of a balance. Returns what it gave."""
+    def _take(self, plan, place, amount, least=None):
+        """Take up to this much of a balance, and `least` where typical weights are too high. Returns what each gave."""
+        given = self._draw(self.taken, place, amount)
+        if given > 0:
+            self._of(place.food_id).taken_by = plan
+        return given, self._draw(self.least, place, amount if least is None else least)
+
+    def _draw(self, taken, place, amount):
         held = next((F(row["value"]) for row in self.household.stocked.balances_of(place.food_id)
                      if stock_check.balance_key(row) == place), F())
-        amount = min(amount, held - self.taken.get(place, F()))
+        amount = min(amount, held - taken.get(place, F()))
         if amount > 0:
-            self.taken[place] = self.taken.get(place, F()) + amount
-            self._of(place.food_id).taken_by = plan
+            taken[place] = taken.get(place, F()) + amount
         return amount
 
     def _set_aside(self, plan, portion):
@@ -239,7 +283,7 @@ class _Needed:
         if not portion.place:
             return F()
         self._of(portion.food_id).ask(plan, portion.place.unit, portion.amount)
-        return self._take(plan, portion.place, portion.amount)
+        return self._take(plan, portion.place, portion.amount)[0]
 
     def _standing(self, plan, portion, given):
         """Whether there was enough of a portion."""
@@ -266,9 +310,11 @@ class _Needed:
             return
         wanted = F(row["needed"][0])
         self._of(row["food_id"]).ask(plan, row["unit"], wanted, row["approximate"])
+        least = stock_check.at_least(row)
         for source in row["deduction_resources"]:
             covers = F(source["factor"])
-            wanted -= self._take(plan, draw_down.balance_of(source), wanted / covers) * covers
+            given, least_given = self._take(plan, draw_down.balance_of(source), wanted / covers, least / covers)
+            wanted, least = wanted - given * covers, least - least_given * covers
 
     def _prepared(self, plan, worked_out):
         """What linked uses take from prepared stock."""
@@ -279,7 +325,7 @@ class _Needed:
                     continue
                 for share in supply["shares"]:
                     place = draw_down.BalanceKey(supply["food"]["id"], *(share[name] for name in ("unit", "state", "basis")))
-                    self._of(place.food_id).ask(plan, place.unit, self._take(plan, place, F(share["amount"])))
+                    self._of(place.food_id).ask(plan, place.unit, self._take(plan, place, F(share["amount"]))[0])
                 if F(supply["bought"]):
                     self._of(supply["food"]["id"]).ask(plan, supply["unit"], F(supply["bought"]))
 
@@ -449,7 +495,7 @@ def _soon(foods, needed, offered):
         if need.missed_by:
             found[food_id] = SHORT, need.missed_by
         elif need.taken_by and not need.unsure and food_id not in foods.home_made and foods.certain(food_id) and all(
-                needed.taken.get(stock_check.balance_key(row), 0) == F(row["value"]) for row in foods.held[food_id]):
+                taken.get(stock_check.balance_key(row), 0) == F(row["value"]) for row in foods.held[food_id] for taken in (needed.taken, needed.least)):
             found[food_id] = USED_UP, need.taken_by
     for food_id in {*foods.held, *foods.bought} - found.keys():
         gone_for = foods.gone_for(food_id) if foods.is_out(food_id) else None
@@ -550,7 +596,7 @@ class ShoppingOffers(TypedDict):
     week: list[PlanLacks]
 
 
-def install(app, authenticate, engine):
+def install(app, authenticate, engine, kept):
     @app.get("/api/shopping-offers", responses={200: {"model": ShoppingOffers}})
     async def shopping_offers(today: planned_meals.Day, time_zone: Zone, actor=Depends(authenticate)):
-        return await read_in_turn(engine, lambda connection: read(connection, actor, today, time_zone))
+        return await read_every_recipe(engine, lambda connection: begin(connection, actor, today, time_zone, kept))

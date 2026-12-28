@@ -2,14 +2,14 @@
 import json
 from typing import Annotated, Any, NotRequired, TypedDict
 
-from fastapi import Depends, Query
+from fastapi import Depends, Query, Response
 from pydantic import Field
 
-from platform_app import automatic_foods, components, recipe_pictures, recipe_summaries, step_details
+from platform_app import automatic_foods, catalog, components, recipe_cards, recipe_list, recipe_pictures, recipe_summaries, recipe_tags, recipe_words, step_details
 from platform_app import history as lifecycle
 from platform_app.contracts import StrictModel
 from platform_app.database import read_transaction
-from platform_app.turns import read_in_turn
+from platform_app.turns import read_every_recipe, read_in_pieces, read_in_turn
 from platform_app.ingredient_backup import read_line
 from platform_app.recipes import Replace, Save, execute, read_recipe, save_recipe
 
@@ -38,7 +38,7 @@ class ReadLine(TypedDict):
     automatic: NotRequired[bool]
 
 
-# What one recipe replies. It only documents, as in measurement_evidence.py. The replies to a save lack the last four.
+# What one recipe replies. It only documents, as in measurement_evidence.py. The replies to a save lack the last five.
 class ShownRecipe(TypedDict):
     id: str
     revision_id: str
@@ -52,6 +52,7 @@ class ShownRecipe(TypedDict):
     last_note: str | None
     scale: str
     step_details: list[step_details.StepDetails]
+    tags: list[recipe_tags.RecipeTag]
 
 
 # What any write of a recipe replies.
@@ -83,13 +84,26 @@ class ListedRecipe(TypedDict):
     outputs: list[dict[str, Any]]
     family_title: str
     picture: recipe_pictures.RecipePicture
+    tags: list[recipe_tags.RecipeTag]
 
 
 class RecipeList(TypedDict):
     recipes: list[ListedRecipe]
 
 
-def install(app, authenticate, engine):
+def _written(begin):
+    """The reply of a read of all recipes as JSON. FastAPI would go through every value first, which takes longer than the read."""
+    def begun(connection):
+        work = begin(connection)
+
+        def steps():
+            recipes = yield from work
+            return Response(json.dumps({"recipes": recipes}, ensure_ascii=False, separators=(",", ":")), media_type="application/json")
+        return steps()
+    return begun
+
+
+def install(app, authenticate, engine, kept):
     @app.post("/api/ingredients/interpret", responses={200: {"model": ReadLine}})
     def ingredient_preview(payload: IngredientPreview, actor=Depends(authenticate)):
         if payload.match:
@@ -108,14 +122,33 @@ def install(app, authenticate, engine):
                 FROM recipes r JOIN revisions v ON v.id = r.head_id JOIN family f ON f.id = r.id
                 ORDER BY r.id""", household=actor["household_id"]).mappings().all()
             pictures = recipe_pictures.pictures(connection, actor["household_id"], [row["id"] for row in rows])
+            tags = recipe_tags.of_recipes(connection, actor["household_id"])
         titles = {row["id"]: row["title"] for row in rows}
         return {"recipes": [{**row, "archived": bool(row["archived"]), "outputs": json.loads(row["outputs"] or "[]"),
-                             "family_title": titles[row["family_id"]], "picture": pictures[row["id"]]}
+                             "family_title": titles[row["family_id"]], "picture": pictures[row["id"]],
+                             "tags": tags.get(row["id"], [])}
                             for row in rows if include_archived or not row["archived"]]}
 
     @app.get("/api/recipe-summaries", responses={200: {"model": recipe_summaries.SummaryList}})
     async def list_summaries(actor=Depends(authenticate)):
-        return {"recipes": await read_in_turn(engine, lambda connection: recipe_summaries.read_all(connection, actor))}
+        return await read_every_recipe(engine, _written(lambda connection: recipe_list.begin(connection, actor, kept)))
+
+    @app.get("/api/recipe-cards", responses={200: {"model": recipe_cards.CardList}})
+    async def list_cards(actor=Depends(authenticate)):
+        """What `/api/recipe-summaries` says of each recipe apart from its stock. It never waits for all of them to be judged."""
+        return await read_in_pieces(engine, _written(lambda connection: recipe_cards.begin(connection, actor, kept)))
+
+    @app.get("/api/recipe-foods", responses={200: {"model": catalog.RecipesWithFoods}})
+    async def list_recipes_with_foods(food_id: Annotated[list[str], Query(min_length=1, max_length=catalog.PICK_LIMIT)],
+                                      actor=Depends(authenticate)):
+        """The recipes that use all of these foods."""
+        return await read_in_turn(engine, lambda connection: catalog.recipes_with(connection, actor["household_id"], food_id))
+
+    @app.get("/api/recipe-words", responses={200: {"model": recipe_words.RecipesWithWords}})
+    async def list_recipes_with_words(q: Annotated[str, Query(min_length=1, max_length=recipe_words.LONGEST_SEARCH)],
+                                      actor=Depends(authenticate)):
+        """The recipes with every typed word in their title, ingredients or steps, and the lines that have it."""
+        return await read_in_turn(engine, lambda connection: recipe_words.search(connection, actor["household_id"], q))
 
     @app.get("/api/recipe-summaries/{recipe_id}", responses={200: {"model": recipe_summaries.ScaledSummary}})
     async def get_summary(recipe_id: str, scale: Annotated[str, Query(max_length=20)] = "1",
@@ -130,8 +163,9 @@ def install(app, authenticate, engine):
     def get_recipe(recipe_id: str, scale: Annotated[str, Query(max_length=20)] = "1", actor=Depends(authenticate)):
         with read_transaction(engine) as connection:
             recipe = read_recipe(connection, actor, recipe_id)
-            said = recipe_summaries.last_said(connection, actor["household_id"], recipe_id)
-        return {**recipe, **said, "scale": scale, "step_details": step_details.read(recipe["document"], scale)}
+            said = recipe_cards.last_said(connection, actor["household_id"], recipe_id)
+            tags = recipe_tags.of_recipe(connection, actor["household_id"], recipe_id)
+        return {**recipe, **said, "scale": scale, "step_details": step_details.read(recipe["document"], scale), "tags": tags}
 
     @app.post("/api/recipes", status_code=201, responses={201: {"model": SavedRecipe}})
     def create_recipe(payload: Save, actor=Depends(authenticate)):

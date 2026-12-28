@@ -11,7 +11,9 @@ def recorded_since(database, baseline):
         db.execute("ATTACH ? AS old", (f"{baseline.as_uri()}?mode=ro",))
         db.execute("BEGIN")
         found = {}
-        tables = [name for name, in db.execute("SELECT name FROM main.sqlite_schema WHERE type='table' ORDER BY name")]
+        # A full-text table is a copy of rows that are counted, and its helper tables are no records either.
+        tables = [name for name, in db.execute("SELECT name FROM main.sqlite_schema WHERE type='table' AND name NOT IN ("
+                                               "SELECT name FROM pragma_table_list WHERE type IN ('virtual', 'shadow')) ORDER BY name")]
         for table in tables:
             if table not in IGNORED:
                 if any(counts := _count(db, table)):

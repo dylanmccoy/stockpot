@@ -72,6 +72,8 @@ Pages of 1,155 unless a column says otherwise. “The same” means the same lin
 | `62f3baef` with #389, and `cda6ce3f`, `main` on 2026-12-24 | off | 5 | 946 | 1,068 | 2 | 946 | 823 | 371 | 96 of 1,150 |
 | `e8d72905` with [B14](tickets/B14.md) | on | 160 | 891 | 922 | 2 | 891 | 689 | 363 | 87 of 995 |
 | `e8d72905` with [B14](tickets/B14.md) | off | 5 | 1,019 | 1,059 | 2 | 1,019 | 804 | 410 | 106 of 1,150 |
+| `a9e3e919`, and with [#518](https://github.com/dylanmccoy/stockpot/pull/518) | on | 160 | 881, then 882 | 922, then 923 | 2 | 881, then 882 | 689 | 359 | 87 of 995 |
+| `a9e3e919`, and with [#518](https://github.com/dylanmccoy/stockpot/pull/518) | off | 5 | 1,009, then 1,010 | 1,059, then 1,060 | 2 | 1,009, then 1,010 | 804 | 406 | 106 of 1,150 |
 | recipe-scrapers 15.14.0 alone | – | 17 | 1,135 | 1,135 | – | – | 1,118 | 456 | 17 of 1,138 |
 
 - **Check on or off** · Since [#388](https://github.com/dylanmccoy/stockpot/pull/388) the product checks pasted and saved pages for credentials, and not a page that it fetched by its address. “On” stands for the first, “off” for the second. Before #388 it checked every page, so “on” stands for both and no user saw the “off” rows.
