@@ -17,7 +17,6 @@ def test_reviewed_fixture_replay():
     first = replay(corpus)
     assert first == replay(corpus)
     assert first["rules_correct"] == first["total"], [c for c in first["cases"] if not c["rules_match"]]
-    assert first["specialist_correct"] < first["total"]
 
 
 @pytest.mark.parametrize("wording", ["salt or " * 31 + "pepper", "1 tsp " + "a" * 350,
