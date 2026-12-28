@@ -58,8 +58,10 @@ def _once(text, old, new):
 def _without_the_ticket(checkout):
     """A release as from before: it knows no setting of the domain, and has no proxy by that name."""
     checkout.git("mv", f"{DEPLOY}/proxy.py", f"{DEPLOY}/later.py")
-    files = {f"{DEPLOY}/settings.py": lambda text: _once(text, "COPIES, DOMAIN, TOKEN_FILE,", "COPIES,").replace(
-        '    "STOCKPOT_PROXY_PORT": "8011",\n', "").replace("proxy_port=_proxy_port(values)", "proxy_port=8011")}
+    files = {f"{DEPLOY}/settings.py": lambda text: _once(_once(_once(
+        text, "COPIES, DOMAIN, TOKEN_FILE,", "COPIES,"), '    "STOCKPOT_PROXY_PORT": "8011",\n', ""),
+        "domain, token_file, proxy_port, domain_problem = _of_the_domain(values, path)",
+        "domain, token_file, proxy_port, domain_problem = None, path, 8011, None")}
     for path in (checkout.path / DEPLOY).glob("*.py"):
         if re.search(r"\bproxy\b", path.read_text()) and path.name != "later.py":
             files.setdefault(f"{DEPLOY}/{path.name}", lambda text: text)
