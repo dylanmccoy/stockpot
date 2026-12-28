@@ -316,9 +316,22 @@ Settings says when the app was updated and what is new. With nights on, or with 
 | `look` | Looks once, and installs nothing | The button for each newer green commit |
 | `off`, or no line | Nothing | No button |
 
-**Turn looking on** · Set `STOCKPOT_NIGHTLY=look` in the operator file. It needs `git`, and a PC that is awake at `STOCKPOT_NIGHTLY_TIME`. It counts at once.
+**With `look` nothing is ever installed until somebody presses the button.** To turn it on:
 
-**What the button needs** · The steps [before you turn nights on](#update-each-night), with `STOCKPOT_BACKUP_COPIES` and `STOCKPOT_NIGHTLY_PATH`. Without the second folder or a tool, Settings says that the PC has to be set up first.
+1. Do the steps [before you turn nights on](#update-each-night). They are the same, because a press makes the checks of a night.
+2. Add these lines to the operator file. They count at once, without `stop` and `start`.
+
+   ```sh
+   STOCKPOT_BACKUP_COPIES=<the second folder>
+   STOCKPOT_NIGHTLY_PATH=<the folder of uv>:<the folder of node>
+   STOCKPOT_NIGHTLY=look
+   ```
+
+3. The app looks once a night, from 04:00 or `STOCKPOT_NIGHTLY_TIME` on, for up to three hours. The PC has to be [awake](#keep-the-pc-awake) then. For a first look right away, set the time to a few minutes ago and later take that line out.
+4. Check `status`: `nightly` says that it only looks, and `last_night` how the look ended.
+
+- Without the second folder or a tool, Settings says that an update is ready and that the PC has to be set up first.
+- To turn it off, set `STOCKPOT_NIGHTLY=off`. The button goes, and a press that still runs its checks ends before it touches the app.
 
 **What a press does**
 

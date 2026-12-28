@@ -34,7 +34,7 @@ const at = (raw: string) => moment.format(new Date(raw));
 /** How a request ended without a new release. */
 const ENDINGS: Record<NonNullable<State["problem"]>["code"], string> = {
   did_not_work:
-    "It did not work, so the app runs the version from before. Everything you saved is still there.",
+    "The app runs the version from before. Everything you saved is still there.",
   cooking:
     "It was not installed, because somebody began to cook. Nothing has changed.",
   cut_off: "It was cut off before it was installed. Nothing has changed.",
@@ -139,7 +139,9 @@ function Now({
     return <Said title="The app is looking for updates right now." />;
   if (problem)
     return (
-      <Said title={`The update on ${at(problem.at)}`}>
+      <Said
+        title={`The update on ${at(problem.at)}${problem.code === "did_not_work" ? " didn’t work" : ""}`}
+      >
         {ENDINGS[problem.code]}
       </Said>
     );
@@ -266,8 +268,8 @@ function Install({
         <>
           <p>
             {offer.changes_database
-              ? "It waits for a yes, because it changes how the app stores what you save."
-              : "It waits for a yes, because the app installs nothing by itself."}
+              ? "It needs your OK, because it changes how the app stores your data."
+              : "It needs your OK, because the app installs nothing by itself."}
           </p>
           {online ? (
             <Button
@@ -289,10 +291,10 @@ function Install({
         asked={
           asked && {
             title: asked.cooks
-              ? "Interrupt who is cooking?"
+              ? "Somebody is cooking. Install anyway?"
               : "Install the update?",
             words: wordsOf(asked),
-            yes: asked.cooks ? "Install all the same" : "Install",
+            yes: asked.cooks ? "Install anyway" : "Install",
             no: "Not now",
             safe: !asked.cooks,
             act: () => ask(asked),

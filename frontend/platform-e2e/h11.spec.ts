@@ -33,6 +33,11 @@ const waits: State = {
   ...nothing,
   update: { offer: OFFER, changes_database: true, can_install: true },
 };
+/** With `look` every update waits, also one that keeps the database. */
+const looks: State = {
+  ...waits,
+  update: { ...waits.update!, changes_database: false },
+};
 const checking: State = {
   ...waits,
   running: {
@@ -125,16 +130,25 @@ const somebodyCooks = (digest: string, others_cook: boolean) => ({
 });
 
 /** From the offer to the new release, on one page that stays open. */
-async function journey(page: Page, act: (name: string) => Promise<void>) {
+async function journey(
+  page: Page,
+  offer: State,
+  act: (name: string) => Promise<void>,
+) {
   await register(page, { chef: true });
-  const pc = await installation(page, waits);
+  const pc = await installation(page, offer);
+  const [why, loses] = offer.update!.changes_database
+    ? [
+        "because it changes how the app stores your data",
+        "lose everything saved after the update",
+      ]
+    : ["because the app installs nothing by itself", "would lose nothing"];
   await settings(page).click();
   await expect(install(page)).toBeVisible();
+  await expect(updates(page)).toContainText("It needs your OK, " + why);
   await act("Install the update");
   await expect(page.getByRole("dialog")).toContainText("about 10 minutes");
-  await expect(page.getByRole("dialog")).toContainText(
-    "lose everything saved after the update",
-  );
+  await expect(page.getByRole("dialog")).toContainText(loses);
   await act("Not now");
   await expect(page.getByRole("dialog")).toHaveCount(0);
   expect(pc.asked).toEqual([]);
@@ -147,7 +161,7 @@ async function journey(page: Page, act: (name: string) => Promise<void>) {
   await expect(page.getByRole("dialog")).toContainText(
     "Somebody else who uses this app is cooking.",
   );
-  await act("Install all the same");
+  await act("Install anyway");
   await expect(updates(page)).toContainText("The update is being checked");
   expect(pc.asked.map((each) => each.cooks_digest)).toEqual([null, "d"]);
   // Somebody opens the page again while it runs.
@@ -173,7 +187,7 @@ async function journey(page: Page, act: (name: string) => Promise<void>) {
 }
 
 test("a keyboard user installs an update that waits", async ({ page }) => {
-  await journey(page, (name) =>
+  await journey(page, waits, (name) =>
     press(page, page.getByRole("button", { name, exact: true })),
   );
   await press(page, bar(page));
@@ -181,12 +195,18 @@ test("a keyboard user installs an update that waits", async ({ page }) => {
 
 test.describe("on a phone", () => {
   test.use({ viewport: SCREENS.phone, hasTouch: true, isMobile: true });
-  test("a phone user installs an update by touch", async ({ page }) => {
-    await journey(page, (name) =>
-      page.getByRole("button", { name, exact: true }).tap(),
-    );
-    await bar(page).tap();
-  });
+  for (const [kind, offer] of [
+    ["a new database", waits],
+    ["the same database", looks],
+  ] as const)
+    test(`a phone user installs an update with ${kind} by touch`, async ({
+      page,
+    }) => {
+      await journey(page, offer, (name) =>
+        page.getByRole("button", { name, exact: true }).tap(),
+      );
+      await bar(page).tap();
+    });
 });
 
 test("a failed update says so, and the page stays", async ({ page }) => {
@@ -199,7 +219,7 @@ test("a failed update says so, and the page stays", async ({ page }) => {
   await expect(updates(page)).toContainText("The app is restarting");
   pc.state = failed;
   pc.away = false;
-  await expect(updates(page)).toContainText("It did not work");
+  await expect(updates(page)).toContainText("didn’t work");
   await expect(updates(page)).toContainText(
     "Everything you saved is still there.",
   );
@@ -337,7 +357,7 @@ onEachDevice(() => {
           nothing: "Looked for updates",
           waits: "An update is ready.",
           checking: "The update is being checked",
-          failed: "It did not work",
+          failed: "didn’t work",
         }[name]!,
       );
       await expectNoSideways(page);

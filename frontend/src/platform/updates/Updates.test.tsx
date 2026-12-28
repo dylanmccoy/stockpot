@@ -137,7 +137,9 @@ test("nothing is sent until the yes, which says what comes and what a way back l
     [GET]: inTurn(WAITS, CHECKED),
     [POST]: { accepted_at: "2027-01-03T10:00:00+00:00" },
   });
-  await says("because it changes how the app stores what you save");
+  await says(
+    "It needs your OK, because it changes how the app stores your data.",
+  );
   await press("Install the update");
   const asked = await question("Install the update?");
   expect(asked).toHaveTextContent(/about 10 minutes.*as usual.*about a minute/);
@@ -161,7 +163,7 @@ test("an update that keeps the database loses nothing on the way back", async ()
   open({
     [GET]: { ...WAITS, update: { ...WAITS.update, changes_database: false } },
   });
-  await says("because the app installs nothing by itself");
+  await says("It needs your OK, because the app installs nothing by itself.");
   await press("Install the update");
   expect(await question("Install the update?")).toHaveTextContent(
     "would lose nothing",
@@ -187,19 +189,19 @@ test("whoever cooks is named, and a cook who came later is asked about again", a
   });
   await press("Install the update");
   await press("Install");
-  let asked = await question("Interrupt who is cooking?");
+  let asked = await question("Somebody is cooking. Install anyway?");
   expect(asked).toHaveTextContent("sam is cooking Soup.");
   expect(asked).not.toHaveTextContent("Somebody else");
-  await press("Install all the same");
+  await press("Install anyway");
   asked = await waitFor(async () => {
-    const next = await question("Interrupt who is cooking?");
+    const next = await question("Somebody is cooking. Install anyway?");
     expect(next).toHaveTextContent("jo is cooking Curry and Rice.");
     return next;
   });
   expect(asked).toHaveTextContent(
     "Somebody else who uses this app is cooking.",
   );
-  await press("Install all the same");
+  await press("Install anyway");
   await says("The update is being checked…");
   expect(sent(calls, POST).map(({ body }) => body.cooks_digest)).toEqual([
     null,
