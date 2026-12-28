@@ -474,7 +474,7 @@ async function newPages(page: Page) {
   await cook();
   // An answer that the page cannot show.
   await page.route(/\/api\/recipe-summaries$/, (route) =>
-    route.fulfill({ json: { recipes: [null] } }),
+    route.fulfill({ json: { recipes: [{}] } }),
   );
   return [
     ["/recipes", heading(page, "Something went wrong")],

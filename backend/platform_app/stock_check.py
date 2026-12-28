@@ -2,20 +2,23 @@
 from collections import defaultdict
 from dataclasses import dataclass, field, replace
 from fractions import Fraction as F
+from functools import cached_property
 import math
 from itertools import permutations
 import re
-from typing import Any
+from types import SimpleNamespace
+from typing import Any, NamedTuple, cast
 
 from fastapi import HTTPException
 
 from platform_app.catalog_values import key
 from platform_app.catalog import live_relations
 from platform_app.ingredient_models import every_requirement
-from platform_app.measurement_evidence import choice_conversion, usable_evidence
+from platform_app.measurement_evidence import EvidenceByFood, choice_conversion, usable_evidence
 from platform_app.measurements import unit_info
 from platform_app.persistence import execute
 from platform_app.plan_lines import scale_choice
+from platform_app.questions import Asked
 from platform_app.stocked_food import basis_in_stock, beside_name, CONTAINERS, in_stock, is_packed, state_of
 from platform_app import draw_down, food_redirects, preferences, stock
 
@@ -205,7 +208,7 @@ class Stocked:
     # The foods this cook prefers, the package sizes to shop by and the measurements to convert with.
     favourites: dict
     purchase_sizes: dict
-    evidence: list
+    evidence: EvidenceByFood
     _modes: dict = field(default_factory=dict)
 
     def mode(self, food_id):
@@ -225,6 +228,47 @@ class Stocked:
             balances[food_id] = [{**row, "value": str(F(row["value"]) - taken[balance_key(row)])}
                                  if balance_key(row) in taken else row for row in self.balances_of(food_id)]
         return replace(self, balances=balances)
+
+    @cached_property
+    def _sizes(self):
+        """The package sizes of each food, by unit, state and basis."""
+        found = {}
+        for (food_id, *place), size in self.purchase_sizes.items():
+            found.setdefault(food_id, {})[tuple(place)] = size
+        return found
+
+    def about(self, food_id):
+        """All that this stock knows of one food."""
+        food = self.foods.get(food_id)
+        # A food that was merged away has the row of the one it became, and is tracked as that one.
+        mode = self.mode(food_id) if food and food["id"] == food_id else None
+        return KnownFood(food, self.relations.get(food_id), self.balances.get(food_id), mode, self.favourites.get(food_id),
+                         self._sizes.get(food_id), self.evidence.of_food(food_id))
+
+    def asking(self, about, measured_as, redirects):
+        """This stock for who judges one recipe. All it knows it asks for, so that nothing it was told goes unnoticed.
+
+        `about` gives a `KnownFood`, and `measured_as` the measurements of something without a food.
+        """
+        def part(name) -> Any:
+            return Asked(lambda food_id: getattr(about(food_id), name))
+        return Stocked(
+            foods=part("food"), relations=part("satisfied_by"), balances=part("balances"), favourites=part("favourite"), _modes=part("mode"),
+            tracking=cast(Any, SimpleNamespace(redirects=redirects)), evidence=EvidenceByFood(part("measured"), Asked(measured_as)),
+            purchase_sizes=cast(Any, Asked(lambda place: (about(place[0]).sizes or {}).get(place[1:]))))
+
+
+class KnownFood(NamedTuple):
+    """One food in a `Stocked`: its row, the foods that satisfy it, its balances, its tracking, what this cook prefers to it,
+    its package sizes and its measurements."""
+
+    food: dict | None = None
+    satisfied_by: list | None = None
+    balances: list | None = None
+    mode: str | None = None
+    favourite: dict | None = None
+    sizes: dict | None = None
+    measured: list | None = None
 
 
 def balance_key(row):

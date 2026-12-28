@@ -10,9 +10,9 @@ from zoneinfo import ZoneInfo
 
 from fastapi import Depends
 
-from platform_app import buy_soon, component_batches, meals, planned_meals, recipe_summaries, stock
+from platform_app import buy_soon, meals, planned_meals, recipe_cards, recipe_list, recipe_summaries, stock
 from platform_app.shortages import MISSING
-from platform_app.turns import read_in_turn
+from platform_app.turns import read_every_recipe
 
 LIMIT = 5
 # Food of these categories does not keep. A category that the household made says nothing about that.
@@ -43,13 +43,16 @@ class DinnerIdeas(TypedDict):
     ideas: list[DinnerIdea]
 
 
-def read(connection, actor, planned_on, time_zone):
+def begin(connection, actor, planned_on, time_zone, kept):
+    """The ideas for one day, for `turns.read_every_recipe`."""
     calendar = buy_soon.Calendar(date.fromisoformat(planned_on), ZoneInfo(time_zone))
-    household = component_batches.Household(connection, actor)
-    household.read_all()
-    bought, planned = _bought(household, calendar), _planned(connection, actor, calendar.today)
+    library = recipe_list.Library(connection, actor, kept)
+    return _work_out(library, calendar, _bought(library.household, calendar), _planned(connection, actor, calendar.today))
+
+
+def _work_out(library, calendar, bought, planned):
     found = []
-    for recipe, taken in recipe_summaries.with_taken(household):
+    for recipe, taken in (yield from library.judged()):
         if recipe["id"] in planned or recipe["last_rating"] is not None and recipe["last_rating"] <= REJECTED_RATING:
             continue
         cooked = None if recipe["last_cooked_at"] is None else calendar.days_since(recipe["last_cooked_at"])
@@ -140,8 +143,8 @@ class _Candidate:
             minutes = self.recipe["total_minutes"]
             return f"Ready in {minutes} minute{'' if minutes == 1 else 's'}"
         if kind == LIKED:
-            if self.recipe["last_rating"] < recipe_summaries.CLEAN_PLATES:
-                return f"Last rated {self.recipe['last_rating']} out of {recipe_summaries.CLEAN_PLATES}"
+            if self.recipe["last_rating"] < recipe_cards.CLEAN_PLATES:
+                return f"Last rated {self.recipe['last_rating']} out of {recipe_cards.CLEAN_PLATES}"
             times = self.recipe["clean_plates_count"]
             return f"Clean plates {({1: 'once', 2: 'twice'}).get(times, f'{times} times')}"
         if kind == NEVER_COOKED:
@@ -183,7 +186,7 @@ def _chosen(candidates):
     return chosen
 
 
-def install(app, authenticate, engine):
+def install(app, authenticate, engine, kept):
     @app.get("/api/dinner-ideas", responses={200: {"model": DinnerIdeas}})
     async def dinner_ideas(planned_on: planned_meals.Day, time_zone: buy_soon.Zone, actor=Depends(authenticate)):
-        return await read_in_turn(engine, lambda connection: read(connection, actor, planned_on, time_zone))
+        return await read_every_recipe(engine, lambda connection: begin(connection, actor, planned_on, time_zone, kept))

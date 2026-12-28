@@ -28,6 +28,7 @@ from platform_app import (
     import_routes,
     ingredient_backup,
     interchange_routes,
+    kept_results,
     learning,
     line_food,
     meal_completion_routes,
@@ -60,12 +61,13 @@ def create_app(path: Path, registration_code: str | None = None, frontend_dist: 
     ingredient_backup.load()  # Now, so that no cook waits for it.
     app = FastAPI(title="Stockpot platform", lifespan=import_links.running)
     app.state.engine = engine
+    app.state.kept = kept = kept_results.KeptResults()
     refusals.install(app)
 
     authenticate = account_routes.install(app, engine, registration_code, clock)
     # Each feature module registers its own routes. Add a feature with one line here.
     health.install(app, engine, registration_code)
-    recipe_routes.install(app, authenticate, engine)
+    recipe_routes.install(app, authenticate, engine, kept)
     recipe_pictures.install(app, authenticate, engine)
     preference_routes.install(app, authenticate, engine)
     measurement_routes.install(app, authenticate, engine)
@@ -90,8 +92,8 @@ def create_app(path: Path, registration_code: str | None = None, frontend_dist: 
     shopping.install(app, authenticate, engine)
     shopping_purchases.install(app, authenticate, engine)
     shopping_recipes.install(app, authenticate, engine)
-    buy_soon.install(app, authenticate, engine)
-    dinner_ideas.install(app, authenticate, engine)
+    buy_soon.install(app, authenticate, engine, kept)
+    dinner_ideas.install(app, authenticate, engine, kept)
     learning.install(app, authenticate, engine)
     evaluation_runs.install(app, authenticate, engine, inference, lambda: worker_status(path))
     evaluation_bundle.install(app, authenticate, engine)

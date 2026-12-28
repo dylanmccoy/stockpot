@@ -13,6 +13,7 @@ import { Meals } from "../pages/Meals";
 import { SavedMeals } from "../pages/SavedMeals";
 import { useVisit, VisitProvider } from "../pages/visit";
 import { Toaster } from "../parts/Toast";
+import { cardOf } from "../recipes.fixture";
 import { summaryOf } from "../recipePage.fixture";
 import type { ShownRecipe } from "../recipes/words";
 import { EditsProvider } from "../shopping/EditsProvider";
@@ -242,6 +243,8 @@ export function kitchen({
               : world.ideas.filter(({ recipe }) => !planned.has(recipe.id)),
         };
       }
+      case "GET /recipe-cards":
+        return { recipes: world.recipes.map(cardOf) };
       case "GET /recipe-summaries":
         return id ? one(world.recipes) : { recipes: world.recipes };
       case "GET /recipes":

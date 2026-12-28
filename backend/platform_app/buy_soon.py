@@ -18,13 +18,13 @@ from zoneinfo import ZoneInfo
 from fastapi import Depends, HTTPException
 from pydantic import AfterValidator, Field
 
-from platform_app import (component_batches, cook_plan, cook_remainder, cook_start, draw_down, food_redirects, meal_plan, meals,
-                          planned_meals, recipe_summaries, session_schedule, shopping, stock, stock_check)
+from platform_app import (cook_plan, cook_remainder, cook_start, draw_down, food_redirects, meal_plan, meals,
+                          planned_meals, recipe_list, recipe_summaries, session_schedule, shopping, stock, stock_check)
 from platform_app.lists import capped
 from platform_app.persistence import execute
 from platform_app.plan_lines import factor
 from platform_app.shortages import HAD, MISSING, UNSURE, needs
-from platform_app.turns import read_in_turn
+from platform_app.turns import read_every_recipe
 
 WEEK_DAYS, USUAL_DAYS = 7, 90
 # On how many days a food has to be bought before that says anything.
@@ -51,18 +51,24 @@ def _zone(value):
 Zone = Annotated[str, AfterValidator(_zone)]
 
 
-def read(connection, actor, today, time_zone):
+def begin(connection, actor, today, time_zone, kept):
+    """What to buy from one day on, for `turns.read_every_recipe`."""
     calendar = Calendar(date.fromisoformat(today), ZoneInfo(time_zone))
     plans = planned_meals.between(connection, actor, today, (calendar.today + timedelta(WEEK_DAYS - 1)).isoformat())
     saved = meals.every(connection, actor, {plan["meal_id"] for plan in plans} - {None})
-    household = component_batches.Household(connection, actor)
-    household.read_all(chosen=_revisions(saved.values()))
-    inclusion, remarks = recipe_summaries.to_judge_with(household)
+    library = recipe_list.Library(connection, actor, kept, chosen=_revisions(saved.values()))
+    household = library.household
     under_way = cook_remainder.under_way(household, {plan["cook_session_id"] for plan in plans if plan["status"] == "cooking"})
     foods, listed = _Foods(connection, household, calendar), shopping.listed(connection, actor, household.redirects)
+    return _work_out(library, plans, saved, under_way, foods, listed)
 
+
+def _work_out(library, plans, saved, under_way, foods, listed):
+    one_short = recipe_list.missing_one_food(summary for summary, _ in (yield from library.judged()))
+    household = library.household
     week, needed, counted = [], _Needed(household), {}
     for plan in plans:
+        yield
         shown = {"planned_meal_id": plan["id"], **{name: plan[name] for name in ("planned_on", "title")}}
         if plan["kind"] != "cook" or plan["status"] == "cooked":
             week.append({**shown, **_nothing(NOTHING_NEEDED)})
@@ -79,7 +85,7 @@ def read(connection, actor, today, time_zone):
                 needed.add(plan, further.steps(), further.portions)
                 before |= rest.scopes
             else:
-                steps = [partial(meal_plan.work_out, dishes=_to_cook(household, inclusion, plan, saved.get(plan["meal_id"])))]
+                steps = [partial(meal_plan.work_out, dishes=_to_cook(household, library.inclusion, plan, saved.get(plan["meal_id"])))]
                 alone = _Needed(household).add(plan, steps)
                 needed.add(plan, steps)
         except HTTPException as exc:
@@ -87,9 +93,8 @@ def read(connection, actor, today, time_zone):
             problem = code if code in PROBLEMS else "cannot_calculate"
             week.append({**shown, **_nothing(NOT_WORKED_OUT), "problem": problem, "reason": PROBLEMS[problem]})
             continue
-        week.append({**shown, **_lacks(*alone, remarks, foods.names, begun=begun, single=plan["recipe_id"] is not None)})
+        week.append({**shown, **_lacks(*alone, library.remarks, foods.names, begun=begun, single=plan["recipe_id"] is not None)})
     offered = partial(filterfalse, listed)
-    one_short = recipe_summaries.missing_one_food(household, inclusion, remarks)
     return {"buy_soon": [foods.entry(food_id, needed, *why) for food_id, why in _soon(foods, needed, offered)],
             "usual": [{"food": foods.shown(food_id), "purchase_day_count": len(foods.lately(food_id))} for food_id in sorted(
                 offered(filter(foods.usual, foods.bought)), key=lambda food_id: (-len(foods.lately(food_id)), *foods.by_name(food_id)))],
@@ -550,7 +555,7 @@ class ShoppingOffers(TypedDict):
     week: list[PlanLacks]
 
 
-def install(app, authenticate, engine):
+def install(app, authenticate, engine, kept):
     @app.get("/api/shopping-offers", responses={200: {"model": ShoppingOffers}})
     async def shopping_offers(today: planned_meals.Day, time_zone: Zone, actor=Depends(authenticate)):
-        return await read_in_turn(engine, lambda connection: read(connection, actor, today, time_zone))
+        return await read_every_recipe(engine, lambda connection: begin(connection, actor, today, time_zone, kept))

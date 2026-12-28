@@ -1,3 +1,4 @@
+import type { Reply } from "./api";
 import type { ShownRecipe } from "./recipes/words";
 
 /** A recipe as `GET /recipes` lists it. */
@@ -47,3 +48,14 @@ export const summarized = (
   unsure: [],
   ...changes,
 });
+
+/** The same recipe as `GET /recipe-cards` lists it, which says nothing about its food. */
+export const cardOf = ({
+  status: _status,
+  food_count: _foods,
+  missing_count: _lacks,
+  unsure_count: _doubts,
+  missing: _missing,
+  unsure: _unsure,
+  ...card
+}: ShownRecipe): Reply<"RecipeCard"> => card;
