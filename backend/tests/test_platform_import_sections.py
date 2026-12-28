@@ -43,7 +43,7 @@ def test_the_first_list_can_have_such_a_name_or_none(told):
 
 
 @pytest.mark.parametrize("told", ["", ALL])
-@pytest.mark.parametrize("name", ["For the green sauce", "Green sauce:", "The sauce:", "To serve", "Salsa verde:", "Brown butter sauce:"])
+@pytest.mark.parametrize("name", ["For the green sauce", "Green sauce:", "The sauce:", "To serve", "Salsa verde:", "Brown butter sauce:", "Green sauce (makes plenty):"])
 def test_other_names(told, name):
     assert Import(page(f"<p>{name}</p>", told=told)).sections() == in_parts(FIRST, name)
 
@@ -131,6 +131,21 @@ def test_the_name_of_a_list_within_a_list_ends_with_it(told):
     assert Import(page("", told=told, carrots=inner, sauce=" ")).sections() == [*in_parts(FIRST, SECOND), (FIRST, "1 lemon")]
 
 
+def test_names_in_lists_two_levels_deep():
+    inner = "<ul><li>2 lb carrots</li><li>For the sauce:<ul><li>1 cup parsley</li><li>For the oil:<ul><li>2 tbsp oil</li></ul></li><li>1 lemon</li></ul></li><li>1 tsp salt</li></ul>"
+    assert Import(page("", carrots=inner, sauce=" ")).sections() == [
+        (FIRST, "2 lb carrots"), ("For the sauce:", "1 cup parsley"), ("For the oil:", "2 tbsp oil"), ("For the sauce:", "1 lemon"), (FIRST, "1 tsp salt")]
+
+
+@pytest.mark.parametrize("told", ["", ALL])
+@pytest.mark.parametrize("hidden", ["&#8203;", "&shy;", "&#x2060;", "&nbsp;"])
+def test_a_text_that_nobody_sees_changes_nothing(told, hidden):
+    between = f"<p>{hidden}</p>"
+    assert Import(page(between, told=told)).sections() == in_parts(FIRST, FIRST)
+    assert Import(page(between + f"<p>{SECOND}</p>" + between, told=told)).evidence
+    assert Import(page(between, told=told).replace("Ingredients</h2>", "What goes in</h2>")).evidence
+
+
 @pytest.mark.parametrize("line", ["To serve, crusty bread", "Black pepper:", "Salt and pepper to taste:", "Lemon wedges to serve:", "For frying"])
 def test_a_line_that_the_data_lists_is_no_name(line):
     told = data([*CARROTS, line.rstrip(":"), *SAUCE], STEPS, "Carrots")
@@ -181,6 +196,20 @@ def test_a_name_in_another_language_counts_as_before(name):
     html = (f"<html>{data([*foods, *more], steps, 'Cenouras')}<h1>Cenouras</h1><h2>Ingredientes principais</h2>{items(foods)}<p>{name}</p>{items(more)}"
             f"<h2>Modo de fazer</h2>{items(steps, 'ol')}</html>")
     assert Import(html).sections() == in_parts(None, name, (foods, more))
+
+
+@pytest.mark.parametrize("text", ["Toast the nuts first:", "In a bowl, mix:"])
+def test_an_english_sentence_is_none_whatever_the_data_says(text):
+    foods, more = ["200 g carrots", "100 g butter"], ["10 g parsley", "20 g capers"]
+    html = page(f"<p>{text}</p>", told=data([*foods, *more], STEPS, "Carrots"), first="", carrots=items(foods), sauce=items(more))
+    read = Import(html.replace("Ingredients</h2>", "What goes in</h2>"))
+    assert read.sections() == in_parts(None, None, (foods, more)) and lines_left_out(read) == [text]
+
+
+def test_a_short_text_is_not_lost_when_an_ingredient_holds_its_letters():
+    steps = f"{items([ROAST], 'ol')}<p>Ice</p><p>Season</p>{items([BLEND], 'ol')}"
+    read = Import(page("", carrots=items([*CARROTS, "1 cup rice", "1 tsp seasoning"]), steps=steps))
+    assert lines_left_out(read) == ["Ice", "Season"]
 
 
 def test_a_page_under_other_headings():

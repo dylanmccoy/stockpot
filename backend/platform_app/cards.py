@@ -398,7 +398,7 @@ def visible_cards(spans, data):
     current = None
     field = None
     group = None
-    outer = None  # The list and section around a list within a list, which that one's name does not reach.
+    outer = []  # The lists and sections around a list within a list, which that one's name does not reach.
     title_level = 6
     list_started = False
     skipped = []  # The texts behind the last list of this field, which another list can follow.
@@ -423,13 +423,13 @@ def visible_cards(spans, data):
                 parts = current["parts"]
             field = LABELS[label]
             names = {page_lines.part_key(line.group) for _, line in parts["ingredients"] if line.group} if field == "steps" else set()
-            group = outer = None
+            group, outer = None, []
             list_started = False
             skipped, unread = [], 0
             current["locators"].append({"field": field, "locator": span["locator"], "role": "heading"})
             continue
         if span["kind"] == "heading":
-            skipped, unread, outer = [], 0, None
+            skipped, unread, outer = [], 0, []
             if current and level <= title_level and any(parts.values()):
                 cards.append(current)
                 current = None
@@ -449,14 +449,13 @@ def visible_cards(spans, data):
             continue
         if current and field:
             item = span["kind"] == "item"
-            if outer and item and span.get("list") == outer[0]:
-                group, outer = outer[1], None
+            group = page_lines.after_inner_list(span, outer, group)
             # "For the icing:" is often a text or an item before a list, and no heading.
             leads = page_lines.leads_a_list(spans, place)
             is_name = not (item and card_lines.key(value) in listed[field]) and page_lines.names_section(
                 value, steps=field == "steps", parts=names, item=item)
             if leads and is_name:
-                outer = (span.get("list"), group) if item else None
+                outer = [*outer, (span.get("list"), group)] if item else []
                 group = page_lines.section(value)
                 current["locators"].append({"field": field, "locator": span["locator"], "role": "name"})
                 continue
@@ -470,14 +469,14 @@ def visible_cards(spans, data):
                 if is_name or leads and page_lines.may_name(value):
                     # The list behind "Meanwhile, make the sauce:" or "Topping" can be of another part. So can one behind a
                     # name and a note.
-                    group = outer = None
+                    group, outer = None, []
                 (current["locators"] if unread else skipped).append({"field": field, "locator": span["locator"], "role": "beside"})
                 unread = max(0, unread - 1)
                 continue
             if line := page_lines.line(span, group):
                 parts[field].append((span, line))
             if item and leads and value.rstrip().endswith(":") and card_lines.key(value) not in listed[field]:
-                group = outer = None
+                group, outer = None, []
     if current and any(parts.values()):
         cards.append(current)
     cards = _across_tools(cards)

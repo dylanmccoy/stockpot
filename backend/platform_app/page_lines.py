@@ -239,13 +239,12 @@ def find(spans, texts, *, steps, taken):
         # The data has only the first steps, so the page can have more sections of them.
         label, start, last = _more_sections(spans, label, start, first, last)
     headings = [] if label is None else [{"locator": spans[label]["locator"], "role": "heading"}]
-    group, outer, parts = None, None, []
-    english = ENGLISH.search(" ".join(texts))
+    group, outer, parts = None, [], []
+    english = ENGLISH.search(" ".join(texts)) is not None
     for span in spans[start:last + 1]:
-        if outer and span["kind"] == "item" and span.get("list") == outer[0]:
-            group, outer = outer[1], None
+        group = after_inner_list(span, outer, group)
         if span["kind"] == "heading":
-            group, outer = section(span["text"]), None
+            group, outer = section(span["text"]), []
             headings.append({"locator": span["locator"], "role": "group"})
             continue
         if span["locator"] in taken:
@@ -253,8 +252,9 @@ def find(spans, texts, *, steps, taken):
         item, leads = span["kind"] == "item", leads_a_list(spans, span["locator"])
         # The words of a sentence are only known in English.
         if span["locator"] not in places and (not steps and not item or leads) and (
-                names_section(span["text"], steps=steps, item=item) or not english and not steps and not item and _short_label(span["text"])):
-            outer = (span.get("list"), group) if item else None
+                names_section(span["text"], steps=steps, item=item) or not (
+                    english or steps or item or ENGLISH.search(span["text"])) and _short_label(span["text"])):
+            outer = [*outer, (span.get("list"), group)] if item else []
             group = section(span["text"])  # "For the icing:" is a text between the ingredients.
             headings.append({"locator": span["locator"], "role": "name"})
         elif (item or not items) and (each := line(span, group)):
@@ -301,7 +301,7 @@ VERBS = frozenset("""
 REMARK = re.compile(r"(?:optional|variations?|rest|serving)", re.I)
 # "Black pepper", "Salt to taste" and "Lemon wedges to serve" are ingredients, also with a colon.
 SEASONING = re.compile(r"(?:.*\b)?(?:salt|pepper)|.*\w\s+(?:to|for) (?:taste|serve|serving|garnish|garnishing|decorate|sprinkling|dusting)", re.I)
-ENGLISH = re.compile(r"\b(?:the|and|with|cups?|teaspoons?|tablespoons?|chopped|fresh)\b", re.I)
+ENGLISH = re.compile(r"\b(?:the|and|with|in an?|first|your?|cups?|teaspoons?|tablespoons?|tsp|tbsp|chopped|fresh|flour|sugar|oil|eggs?|milk|garlic|onions?)\b", re.I)
 
 
 def names_section(text, *, steps=False, parts: Collection[str] = (), item=False):
@@ -317,6 +317,7 @@ def names_section(text, *, steps=False, parts: Collection[str] = (), item=False)
     name = said.rstrip(" :")
     if part_key(name) in parts:
         return True
+    name = re.sub(r"\s*\([^()]*\)$", "", name)  # "Green sauce (makes plenty):"
     colon, explicit = said.endswith(":"), FOR_PART.match(name)
     words = re.findall(r"[^\W\d_]+(?:['-][^\W\d_]+)*", name.casefold().replace("’", "'"))
     if not words or numbers(name) or re.search(r"[,.!?:;|]|\s[-–—]\s", name) or not (colon or explicit and (not item or SURE_PART.fullmatch(name))):
@@ -345,7 +346,7 @@ def _short_label(text):
 def may_name(text):
     """Whether a text straight before a list may say what that holds, so that the section before it may end there."""
     text = text.strip()
-    return not CHOICE.fullmatch(text) and (
+    return bool(text) and not CHOICE.fullmatch(text) and (
         text.endswith(":") or len(text) <= 60 and len(wording(text)) <= 5 and text[-1] not in ".!?" and not surely_no_line(text))
 
 
@@ -363,6 +364,17 @@ def leads_a_list(spans, place):
     if span["kind"] != "item":
         return True
     return span.get("list") != behind.get("list") and (place == 0 or spans[place - 1].get("item") != span.get("item"))
+
+
+def after_inner_list(span, outer, group):
+    """The section of this span. `outer` has each list whose item was the name of a list within it, with the section
+    before that name. The items behind the inner list are in that one again."""
+    if span["kind"] == "item":
+        for n, (own, before) in enumerate(outer):
+            if span.get("list") == own:
+                del outer[n:]
+                return before
+    return group
 
 
 def under_own_names(lines, data=(), *, steps):
