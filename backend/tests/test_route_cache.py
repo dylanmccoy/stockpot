@@ -1,5 +1,8 @@
 """The route cache in `route_cache.py` must not change what the tests exercise."""
 
+import gc
+import weakref
+
 import pytest
 
 from app.main import create_app as create_v1
@@ -60,6 +63,44 @@ def test_a_cached_app_calls_its_own_functions(build):
                 if call.__closure__}
 
     assert closures(first) and not closures(first) & closures(second)
+
+
+@pytest.mark.parametrize("build", ["platform", "v1"], indirect=True)
+def test_a_second_app_adds_nothing_to_the_cache(build):
+    """What it adds holds the functions of that app, and with them the app. A worker once grew to 3 GB that way."""
+    build()
+    before = len(route_cache._seen)
+    build()
+    assert len(route_cache._seen) == before
+
+
+def test_an_app_that_is_done_leaves_memory(tmp_path):
+    def app(name):
+        made = create_platform(tmp_path / name, "fixture-code")
+        made.state.engine.dispose()
+        return weakref.ref(made)
+
+    app("first")  # The cache may keep this one.
+    second = app("second")
+    gc.collect()
+    assert second() is None
+
+
+def test_annotations_that_differ_only_in_a_limit_stay_apart():
+    from typing import Annotated
+
+    from fastapi import FastAPI, Query
+
+    def limit(most):
+        app = FastAPI()
+
+        @app.get("/")
+        def read(count: Annotated[int, Query(le=most)] = 1):
+            return count
+
+        return app.routes[-1].dependant.query_params[0].field_info.metadata
+
+    assert limit(5) == limit(5) != limit(9)
 
 
 def test_functions_that_differ_only_in_a_default_stay_apart():

@@ -8,6 +8,7 @@ subprocesses are untouched. `test_route_cache.py` compares cached and uncached a
 
 import dataclasses
 from types import FunctionType
+from typing import Annotated, get_origin
 
 from fastapi import params, routing
 from fastapi.dependencies import models
@@ -40,6 +41,10 @@ def _value(value):
         # What the code asked for. FastAPI writes the alias and annotation to the other attributes on first use.
         facts = {"asked": value._attributes_set, "metadata": value.metadata, **getattr(value, "__dict__", {})}
         return type(value), repr(sorted(facts.items(), key=lambda item: item[0]))
+    if get_origin(value) is Annotated:
+        # A route inside `create_app` writes a new `Query(…)` for each app. Kept by number, none would ever match, and
+        # each saved route would keep its whole app in memory.
+        return Annotated, _value(value.__origin__), tuple(_value(item) for item in value.__metadata__)
     if type(value) in (list, set):
         return type(value), tuple(_value(item) for item in value)
     if type(value) is dict:
