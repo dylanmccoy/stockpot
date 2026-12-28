@@ -269,7 +269,8 @@ TOKEN = "x0EDSm_wGKPwU5oS7b6SU7n0LtniQ_Tunv9lqmcZwR8"
 COOKIE = "9c1f0d2ab34cd56ef7890a1b2c3d4e5f"
 
 
-@pytest.mark.parametrize(("wording", "expected", "kinds"), [
+# Wording, what is left of it, and the kinds that were removed.
+REDACTIONS = [
     ("Saved by household 0b9f7a52-3c1d-4e8a-9f60-7d2c41a5e913", "Saved by household [REDACTED]", ["identifier"]),
     (f"Your visit {TOKEN} was saved", "Your visit [REDACTED] was saved", ["token"]),
     (f"PHPSESSID={COOKIE}; path=/", "PHPSESSID=[REDACTED]; path=/", ["token"]),
@@ -391,17 +392,21 @@ COOKIE = "9c1f0d2ab34cd56ef7890a1b2c3d4e5f"
     ("malice in 1 cup sugar", "malice in 1 cup sugar", None),
     ("Country-Bread-With-Roasted-Garlic-And-2-Tomatoes", "Country-Bread-With-Roasted-Garlic-And-2-Tomatoes", None),
     ("Bake at 350 degrees for 25 - 30 minutes", "Bake at 350 degrees for 25 - 30 minutes", None),
-])
-def test_redaction_table(platform, dataset, wording, expected, kinds):
-    dataset(case(page=wording, provenance=wording))
+]
+
+
+def test_redaction_table(platform, dataset):
+    names = [f"case-{number:03}" for number in range(len(REDACTIONS))]
+    dataset(*(case(name, page=wording, provenance=wording) for name, (wording, _, _) in zip(names, REDACTIONS)))
     alice = platform.register("alice")
-    response = preview(alice, ["one"], "one")
+    response = preview(alice, names, "one")
     shown = response.json()
-    [entry] = shown["bundle"]["entries"]
-    assert entry["input"]["text"] == entry["provenance"] == expected
-    assert [(item["kind"], item["id"], item["path"], item["categories"]) for item in shown["removals"]] == (
-        [("case", "one", path, kinds) for path in ("input.text", "provenance")] if kinds else [])
-    file = export(alice, shown, manifest_id="one", case_ids=["one"])
+    assert [(entry["case_id"], entry["input"]["text"], entry["provenance"]) for entry in shown["bundle"]["entries"]] == [
+        (name, expected, expected) for name, (_, expected, _) in zip(names, REDACTIONS)]
+    assert [(item["kind"], item["id"], item["path"], item["categories"]) for item in shown["removals"]] == [
+        ("case", name, path, kinds) for name, (_, _, kinds) in zip(names, REDACTIONS) if kinds
+        for path in ("input.text", "provenance")]
+    file = export(alice, shown, manifest_id="one", case_ids=names)
     assert file.json() == shown["bundle"]
     for secret in (TOKEN, COOKIE, "0b9f7a52", "short1", "hunter2", "abc.def", "home.example", "867-5309", "Hunter", "eyJ", "dXNl", "YTpi",
                    "c2ln", "k9", "481516", "hckk", "RM0", "HhlH", "horse", "s3cr3t", "smith", "MIIE", "VJTU", "Zm9v", "1234567890"):

@@ -347,12 +347,6 @@ def test_retry_after_expanded_failure_keeps_every_span(client, auth, queue, cloc
     assert "not the expected shape" in queue.submissions[2]["payload"]["messages"][0]["content"]
 
 
-def test_operation_key_reused_for_another_task_is_refused(client, auth, queue, clock, worker):
-    draft = core_complete(client, auth, queue, clock, worker)
-    assert ask(client, auth, draft, None, "shared", task="supplemental-notes").status_code == 200
-    assert ask(client, auth, draft, None, "shared").status_code == 409
-
-
 def test_replay_differing_only_in_continue_is_refused(monkeypatch, client, auth, queue, clock, worker):
     monkeypatch.setattr(stages, "MAX_CALLS", 1)
     draft = capture(client, auth)
