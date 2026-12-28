@@ -1322,6 +1322,17 @@ def test_a_wrong_setting_is_refused(home, line, says):
     assert says in home.try_to("status").stderr
 
 
+def test_an_odd_file_of_the_nights_leaves_the_app_alone(home):
+    for name, text in (("nightly.json", "[]"), ("nightly-on.json", '{"since": 1}'), ("copies.json", '{"folder": 3}')):
+        (home.home / "run" / name).write_text(text)
+    home.set(**home.nightly)
+    home.run()
+    until(lambda: "no night for now" in (home.home / "run/keeper.log").read_text(), message="the supervisor to say so")
+    pid, = home.pids("app")
+    home.do("backup")
+    assert home.pids("app") == [pid] and home.health()
+
+
 def test_the_supervisor_starts_one_night(home, github, newer, monkeypatch):
     """A39: it leaves one alone that runs already."""
     home.set(**home.nightly)

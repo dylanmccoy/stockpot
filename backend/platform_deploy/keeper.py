@@ -287,9 +287,13 @@ class Supervisor:
         settings = operator.load(str(installation.settings.file))
         self.worker.turn(wanted and settings.sends, pair, OTHER_DATABASE if self.worker_refused(pair) else None)
         self.backup.turn(wanted, pair)
-        self.copies.turn(settings.copies)
-        self.night.turn(wanted, settings)
         self._tell()
+        try:
+            self.copies.turn(settings.copies)
+            self.night.turn(wanted, settings)
+        except Exception as exc:  # The app goes on, whatever is wrong with these two, such as an odd file in `run`.
+            say(f"no copies and no night for now: {exc!r}")
+            time.sleep(1)
 
     def refuse_worker(self):
         write(self.installation.run / "worker-refused.json", json.dumps(self._refusal(self.pair)))
