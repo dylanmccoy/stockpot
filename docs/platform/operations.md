@@ -222,7 +222,7 @@ A rollback to a release with the same database version first lets a running back
 
 ## Update each night
 
-Off until you turn it on. Then the household has a green commit of main the next morning, and nobody runs a command. The PC has to be on and awake for it. If it sleeps, `status` says that the night did not take place.
+Off until you turn it on. Then the household has a green commit of main the next morning, and nobody runs a command. The PC has to be on and [awake](#keep-the-pc-awake) for it. If it sleeps, `status` says that the night did not take place.
 
 > **Whoever can push to main can run any program as Dylan’s Linux user on this PC within a day, and read and change every record and backup.** That includes anyone who gets into the GitHub account, or an agent that merges. The tests and checks do not stop somebody who means harm. Main has no protection today.
 
