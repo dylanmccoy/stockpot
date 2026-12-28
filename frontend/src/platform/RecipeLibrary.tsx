@@ -212,9 +212,10 @@ function OneCard({ recipe, food }: { recipe: CardRecipe; food: string }) {
           className={[
             FOOD_LINE,
             status === "ready" && "text-good",
-            // These words cannot be fewer, so on a phone they come close to the edge.
+            // These words cannot be fewer, so on a phone they come close to the edge. Their line is
+            // as high as the others, because this answer comes after the card.
             status === "unsure" &&
-              "max-md:-mr-2 max-md:text-xs max-md:tracking-title",
+              "max-md:-mr-2 max-md:text-xs max-md:leading-[calc(var(--leading-normal)*var(--text-sm))] max-md:tracking-title",
           ]
             .filter(Boolean)
             .join(" ")}

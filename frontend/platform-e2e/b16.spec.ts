@@ -41,7 +41,10 @@ const layout = (page: Page) =>
         ...document.querySelectorAll(
           "main h1, main button, main li, main li h2, main li p:not([data-food])",
         ),
-      ].map(box),
+      ]
+        // Not what a closed menu holds.
+        .filter((node) => node.checkVisibility())
+        .map(box),
       lines: lines.map((line) => {
         const words = document.createRange();
         words.selectNodeContents(line);
@@ -95,7 +98,7 @@ for (const [name, viewport, size] of [
     await page.setViewportSize({ width: viewport.width, height: 5000 });
 
     checked.open();
-    await expect(button(page, "Can make now 12")).toBeVisible();
+    await expect(button(page, "Can make now 13")).toBeVisible();
     await expect(list(page).getByText(CHECKING)).toHaveCount(0);
     const after = await layout(page);
     expect(after.boxes).toEqual(before.boxes);
@@ -157,12 +160,16 @@ for (const [name, act, viewport] of [
       page.on("request", (request) => {
         if (request.url().endsWith("/recipe-cards")) asked++;
       });
-      await page.route(
-        "**/api/recipe-summaries",
-        (route) => route.fulfill({ status: 503, json: { detail: "Busy" } }),
-        { times: 1 },
+      let busy = true;
+      await page.route("**/api/recipe-summaries", (route) =>
+        busy
+          ? route.fulfill({ status: 503, json: { detail: "Busy" } })
+          : route.fallback(),
       );
       await openLibrary(page, act ?? undefined);
+      await expect(page.getByText(FAILED).last()).toBeVisible();
+      asked = 0;
+      busy = false;
       await use("Try again");
       await expect(page.getByText(FAILED)).toHaveCount(0);
       await expect(list(page).getByText(CHECKING)).toHaveCount(
@@ -178,13 +185,14 @@ for (const [name, act, viewport] of [
         "true",
       );
       checked.open();
-      await expect(list(page).getByRole("listitem")).toHaveCount(1);
-      await expect(button(page, "Can make now 1")).toBeVisible();
+      await expect(list(page).getByRole("listitem")).toHaveCount(2);
+      await expect(button(page, "Can make now 2")).toBeVisible();
       await use(/^All/);
       await expect(list(page).getByRole("listitem")).toHaveCount(
         EVERY_LINE.length,
       );
-      expect(asked).toBe(1);
+      // It asked for the second part only.
+      expect(asked).toBe(0);
     });
   });
 
