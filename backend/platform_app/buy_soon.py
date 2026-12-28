@@ -213,7 +213,8 @@ def _either_way(lacking, least):
         (found if same else rest).append(need)
         least = [each for each in least if each is not same]
     for need in rest:
-        other = next((each for each in least if (each.accepts | {each.food_id}) & (need.accepts | {need.food_id})), None)
+        shared = [each for each in least if (each.accepts | {each.food_id}) & (need.accepts | {need.food_id})]
+        other = min(shared, key=lambda each: need.food_id not in each.accepts, default=None)  # One that the named food would do for.
         if other:
             found.append(need)
             least = [each for each in least if each is not other]
