@@ -116,6 +116,7 @@ A press waits at most 15 seconds, so a press inside `toPass` is tried again when
 
 If a page of CI freezes, the failed test has an attachment `frozen-page`. It names the script that keeps the page busy, or says
 that the browser itself stalled ([F02-G2](followups.md)). This too is only for the `page` of `./fixtures`.
+Chromium starts with `--disable-best-effort-tasks` against such stalls. A test that launches its own browser through `playwright.chromium` gets it too.
 
 After opening a recipe, call `recipeLoaded(page)` from [./loaded](../../frontend/platform-e2e/loaded.ts)
 before the first tap or click. The buttons come when the first replies are in, and a slower reply

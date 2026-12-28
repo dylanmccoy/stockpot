@@ -25,6 +25,11 @@ export default defineConfig({
   use: {
     baseURL: webUrl,
     browserName: "chromium",
+    // Without a GPU, Chromium can lose the end of drawing a part of the page that lies below the
+    // screen. A page that then scrolls waits for it forever (F02-G2). With this it never draws those
+    // parts in the background. Remove it once https://issues.chromium.org/issues/590693531 is fixed
+    // in the Chromium of Playwright.
+    launchOptions: { args: ["--disable-best-effort-tasks"] },
     // Without a limit, a press inside `toPass` waits until the test ends for a button that has
     // just gone, and nothing is tried again.
     actionTimeout: 15_000,
