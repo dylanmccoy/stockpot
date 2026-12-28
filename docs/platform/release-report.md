@@ -1222,13 +1222,13 @@ The first took 2 hours and the second 1 hour. Not both at once, because both use
 **Blocked** · `49c5323bc2083d484b5f85a8961527c4ec6862ec` · 2026-12-27
 
 - **Reviewers** · The same two: Claude Opus 5.6 (`claude-opus-5-6`), which owns the verdict, and `gpt-6.2-sol` in Codex at high effort, which judged by itself. Neither built the candidate nor gathered its evidence.
-- **Why** · One proof is missing. The timer steps of the [iPhone check](#iphone) were done on `33a31aa7`, and [#498](https://github.com/dylanmccoy/stockpot/pull/498) changed when a timer rings and what a hidden tab does. Both reviewers ask for them again (R01D-A13).
+- **Why** · One proof is missing. [#498](https://github.com/dylanmccoy/stockpot/pull/498) changed when a timer rings and what a hidden tab does, after the [iPhone check](#iphone) on `33a31aa7`. Two of its timer steps were [not repeated](#the-iphone-on-this-candidate). The second model asks for them. The first would accept the runs beside them, and a pass needs both.
 - **Way back** · The [prior build](#candidate) `33a31aa7` opens a backup of the candidate. Restore into an unused path as in [Recovery](#recovery), or use `rollback` of the [operating guide](operations.md#commands).
 - Nothing was deployed, no provider was turned on and no later ticket was started.
 
 | Blocker | Failing ticket | Owner | Retest |
 | --- | --- | --- | --- |
-| No evidence from a real iPhone for the changed timers | [R01C2](tickets/R01C2.md), A55 | Dylan, on the built page of this candidate | Timers of one minute: with music and Low Power Mode, on silent, with the phone locked, and with another app open. Expected as in steps 10 to 12 of [U18](tickets/U18.md#check-on-a-real-iphone) |
+| Nobody has seen on a real iPhone that this candidate stays silent with the phone locked or another app open, and says on return that the timer ended | [R01C2](tickets/R01C2.md), A55 | Dylan, on the built page of this candidate | A timer of one minute with the phone locked for two, and the same with another app open. Expected as in step 12 of [U18](tickets/U18.md#check-on-a-real-iphone) |
 
 ### What changed since `3154fb97`
 
@@ -1260,13 +1260,32 @@ Scripts are in `~/.cache/stockpot/queue/R01D/scripts`, output in `~/.cache/stock
 | Places of the same kind | `sweep2.mjs`, `sweep3.mjs`, `rebuy.mjs` | As on `3154fb97`, see [there](#more-places-of-the-same-kind) | `logs/sweep*.txt`, `logs/rebuy-chromium.txt` |
 | The whole browser suite | `npx playwright test --config playwright.platform.config.ts --workers=1`, in five parts | @@SUITE@@ | `logs/suite-*.txt` |
 
+### The iPhone on this candidate
+
+Dylan, 2026-12-28, about 00:27 EST, on the built page of `49c5323b`. The phone as he gave it the day before: iPhone 17 Pro, iOS 27.4, Chrome 159.0.8154.57.
+
+| Step | Answer | What the database of that copy shows |
+| --- | --- | --- |
+| 1 · Low Power Mode and music, a timer of 1 minute: it rings, the screen stays on, the music comes back | “all 5 good” | Four timers of 1 minute, each stopped within 25 s of its end |
+| 2 · On silent: it rings | “all 5 good” | The same timers |
+| 3 · Locked for 2 minutes: on return the page says that it ended | **Not repeated**, by his decision: “Skip 3 and 4” | No timer was left for that long |
+| 4 · Another app for 2 minutes: no sound, and on return the page says that it ended | **Not repeated**, by the same decision | The same |
+| 5 · “Take back” on the top purchase twice: only that one | “all 5 good” | One purchase taken back, two still bought |
+
+“all 5 good” came first. Asked about 3 and 4, because the times did not fit, he chose to skip them. On `33a31aa7` he had answered both with “[All good](#iphone)”.
+
+What scripts show for 3 and 4 on this candidate, with a fake audio that notes each tone. They cannot show what iOS does with the sound:
+
+- `frozen.mjs` stops the process of the page, as a locked phone does. No tone while it stands still, and on return “Rice is done”. It rings again only within the minute after the end. The same on `33a31aa7`.
+- `timers2.mjs` hides a page that goes on running, in Chromium and WebKit. It rings on time, and not for a timer that another device cancelled.
+
 ### What the second model found
 
 It read the ten files itself, and ran 16 backend checks, P09 and 194 frontend tests of its own.
 
 | It said | Settled |
 | --- | --- |
-| The iPhone answers no longer cover the timers | Agreed. It blocks |
+| The iPhone answers no longer cover the timers | Agreed. Dylan repeated the steps with sound. For the two others it keeps its blocker, also after `frozen.mjs`. Only the phone can settle it |
 | “Take back” is cured. In the history of a food too | The same in my reruns, at every gap |
 | Two purchases within the same millisecond swap places when the newer one is taken back | Its test shows it. Two devices would have to buy at the same moment, and no second purchase was taken back. A [limitation](#limitations) |
 | Some rows moved on Meals and Recipes in `pages.mjs` | They were not the control that was used last, and moved as far on `3154fb97` |
@@ -1279,7 +1298,7 @@ It read the ten files itself, and ran 16 backend checks, P09 and 194 frontend te
 | --- | --- |
 | The seven [release rows](#release-rows) and the [eight scenarios](#eight-scenarios) | @@R01C2@@ |
 | Installation, restart, recovery, [busy queue](#busy-queue-staged-restore-replay-and-isolation) | Nothing they run through changed since `3154fb97`. Recovery and the race ran again |
-| [iPhone](#iphone) | Open for the timers. The other steps touch nothing that changed |
+| [iPhone](#iphone) | Open for a locked phone and another app. The other timer steps were [repeated](#the-iphone-on-this-candidate), and the rest touches nothing that changed |
 
 ### Verdict on `3154fb97`
 
