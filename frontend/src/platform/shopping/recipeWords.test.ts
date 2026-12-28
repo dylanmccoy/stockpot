@@ -346,6 +346,57 @@ describe("words that add nothing", () => {
     expect(said(low)).toEqual(["2 cups 2% milk", "Chili"]);
   });
 
+  test("a size however it is written, and only once", () => {
+    const can = (text: string, amount: string) =>
+      said(
+        from("Chili", "Black beans", amount, "g", [
+          line(text, "1", "can", ["29/2", "oz"]),
+        ]),
+      );
+    for (const text of [
+      "1 (14.5 oz) can black beans",
+      "1 (14 1/2-ounce) can black beans",
+      "1 can (14½ oz) black beans",
+    ])
+      expect([can(text, "411.0681"), can(text, "822.1362")]).toEqual([
+        ["1 can (14.5 oz) black beans", "Chili"],
+        ["2 cans (14.5 oz) black beans", "Chili"],
+      ]);
+    const carton = "1 carton (1 l) 1% milk";
+    expect(
+      said(
+        from("Chili", "Milk", "1000", "ml", [
+          {
+            ...wordsOnly(carton),
+            measure: {
+              ...{ amount: "1", unit: "carton", one: "1000" },
+              ...{ size: "1", size_unit: "l" },
+            },
+          },
+        ]),
+      ),
+    ).toEqual(["1 carton (1 l) milk", "Chili: " + carton]);
+  });
+
+  test("a unit however it is spelled", () => {
+    const milk = (text: string, unit: string, one: string, amount: string) =>
+      said(
+        from("Chili", "Milk", amount, "ml", [
+          {
+            ...wordsOnly(text),
+            measure: { ...line(text, "1", unit).measure!, one },
+          },
+        ]),
+      );
+    expect(milk("1 c. milk", "cup", "236.5882365", "473.176473")).toEqual([
+      "2 cups milk",
+      "Chili",
+    ]);
+    expect(
+      milk("1 fluid ounce milk", "fl oz", "29.5735295625", "473.176473"),
+    ).toEqual(["16 fl oz milk", "Chili"]);
+  });
+
   test("cans that are drained at home", () => {
     const drained = "1 can (15 oz) black beans, drained and rinsed";
     expect(

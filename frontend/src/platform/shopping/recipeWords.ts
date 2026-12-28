@@ -1,5 +1,5 @@
 import { CUTS } from "../foodState";
-import { exact, plus, same, times } from "../recipe/exact";
+import { exact, plus, same, times, written } from "../recipe/exact";
 import {
   inFigures,
   isNumber,
@@ -11,6 +11,7 @@ import {
   type Item,
   type RecipeLine,
 } from "./lines";
+import { unitSpelled } from "./stockUnit";
 
 /** How many recipes of one line show their words, and how many lines of each. */
 const SHOWN = 2;
@@ -64,8 +65,26 @@ const SAID_ANYWAY = wordsIn("and about");
 const ABOUT = SAID_ANYWAY[1];
 /** Nobody needs both to see that one is the other. */
 const ONE_WORD: Record<string, string> = { kg: "g", ml: "l" };
-const compared = (text: string) =>
-  wordsIn(text).map((word) => ONE_WORD[word] ?? word);
+const NUMBER = /^\d+(?:[.,]\d+)?(?:\/0*[1-9]\d*)?$/;
+const isPart = (word: string) => /^\d+\//.test(word);
+/** The words to compare. A number is one word, however it is written: “14.5”, “14 1/2” or “29/2”. */
+function compared(text: string) {
+  const words: string[] = [];
+  const said = wordsIn(text.replace(/\bfluid\s+ounces?\b/gi, "fl oz"));
+  for (const word of said) {
+    if (!NUMBER.test(word)) {
+      const unit = unitSpelled(word);
+      words.push(ONE_WORD[unit] ?? unit);
+      continue;
+    }
+    const value = exact(word.replace(",", "."));
+    const last = words[words.length - 1];
+    if (isPart(word) && value[0] < value[1] && /^\d+$/.test(last ?? ""))
+      words[words.length - 1] = written(plus(exact(last), value));
+    else words.push(written(value));
+  }
+  return words;
+}
 /** “2-3” or “2 to 3”, with a fraction on either side. */
 const RANGE = /^\D{0,8}[\d\s/.½¼¾⅓⅔⅛⅜⅝⅞]+(?:-|–|—|to|or)\s*[\d½¼¾⅓⅔⅛⅜⅝⅞]/;
 
@@ -81,35 +100,36 @@ function bare(text: string) {
     .replace(/\b(?:to taste|as needed)\b/gi, "");
 }
 
-/** How many of these words are the number that the line begins with. */
-function numberFirst(words: string[], text: string) {
-  const isPart = (word?: string) => !!word && /^\d+\/\d+$/.test(word);
+/** These words without the number, or the range, that the line begins with. */
+function withoutNumber(words: string[], text: string) {
   const start = words[0] === ABOUT ? 1 : 0;
-  const number = (at: number) => {
-    if (!words[at] || !isNumber(words[at])) return at;
-    return !isPart(words[at]) && isPart(words[at + 1]) ? at + 2 : at + 1;
-  };
-  const end = number(start);
-  if (end === start || !RANGE.test(text)) return end;
-  return number(["to", "or"].includes(words[end]) ? end + 1 : end);
+  if (!isNumber(words[start] ?? "")) return words;
+  const to = ["to", "or"].includes(words[start + 1]) ? start + 2 : start + 1;
+  const isRange = RANGE.test(text) && isNumber(words[to] ?? "");
+  return words.slice((isRange ? to : start) + 1);
+}
+/** Without the size of its package, once: “1 carton (1 l) 1% milk” has another 1. */
+function withoutSize(words: string[], size: string | null | undefined) {
+  const at = size ? words.indexOf(size) : -1;
+  return words.filter((_, i) => i !== at);
 }
 
 /** Whether a line of a recipe says something that decides what one buys and the title does not say. */
 function saysMore(item: Item, line: RecipeLine, title: string[]) {
   const { food } = item;
   const known = new Set([
-    ...title.filter((word) => !food || !isNumber(word)),
     // A number of the title is an amount, and “2% milk” is none.
+    ...title.filter((word) => !food || !isNumber(word)),
     ...compared(nameOf(food, item)),
     ...compared(line.beside.join(" ")),
     ...SAID_ANYWAY,
-    ...(item.amount ? compared(line.measure?.size ?? "") : []),
   ]);
   const text = bare(line.text);
   const words = compared(text);
-  return words
-    .slice(item.amount ? numberFirst(words, text) : 0)
-    .some((word) => !known.has(word));
+  const left = item.amount
+    ? withoutSize(withoutNumber(words, text), line.measure?.size)
+    : words;
+  return left.some((word) => !known.has(word));
 }
 
 /** The reasons of a line, each once. A recipe is named with its words where they say more than the title. */
