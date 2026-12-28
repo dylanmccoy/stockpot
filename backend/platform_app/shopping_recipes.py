@@ -11,7 +11,7 @@ from typing import Annotated, Literal, NotRequired, TypedDict
 from fastapi import Depends, HTTPException
 from pydantic import Field, model_validator
 
-from platform_app import component_batches, food_redirects, meal_plan, meals, operations, shopping, stocked_food
+from platform_app import component_batches, food_redirects, meal_plan, meals, operations, shopping, shopping_words, stocked_food
 from platform_app.catalog_values import key
 from platform_app.cook_plan import ComponentChoice
 from platform_app.persistence import encode, execute
@@ -271,10 +271,16 @@ def _split(item, others):
 
 
 def _same(before, after):
-    """Whether two lists of covers say the same, apart from the revision they were read in."""
+    """Whether two lists of covers say the same, apart from the revision they were read in.
+
+    An item from before U27 has no weight of `one`. That alone is no change either.
+    """
+    old, new = json.loads(before), json.loads(after)
+    apart = {"revision_id"} if any("one" in each for each in old) else {"revision_id", "one"}
+
     def bare(covers):
-        return sorted(encode({name: value for name, value in each.items() if name != "revision_id"}) for each in covers)
-    return bare(json.loads(before)) == bare(json.loads(after))
+        return sorted(encode({name: value for name, value in each.items() if name not in apart}) for each in covers)
+    return bare(old) == bare(new)
 
 
 def _changes(item, after):
@@ -308,8 +314,10 @@ def add(engine, actor, payload):
         names = dict(execute(c, "SELECT id,name FROM foods WHERE id IN (SELECT value FROM json_each(:ids))",
                              ids=encode(sorted({need.food_id for _, need in wanted if need.food_id}))).all())
         new, told, before, roughly = [], {}, {}, {}
-        for item in found:
-            after = item.worked_out(heads[item.recipe_id], names)
+        rows = [item.worked_out(heads[item.recipe_id], names) for item in found]
+        words = shopping_words.Recipes(c, household, [{**row, "id": place} for place, row in enumerate(rows)], redirects)
+        for item, row in zip(found, rows):
+            after = {**row, "requirement_ids": words.weighed(row)}
             if not item.row:
                 new.append((item, {**after, "recipe_id": item.recipe_id}))
             elif changes := _changes(item, after):

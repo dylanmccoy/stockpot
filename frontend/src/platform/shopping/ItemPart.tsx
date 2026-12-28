@@ -10,6 +10,7 @@ import { AmountInput, Input } from "../parts/Field";
 import { Radio } from "../parts/Radio";
 import { Problem } from "../parts/Section";
 import { say } from "../parts/Toast";
+import { readableFraction } from "../readableAmount";
 import { isFinal, usePanelRequest, whyRefused } from "../usePanelRequest";
 import {
   asNew,
@@ -29,10 +30,12 @@ import {
   counted,
   headingOf,
   reasonOf,
+  restated,
   titleOf,
   type Item,
   type ShownItem,
 } from "./lines";
+import { allOf } from "./recipeWords";
 import { useShoppingList } from "./ShoppingList";
 import { offered, sizeFor, useSizes } from "./useSizes";
 
@@ -99,6 +102,9 @@ export function ItemPart({
   const problems = tried ? problemsOf(fields) : {};
   const { food, how } = fields;
   const kind = { state: base.state, basis: base.basis };
+  // Nobody reads “425.242846875 g”. What is left as it was filled in stays exact.
+  const wanted = base.amount ?? "";
+  const rounded = readableFraction(wanted, base.unit ?? "");
   const offers =
     food && food.id === base.food?.id
       ? offered(sizes, {
@@ -312,7 +318,7 @@ export function ItemPart({
         >
           {name}
         </h3>
-        <p className="text-sm text-quiet">{reasonOf(item, me)}</p>
+        <p className="text-sm wrap-anywhere text-quiet">{allOf(item, me)}</p>
       </div>
       <form
         noValidate
@@ -409,9 +415,11 @@ export function ItemPart({
                 label="Amount"
                 className="grow basis-24"
                 error={problems.amount}
-                value={fields.amount}
+                value={fields.amount === wanted ? rounded : fields.amount}
                 unit={fields.unit}
-                onEdit={(amount) => change({ amount })}
+                onEdit={(amount) =>
+                  change({ amount: amount === rounded ? wanted : amount })
+                }
               />
             )}
             <Input
@@ -475,7 +483,7 @@ function asShown(item: Item, fields: Fields): Item {
   const { how, food } = fields;
   if (!fits(fields)) return { ...item, name: fields.name };
   const packed = how === "packages";
-  return {
+  return restated(item, {
     ...item,
     name: fields.name,
     food: food && { ...food, category: null },
@@ -487,7 +495,7 @@ function asShown(item: Item, fields: Fields): Item {
     ...(["amount", "unit", "packages"].some(
       (name) => name in changesOf(item, fields),
     ) && { estimated: undefined }),
-  };
+  });
 }
 
 function RemoveItem({

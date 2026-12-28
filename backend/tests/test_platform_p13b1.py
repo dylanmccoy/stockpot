@@ -16,7 +16,7 @@ from tests.platform_fixtures import (cook_session, discard_success, dish_of, ins
 from tests.test_platform_e04b import use
 from tests.test_platform_e07a import member
 from tests.test_platform_p13a1a import HERBS, only
-from tests.test_platform_p13a2b import PANTRY, Kitchen as Merging, full_kitchen, saved_under
+from tests.test_platform_p13a2b import PANTRY, Kitchen as Merging, fail_every_write, full_kitchen, saved_under
 
 
 class Kitchen(Merging):
@@ -907,35 +907,8 @@ def test_a_failure_at_any_write_keeps_the_merge(kitchen, mia, tmp_path):
     """Each statement that the undo runs is made to fail once, from the first transfer to the saved reply."""
     merged = kitchen.merge(*full_kitchen(kitchen, mia), "redirect")
     body = kitchen.part_body(merged)
-    with closing(sqlite3.connect(kitchen.path)) as db:  # SQLite takes no trigger on a full-text table and can crash with one beside it.
-        tables = [name for name, in db.execute(
-            "SELECT name FROM pragma_table_list WHERE schema='main' AND type='table' AND name NOT GLOB 'sqlite_*' AND name<>'platform_version'")]
-    shown = kitchen.undoable(merged)
-    before, saved = kitchen.dump(), tmp_path / "start.sqlite"
-    with closing(sqlite3.connect(kitchen.path)) as live, closing(sqlite3.connect(saved)) as start:
-        live.backup(start)
-    failed = set()
-    for table in tables:
-        for event in ("INSERT", "UPDATE", "DELETE"):
-            with kitchen.engine.begin() as db:
-                db.exec_driver_sql(f"CREATE TRIGGER fixture_failure AFTER {event} ON {table} BEGIN SELECT RAISE(ABORT,'fixture failure'); END")
-            try:
-                response = kitchen.ask_part(merged, body)
-                assert response.status_code == 200, response.text
-            except Exception as error:
-                assert "fixture failure" in str(error)
-                failed.add((table, event))
-            finally:
-                with kitchen.engine.begin() as db:
-                    db.exec_driver_sql("DROP TRIGGER fixture_failure")
-            if (table, event) in failed:
-                assert kitchen.dump() == before, (table, event)
-                assert kitchen.undoable(merged) == shown
-            else:
-                with closing(sqlite3.connect(saved)) as start, closing(sqlite3.connect(kitchen.path)) as live:
-                    start.backup(live)
-                assert kitchen.dump() == before
-    assert {table for table, _ in failed} == {
+    assert fail_every_write(kitchen, tmp_path / "start.sqlite", lambda: kitchen.ask_part(merged, body),
+                            lambda: kitchen.undoable(merged)) == {
         "stock_balances", "stock_changes", "stock_settings", "purchase_defaults", "measurement_preferences", "learning_overrides",
         "foods", "retired_relations", "food_redirects", "food_merge_undos", "operations", "observations", "learning_observation_order"}
     assert kitchen.ask_part(merged, body).status_code == 200

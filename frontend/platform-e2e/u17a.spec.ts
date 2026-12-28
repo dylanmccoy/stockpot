@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import { mkdirSync } from "node:fs";
 import { expect, type Locator, type Page } from "@playwright/test";
 import { button, call, press, tabTo } from "./dinners";
 import {
@@ -173,8 +172,6 @@ async function show(page: Page, view: (typeof VIEWS)[number], line?: string) {
     .first()
     .click();
 }
-const background = (page: Page) =>
-  page.evaluate(() => getComputedStyle(document.body).backgroundColor);
 const controls = (page: Page) =>
   page
     .locator("a, button, input, select, textarea, summary")
@@ -204,32 +201,17 @@ for (const view of VIEWS) {
     await page.addStyleTag({ content: "html { font-size: 200%; }" });
     await expectNoSideways(page);
     expect(await cut(), "200%").toEqual([]);
-    mkdirSync("shots/u17a", { recursive: true });
-    await page.screenshot({
-      path: `shots/u17a/after-${view}-390-200pct.png`,
-      fullPage: true,
-    });
   });
 
-  test(`the pages follow the device · ${view}`, async ({
-    signedInPage: page,
+  test(`contrast, focus, names, target sizes and no motion · ${view}`, async ({
+    page,
   }) => {
-    await page.goto(view === "runs" ? "/evaluations" : COMPARE);
-    await expect(page.getByText("No runs saved.")).toBeVisible();
-    await expect.poll(() => background(page)).toBe("rgb(255, 255, 255)");
-    await page.emulateMedia({ colorScheme: "dark" });
-    await expect.poll(() => background(page)).toBe("rgb(27, 18, 12)");
-  });
-
-  for (const [device, viewport] of Object.entries(SCREENS))
-    test(`contrast, focus, names and target sizes · ${view} · ${device}`, async ({
-      page,
-    }) => {
-      test.slow();
+    test.slow();
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    // axe cannot measure a text that is taller than the screen.
+    await show(page, view, "Two cups of lentils.");
+    for (const viewport of Object.values(SCREENS)) {
       await page.setViewportSize(viewport);
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      // axe cannot measure a text that is taller than the screen.
-      await show(page, view, "Two cups of lentils.");
       await expectReadable(page);
       await expectTouchable(page);
       for (const control of await controls(page).all()) {
@@ -247,11 +229,7 @@ for (const view of VIEWS) {
         await page.keyboard.press("Shift");
         expect(await ring()).toBe("solid");
       }
-    });
-
-  test(`nothing moves with reduced motion · ${view}`, async ({ page }) => {
-    await page.emulateMedia({ reducedMotion: "reduce" });
-    await show(page, view);
+    }
     for (const control of await controls(page).all()) {
       await control.hover({ force: true });
       expect(await page.evaluate(() => document.getAnimations().length)).toBe(

@@ -1,4 +1,3 @@
-import { mkdirSync } from "node:fs";
 import { expect, type Locator, type Page } from "@playwright/test";
 import {
   BUTTER,
@@ -117,18 +116,6 @@ const lunch = (page: Page) =>
     day.setDate(day.getDate() + 1);
     return day.toLocaleDateString("en-GB", { weekday: "long" }) + " lunch";
   });
-/** A picture of the whole page, as high as it is, so that nothing at the bottom covers it. */
-const shot = async (page: Page, name: string) => {
-  mkdirSync("shots/u12", { recursive: true });
-  const size = page.viewportSize()!;
-  const height = await page.evaluate(() => {
-    scrollTo(0, 0);
-    return document.documentElement.scrollHeight;
-  });
-  await page.setViewportSize({ ...size, height });
-  await page.screenshot({ path: `shots/u12/${name}.png` });
-  await page.setViewportSize(size);
-};
 /** Loses the reply to the first Done. The server does it if it `arrives`. */
 async function loseDone(page: Page, arrives: boolean) {
   const sent: unknown[] = [];
@@ -699,95 +686,20 @@ test.describe("touch", () => {
   test("by touch", ({ page }) => journey(page, tap));
 });
 
-for (const [device, viewport] of Object.entries(SCREENS))
-  test("layout, " + device, async ({ page }) => {
-    await page.setViewportSize(viewport);
-    const { made, cook } = await kitchen(page);
-    const shots = async (name: string) => {
-      for (const colorScheme of ["light", "dark"] as const) {
-        // Nothing fades then, so no color is caught halfway.
-        await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
-        await shot(page, `after-${name}-${viewport.width}-${colorScheme}`);
-      }
-    };
-    await page.goto("/cooking/" + cook.id);
-    await expect(
-      page.getByRole("link", { name: "Finish", exact: true }),
-    ).toBeVisible();
-    await shots("cook-open");
-    await open(page, cook.id);
-    await shots("finish-unanswered");
-    await face(page, "Clean plates").click();
-    await button(page, "Garlic").click();
-    await button(page, "More leftovers of " + NAME).click();
-    await button(page, "More leftovers of " + NAME).click();
-    await shots("finish");
-    const tops = [];
-    for (const part of [
-      face(page, "Clean plates"),
-      page.getByRole("heading", { name: "Did anything run out?" }),
-      page.getByRole("heading", { name: "Leftovers" }),
-      page.getByLabel(/^Note for next time/),
-      stock(page),
-      done(page),
-    ])
-      tops.push((await part.boundingBox())!.y);
-    expect(tops).toEqual([...tops].sort((a, b) => a - b));
-    await stock(page).click();
-    await shots("finish-stock");
-    await done(page).click();
-    await expect(said(page, /^Saved/)).toBeVisible();
-    await page.goto(`/recipes/${made.id}/cooks`);
-    await page.locator("summary").filter({ hasText: "What was used" }).click();
-    await expect(button(page, "Undo the cook of " + NAME)).toBeVisible();
-    await shots("past");
-    await page.goto(finishAt(cook.id));
-    await expect(page.getByText(/finished this cook on/)).toBeVisible();
-    await shots("finished");
-    await page.goto("/cooking/" + cook.id);
-    await expect(page.getByText(/finished this cook on/)).toBeVisible();
-    await shots("cook");
-  });
-
-test("contrast, focus, names and target sizes", async ({ page }) => {
+test("order, contrast, focus, names, target sizes and nothing sideways", async ({
+  page,
+}) => {
   await page.setViewportSize(SCREENS.phone);
   const { meal, cook } = await sunday(page);
-  const check = async () => {
-    await expectReadable(page);
-    await expectTouchable(page);
-  };
-  await open(page, cook.id);
-  await face(page, "Clean plates", "Curry").click();
-  await button(page, "Garlic").click();
-  await button(page, "More leftovers of Curry").click();
-  await button(page, "Change the day for leftovers of Curry").click();
-  await stock(page).click();
-  await page
-    .locator("summary")
-    .filter({ hasText: /^.?.?Olive oil/ })
-    .click();
-  await check();
-  await done(page).click();
-  await expect(page).toHaveURL("/meals");
-  await page.goto(`/meals/${meal.id}/cooks`);
-  await page.locator("summary").filter({ hasText: "What was used" }).click();
-  await expect(button(page, "Undo the cook of Sunday dinner")).toBeVisible();
-  await check();
-});
-
-test("does not scroll sideways", async ({ page }) => {
-  const { meal, cook } = await sunday(page);
-  const sizes = [
-    { width: 390, height: 844 },
-    { width: 768, height: 1024 },
-    SCREENS.desktop,
-  ];
-  const everywhere = async () => {
-    for (const size of sizes) {
+  const fits = async () => {
+    for (const size of [
+      { width: 768, height: 1024 },
+      SCREENS.desktop,
+      SCREENS.phone,
+    ]) {
       await page.setViewportSize(size);
       await expectNoSideways(page);
     }
-    await page.setViewportSize(sizes[0]);
     await page.evaluate(() => {
       document.documentElement.style.fontSize = "200%";
     });
@@ -796,17 +708,47 @@ test("does not scroll sideways", async ({ page }) => {
       document.documentElement.style.fontSize = "";
     });
   };
+  const check = async () => {
+    await expectReadable(page);
+    await expectTouchable(page);
+    await fits();
+  };
   await open(page, cook.id);
+  await face(page, "Clean plates", "Curry").click();
+  await button(page, "Garlic").click();
+  await button(page, "More leftovers of Curry").click();
+  for (const size of Object.values(SCREENS)) {
+    await page.setViewportSize(size);
+    const tops = [];
+    for (const part of [
+      face(page, "Clean plates", "Curry"),
+      page.getByRole("heading", { name: "Did anything run out?" }),
+      page.getByRole("heading", { name: "Leftovers of Curry" }),
+      page.getByLabel("Note for Curry"),
+      stock(page),
+      done(page),
+    ])
+      tops.push((await part.boundingBox())!.y);
+    expect(tops).toEqual([...tops].sort((a, b) => a - b));
+  }
+  await page.setViewportSize(SCREENS.phone);
+  await button(page, "Change the day for leftovers of Curry").click();
+  await stock(page).click();
+  await page
+    .locator("summary")
+    .filter({ hasText: /^.?.?Olive oil/ })
+    .click();
+  await check();
+  await button(page, "Fewer leftovers of Curry").click();
   await button(page, "More leftovers of the whole meal").click();
   await button(page, "Change the day for leftovers of the whole meal").click();
-  await stock(page).click();
-  await everywhere();
+  await fits();
   await done(page).click();
   await expect(page).toHaveURL("/meals");
   await page.goto(`/meals/${meal.id}/cooks`);
   await page.locator("summary").filter({ hasText: "What was used" }).click();
   await expect(button(page, "Undo the cook of Sunday dinner")).toBeVisible();
-  await everywhere();
+  await check();
 });
 
 test("the page follows the device", async ({ page }) => {

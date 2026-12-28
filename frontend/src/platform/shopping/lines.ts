@@ -4,6 +4,7 @@ import { isMeasure, unitFor, unitNamed } from "../recipe/amountWords";
 import {
   exact,
   mixed,
+  over,
   plus,
   same,
   times,
@@ -23,6 +24,8 @@ export type ShownItem = Item & {
   /** The last press on it got no answer yet. */
   unsaved?: boolean;
 };
+/** One line of the recipe that an item is for. */
+export type RecipeLine = Reply<"RecipeLine">;
 /** What the screen shows as one thing to buy: the items of one food, or one item without a food. */
 export type Line = {
   /** Of its food, or of its item. */
@@ -48,9 +51,13 @@ type Part = {
   unit: string;
   state: string;
   basis: string;
+  /** What one package holds, where the unit is the recipe's package. */
+  size?: string;
   /** The app worked it out from an estimate, such as what a cup typically weighs. */
   estimated: boolean;
 };
+/** Items whose amounts add up, and what they come to. */
+type Sum = { part: Part; of: Item[] };
 
 const unitOf = (unit: string | null) =>
   unitNamed(unit ?? "") ?? (unit ?? "unit").trim().toLowerCase();
@@ -75,36 +82,113 @@ export function wanted(
   return amount ? { value: exact(amount), unit: unitOf(unit) } : null;
 }
 
-/** The parts that cannot be added to each other, in the order of the items. */
-function partsOf(items: Item[]): { parts: Part[]; some: boolean } {
-  const groups: Part[][] = [];
-  let some = false;
+/** What its recipe says of an item. A reply from before U27 says nothing. */
+export const linesFrom = (item: Item): RecipeLine[] => item.recipe_lines ?? [];
+
+/** Units that a cook buys or measures in as the recipe says. The others already are what a scale shows. */
+const AS_WRITTEN = new Set([
+  ...["cup", "tbsp", "tsp", "fl oz", "pint", "quart", "gallon", "lb", "oz"],
+]);
+type Measure = NonNullable<RecipeLine["measure"]>;
+
+/** The one package or unit in which the recipes ask for all of these, if there is one. */
+function measureOf(items: Item[]): Measure | null {
+  const measures = items.filter(wanted).flatMap((item) => {
+    const lines = linesFrom(item);
+    return lines.length ? lines.map(({ measure }) => measure) : [null];
+  });
+  const [first] = measures;
+  if (!first || !(first.size || AS_WRITTEN.has(first.unit))) return null;
+  const alike = measures.every(
+    (each) =>
+      each &&
+      unitOf(each.unit) === unitOf(first.unit) &&
+      each.size === first.size &&
+      each.size_unit === first.size_unit &&
+      each.one === first.one,
+  );
+  return alike ? first : null;
+}
+
+/** The parts of one that a cup or a scale has. */
+const PARTS = ["1/8", "1/4", "1/3", "3/8", "1/2", "5/8", "2/3", "3/4", "7/8"];
+const CLOSE: Exact = [1n, 100n];
+const isMoreThan = (a: Exact, b: Exact) => a[0] * b[1] > b[0] * a[1];
+/** A sum with an estimate in it is one. */
+const isEstimated = (parts: Part[]) => parts.some((part) => part.estimated);
+/** The number of units that this is, within a hundredth of one: stock says 425 g for a can of 425.24 g. */
+function asCounted(value: Exact, whole: boolean): Exact | null {
+  const full = value[0] / value[1];
+  const numbers: Exact[] = [
+    ...(full ? [[full, 1n] as const] : []),
+    [full + 1n, 1n],
+    ...(whole ? [] : PARTS.map((part) => plus([full, 1n], exact(part)))),
+  ];
+  const near = (number: Exact) =>
+    !isMoreThan(value, plus(number, CLOSE)) &&
+    !isMoreThan(number, plus(value, CLOSE));
+  return numbers.find(near) ?? null;
+}
+
+/** These amounts in the units of the recipe, or null where that is no number a cook can buy or measure. */
+function asWritten(
+  parts: Part[],
+  { one, unit, size, size_unit }: Measure,
+): Part | null {
+  const value = asCounted(
+    over(parts.map((part) => part.value).reduce(plus), exact(one)),
+    !!size,
+  );
+  if (!value) return null;
+  const holds = size && amountText(exact(size), unitOf(size_unit));
+  return {
+    ...{ ...parts[0], value, unit: unitOf(unit) },
+    estimated: isEstimated(parts),
+    ...(holds && { size: holds }),
+  };
+}
+
+/** The sums that cannot be added to each other, in the order of the items, and the items without an amount. */
+function sumsOf(items: Item[]): { sums: Sum[]; some: Item[] } {
+  const groups: Array<{ parts: Part[]; of: Item[] }> = [];
+  const some: Item[] = [];
   for (const item of items) {
     const found = wanted(item);
     if (!found) {
-      some = true;
+      some.push(item);
       continue;
     }
     const { state, basis } = item;
     const part = { ...found, state, basis, estimated: !!item.estimated };
     const kind = kindOf(part.unit);
     const group = groups.find(
-      ([first]) =>
+      ({ parts: [first] }) =>
         first.state === part.state &&
         first.basis === part.basis &&
         (first.unit === part.unit ||
           (kind >= 0 && kindOf(first.unit) === kind)),
     );
-    if (group) group.push(part);
-    else groups.push([part]);
+    if (group) {
+      group.parts.push(part);
+      group.of.push(item);
+    } else groups.push({ parts: [part], of: [item] });
   }
-  return { parts: groups.map(together), some };
+  const measure = measureOf(items);
+  const written = groups.map(
+    ({ parts }) => measure && asWritten(parts, measure),
+  );
+  // One that is no whole can leaves all of them in grams.
+  const fits = written.every((part) => part !== null);
+  const sums = groups.map(({ parts, of }, i) => ({
+    part: (fits && written[i]) || together(parts),
+    of,
+  }));
+  return { sums, some };
 }
 
 /** One amount for parts that add up, in the largest of their units, or in metric ones if they mix. */
 function together(parts: Part[]): Part {
-  const estimated = parts.some((part) => part.estimated);
-  const first = { ...parts[0], estimated };
+  const first = { ...parts[0], estimated: isEstimated(parts) };
   const alike = parts.every(({ unit }) => unit === first.unit);
   const family = alike
     ? FAMILIES.find((each) => first.unit in each)
@@ -167,6 +251,10 @@ export function amountText(value: Exact, unit: string) {
 const roughly = (words: string, estimated?: boolean) =>
   estimated ? "about " + words : words;
 
+/** The same for a part of a line, such as “2 cans (15 oz)” or “about 1 cup”. */
+const partText = ({ value, unit, size, estimated }: Part) =>
+  roughly(amountText(value, unit) + (size ? ` (${size})` : ""), estimated);
+
 /** How much an item wants, such as “2 × 500 g” or “about 250 g”. Empty when nobody said. */
 export function itemAmount(item: Item) {
   const { package_size: size, packages, unit, estimated } = item;
@@ -208,11 +296,11 @@ export function ownWords(
 }
 
 /** The server reads “half a celeriac” and “a dozen eggs” as amounts too. */
-const inFigures = (name: string) =>
+export const inFigures = (name: string) =>
   name.replace(/^(half(?:\s+an?)?|an?)\s+/i, (word) =>
     /^h/i.test(word) ? "1/2 " : "1 ",
   );
-const isNumber = (word: string) => /^(?:\d|halves$|dozens?$)/.test(word);
+export const isNumber = (word: string) => /^(?:\d|halves$|dozens?$)/.test(word);
 /** Whether the words begin with this amount and say no other. “2 cans of soup” does not say 2. */
 function saysOnly(words: string[], amount: string[]) {
   const rest = words.slice(amount.length);
@@ -227,41 +315,51 @@ function saysOnly(words: string[], amount: string[]) {
 const twice = (state: string, name: string) =>
   name.toLowerCase().split(" ").includes(state.toLowerCase());
 
-/**
- * What a line asks for, such as “3 lemons” or “500 g dry rice + 200 g cooked”. Without an amount
- * it is a name, which `headingOf` starts with a capital.
- */
-export function titleOf(items: Item[]): string {
+/** The name after its amount. “1 can (400 g)” says “canned” already. */
+const nameAfter = ({ unit, size }: Part, name: string) =>
+  size && ["can", "tin"].includes(unit) ? name.replace(/^canned /i, "") : name;
+
+/** The amounts of a title, each in words with the items that it is for. The first one has the name. */
+export function titlesOf(items: Item[]): Array<{ words: string; of: Item[] }> {
   const [first] = items;
   const { food } = first;
-  if (!food) return ownWords(first, itemAmount(first));
+  if (!food) return [{ words: ownWords(first, itemAmount(first)), of: items }];
   const name = plainName(food.name);
   const packed = items.length === 1 && !!first.packages;
-  const { parts, some } = partsOf(items);
-  if (!parts.length)
-    return spaced(
-      items.every((item) => item.state === first.state) &&
-        stateWords(first.state),
-      name,
-    );
-  const words = parts.map(({ value, unit, state, estimated }, i) => {
-    const amount = packed
-      ? itemAmount(first)
-      : roughly(amountText(value, unit), estimated);
-    if (i) return spaced(amount, stateWords(state));
+  const { sums, some } = sumsOf(items);
+  if (!sums.length) {
+    const alike = items.every((item) => item.state === first.state);
+    return [
+      { words: spaced(alike && stateWords(first.state), name), of: items },
+    ];
+  }
+  const titles = sums.map(({ part, of }, i) => {
+    const { value, unit, state } = part;
+    const amount = packed ? itemAmount(first) : partText(part);
     const said = stateWords(state);
+    if (i) return { words: spaced(amount, said), of };
     const counted = unit === "unit" || unit === "dozen";
     // Of packages, what one of them holds.
     const each = packed ? exact(first.package_size!) : value;
     const many = counted && (unit === "dozen" || isMore(each));
-    return spaced(
+    const words = spaced(
       amount,
       !twice(said, name) && said,
-      many ? plural(name) : name,
+      nameAfter(part, many ? plural(name) : name),
     );
+    return { words, of };
   });
-  return [...words, some && "some"].filter(Boolean).join(" + ");
+  return [...titles, ...(some.length ? [{ words: "some", of: some }] : [])];
 }
+
+/**
+ * What a line asks for, such as “3 lemons” or “500 g dry rice + 200 g cooked”. Without an amount
+ * it is a name, which `headingOf` starts with a capital.
+ */
+export const titleOf = (items: Item[]) =>
+  titlesOf(items)
+    .map(({ words }) => words)
+    .join(" + ");
 
 /** The title where it stands alone. The words of a thing without a food stay as they were typed. */
 export const headingOf = (items: Item[]) =>
@@ -270,12 +368,10 @@ export const headingOf = (items: Item[]) =>
 /** What of a partly ticked line is not ticked, such as “1 dozen not ticked yet”. */
 export function openText(line: Line): string {
   const open = line.items.filter((item) => !item.ticked);
-  const { parts, some } = partsOf(open);
+  const { sums, some } = sumsOf(open);
   const words = [
-    ...parts.map(({ value, unit, state, estimated }) =>
-      spaced(roughly(amountText(value, unit), estimated), stateWords(state)),
-    ),
-    some && parts.length > 0 && "some",
+    ...sums.map(({ part }) => spaced(partText(part), stateWords(part.state))),
+    some.length > 0 && sums.length > 0 && "some",
   ].filter(Boolean);
   return words.length
     ? words.join(" + ") + " not ticked yet"
@@ -289,7 +385,7 @@ const NUMBERS =
     " ",
   );
 /** The words to compare: numbers in figures, and one and several alike. */
-function wordsIn(text: string) {
+export function wordsIn(text: string) {
   const plain = text
     .toLowerCase()
     .replace(/[½¼¾⅓⅔⅛]/g, (sign) => " " + sign.normalize("NFKD"))
@@ -354,18 +450,6 @@ export function titleAmong(items: Item[], { id }: Item, me: string) {
   return `${title} (${reason}${same.length > 1 ? ", " + place : ""})`;
 }
 
-/** Each reason of a line once. A recipe that needs it for sure in one place is named without a doubt. */
-export function reasonsOf(items: Item[], me: string): string[] {
-  const reasons = new Map<string, string>();
-  for (const item of items) {
-    const reason = reasonOf(item, me);
-    const about = item.recipe?.id ?? reason;
-    if (!reasons.has(about) || reason === item.recipe?.title)
-      reasons.set(about, reason);
-  }
-  return [...reasons.values()];
-}
-
 /** One line for each food. The server gives the oldest item first. */
 export function linesOf(items: ShownItem[]): Line[] {
   const lines = new Map<string, Line>();
@@ -409,10 +493,23 @@ export function aislesOf(lines: Line[]): Aisle[] {
   );
 }
 
-const WANTED = [
-  ...(["amount", "unit", "state", "basis"] as const),
-  ...(["package_size", "packages"] as const),
-];
+/** The item with another amount. What its recipe says of units is then no longer about it. */
+export function restated<Changed extends Item>(
+  item: Item,
+  now: Changed,
+): Changed {
+  const same = HOW_MUCH.every(
+    (name) => (now[name] ?? null) === (item[name] ?? null),
+  );
+  if (same && now.food?.id === item.food?.id) return now;
+  return {
+    ...now,
+    recipe_lines: linesFrom(now).map((line) => ({ ...line, measure: null })),
+  };
+}
+const HOW_MUCH = ["amount", "unit", "package_size", "packages"] as const;
+
+const WANTED = [...HOW_MUCH, "state", "basis"] as const;
 /** Whether two states of an item ask to buy the same, so that a tick on one is meant for the other. */
 export const sameToBuy = (a: Item, b: Item) =>
   a.name === b.name &&

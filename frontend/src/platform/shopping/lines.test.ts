@@ -5,11 +5,11 @@ import {
   linesOf,
   openText,
   plural,
-  reasonsOf,
   titleOf,
   type Item,
   type ShownItem,
 } from "./lines";
+import { reasonsOf } from "./recipeWords";
 import { item } from "./shopping.fixture";
 
 const of = (name: string, ...amounts: Array<[string, string?]>) =>

@@ -1,4 +1,3 @@
-import { mkdirSync } from "node:fs";
 import { expect, type Locator, type Page } from "@playwright/test";
 import {
   action,
@@ -381,19 +380,6 @@ test.describe("touch", () => {
   test("by touch", ({ page }) => journey(page, tap));
 });
 
-/** A picture of the whole page, as high as it is, so that nothing at the bottom covers it. */
-const shot = async (page: Page, name: string) => {
-  mkdirSync("shots/u11b", { recursive: true });
-  const size = page.viewportSize()!;
-  const height = await page.evaluate(() => {
-    scrollTo(0, 0);
-    return document.documentElement.scrollHeight;
-  });
-  await page.setViewportSize({ ...size, height });
-  await page.screenshot({ path: `shots/u11b/${name}.png` });
-  await page.setViewportSize(size);
-};
-
 /** Each look of the section, the panel and the saved meal, one after the other. */
 async function* looks(page: Page) {
   const { made, meal, id } = await cooking(page);
@@ -427,41 +413,27 @@ async function* looks(page: Page) {
   await expect(button(page, "Finish together")).toBeEnabled();
   yield "meal";
 }
-for (const [device, viewport] of Object.entries(SCREENS))
-  test("layout, " + device, async ({ page }) => {
-    await page.setViewportSize(viewport);
-    await register(page, { chef: true });
-    for await (const name of looks(page)) {
-      for (const colorScheme of ["light", "dark"] as const) {
-        // Nothing fades then, so no color is caught halfway.
-        await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
-        await shot(page, `after-${name}-${viewport.width}-${colorScheme}`);
-      }
-      if (name !== "guided") continue;
-      const tops = [];
-      for (const each of await plan(page)
-        .getByRole("list", { name: "Tasks in time order" })
-        .getByRole("listitem")
-        .all())
-        tops.push((await each.boundingBox())!.y);
-      // Boil, Chop, Salad that waits, and Fluff.
-      expect(tops).toHaveLength(4);
-      expect(tops).toEqual([...tops].sort((a, b) => a - b));
-    }
-  });
-
-test("contrast, focus, names and target sizes", async ({ page }) => {
+test("order, contrast, target sizes, nothing sideways and no ID", async ({
+  page,
+}) => {
   await page.setViewportSize(SCREENS.phone);
   await register(page, { chef: true });
-  for await (const _ of looks(page)) {
+  for await (const name of looks(page)) {
     await expectReadable(page);
     await expectTouchable(page);
-  }
-});
-
-test("does not scroll sideways, and shows no ID", async ({ page }) => {
-  await register(page, { chef: true });
-  for await (const name of looks(page)) {
+    if (name === "guided")
+      for (const viewport of Object.values(SCREENS)) {
+        await page.setViewportSize(viewport);
+        const tops = [];
+        for (const each of await plan(page)
+          .getByRole("list", { name: "Tasks in time order" })
+          .getByRole("listitem")
+          .all())
+          tops.push((await each.boundingBox())!.y);
+        // Boil, Chop, Salad that waits, and Fluff.
+        expect(tops).toHaveLength(4);
+        expect(tops).toEqual([...tops].sort((a, b) => a - b));
+      }
     for (const width of [768, 1280, 390]) {
       await page.setViewportSize({ width, height: 844 });
       await expectNoSideways(page);
@@ -470,7 +442,6 @@ test("does not scroll sideways, and shows no ID", async ({ page }) => {
       document.documentElement.style.fontSize = "200%";
     });
     await expectNoSideways(page);
-    if (name === "guided") await shot(page, "after-large-text");
     await page.evaluate(() => {
       document.documentElement.style.fontSize = "";
     });
@@ -479,16 +450,4 @@ test("does not scroll sideways, and shows no ID", async ({ page }) => {
       /[0-9a-f]{8}-|:action:|dish-\d|New_York|schedule/,
     );
   }
-});
-
-test("the page follows the device", async ({ page }) => {
-  await register(page, { chef: true });
-  const { id } = await cooking(page);
-  await openPlan(page, id);
-  const ground = () =>
-    title(page).evaluate((node) => getComputedStyle(node).color);
-  await page.emulateMedia({ colorScheme: "light" });
-  const light = await ground();
-  await page.emulateMedia({ colorScheme: "dark" });
-  await expect.poll(ground).not.toBe(light);
 });

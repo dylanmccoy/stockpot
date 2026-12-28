@@ -1,4 +1,3 @@
-import { mkdirSync } from "node:fs";
 import { expect, type Locator, type Page } from "@playwright/test";
 import { cook, open } from "./cooking";
 import {
@@ -70,10 +69,6 @@ const pieces = (
 });
 const unticked = async (page: Page) =>
   (await listed(page)).items.filter(({ ticked_by }) => !ticked_by).length;
-const shot = async (page: Page, name: string) => {
-  mkdirSync("shots/u14/after", { recursive: true });
-  await page.screenshot({ path: `shots/u14/after/${name}.png` });
-};
 /**
  * Loses the reply to each write there that `lost` names, else to the first. The server still does it.
  * Later replies get through, so leave the route in place.
@@ -344,7 +339,11 @@ test("a meal is added at its amounts", async ({ page }) => {
   // Neither the choice nor the meal was saved.
   await expect(page.getByText(/unsaved changes/)).toBeVisible();
   await openShopping(page);
-  await under(page, "300 g olive oil", "Pie");
+  await under(
+    page,
+    "300 g olive oil",
+    "Pie: the recipe has 100 g butter or olive oil",
+  );
   await under(page, "30 g butter", "Mash");
   await undo(page, "Added 2 things").click();
   await expect(page.getByText("Nothing to buy")).toBeVisible();
@@ -776,33 +775,3 @@ test.describe("readable, reachable and not sideways", () => {
     await expectNoSideways(page);
   });
 });
-
-for (const [device, viewport] of Object.entries(SCREENS))
-  for (const colorScheme of ["light", "dark"] as const)
-    test(`pictures · ${device} · ${colorScheme}`, async ({ page }) => {
-      await page.setViewportSize(viewport);
-      await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
-      const name = (what: string) => `${what}-${viewport.width}-${colorScheme}`;
-      await household(page);
-      await tick(page, "3 lemons").click();
-      await tick(page, "200 g feta").click();
-      await expect(inStock(page)).toHaveText("Put 2 things in stock");
-      await page.mouse.move(0, 0);
-      await page.evaluate(() => window.scrollTo(0, 0));
-      await shot(page, name("list"));
-      await details(page, "1 dozen eggs").click();
-      await expect(page.getByLabel("Name")).toBeVisible();
-      await shot(page, name("details"));
-      await page.keyboard.press("Escape");
-      await tick(page, "salt").click();
-      await inStock(page).click();
-      await expect(page.getByLabel("Amount of salt")).toBeVisible();
-      await shot(page, name("amount"));
-      await page.keyboard.press("Escape");
-      await page.getByText("Bought lately").click();
-      await expect(button(page, /^Take back/).first()).toBeVisible();
-      await button(page, /^Take back/)
-        .first()
-        .scrollIntoViewIfNeeded();
-      await shot(page, name("bought"));
-    });

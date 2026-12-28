@@ -2,7 +2,7 @@ import { useState, type ComponentProps, type RefObject } from "react";
 import { Button } from "../parts/Button";
 import { More } from "../parts/More";
 import { useFocusLost } from "../useFocusLost";
-import { listed, titleOf, type Item } from "./lines";
+import { listed, restated, titleOf, type Item } from "./lines";
 import { useShoppingList } from "./ShoppingList";
 
 const when = new Intl.DateTimeFormat(undefined, {
@@ -16,7 +16,7 @@ function boughtText(item: Item) {
     ...{ ...item, amount: item.received_amount, unit: item.received_unit },
     ...{ package_size: null, packages: null },
   };
-  return titleOf([got]);
+  return titleOf([restated(item, got)]);
 }
 
 type Props = {

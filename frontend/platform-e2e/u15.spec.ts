@@ -478,40 +478,35 @@ test("no ID in chef mode", async ({ page }) => {
   );
 });
 
-for (const [size, width] of [
-  ["a phone", 390],
-  ["a tablet", 768],
-  ["a desktop", 1280],
-] as const)
-  test(`readable, reachable and not sideways on ${size}`, async ({ page }) => {
-    test.slow();
-    await page.setViewportSize({ width, height: 844 });
-    await page.emulateMedia({ reducedMotion: "reduce" });
-    await openStock(page, () => household(page));
-    await expect(soon(page, "Egg")).toBeVisible();
-    const check = async () => {
+test("readable, reachable and not sideways", async ({ page }) => {
+  test.slow();
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await openStock(page, () => household(page));
+  await expect(soon(page, "Egg")).toBeVisible();
+  const check = async () => {
+    for (const width of [1280, 768, 390]) {
+      await page.setViewportSize({ width, height: 844 });
       await expectNoSideways(page);
       await expectTouchable(page);
       await expectReadable(page);
-    };
-    await check();
-    await row(page, "Egg").click();
-    for (const part of ["Exact change", "History", "How it is tracked"])
-      await page.getByText(part, { exact: true }).click();
-    await expect(page.getByRole("list", { name: /^History of/ })).toBeVisible();
-    await check();
-    await row(page, "Soy sauce").click();
-    await page.getByText("Tracking by kind of food").click();
-    await search(page).fill("zz");
-    await button(page, "Add “zz”").click();
-    await expect(
-      page.getByRole("region", { name: "Add a food" }),
-    ).toBeVisible();
-    await check();
-    await search(page).fill("");
-    await page.addStyleTag({ content: "html { font-size: 200% !important }" });
-    if (width === 390) await expectNoSideways(page);
-  });
+    }
+  };
+  await check();
+  await row(page, "Egg").click();
+  for (const part of ["Exact change", "History", "How it is tracked"])
+    await page.getByText(part, { exact: true }).click();
+  await expect(page.getByRole("list", { name: /^History of/ })).toBeVisible();
+  await check();
+  await row(page, "Soy sauce").click();
+  await page.getByText("Tracking by kind of food").click();
+  await search(page).fill("zz");
+  await button(page, "Add “zz”").click();
+  await expect(page.getByRole("region", { name: "Add a food" })).toBeVisible();
+  await check();
+  await search(page).fill("");
+  await page.addStyleTag({ content: "html { font-size: 200% !important }" });
+  await expectNoSideways(page);
+});
 
 test("nothing moves with reduced motion", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });

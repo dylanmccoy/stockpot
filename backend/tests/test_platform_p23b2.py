@@ -12,7 +12,8 @@ import sys
 import pytest
 from sqlalchemy.exc import IntegrityError
 
-from platform_app import (challenges, evaluation, evaluation_queue, evaluation_runs, source_families, span_resolution)
+from platform_app import (challenges, evaluation, evaluation_bundle, evaluation_queue, evaluation_runs, source_families,
+                          span_resolution)
 from platform_app.queue_client import Provider
 from tests import platform_fixtures as fixtures
 from tests.platform_fixtures import clock, purge_preview, queue, unread_lines
@@ -605,7 +606,7 @@ def test_a_registered_preference_is_no_source_answer(bench, dataset):
     assert bench.left_out(case) == {case["challenge_id"]: "household_preference_excluded"}
 
 
-@pytest.mark.parametrize("expected", [
+UNFIT = [
     {"terms": [], "abstain": []}, {"terms": [], "abstain": ["unit", "unit"]}, {"terms": [], "abstain": ["colour"]},
     {"terms": []}, {"title": "", "ingredients": [], "steps": []}, {},
     {"terms": [{"field": "unit", "start": 2, "end": 13, "value": "glug"}], "abstain": []},
@@ -622,11 +623,14 @@ def test_a_registered_preference_is_no_source_answer(bench, dataset):
                {"field": "food", "start": 8, "end": 12, "value": None}], "abstain": []},
     {"terms": [{"field": "food", "start": 2, "end": 12, "value": None},
                {"field": "unit", "start": 2, "end": 7, "value": "glug"}], "abstain": []},
-])
-def test_an_answer_must_fit_the_line(bench, expected):
+]
+
+
+def test_an_answer_must_fit_the_line(bench):
     bench.glugs()
-    assert refusal(bench.verify(bench.only(), expected or {"x": 1})) == (422, "invalid_request")
-    assert bench.count("challenge_decisions") == 0
+    for expected in UNFIT:
+        assert refusal(bench.verify(bench.only(), expected or {"x": 1})) == (422, "invalid_request"), expected
+        assert bench.count("challenge_decisions") == 0, expected
 
 
 @pytest.mark.parametrize("expected", [
@@ -1042,16 +1046,18 @@ def test_a_changed_fixture_stops_the_replay(bench, tmp_path):
     good = json.loads((folder / "manifest.json").read_text())
     output = tmp_path / "report.json"
 
+    arguments = ["replay", "--manifest", str(folder / "manifest.json"), "--baseline", "platform_cards", "--output", str(output)]
+
     def replayed():
-        result = run("evaluation", "replay", "--manifest", folder / "manifest.json", "--baseline", "platform_cards",
-                     "--output", output)
-        assert not output.exists() or result.returncode == 0
-        return result.returncode
+        code = evaluation.main(arguments)
+        assert not output.exists() or code == 0
+        return code
 
     for name in ("1.input", "2.input"):
         kept = (folder / name).read_bytes()
         (folder / name).write_bytes(kept + b" ")
-        assert replayed() == 2
+        assert replayed() == run("evaluation", *arguments).returncode == 2
+        assert not output.exists()
         (folder / name).write_bytes(kept)
     index = next(index for index, case in enumerate(good["cases"]) if "task" in case)
     for change in ({"task": "poetry"}, {"task": ["measurement_spans"]}, {"expected": {"terms": []}},
@@ -1065,17 +1071,19 @@ def test_a_changed_fixture_stops_the_replay(bench, tmp_path):
     assert replayed() == 0
 
 
-def test_unpack_refuses(bench, tmp_path):
+def test_unpack_refuses(bench, tmp_path, capsys):
     bundle, folder = unpacked(bench, tmp_path, *mixed(bench))
     good = json.loads(bundle.read_bytes())
 
     def refuses(target=tmp_path / "other"):
         before = sorted(target.iterdir()) if target.is_dir() else None
-        result = run("evaluation_bundle", "unpack", bundle, target)
-        assert result.returncode == 2 and result.stderr.startswith("bundle error: "), result.stderr
+        code, stderr = evaluation_bundle.main(["unpack", str(bundle), str(target)]), capsys.readouterr().err
+        assert code == 2 and stderr.startswith("bundle error: "), stderr
         assert (sorted(target.iterdir()) if target.is_dir() else None) == before
+        return stderr
 
-    refuses(folder)
+    result = run("evaluation_bundle", "unpack", bundle, folder)
+    assert (result.returncode, result.stderr) == (2, refuses(folder))
     refuses(bundle)
     line = next(index for index, entry in enumerate(good["entries"]) if "task" in entry)
 

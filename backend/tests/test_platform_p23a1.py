@@ -18,7 +18,7 @@ from urllib.request import urlopen
 import pytest
 from sqlalchemy.exc import IntegrityError
 
-from platform_app import evaluation_runs
+from platform_app import evaluation, evaluation_runs
 from tests import platform_fixtures as fixtures
 from tests.platform_fixtures import platform
 
@@ -253,20 +253,19 @@ time.sleep(60)
 
 
 # Runs the real CLI, then applies the change named by the first argument to its report.
+# Writes the saved report as its own, after the change.
 ALTERED = """
 import json, pathlib, sys
-from platform_app import evaluation
 
-change, argv = sys.argv[1], sys.argv[2:]
-output = pathlib.Path(argv[argv.index("--output") + 1])
-evaluation.main(argv)
-report = json.loads(output.read_text())
+change, saved, argv = sys.argv[1], sys.argv[2], sys.argv[3:]
+report = json.loads(pathlib.Path(saved).read_text())
+report["run_id"] = argv[argv.index("--run-id") + 1]
 exec(change)
-output.write_text(report if isinstance(report, str) else json.dumps(report))
+pathlib.Path(argv[argv.index("--output") + 1]).write_text(report if isinstance(report, str) else json.dumps(report))
 """
 
 
-@pytest.mark.parametrize("change", [
+MISMATCHES = [
     "report['run_id'] = 'other'",
     "report['baseline'] = 'library_recipe_scrapers'",
     "report['baseline_version'] = 'other/9'",
@@ -283,12 +282,21 @@ output.write_text(report if isinstance(report, str) else json.dumps(report))
     "report = []",
     "report = '{'",
     "report['padding'] = 'x' * 5_000_000",
-])
-def test_mismatched_report_is_refused(platform, monkeypatch, change):
-    alice = platform.register("alice")
-    Children(monkeypatch).script(ALTERED, change)
+]
 
-    failed(alice, submit(alice).json()["run_id"], "invalid_report")
+
+def test_mismatched_report_is_refused(platform, monkeypatch, tmp_path):
+    alice, children, saved = platform.register("alice"), Children(monkeypatch), tmp_path / "saved.json"
+    report = evaluation.replay_manifest(evaluation_runs.MANIFESTS["p09"], baseline="platform_cards")
+    saved.write_text(json.dumps(report))
+    children.script(ALTERED, "pass", saved)
+    assert opened(alice, submit(alice, "as it is").json()["run_id"])["state"] == "complete"
+
+    for change in MISMATCHES:
+        children.script(ALTERED, change, saved)
+        run_id = submit(alice, change).json()["run_id"]
+        assert opened(alice, run_id)["state"] == "failed", change
+        failed(alice, run_id, "invalid_report")
 
 
 @pytest.mark.parametrize(("argv", "code"), [
