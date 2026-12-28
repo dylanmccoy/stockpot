@@ -1106,6 +1106,21 @@ def test_a_restore_after_a_cut_off_night_still_compares(household, github, check
     until(lambda: household.record()["pairs"][-1]["release"] == checkout.first, 150, "the way back")
     household.up(checkout.first)
     assert commit in nights.refused(household.installation)
+    assert "is kept" in household.record()["note"]
+
+
+@pytest.mark.long
+def test_a_damaged_list_of_refusals_does_not_stop_the_way_back(household, checkout, github, night_steps):
+    """A37: an app that answers matters more than what the next night knows."""
+    github.push(checkout.commit(reads_wrongly("read.sqlite"), base=checkout.first))
+    done = broken_night(household, "kill", night_steps.index("waiting") + 1)
+    assert "breaking at waiting" in done.stderr
+    household.close()
+    (household.home / "run/refused.json").write_text("{")
+    household.run(up=False)
+    until(lambda: "before" not in household.record(), 150, "the way back")
+    household.up(checkout.first)
+    assert household.record()["pairs"][-1]["release"] == checkout.first
 
 
 @pytest.mark.long

@@ -389,7 +389,7 @@ def _settle(installation, hold, problem=None):
             # Noted first, or a kill could leave a commit that the next night takes again.
             if "compared" in record and not isinstance(problem, _NobodysFault) and nights.has_room(installation):
                 blamed = True
-                with suppress(OSError):
+                with suppress(OSError, Problem):  # The way back matters more than this note.
                     nights.refuse(installation, pair["release"], problem, open=True)
             undone.append(f"release {pair['release']} did not work: {problem}{_left(installation, pair, before)}")
             say("going back")
@@ -400,7 +400,8 @@ def _settle(installation, hold, problem=None):
             hold.lend()
             problem = wait_for(installation, installation.pair())
             if blamed and installation.should_run():  # If neither answers, the new one is not at fault.
-                nights.judge(installation, answers=not problem)
+                with suppress(OSError, Problem):  # The next night judges it then.
+                    nights.judge(installation, answers=not problem)
     except (OSError, RuntimeError) as exc:
         problem = str(exc)
     if problem:
@@ -449,10 +450,12 @@ def _reads_wrongly(installation, hold, record):
 
 def _left(installation, pair, before):
     """What was recorded in the newer database that is no longer in use."""
-    kept = installation.database(pair)
-    if pair["database"] == before["pairs"][-1]["database"] or not pair["baseline"]:
+    if pair["database"] == before["pairs"][-1]["database"]:
         return ""
-    return f". Its database {kept} is kept. Recorded in it: {_recorded(installation, pair, ', ')}"
+    kept = f". Its database {installation.database(pair)} is kept"
+    if not pair["baseline"]:  # It was restored from a backup.
+        return kept
+    return f"{kept}. Recorded in it: {_recorded(installation, pair, ', ')}"
 
 
 def wait_for(installation, pair):
