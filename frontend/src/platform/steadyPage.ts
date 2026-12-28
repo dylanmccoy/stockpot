@@ -63,6 +63,8 @@ export function usePastLimit(waiting: boolean) {
 
 let press: { over: Promise<void>; end: () => void } | null = null;
 let used: Element | null = null;
+/** The row that stands in for a pressed control that has gone, until something else is used. */
+let standIn: Element | null = null;
 /** A click is being handled, so what changes now is the cook's own doing. */
 let acting = false;
 
@@ -71,6 +73,8 @@ const endPress = () => {
   press = null;
 };
 const use = (event: Event) => {
+  // The focus of what has gone was put elsewhere. The finger is still over the row.
+  if (event.type === "focusin" && standIn && used === standIn) return;
   const control =
     event.target instanceof Element ? event.target.closest(CONTROLS) : null;
   // What lies over the page does not move with it, so what opened it is still the one to keep.
@@ -83,6 +87,7 @@ if (typeof window !== "undefined") {
   const on = (type: string, act: (event: Event) => void) =>
     window.addEventListener(type, act, { capture: true, passive: true });
   on("focusin", use);
+  on("keydown", () => (standIn = null));
   on("pointerdown", (event) => {
     use(event);
     window.clearTimeout(afterwards);
@@ -343,6 +348,8 @@ function whileSettling(page: HTMLElement, keep: () => void) {
  * cards get their real height. It is for a page with too many controls for `useSteadyPage`, which
  * looks at each one. `room` stands above what can move. It gets longer where the page is too close to
  * its top to scroll back. The page gets longer where it is too short to scroll on.
+ *
+ * In a list with `data-rooms`, the row of a pressed control stands in for it once that has gone.
  */
 export function drawInPlace(change: () => void, room: HTMLElement | null) {
   stopSettling();
@@ -353,8 +360,10 @@ export function drawInPlace(change: () => void, room: HTMLElement | null) {
     box.bottom > 0 &&
     box.top < window.innerHeight &&
     !used.closest("[data-stays]");
-  const kept = inView ? used : atTop();
-  const before = kept ? restingTop(kept) : 0;
+  let kept = inView ? used : atTop();
+  let before = kept ? restingTop(kept) : 0;
+  const row = inView ? used?.closest("[data-rooms] > *") : null;
+  const rowBefore = row ? restingTop(row) : 0;
   const page = room?.closest("main");
   const own = () => {
     if (page) page.style.minHeight = "";
@@ -362,6 +371,10 @@ export function drawInPlace(change: () => void, room: HTMLElement | null) {
   };
   own();
   flushSync(change);
+  if (row?.isConnected && !kept?.isConnected) {
+    kept = used = standIn = row;
+    before = rowBefore;
+  }
   const isThere = () => !!kept?.getClientRects().length;
   if (!kept || !isThere()) return;
   const away = () => restingTop(kept) - before;

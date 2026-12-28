@@ -64,7 +64,8 @@ export function Shopping() {
       ),
     ],
   };
-  const nothing = items?.length === 0 && !waiting.length;
+  const nothing =
+    items?.length === 0 && waiting.every(({ kind }) => kind === "return");
   return (
     <main data-ui>
       <Band title="Shopping" titleRef={title}>

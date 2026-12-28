@@ -175,20 +175,21 @@ export function useAlarm({
     let active = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
     /** Those that have a turn now which was not had yet. */
-    const turns = (due = latest.current.due) => {
-      const { now } = latest.current;
-      return due.flatMap(({ id, at }) => {
-        const turn = turnOf(at, now());
+    const turns = (now: number, due = latest.current.due) =>
+      due.flatMap(({ id, at }) => {
+        const turn = turnOf(at, now);
         return turn === null || (had.current.get(id + at) ?? -1) >= turn
           ? []
           : [{ key: id + at, turn }];
       });
-    };
     const ring = async () => {
       // Tones for one that waits would all come at its first press.
       if (audio.current?.state !== "running") return;
       let known: Due[] | null = null;
-      if (turns().length && document.visibilityState === "hidden") {
+      // One look decides what rings and how long to wait. A turn that began between two looks would
+      // be left out, or ring in a hidden tab that did not ask.
+      let looked = latest.current.now();
+      if (turns(looked).length && document.visibilityState === "hidden") {
         let late: ReturnType<typeof setTimeout> | undefined;
         known = await Promise.race([
           latest.current.ask().catch(() => null),
@@ -198,8 +199,9 @@ export function useAlarm({
         ]);
         clearTimeout(late);
         if (!active) return;
+        looked = latest.current.now();
       }
-      const now = turns(known ?? undefined);
+      const now = turns(looked, known ?? undefined);
       for (const { key, turn } of now) had.current.set(key, turn);
       if (now.length) {
         silence.start();
@@ -207,7 +209,7 @@ export function useAlarm({
         quiet.current = latest.current.now() + TONES_MS;
       }
       settle();
-      const wait = untilNext(latest.current.due, latest.current.now());
+      const wait = untilNext(latest.current.due, looked);
       if (wait !== null) timer = setTimeout(() => void ring(), wait);
     };
     void ring();

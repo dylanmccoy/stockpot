@@ -1,6 +1,6 @@
 import type { Reply } from "../api";
 import { useMode } from "../mode";
-import { useLoad } from "../pages/useLoad";
+import { useSteadyLoad } from "../recipes/useSteadyLoad";
 import { Button } from "../parts/Button";
 import { Failed, Loading } from "../parts/States";
 import { stockAction } from "../stockLevels";
@@ -48,11 +48,15 @@ function changeWords(entry: Entry) {
 const withoutId = (reason: string) =>
   reason.replace(/ [0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/, "");
 
-/** Every change to the stock of a food, newest first, each with a way to take it back. */
+/**
+ * Every change to the stock of a food, newest first, each with a way to take it back. An undo is a
+ * change too and comes at the top. The row that was pressed stays where it is meanwhile, so whoever
+ * taps twice takes no other change back.
+ */
 export function FoodHistory(fix: Fix) {
-  const { food, corrections } = fix;
+  const { food, corrections, room } = fix;
   const { dev } = useMode();
-  const { state, data, error, again } = useLoad(
+  const { data, problem, retry } = useSteadyLoad(
     async (read) =>
       (
         await read<Reply<"StockHistory">>(
@@ -65,6 +69,7 @@ export function FoodHistory(fix: Fix) {
         food.mode,
         ...food.balances.map(({ unit, version }) => unit + version),
       ].join(" "),
+      room,
     },
   );
   const held = isHeld(fix);
@@ -89,18 +94,22 @@ export function FoodHistory(fix: Fix) {
   };
   return (
     <>
-      {state === "loading" && <Loading words="Loading the history…" />}
-      {error && (
+      {!data && !problem && <Loading words="Loading the history…" />}
+      {problem && (
         <Failed
           title="The history could not load."
-          onRetry={() => void again()}
+          onRetry={() => void retry()}
         >
-          <p>{error}</p>
+          <p>{problem}</p>
         </Failed>
       )}
       {data && !data.length && <p>Nothing has changed its stock yet.</p>}
       {!!data?.length && (
-        <ol aria-label={"History of " + food.name} className="grid gap-3">
+        <ol
+          aria-label={"History of " + food.name}
+          data-rooms
+          className="grid gap-3"
+        >
           {data.map((entry) => {
             const did = didWords(entry);
             const undoing =

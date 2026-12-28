@@ -98,8 +98,8 @@ export type Shopping = {
   leaving: ReadonlySet<string>;
   /** What this tab took off the list, by its ID. Nobody else did, so its edit goes without a word. */
   removed: ReadonlySet<string>;
-  /** Takes a whole purchase back. */
-  giveBack: (purchase: string) => void;
+  /** Takes a whole purchase back. `onRefused` hears only that it is still bought. */
+  giveBack: (purchase: string, onRefused?: OnRefused) => void;
 };
 
 export const ShoppingContext = createContext<Shopping | null>(null);
@@ -179,6 +179,16 @@ export function ShoppingListProvider({ children }: { children: ReactNode }) {
     },
     [draw],
   );
+  const told = useRef("");
+  /** Says above the list why it could not be read, or no more. */
+  const tell = useCallback(
+    (why: string) => {
+      if (why === told.current) return;
+      told.current = why;
+      draw(() => setProblem(why));
+    },
+    [draw],
+  );
   /** Puts in what the server answered to a request of this tab. */
   const patch = useCallback((next: (now: List) => Partial<List>) => {
     changes.current++;
@@ -187,6 +197,17 @@ export function ShoppingListProvider({ children }: { children: ReactNode }) {
     known.current = { ...now, ...next(now) };
     setList(known.current);
   }, []);
+
+  /** A purchase that is known to be taken back has no button from then on, also before the next read. */
+  const unbuy = useCallback(
+    (purchase: string) =>
+      patch(({ bought_items }) => ({
+        bought_items: bought_items.filter(
+          (item) => item.received_purchase_id !== purchase,
+        ),
+      })),
+    [patch],
+  );
 
   /** Null for an answer that is no list, which would break every page and not only this one. */
   const readList = useCallback(
@@ -206,15 +227,15 @@ export function ShoppingListProvider({ children }: { children: ReactNode }) {
         if (!next || mine !== turn.current) return;
         if (since !== changes.current) continue;
         show(next);
-        setProblem("");
+        tell("");
         resend.current();
       } catch (e) {
         if (mine !== turn.current) return;
-        setProblem(errorText(e));
+        tell(errorText(e));
       }
       return;
     }
-  }, [readList, show]);
+  }, [readList, show, tell]);
 
   /** Says why something was refused, where it was pressed or else in a message. */
   const refused = useCallback((id: string, why: string, about = "") => {
@@ -307,7 +328,7 @@ export function ShoppingListProvider({ children }: { children: ReactNode }) {
         }
         case "return": {
           const { items } = reply as Reply<"ListedItems">;
-          changes.current++;
+          unbuy(sent.purchase);
           say(
             things(linesOf(items.map((i) => ({ ...i, ticked: true }))).length) +
               " back on the list",
@@ -333,7 +354,7 @@ export function ShoppingListProvider({ children }: { children: ReactNode }) {
           void look();
       }
     },
-    [patch, look],
+    [patch, unbuy, look],
   );
 
   /** What to do once the server refused. Returns what to ask instead, or null. */
@@ -390,7 +411,14 @@ export function ShoppingListProvider({ children }: { children: ReactNode }) {
         );
         return null;
       }
-      if (sent.kind === "return") void look();
+      if (sent.kind === "return") {
+        // Somebody else took it back, so it is not bought any more.
+        if (why?.code === "not_found") {
+          refusals.current.delete(sent.id);
+          draw(() => unbuy(sent.purchase));
+        }
+        void look();
+      }
       const { recipe_id } = (
         e instanceof RequestError && e.detail ? e.detail : {}
       ) as { recipe_id?: string };
@@ -406,7 +434,7 @@ export function ShoppingListProvider({ children }: { children: ReactNode }) {
       );
       return null;
     },
-    [readList, show, look, latest, refused],
+    [readList, show, look, latest, refused, draw, unbuy],
   );
 
   const without = useCallback(
@@ -601,10 +629,10 @@ export function ShoppingListProvider({ children }: { children: ReactNode }) {
     },
     show: (next) => {
       show(next);
-      setProblem("");
+      tell("");
       resend.current();
     },
-    fail: (e) => setProblem(errorText(e)),
+    fail: (e) => tell(errorText(e)),
   });
 
   const wrote = useCallback(
@@ -654,7 +682,8 @@ export function ShoppingListProvider({ children }: { children: ReactNode }) {
       },
       leaving: new Set(beingRemoved(waiting)),
       removed,
-      giveBack: (purchase) => ask({ kind: "return", purchase }),
+      giveBack: (purchase, onRefused) =>
+        ask({ kind: "return", purchase }, onRefused),
     };
   }, [list, waiting, problem, left, removed, look, follow, ask]);
   return (
