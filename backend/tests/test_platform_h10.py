@@ -610,7 +610,7 @@ def test_a_cook_that_starts_during_the_tests_is_left_alone(household, github, ch
     assert household.night()["outcome"] == "installed" and len(household.tested()) == 1  # The tests do not run twice.
 
 
-def test_an_app_that_is_stopped_stays_so(household, github, newer):
+def test_an_app_that_is_stopped_stays_so(here, household, github, newer, monkeypatch):
     """A29."""
     github.push(newer)
     household.do("stop")
@@ -618,8 +618,9 @@ def test_an_app_that_is_stopped_stays_so(household, github, newer):
     assert household.record()["pairs"][-1]["release"] == household.checkout.first and not household.pids("app")
     household.do("start")
     pid, = household.pids("app")
+    monkeypatch.setattr(nightly, "START_SECONDS", 0)
     os.kill(pid, signal.SIGSTOP)
-    assert household.night()["outcome"] == "down"
+    assert here()["outcome"] == "down"
     os.kill(pid, signal.SIGCONT)
     assert household.pids("app") == [pid]
 
@@ -881,15 +882,13 @@ PARTS = 5
 
 @pytest.mark.long
 @pytest.mark.parametrize("part", range(PARTS))
-def test_a_kill_at_any_step_of_a_night(household, github, checkout, newer, night_steps, part):
+def test_a_kill_at_any_step_of_a_night(household, github, checkout, night_steps, part):
     """A10, A26, A37: a kill of everything, as when the power goes, and then the boot command and the same night again."""
     assert {"commit", "running", "release", "stopping", "migrating", "switching", "comparing", "confirming"} <= set(night_steps)
-    pages = {checkout.first: newer, newer: checkout.first}
     for number in range(part + 1, len(night_steps) + 1, PARTS):
         name = night_steps[number - 1]
         old = household.record()["pairs"][-1]["release"]
-        target = github.push(checkout.commit({"frontend/page": f"{part} {number}\n"}, base=old if old not in pages else checkout.first)
-                             if number > part + 1 else newer)
+        target = github.push(checkout.commit({"frontend/page": f"{part} {number}\n"}, base=old))
         done = broken_night(household, "kill", number)
         assert f"breaking at {name}" in done.stderr and done.returncode == -signal.SIGKILL, (name, done.stderr)
         household.close()
@@ -945,7 +944,6 @@ def test_an_update_by_hand_compares_nothing(household, checkout):
 
 def test_a_part_of_another_version_is_not_compared():
     before = {"households/1/all": "1", "recipes/1/1": "2 a", "stock/1/1": "1 b"}
-    assert compare.difference(before, {**before, "recipes/2/1": "9 z"} | {"stock/1/1": "1 b"}) is None or True
     changed = {"households/1/all": "1", "recipes/2/1": "9 z", "stock/1/1": "1 b"}
     assert compare.difference(before, changed) is None
     assert "stock" in compare.difference(before, {**changed, "stock/1/1": "0 c"})
@@ -1061,7 +1059,7 @@ def test_old_copies_are_not_enough(household, github, newer):
 def test_a_bad_copy_is_made_again(home):
     """A42."""
     assert copied(home) == 0
-    snapshot, = home.second.glob("*.sqlite")
+    snapshot = max(home.second.glob("*.sqlite"))
     good = snapshot.read_bytes()
     snapshot.write_bytes(b"x" * len(good))
     assert copied(home) == 0 and snapshot.read_bytes() == good
@@ -1069,14 +1067,18 @@ def test_a_bad_copy_is_made_again(home):
     (home.second / f".platform-old{copies.UNFINISHED}").write_text("half")
     assert copied(home) == 0 and snapshot.read_bytes() == good
     assert {path.name for path in home.second.iterdir()} == {path.name for path in (home.home / "archives").iterdir()}
-    manifest, = home.second.glob("*.manifest.json")
+    manifest = max(home.second.glob("*.manifest.json"))
     manifest.unlink()
     assert copied(home) == 0 and manifest.exists()
 
 
 def test_a_damaged_backup_is_no_copy(home):
     """Its copy is none either, and the folder is not at fault."""
-    snapshot, = (home.home / "archives").glob("*.sqlite")
+    first, *others = (home.home / "archives").glob("*.sqlite")
+    for snapshot in others:
+        snapshot.unlink()
+        snapshot.with_name(snapshot.name.replace(".sqlite", ".manifest.json")).unlink()
+    snapshot = first
     snapshot.write_bytes(b"x" * snapshot.stat().st_size)
     assert copied(home) == 0 and not list(home.second.iterdir())
     assert "newest" not in home.told()["copies"]

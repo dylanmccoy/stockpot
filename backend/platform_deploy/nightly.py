@@ -22,6 +22,7 @@ MOST_NIGHTS = 3  # That a commit is begun on without an end.
 COUNTED = {"not_done", "over_limit"}  # What can be the commit's fault. A cut-off night counts too, as nothing uncounts it.
 MOST_STARTS = 20  # Of one night. It is started again when it is cut off.
 SETTLE_SECONDS = 300
+START_SECONDS = 60  # A night can begin right after the PC started, before the app answers.
 COPY_SECONDS = 900
 COOK_HOURS = 3
 
@@ -107,7 +108,7 @@ class Night:
         upstream = Upstream(installation.settings.nightly_source, installation.home / "nightly" / "checkout",
                             installation.home, self.state.get("marks", []))
         self.commit = self._choose(upstream)
-        self._check_the_app()
+        self._check_the_app(START_SECONDS)
         self._check_the_backups()
         self._check_the_room()
         self._count_this_night(upstream.key(self.commit))
@@ -221,11 +222,13 @@ class Night:
         if self.commit in nights.refused(installation):
             raise Ended("by_hand", f"commit {self.commit} was tried by hand meanwhile and left again")
 
-    def _check_the_app(self):
+    def _check_the_app(self, seconds=0):
         installation = self.installation
         if not installation.should_run():
             raise Later("stopped", "the app was stopped by hand")
-        _, problem = app.health(installation, self.pair, installation.settings.port)
+        deadline = time.monotonic() + seconds
+        while (problem := app.health(installation, self.pair, installation.settings.port)[1]) and time.monotonic() < deadline:
+            time.sleep(0.2)
         if problem:
             raise Later("down", f"the app is down already: {problem}")
         code, found = admin(installation, self.pair["release"], "cooking", "--database", installation.database(self.pair),
