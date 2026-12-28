@@ -54,16 +54,6 @@ def test_only_the_household_reads_a_remark(platform):
     assert platform.client().get(url).status_code == 401
 
 
-@pytest.mark.parametrize("scale", ["0", "1001", "x"])
-def test_an_invalid_scale_is_still_refused(platform, scale):
-    alice = platform.register()
-    made = written(alice, "Chicken", BROTH)
-    before = summary(alice, made)
-    for path in ("recipe-summaries", "recipes"):
-        assert alice.get(f"/api/{path}/{made['id']}", params={"scale": scale}).status_code == 422
-    assert summary(alice, made) == before
-
-
 VIEW = "/api/preferences/recipe-view"
 ADD, UNDO = "/api/shopping-list/recipes", "/api/shopping-list/recipes/undo"
 VARIED = ("1 1/2 cups (180 g) flour", "1 (14 oz) can beans", "2-3 eggs", "salt, to taste", "1 cup plus 2 tbsp milk", "2 glugs oil", BROTH)

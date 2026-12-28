@@ -16,7 +16,7 @@ from platform_app.ingredient_backup import read_line
 from platform_app.ingredient_parser import interpret
 from platform_app.learning_scoring import Rule
 from tests import platform_fixtures as fixtures
-from tests.platform_fixtures import platform, restore_backup, unread_lines
+from tests.platform_fixtures import platform, restore_backup, temporary_platform, unread_lines
 from tests.test_platform_p13a1a import HERBS, only
 from tests.test_platform_p13a2b import Kitchen
 from tests.test_platform_persistence_contract import dump
@@ -164,6 +164,13 @@ def kitchen(platform):
     return Kitchen(platform)
 
 
+@pytest.fixture(scope="module")
+def starter_foods(tmp_path_factory):
+    """The foods of a new household, for tests that only look names up."""
+    with temporary_platform(tmp_path_factory.mktemp("starter")) as platform:
+        yield foods_of(Kitchen(platform))
+
+
 def foods_of(kitchen):
     with read_transaction(kitchen.engine) as connection:
         return food_matching.Foods(connection, kitchen.actor["household_id"])
@@ -213,8 +220,8 @@ def test_no_name_belongs_to_two_foods(kitchen):
     assert exact(kitchen, "pepper", "peppers") == [{"food:pepper"}, {"food:bell-pepper"}]
 
 
-def test_everyday_lines_match_the_food_they_name(kitchen):
-    foods, matched, missed = foods_of(kitchen), [], []
+def test_everyday_lines_match_the_food_they_name(starter_foods):
+    foods, matched, missed = starter_foods, [], []
     for line, result, needs in [*LINES, *((line, "read", needs) for line, needs in PAGES)]:
         named = on_line(foods, line)
         wanted = [{meant(need)} for need in needs]
@@ -225,9 +232,8 @@ def test_everyday_lines_match_the_food_they_name(kitchen):
     assert len(matched) / (len(matched) + len(missed)) >= 0.85
 
 
-def test_the_words_around_a_name_decide_its_food(kitchen):
-    foods = foods_of(kitchen)
-    finds = {line: on_line(foods, line) for line in LINES_TO_FOODS}
+def test_the_words_around_a_name_decide_its_food(starter_foods):
+    finds = {line: on_line(starter_foods, line) for line in LINES_TO_FOODS}
     assert finds == {line: [] if food == () else [{"food:" + food} if food else set()] * (1 + (" or " in line))
                      for line, food in LINES_TO_FOODS.items()}
 
@@ -260,13 +266,13 @@ def test_the_words_around_a_name_decide_its_food(kitchen):
     ("1 onion or pepper", "onion", "bell-pepper"), ("1 clove garlic or pepper", "garlic", None),
     ("salt or pepper", "salt", "pepper"),
 ])
-def test_choices_that_share_words_find_only_what_is_proven(kitchen, line, first, second):
-    assert on_line(foods_of(kitchen), line) == [{"food:" + food} if food else set() for food in (first, second)]
+def test_choices_that_share_words_find_only_what_is_proven(starter_foods, line, first, second):
+    assert on_line(starter_foods, line) == [{"food:" + food} if food else set() for food in (first, second)]
 
 
-def test_a_name_written_in_parts_finds_no_other_food(kitchen):
+def test_a_name_written_in_parts_finds_no_other_food(starter_foods):
     """"Milk, oat" and "oat or strange milk" may mean Oat milk, so they never find Milk or Oats. Every name is tried."""
-    foods, wrong = foods_of(kitchen), []
+    foods, wrong = starter_foods, []
     for name, food in {name: food for food, names in foods.names.items() for name in names}.items():
         words = name.split()
         for first, last in ((" ".join(words[:k]), " ".join(words[k:])) for k in range(1, len(words))):
@@ -276,10 +282,10 @@ def test_a_name_written_in_parts_finds_no_other_food(kitchen):
 
 
 @pytest.mark.parametrize("unit", ["cans.", "Tin", "large can", "14.5 oz can"])
-def test_a_can_typed_by_hand_is_a_can(kitchen, unit):
+def test_a_can_typed_by_hand_is_a_can(starter_foods, unit):
     reading = interpret("1 cup diced tomatoes").model_dump()
     reading["requirements"][0]["choices"][0]["amount"]["unit"] = unit
-    assert foods_of(kitchen).on_line(food_resolution.asks_for(reading, 0, 0)) == {"food:canned-diced-tomatoes"}
+    assert starter_foods.on_line(food_resolution.asks_for(reading, 0, 0)) == {"food:canned-diced-tomatoes"}
 
 
 def test_what_a_household_named_or_chose_wins(kitchen):
@@ -343,8 +349,8 @@ def test_a_comparison_reads_the_words_around_the_name(kitchen, unread_lines):
 
 
 @pytest.mark.parametrize("name", UNSURE)
-def test_a_name_with_two_meanings_finds_nothing(kitchen, name):
-    assert exact(kitchen, name) == [set()]
+def test_a_name_with_two_meanings_finds_nothing(starter_foods, name):
+    assert starter_foods.exact(key(name)) == set()
 
 
 def test_the_first_foods_stay_as_they_were(kitchen):

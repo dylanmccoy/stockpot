@@ -7,6 +7,7 @@ from pydantic import TypeAdapter, ValidationError
 import pytest
 
 from tests.platform_fixtures import dish_of, meal, platform
+from tests.test_platform_b09 import fill
 from tests.test_platform_e04c import count, prepared_food
 from tests.test_platform_e05a import archive, edit, put
 from tests.test_platform_e05b import choice, cook, line
@@ -91,8 +92,9 @@ def test_real_replies_fit_their_models(platform, replies):
                     model.validate_python(changed, strict=True, extra="forbid")
 
 
-def big_kitchen(client):
-    """300 recipes of 12 lines, each “100 g A or B” over 40 foods in stock."""
+def big_kitchen(platform, client):
+    """21 recipes of 12 lines, each “100 g A or B” over 40 foods in stock, in a household with 300 recipes."""
+    fill(platform, 0, 279)
     foods = [prepared_food(client, f"Food {number}") for number in range(40)]
     for food in foods:
         count(client, food, "600")
@@ -103,14 +105,14 @@ def big_kitchen(client):
 
     chosen = random.Random(13)
     return [cook(client, f"Dish {number}", *(either(*chosen.sample(range(40), 2)) for _ in range(12)))
-            for number in range(300)]
+            for number in range(21)]
 
 
 @pytest.mark.alone
 def test_adding_a_week_keeps_no_save_waiting(platform):
     """A write holds the only turn to write, so another cook's save waits for all of it."""
     alice, sam = platform.register(), platform.login()
-    week = big_kitchen(alice)[:21]
+    week = big_kitchen(platform, alice)
     begun, answers = Event(), []
 
     def add():
