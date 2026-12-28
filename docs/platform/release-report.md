@@ -10,7 +10,7 @@ One report for all release slices. Each one adds its own section. Only [R01D](ti
 | [R01B2](tickets/R01B2.md) · busy queue, staged restore, replay, isolation | Every check passed on 2026-12-27. No product fault found |
 | [R01C1](tickets/R01C1.md) · import, shopping, evaluation | Every check passed on 2026-12-27. Eleven product faults found, five of them fixed in the candidate. The [rest](#faults-that-stay-open) are open |
 | [R01C2](tickets/R01C2.md) · cooking and devices | Every check passed on 2026-12-27. Eleven product faults found, six of them fixed in the candidate. The [rest](#faults-that-stay-open) are open |
-| [R01D](tickets/R01D.md) | Open |
+| [R01D](tickets/R01D.md) · independent check | **[Passed](#verdict)** on 2026-12-28, for `49c5323b`. The earlier candidate `3154fb97` was [blocked](#verdict-on-3154fb97) |
 
 ## Candidate
 
@@ -20,7 +20,7 @@ One report for all release slices. Each one adds its own section. Only [R01D](ti
 | **The one before** | `3154fb97ee49f358902fbbd620e7d8cbe84a06e7`, the sixth | `~/.cache/stockpot/queue/candidate-6`, with the built page |
 | **Prior build** | `33a31aa77bf01ad955f57bb8b1dbc5041012f13e`, the [fourth candidate](#earlier-candidates) | `~/.cache/stockpot/queue/candidate-4`, with the built page |
 
-- **Which one a section means** · R01D blocked `3154fb97`, and two fixes made a new candidate. [Repeated on `49c5323b`](#repeated-on-49c5323b) has what ran again and what carries over. Everything else in this report that says “the candidate” means `3154fb97`, also below here.
+- **Which one a section means** · R01D blocked `3154fb97`, and two fixes made a new candidate. [Repeated on `49c5323b`](#repeated-on-49c5323b) has what ran again and what carries over. The [independent check](#independent-check) means `49c5323b`, down to its verdict on `3154fb97`. Everything else in this report that says “the candidate” means `3154fb97`, also below here.
 - All are detached worktrees. `3154fb97` is [#495](https://github.com/dylanmccoy/stockpot/pull/495), which changed product code itself.
 - The prior build is an earlier candidate and not the commit before the last ticket, because that build has evidence of its own.
 - The gap sweep was done at `013cb976` on 2026-12-26. Since then U18, B17 and the fixes [below](#earlier-candidates) merged.
@@ -1149,6 +1149,7 @@ None of them fails a criterion. What a cook meets is under [Limitations](#limita
 | R01C1 | [G7, G10, G13](followups.md#bugs-and-gaps) heads and stalks, old cans, small words of Stock | None. Proposed in [#492](https://github.com/dylanmccoy/stockpot/pull/492) |
 | R01C1 | [G2](followups.md#bugs-and-gaps) a line in the console, which nobody sees | None. The row says when to look again |
 | R01C2 | [G6 to G10](followups.md#bugs-and-gaps) the rest of the double tap, “+” without servings, “amount unknown · 2 eggs”, cups that two people change, a broken word on a tablet | None. Proposed in [#492](https://github.com/dylanmccoy/stockpot/pull/492) |
+| R01D | [G2, G4, G5](followups.md#bugs-and-gaps) “Buy this too” that pushes the list down, an old ring, a field half behind the cooking bar | None. Proposed in [#501](https://github.com/dylanmccoy/stockpot/pull/501) |
 
 R01C1-G11 needs data from an earlier test version, and R01C1-G12 is a fault of a test. Neither is counted.
 
@@ -1316,6 +1317,188 @@ The first took 2 hours and the second 1 hour. Not both at once, because both use
 | `link.mjs` with `link_app.py`, `iphone-list.mjs` | A pasted link of an invented page, and the first eight steps of the iPhone check |
 | `same-pictures.py` | Which pictures differ from those looked at before |
 
+## Independent check
+
+[R01D](tickets/R01D.md), 2026-12-27 and 28. Slices: [R01B1](#installation-restart-and-recovery), [R01B2](#busy-queue-staged-restore-replay-and-isolation), [R01C1](#import-shopping-and-evaluation), [R01C2](#cooking-and-devices).
+
+### Verdict
+
+**Passed** · `49c5323bc2083d484b5f85a8961527c4ec6862ec` · 2026-12-28
+
+- **Reviewers** · Claude Opus 5.6 (`claude-opus-5-6`), which owns the verdict, and `gpt-6.2-sol` in Codex at high effort, which judged by itself. Neither built the candidate nor gathered its evidence. Neither has a blocker.
+- **Why** · Both blockers of `3154fb97` are cured, and every required check has its proof on this candidate or on code that did not change since. What failed on the way is a fault of a test or a script, and was run again: [here](#first-failures-of-these-runs) and [in the slices](#repeated-on-49c5323b).
+- **Before** · The same day it was still blocked, because nobody had tried the changed timers on an iPhone. Dylan then [did](#the-iphone-on-this-candidate).
+- **What a cook has to know** · The [limitations](#limitations).
+- **Way back** · The [prior build](#candidate) `33a31aa7` opens a backup of the candidate. Restore into an unused path as in [Recovery](#recovery), or use `rollback` of the [operating guide](operations.md#commands).
+- **Main has moved** · [#499](https://github.com/dylanmccoy/stockpot/pull/499) changed one file on the [list](tickets/R01.md#candidate-rules) that pins the candidate: `frontend/vite.platform.config.ts`, an option for builds that are not for production. No other file on the list differs up to `9098f6a3`. The production page built from there has the digest of the candidate, so the candidate stays.
+- **Not covered** · What waits for the switch from v1 (H03-G1, below the limitations), and [what R01C2 did not check](#not-checked-here).
+- Nothing was deployed, no provider was turned on and no later ticket was started.
+
+### What changed since `3154fb97`
+
+Ten product files, all of the frontend. No table, route, backend file, lock file or style changed, and `secondTap.ts` is the same.
+
+| Change | Read against | Watched on the built page |
+| --- | --- | --- |
+| [#497](https://github.com/dylanmccoy/stockpot/pull/497): the row of a pressed “Take back” or “Undo” stays in place. `drawInPlace` in `steadyPage.ts` holds the row once its button has gone | Every caller of `drawInPlace` and `useSteadyLoad`. It differs only in a list with `data-rooms`: the two lists, the timers of a cook, and those in the bar, which `drawInPlace` leaves alone as before | Both lists, Meals, Recipes, Finish, the check of an import, the timers |
+| [#498](https://github.com/dylanmccoy/stockpot/pull/498): one look at the clock decides whether a timer rings and how long to wait | `alarm.ts`. Its new tests fail with the code of `3154fb97` and pass now | 312 turns of timers, a hidden tab, several alarms |
+
+### What was run
+
+Scripts are in `~/.cache/stockpot/queue/R01D/scripts`, output in `~/.cache/stockpot/queue/R01D/seven`. The last column is a path in the second one.
+
+| Check | Command | Outcome | Evidence |
+| --- | --- | --- | --- |
+| Identity | `git merge-base --is-ancestor`, the comparison of [R01](tickets/R01.md#candidate-rules) | `3154fb97` is an ancestor. From the candidate to `main` at `9098f6a3` one file on the list differs, [that of #499](#verdict) | `logs/diff.txt` |
+| The build | `npx vite build --config vite.platform.config.ts`, of the candidate and of `main` at `9098f6a3` | The same digest three times with that of `candidate-7`, `0dd9ce1e…` | `../logs/round7.txt`, `logs/digest-main.txt` |
+| The four backend files of the ticket | `uv run pytest tests/test_platform_p05.py tests/test_platform_p09.py tests/test_platform_persistence_contract.py tests/test_platform_write_contract.py` | Exit 0, 262 passed | `logs/focused.txt` |
+| P09, all three baselines | `uv run python -m platform_app.evaluation replay --manifest tests/fixtures/p09/manifest.json --baseline platform_cards`, and with the other two | Exit 0. Every case as on `3154fb97`: 2/2, 2/2, 1/1 for `platform_cards`, 1/2, 0/2, 0/1 for the others. 5 scored, 4 left out | `logs/p09-*.json` |
+| Staged recovery, own data | `recover.py` | All good, as [before](#what-was-run-then) | `logs/recover.txt` |
+| Retry race, signed in | `race.py` | 25 of 25 rounds with one effect | `logs/race.txt` |
+| Retest of “Take back” | `back.mjs`, two taps 150, 300, 400, 600 and 900 ms apart | One purchase each time, in Chromium and WebKit | `logs/back*.txt` |
+| Retest of “Undo” in the history | `history.mjs`, three rows, 200, 450 and 800 ms | One change each time, in both engines | `logs/history*.txt` |
+| Both lists in other ways | `lists.mjs`: by keyboard, three in a row, a lost reply, somebody else at the same time, a refusal, closed and opened | Right in both engines. The row moved by 0 px when somebody else bought something. Enter twice on “Take back” takes back two, because the focus goes to the next one | `logs/lists-*.txt` |
+| Timers | `timers.mjs`, `timers2.mjs` | 192 turns in Chromium and 120 in WebKit rang at most 16 ms late. A hidden tab rings for a timer that runs, and not for one that another device cancelled. Two taps on “Stop”, 0.2 to 1.5 s apart, stop one of three | `logs/timers*.txt` |
+| The two tests of [`u15`](#two-tests-of-u15-in-webkit) in WebKit | `u15.sh`, with a record of scrolls and presses | Both failed as written, by 49 and −13.5 px. The page scrolled by 49 px 3 ms before the press, by Playwright, and not after it. The field was cut by the top of the screen: started at the top, that test passed. The tests are at fault | `logs/u15-webkit.txt` |
+| What `greasy.mjs` failed once | `latepoll.mjs`, on this candidate and on `3154fb97` | When the page hears of a timer only after its end, the button of a running timer that the script waits for never comes. The page says “Eggs is done”, rings, and stays silent on return when it was stopped elsewhere. The same on both. So the script is at fault, for sure | `logs/latepoll-chromium.txt`, `six/` |
+| Other pages that use `drawInPlace` | `pages.mjs` on this candidate and on `3154fb97` | The same on both. “Done” does not move, and asks again when the stock changed meanwhile | `logs/pages-chromium.txt`, `six/` |
+| My own walk | `walk.mjs` | 14 of 14 steps on phone and laptop in Chromium, and on the phone in WebKit | `logs/walk-*.txt` |
+| Places of the same kind | `sweep2.mjs`, `sweep3.mjs`, `rebuy.mjs` | As on `3154fb97`, see [there](#more-places-of-the-same-kind). Ticked things that were taken back were not bought again by a second tap, on either | `logs/sweep*.txt`, `logs/rebuy-chromium.txt`, `six/rebuy-chromium.txt` |
+| The whole browser suite | `npx playwright test --config playwright.platform.config.ts --workers=1`, in five parts | 1,261 passed, 2 skipped (they need the policy `uncertain`), none failed. Parts 3 to 5 ran a second time: at the first, on 2026-12-27 from about 23:00, the machine was out of memory, and the servers of parts 3 and 4 did not start within 60 s. Part 5 wrote nothing before Linux restarted | `logs/suite-*.txt` |
+
+#### First failures of these runs
+
+All lie in my scripts or the machine, and are kept in `logs/`.
+
+| Run | What went wrong | Then |
+| --- | --- | --- |
+| `timers.mjs` in WebKit, `timers-webkit.txt` | The app of the test did not answer, so it has no result | `timers2.mjs`, 120 turns |
+| `timers.mjs`, a hidden tab, `timers-chromium.txt` | The fake audio never resumed, so no tone was noted | `timers2.mjs`: 6 ms after the end |
+| `lists.mjs`, the history cases, `lists-chromium-shopping.txt` | They timed out, all four | `lists-chromium-history.txt` |
+| `lists.mjs`, “first reply lost” in the history | Twice no request was caught, so no reply was lost | The third run lost it. The page says “It is not certain that Egg was taken back”, and one change was undone |
+| The browser suite, parts 3 to 5 | Out of memory, as above. The logs are in `shortage/` | Passed |
+
+### The iPhone on this candidate
+
+Dylan, 2026-12-28, EST, on the built page of `49c5323b`. The phone as he gave it the day before: iPhone 17 Pro, iOS 27.4, Chrome 159.0.8154.57.
+
+| Step | Answer | What the database and the requests show |
+| --- | --- | --- |
+| 1 · Low Power Mode and music, a timer of 1 minute: it rings, the screen stays on, the music comes back | “all 5 good” | 00:26 to 00:27: four timers of 1 minute, all stopped 2 s after the last one ended |
+| 2 · On silent: it rings | “all 5 good” | The same timers |
+| 3 · The phone locked: on return the page says that the timer ended | “both 3/4 worked” | No request for 57 s, 00:37:43 to 00:38:40. A timer ended after 28 s of it |
+| 4 · Another app: no sound, and on return the page says that it ended | “both 3/4 worked” | No request for 68 s, 00:38:52 to 00:40:00. A timer ended 10 s before the return |
+| 5 · “Take back” on the top purchase twice: only that one | “all 5 good” | One purchase taken back, two still bought |
+
+- The requests and the database are in `~/.cache/stockpot/queue/phone-check-7/evidence`. They hold addresses of the household, so nothing of them is copied here.
+- One batch of four timers served steps 1 and 2. Only his answer tells them apart.
+- “all 5 good” first covered 3 and 4 too, but no timer had been left alone for that long. Dylan first skipped them and then did them.
+- 2 minutes were asked for, and each absence was about 1. Which one was the lock is not recorded.
+- He also noticed that “the done ring plays when I start a new timer after doing each of step 3 / 4”. That is a fault of the app, [R01D-G4](followups.md#bugs-and-gaps), and a [limitation](#limitations).
+
+Scripts with a fake audio, which notes each tone, show the same of the app: `frozen.mjs` stops the process of the page, as a locked phone does, and `timers2.mjs` hides a page that goes on running.
+
+### What the second model found
+
+It read the ten files itself, and ran 16 backend checks, P09 and 194 frontend tests of its own. Its last word, on the whole suite and the [repeat](#repeated-on-49c5323b) of the slices, is a pass without a blocker (`../logs/codex-answer-7d.md`).
+
+| It said | Settled |
+| --- | --- |
+| The iPhone answers no longer cover the timers | Agreed. It blocked until Dylan had [repeated](#the-iphone-on-this-candidate) every step with a timer |
+| The ring at the start of the next timer is a limitation | Agreed. No alarm is missed, and the timer on the page is right. With the real audio of Chromium, `stray.mjs` shows it for “Stop” after an absence, and `stray2.mjs` for “Stop” during the second ring (`logs/stray*.txt`) |
+| “Take back” is cured. In the history of a food too | The same in my reruns, at every gap |
+| Two purchases within the same millisecond swap places when the newer one is taken back | Its test shows it. Two devices would have to buy at the same moment, and no second purchase was taken back. A [limitation](#limitations) |
+| Some rows moved on Meals and Recipes in `pages.mjs` | They were not the control that was used last, and moved as far on `3154fb97` |
+| Both `u15` failures and the `greasy.mjs` failure lie in the tests and the script | Agreed, each from its own reading of the output |
+| A field half behind the cooking bar is a limitation | Agreed. The field can be used and scrolled free, and no approved criterion asks for more |
+| “Take back” forgets the amount that was bought. Five carrots bought for a line of three come back as three | Its test shows it. A [limitation](#limitations) |
+| “The backend reads and writes it” is too short a reason for [data saved by the version before](#data-saved-by-the-version-before), because that walk also opened Shopping and Stock. The change in `steadyPage.ts` also reaches the lists of timers | Agreed. Shopping, Stock, the timers and the restart ran again on this candidate, so nothing is missing |
+| It could not see the totals of CI | Read in the logs of the [run](https://github.com/dylanmccoy/stockpot/actions/runs/52216360797): 244, 221, 272, 272 and 252 are 1,261, and Vitest 4,007 |
+
+**What stays from `3154fb97`** · The rest of the checks [below](#verdict-on-3154fb97), because nothing they run through changed: the household installation, the scheduled backup, AI off, refused files, the invented lines and the way to the prior build.
+
+### Evidence for each row
+
+| Row or scenario | Accepted because |
+| --- | --- |
+| The seven [release rows](#release-rows) and the [eight scenarios](#eight-scenarios) | The raw output of the [repeat](#repeated-on-49c5323b) names this build, and its counts and exit codes are those of the report. Each test that the table of scenarios names also passed in my own run of the whole suite. The rows that did not run again go through none of the ten changed files |
+| What R01B1 and R01B2 showed: installation, restart, recovery, [busy queue](#busy-queue-staged-restore-replay-and-isolation) | Nothing they run through changed since `3154fb97`. Recovery and the race ran again |
+| [iPhone](#iphone) | The timer steps were [repeated](#the-iphone-on-this-candidate). The rest touches nothing that changed |
+
+### Verdict on `3154fb97`
+
+**Blocked** · `3154fb97ee49f358902fbbd620e7d8cbe84a06e7` · 2026-12-27
+
+- **Reviewers** · Claude Opus 5.6 (`claude-opus-5-6`), which owns the verdict, and `gpt-6.2-sol` in Codex at high effort, which judged by itself first. Neither built the candidate nor gathered its evidence.
+- **Why** · Two taps on one “Take back” or “Undo” change the stock of two foods. Everything else that was asked for has its proof.
+- **Next** · Done: `49c5323b` has both fixes and a [verdict](#verdict) of its own.
+- **Way back** · The [prior build](#candidate) `33a31aa7` opens a backup of the candidate. Restore into an unused path as in [Recovery](#recovery), or use `rollback` of the [operating guide](operations.md#commands).
+- Nothing was deployed, no provider was turned on and no later ticket was started.
+
+#### Blockers
+
+| Fault | Steps on the built candidate, phone | Shows | Right | Failing ticket and owner | Retest |
+| --- | --- | --- | --- | --- | --- |
+| R01C2-G6 · “Take back” | Shopping, “Bought lately” with four purchases. Two taps at one place, 400, 600 or 900 ms apart | Lemons 2 → 0 and onions 3 → 0, in Chromium and WebKit. At 150 and 300 ms only the lemons | Only the lemons | [R01C2](tickets/R01C2.md). [#497](https://github.com/dylanmccoy/stockpot/pull/497) | `back.mjs` in both engines |
+| R01D-G1 · “Undo” in the history of a food | Stock, Egg, History with additions of 1, 2, 4 and 8. Two taps on the second “Undo” from the top, 450 or 800 ms apart | 15 → 3 eggs, in Chromium and WebKit. At 200 ms 15 → 11 | 15 → 11 | [R01C2](tickets/R01C2.md). #497 | `history.mjs` in both engines |
+
+Both show on the page and can be put right by hand. The first reviewer would have called “Take back” a limitation. The second kept it as a blocker after the rerun, and a pass needs both.
+
+#### What was run then
+
+On the candidate unless the row says more. Scripts, output and databases are in `~/.cache/stockpot/queue/R01D`. The last column is a path in it.
+
+| Check | Command | Outcome | Evidence |
+| --- | --- | --- | --- |
+| Product code of the four slices | The comparison of [R01](tickets/R01.md#candidate-rules) from `3154fb97` to `8f3fce39` | No output. All five earlier candidates are ancestors. From `86ca75a7` 51 product files changed, none that R01B1 and R01B2 claim unchanged | Git |
+| The build | Two builds of my own, of the candidate and of `33a31aa7` | The same digests as in this report, `b1d3241c…` and `5cc7a21f…` | `logs/digest.txt` |
+| Fixtures | `git rev-parse` of `backend/tests/fixtures`, and the manifests | Tree `8348b04a…`, P09 manifest `e9a080b4…`, as recorded | `logs/p09-*.json` |
+| The four backend files of the ticket | `uv run pytest tests/test_platform_p05.py tests/test_platform_p09.py tests/test_platform_persistence_contract.py tests/test_platform_write_contract.py` | Exit 0, 262 passed | `logs/focused.txt` |
+| P09, all three baselines, twice | `uv run python -m platform_app.evaluation replay --manifest tests/fixtures/p09/manifest.json --baseline platform_cards`, and with the other two | Every case as recorded, both times. `platform_cards` 2/2, 2/2, 1/1. `library_recipe_scrapers` and `existing_website_import` 1/2, 0/2, 0/1. 5 scored, 4 left out | `logs/p09-*.json` |
+| Retry race, signed in | `race.py`: two devices send one request at the same moment to the real app | 25 of 25 rounds. The same key: both 200 with one reply, one stock change, one operation, one cook. Two keys: 200 and 409 | `logs/race-1.txt` |
+| Staged recovery, own data | `recover.py`: backup beside the running app, four damaged copies, restore into an unused path, SIGKILL | Every damaged copy refused and nothing made. Of 90 tables only `sessions` differ. The old sign-in gets 401. A recipe, a purchase and half a meal, each sent twice, count once | `logs/recover-2.txt` |
+| Staged recovery, script of the slices | `rehearse.sh` with `33a31aa7` as prior build | Exit 0. The prior build reads every page as saved. After SIGKILL `different: nothing` | `logs/rehearse.txt` |
+| What stood from `86ca75a7` only | `off.sh`, `household.sh`, `scheduled.sh`, and a start on two refused files | AI off: no worker starts and no request goes out. Refused files: exit 1, file unchanged. The backup from before sending works as in the guide. The scheduled backup ran by itself at 19:26, and `verify` accepts it | `logs/off.txt`, `household.txt`, `scheduled.txt`, `refused.txt` |
+| My own walk | `walk.mjs`: two invented pages, a corrected line, plan, shop, stock, cook, Undo, Done, sign-out | 14 of 14 steps on phone and laptop in Chromium, and on the phone in WebKit. Undo gave back every amount. No request left the app | `walk/2`, `walk/3-webkit` |
+| Invented lines | 64 lines through list, purchase, cook and Undo, and 16 tests of shared stock | No wrong amount and no wrong “You have everything”. What is unclear is “Not sure” | `logs/probe1.json` |
+| A49 to A53 of R01C2 on one recipe | `r01d-one.spec.ts` | 3 passed: phone, tablet, desktop | `logs/one-recipe.txt` |
+| The whole browser suite | `npx playwright test --config playwright.platform.config.ts --workers=1`, in five parts, from `8f3fce39` | 1,238 passed, 2 skipped (they need the policy `uncertain`), 1 failed: [“beside a menu”](#tests-that-failed) | `full-one/` |
+
+#### What two models disagreed on
+
+| The second model said | Rerun | Settled |
+| --- | --- | --- |
+| “2 cans (400 g)” takes 800 g, a wrong amount | 16 wordings, `logs/disputes.txt` | The usual reading, and tested as such. It dropped the blocker. A [limitation](#limitations) |
+| Two old counts of the same carrots add up | The app itself refuses the second count with 409 | Only for data of an older build. It dropped the blocker. A limitation |
+| “Take back” takes back two purchases | Both engines, `logs/back.txt` | It stays a blocker |
+| A49 to A53 were run on three recipes, not on one | One recipe from start to end, all sizes | Passed. It dropped the blocker |
+| The iPhone steps were done on `33a31aa7` | Both read the changes since then | None touches what only a phone can show, and the pasted link was run again on the candidate. Both accept it |
+
+#### More places of the same kind
+
+A fresh session of the second model read the code for other presses that save at once and move another button under the finger. It named 16 places. Those that looked heaviest were tried on the built candidate, in Chromium with two taps 200, 450, 600 and 900 ms apart (`logs/sweep*.txt`):
+
+| Place | Acts twice |
+| --- | --- |
+| A shopping line of which only a part is ticked, near its lower edge | From 450 ms. A tick, and no stock |
+| “Undo” and “Dismiss” of an import, “Cancel code”, the first tick where the bar comes, “By level” near its upper edge | At 900 ms only |
+| “You usually buy”, “Buy this too”, Undo of several messages, “Pick for me” today | Never |
+
+Read in the code only: lost edits on Shopping, “Unarchive”, “Use this text” of an image and reordered tasks in guided cooking. All but the last from 0.7 s on.
+
+#### Tests that failed
+
+- `r01c2g3.spec.ts` “beside a menu” failed once in the suite, 1 of 60 times alone and 1 of 180 with a trace. The test measures a line before “Buy this too” arrives and pushes it down from y = 257 to 378. The rule against double taps held each time. #497 corrects the test. What a cook meets is R01D-G2.
+- `u18.spec.ts` “the rebuilt panels” (R01C1-G12): the CI runs, their attempts and the 21 green jobs of the pull request are as this report says. It passed here. `u08b.spec.ts` “a lost reply” passed 30 of 30 times.
+
+#### Evidence for each row then
+
+| Row or scenario | Accepted because |
+| --- | --- |
+| The seven [release rows](#release-rows) | The raw results of R01C1 and R01C2 name the candidate, and hold each test that the tables name. Recovery and the restart were run again here |
+| The [eight scenarios](#eight-scenarios) | The same, at each size that the table claims. “A disputed page, part by part” has a result in the run with one worker only |
+| [Busy queue](#busy-queue-staged-restore-replay-and-isolation) | `rehearse.sh`, run again here |
+
 ## Limitations
 
 For whoever uses this release.
@@ -1323,8 +1506,18 @@ For whoever uses this release.
 - **It starts empty** · Recipes from v1 are not moved.
 - **Recovery needs a terminal** · No page of the app makes or restores a backup.
 - **Backups are on the same disk as the data** · A copy on another machine is not included.
-- **A restored backup can ask the local AI for the same work twice** · [Compare its requests](install.md#compare-the-ai-requests-of-a-backup) before you turn local AI on. No record is doubled.
+- **A restored backup can ask the local AI for the same work twice** · [Compare its requests](install.md#compare-the-ai-requests-of-a-backup) before you turn local AI on. That needs a checkout, because the installed app has no command for it (R01B2-G2). No record is doubled.
 - **A second tap can still act now and then** · In the recipe editor, a double tap on “Remove this food” or “Remove term” takes two. Look before you save. With several alarms, wait a moment between two taps on “Stop” ([R01C2-G6](followups.md#bugs-and-gaps)).
+- **Enter twice on “Take back” takes back two purchases** · With a keyboard, because the focus goes to the next one. Tapping twice takes back one.
+- **“Take back” forgets how much you bought** · The line returns with the amount of the list. When you had bought another amount, type it again before you put it back in stock.
+- **Two purchases at the very same moment can swap places** · When two devices buy within one millisecond and you take back the newer one. Look at the name before you press again.
+- **The same with two slower taps, about 0.9 s apart** · “Undo” of an import takes back a second one, and “Cancel code” cancels a second code. The first tick of a line at the bottom of the list can press “Put 1 thing in stock”, which then has an Undo. “By level” near its upper edge can set a food to “Out”. “Take back” of several ticked things can take the tick off another line. (R01C2-G6)
+- **A line of which only a part is ticked** · Tapped twice near its lower edge, it ticks the next line too. Tap that one once more. (R01C2-G6)
+- **The shopping list moves down once after it opens** · “Buy this too” comes a moment later and pushes the lines down by about 120 px, until you have pressed a line. Wait for it, or look at what you ticked. (R01D-G2)
+- **A text field can stay half behind the cooking bar** · With several cooks going, a tap on a field at the lower edge, such as “Reason” in Stock, can leave half of it covered. Scroll a little, and it is free. Nothing is lost. With the keyboard of a real iPhone it was not checked. (R01D-G5)
+- **No ring while the phone is locked or another app is open** · The page of the cook keeps the screen on, if the phone lets it. Other pages do not. Leave that page open when you count on the sound. When you come back, the page says that the timer ended.
+- **“Stop” does nothing in the first second after a timer ends** · The timer then rings again 10 s later. Press “Stop” once more.
+- **An old ring can play when you start a timer** · When you press “Stop” during the second ring or a later one, or as the first thing after you come back to the page, the rest of the tones waits and plays with the next timer. Look at the countdown: the new timer runs as it should. (R01D-G4)
 - **A very quick tap can do nothing** · Within 0.7 s, on something that has just appeared at the same place. Tap again.
 - **“+” of a recipe without servings** · On a phone it moves after the first tap. Look where it is before you tap again ([R01C2-G7](followups.md#bugs-and-gaps)).
 - **“Nothing to check” is not “every food is known”** · An import says it when it saved the recipe without a question. A line whose food the app does not know is “Not sure” in the recipe. Open the recipe and choose the food there.
@@ -1332,12 +1525,17 @@ For whoever uses this release.
 - **Cups and grams do not meet for butter, flour and rice** · With 2 kg of flour at home, a recipe in cups says “Not sure” and a cook takes nothing from stock. Look yourself, and lower the stock by hand after the cook. Saving what your cup weighs does not change this by itself. (R01C1-G8)
 - **Heads, stalks and pieces** · The app asks how much you bought, and recipes that need them stay “Not sure”. (R01C1-G7)
 - **A cup of chopped onion is no onion** · With 6 onions in stock, `1 cup chopped onion` says “Not sure”, because nobody told the app what it weighs.
+- **“2 cans (400 g) beans” means two cans of 400 g** · The app takes 800 g from stock. When a recipe means 400 g in all, write `400 g beans`. With a size that no can has, such as “2 cans (800 g)”, it says “Not sure”.
+- **Each recipe looks at your stock alone** · With one onion, two recipes that need one each both say “You have everything”. Make them one meal, and its shopping list asks for the second onion.
+- **Only the first Undo of two works for one food** · Two dinners or two purchases that changed the same food: after you took back one, the other is refused, and nothing changes. Correct the amount in Stock.
 - **A can of one size is no can of another** · Two cans of beans counted as cans do not cover “1 (15 oz) can black beans”, which the app reads as 425 g. It says “Not sure”.
 - **Typed gallons and pints** · “1 gallon milk” is asked about again when you buy it, because a US gallon is smaller than a British one.
 - **“Not sure” never means “missing”** · The app says it when it cannot tell. In none of these walks did it say “You have everything” when something was missing.
-- **Data from an earlier test version** · A recipe or a waiting import that was read before keeps its reading, such as `1 onion (, chopped)`, until someone edits the line. Grams bought for a line “after trimming” count as plain food. A new household has neither. (R01C1-G11)
+- **Data from an earlier test version** · A recipe or a waiting import that was read before keeps its reading, such as `1 onion (, chopped)`, until someone edits the line. Grams bought for a line “after trimming”, or for a can of sliced food, count as plain food. Old cans of diced tomatoes stay a row of their own beside new ones. The same food counted twice, once as “chopped”, adds up. Count it once more. A new household has none of this. (R01C1-G10, R01C1-G11)
 - **Safari was not tried on a phone** · The household uses Chrome on an iPhone. Both are built on the same engine, but swipes back, the bars of the browser, the sound of a timer and the app on the Home Screen can differ. Try them once before anybody uses Safari.
 - **Two people who change cups and spoons at once** · When both choose another country for the cups of one recipe and one keeps their draft, the draft wins without a word. Look under “More about this recipe” after you kept a draft ([R01C2-G9](followups.md#bugs-and-gaps)).
+- **Small words in Stock** · “3 can”, and “How much of can” above a field. The amounts are right. (R01C1-G13)
+- **A broken word in a diagram** · On a tablet the table can part a long word, such as “Combin” and “e”. (R01C2-G10)
 - **“amount unknown · 2 eggs”** · In the diagram of a linked recipe on a phone. The amount behind it counts ([R01C2-G8](followups.md#bugs-and-gaps)).
 
 | Gap | What the report says |
@@ -1352,7 +1550,7 @@ For whoever uses this release.
 | [Credentials](import.md) | A page that is pasted or uploaded is refused when it seems to hold a password or key, as about 13% of public pages do. Import its link, or paste only its text. |
 | [U22-G1](followups.md#bugs-and-gaps) | Two very quick swipes back can leave a page without the question about an unsaved photo. After a sheet is closed, Forward does nothing once, or no longer goes where it went before. Save a photo before you go back. |
 | [F02-G2](followups.md#bugs-and-gaps) | Now and then a page froze in an automated test. The cause is unknown, and nobody has seen it on a device. Reload the page. |
-| [H03-G1](followups.md#bugs-and-gaps) | Three things wait for the switch from v1: the real private address, the start by Windows and a start with nobody signed in. Keep v1 installed until they pass. Nobody has tried the way back to v1. |
+| [H03-G1](followups.md#bugs-and-gaps) | Three things wait for the switch from v1: the real private address, the start by Windows and a start with nobody signed in. Keep v1 installed until they pass. Nobody rehearses the way back to v1, because Dylan dropped it on 2026-12-27. |
 
 Tried on the candidate, and still true:
 
