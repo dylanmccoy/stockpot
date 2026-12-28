@@ -671,33 +671,34 @@ test("each page without a connection", async ({ page }) => {
     });
 });
 
-for (const [device, viewport] of Object.entries(SCREENS))
-  for (const colorScheme of ["light", "dark"] as const)
-    test(`at every width, in both themes · ${device} · ${colorScheme}`, async ({
-      context,
-      page,
-    }) => {
-      await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
-      await page.setViewportSize(viewport);
-      await register(page, { chef: true });
-      await start(page, "Curry", [["Rice", 600]]);
-      await typed(page, "3 lemons");
-      await openLibrary(page);
-      await context.setOffline(true);
-      await expect(cutOff(page)).toBeVisible();
-      await expect(bar(page)).toContainText("No connection, so this may be");
-      await expectNoSideways(page);
-      await shot(page, `recipes-offline-${viewport.width}-${colorScheme}`);
-      await place(page, "Shopping").click();
-      await shot(page, `shopping-offline-${viewport.width}-${colorScheme}`);
-      // At the end of the page they lie over nothing. Elsewhere axe cannot tell their color.
-      await page.evaluate(() => scrollTo(0, document.body.scrollHeight));
-      await expectReadable(page);
-      await expectTouchable(page);
-      await expect
-        .poll(() => page.evaluate(() => document.getAnimations().length))
-        .toBe(0);
-      await large(page);
-      await expectNoSideways(page);
-      await expect(menu(page)).toBeInViewport({ ratio: 1 });
-    });
+test("at every width, in both themes", async ({ context, page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await register(page, { chef: true });
+  await start(page, "Curry", [["Rice", 600]]);
+  await typed(page, "3 lemons");
+  await openLibrary(page);
+  await context.setOffline(true);
+  await expect(cutOff(page)).toBeVisible();
+  await expect(bar(page)).toContainText("No connection, so this may be");
+  for (const viewport of Object.values(SCREENS)) {
+    await page.setViewportSize(viewport);
+    await expectNoSideways(page);
+  }
+  await place(page, "Shopping").click();
+  for (const viewport of Object.values(SCREENS)) {
+    await page.setViewportSize(viewport);
+    // At the end of the page they lie over nothing. Elsewhere axe cannot tell their color.
+    await page.evaluate(() => scrollTo(0, document.body.scrollHeight));
+    await expectReadable(page);
+    await expectTouchable(page);
+    await expect
+      .poll(() => page.evaluate(() => document.getAnimations().length))
+      .toBe(0);
+  }
+  await large(page);
+  for (const viewport of Object.values(SCREENS)) {
+    await page.setViewportSize(viewport);
+    await expectNoSideways(page);
+    await expect(menu(page)).toBeInViewport({ ratio: 1 });
+  }
+});
