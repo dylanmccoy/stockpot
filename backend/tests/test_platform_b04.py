@@ -1164,6 +1164,7 @@ NOTHING, ONE = (0, 0, 0, 1), (1, 1, 1, 0)
 @pytest.mark.parametrize("step, left, asked", [
     ("queued", NOTHING, 1), ("claimed", NOTHING, 1), ("loading", NOTHING, 2), ("read", NOTHING, 2),
     ("finishing", NOTHING, 2), ("saving", NOTHING, 2), ("committed", ONE, 1)])
+@pytest.mark.long
 def test_a_killed_process_leaves_one_import(home, site, step, left, asked):
     """`left` is what the dead process leaves, and `asked` how often the page was asked for in the end."""
     add(home, LINK)

@@ -44,7 +44,7 @@ export default defineConfig({
     },
     {
       command:
-        `${vite} build ${bundle} --minify false --logLevel warn && ` +
+        `${vite} build ${bundle} --minify esbuild --logLevel warn && ` +
         `exec ${vite} preview ${bundle} --port ${webPort}`,
       url: webUrl + "/platform.html",
       env: {

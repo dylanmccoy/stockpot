@@ -67,6 +67,8 @@ from tests import route_cache
 
 route_cache.install()
 
+from tests.rewrite_once import rewrite_once
+
 from app.config import Settings
 from app.database import make_engine
 from app.main import create_app
@@ -104,9 +106,21 @@ def pytest_addoption(parser):
 
 @pytest.hookimpl(trylast=True)  # After `-m` and `-k`, so that the parts are cut from the tests that run.
 def pytest_collection_modifyitems(config, items):
-    items[:] = shard(items, config.getoption("--shard"))
+    def is_long(item):
+        return item.get_closest_marker("long") is not None
+
+    # One worker makes the home that `prepared` copies, and the others that want it wait. So they do other tests first.
+    long = sorted((item for item in items if is_long(item)), key=lambda item: "prepared" in item.fixturenames)
+    # The long tests are much of the work, so the parts get equally many of them.
+    spec = config.getoption("--shard")
+    items[:] = shard(long, spec) + shard([item for item in items if not is_long(item)], spec)
     workers = int(os.environ.get("PYTEST_XDIST_WORKER_COUNT", 1))
-    items[:] = long_first(items, lambda item: item.get_closest_marker("long"), workers)
+    items[:] = long_first(items, is_long, workers)
+
+
+@pytest.hookimpl(optionalhook=True)
+def pytest_xdist_setupnodes(config):
+    rewrite_once(config)
 
 
 @pytest.hookimpl(optionalhook=True)

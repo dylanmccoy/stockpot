@@ -124,6 +124,7 @@ def test_status_names_every_part_and_no_secret(household):
     assert CODE not in done.stdout + done.stderr
 
 
+@pytest.mark.long
 def test_only_the_operator_file_sets_anything(household, checkout, tmp_path):
     """Settings in the checkout and in the shell change neither the build nor what runs."""
     for name in ("backend/.env", "frontend/.env", "frontend/.env.production", "deploy/deploy.env"):
@@ -818,6 +819,34 @@ def test_an_update_keeps_every_record(household, newer, migrated):
 
 
 @pytest.mark.long
+def test_the_whole_app_goes_through_every_change(tmp_path_factory, tmp_path, queue):
+    """The other tests leave out the features that they do not use. This is `main.py` as it is."""
+    checkout = Checkout(tmp_path_factory.mktemp("whole") / "checkout", whole=True)
+    assert (checkout.path / "backend/platform_app/main.py").read_bytes() == (BACKEND / "platform_app/main.py").read_bytes()
+    household = with_ai(Household(tmp_path / "place", checkout), queue)
+    try:
+        household.install()
+        household.run()
+        token = household.register()
+        household.save_recipe(token, "Soup")
+        groceries = household.ask("GET", "/api/groceries", token=token)
+        household.update(checkout.next_version(checkout.first))
+        assert household.titles(token) == ["Soup"] and household.ask("GET", "/api/groceries", token=token) == groceries
+        checkout.path.rename(checkout.path.with_name("moved-away"))  # No feature reads anything from there.
+        archive = household.do("backup")["archive"]
+        household.do("stop")
+        household.do("restore", "--archive", archive)
+        household.do("start")
+        later = household.ask("POST", "/api/login", {"username": "alice", "password": PASSWORD})["token"]
+        assert household.titles(later) == ["Soup"] and household.ask("GET", "/api/groceries", token=later) == groceries
+        household.do("rollback", "--leave-records")
+        assert household.titles(token) == ["Soup"] and household.health()["build"] == checkout.first
+        assert household.status(code=0)["worker"].startswith("running")
+    finally:
+        household.close()
+
+
+@pytest.mark.long
 def test_a_trial_sends_nothing(household, checkout, queue):
     """A40, and a release that fails its trial changes nothing."""
     seen = household.base / "seen"
@@ -1172,6 +1201,7 @@ def test_an_update_after_a_killed_write(household, migrated):
     assert len(rows(household.database(), "households")) == 1
 
 
+@pytest.mark.long
 @pytest.mark.parametrize("damage", ["damaged", "missing"])
 def test_restore_beside_a_damaged_database(household, damage):
     """A48, S20: from a daily backup."""
@@ -1401,6 +1431,7 @@ def test_a_change_lets_a_running_backup_finish(household, newer):
     assert by_hand.wait(30) == 0, by_hand.stdout.read()
 
 
+@pytest.mark.long
 def test_a_change_gives_up_on_an_endless_backup(household, newer):
     program = household.home / "releases" / household.checkout.first / "backend/platform_deploy/keeper.py"
     text = program.read_text()

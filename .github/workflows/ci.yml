@@ -37,13 +37,17 @@ jobs:
 
   frontend:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1/2, 2/2]
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup
         with:
           frontend: "true"
           node: "24" # The fast Vitest pool crashes on Node 20. Every build stays on 20.
-      - run: npm run test:run
+      - run: npm run test:run -- --shard ${{ matrix.shard }}
         working-directory: frontend
 
   frontend-checks:
@@ -71,14 +75,11 @@ jobs:
     # suite (playwright.integration.config.ts) — the real SPA driving a real
     # FastAPI process through the Vite dev proxy, on dedicated ports against a
     # disposable SQLite database the harness owns. Separate from
-    # `production-smoke`, which checks the built single-origin deployment: the
+    # `deployment`, which checks the built single-origin deployment: the
     # dev-proxy suite passing must not stand in for that coverage. Needs both
     # uv (backend) and node (Vite + Playwright), so it's its own job.
+    # Not split: it takes under two minutes, and GitHub runs only 20 jobs at once.
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1/2, 2/2]
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup
@@ -86,42 +87,29 @@ jobs:
           backend: "true"
           frontend: "true"
           browser: "true"
-      - run: npm run test:integration -- --shard ${{ matrix.shard }}
+      - run: npm run test:integration
         working-directory: frontend
       - if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: playwright-integration-report-${{ strategy.job-index }}
+          name: playwright-integration-report
           path: |
             frontend/playwright-report/
             frontend/test-results/
           retention-days: 7
           if-no-files-found: ignore
 
-  production-smoke:
-    # Deployment ticket 01a: the built frontend served by the FastAPI app
-    # itself under one origin, driving a real backend process against a
-    # disposable database. Needs both uv (to run the backend) and node (to
-    # build the frontend and run Playwright), so it's its own job rather than
-    # a step in `backend` or `frontend`.
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: ./.github/actions/setup
-        with:
-          backend: "true"
-          frontend: "true"
-          browser: "true"
-      - run: npm run build
-        working-directory: frontend
-      - run: npm run test:e2e:production
-        working-directory: frontend
-
   deployment:
+    # Three suites that all need the built frontend, so it is built once. Each one runs even if
+    # another fails, with output folders of its own, because Playwright empties them.
+    #
+    # Deployment ticket 01a (`test:e2e:production`): the built frontend served by the FastAPI app
+    # itself under one origin, driving a real backend process against a disposable database.
+    #
     # Deployment ticket 04a: install and run the app through the real deploy/
     # scripts (deploy/install.sh --adopt-from + deploy/control.sh), adopting an
     # existing household database via a live snapshot and serving the built
-    # frontend + API on one origin. Distinct from production-smoke: that seeds a
+    # frontend + API on one origin. Distinct from the production suite: that seeds a
     # fresh database in place; this exercises data adoption through the scripts.
     #
     # Ticket 04b adds the `deployment-update` run in the same job: it drives
@@ -136,12 +124,23 @@ jobs:
           backend: "true"
           frontend: "true"
           browser: "true"
-      - run: npm run build
+      - id: build
+        run: npm run build
         working-directory: frontend
-      - run: npm run test:e2e:deployment
+      - run: npm run test:e2e:production -- --output test-results/production
         working-directory: frontend
-      - run: npm run test:e2e:deployment-update
+        env:
+          PLAYWRIGHT_HTML_OUTPUT_DIR: playwright-report/production
+      - if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: npm run test:e2e:deployment -- --output test-results/deployment
         working-directory: frontend
+        env:
+          PLAYWRIGHT_HTML_OUTPUT_DIR: playwright-report/deployment
+      - if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: npm run test:e2e:deployment-update -- --output test-results/deployment-update
+        working-directory: frontend
+        env:
+          PLAYWRIGHT_HTML_OUTPUT_DIR: playwright-report/deployment-update
       - if: failure()
         uses: actions/upload-artifact@v4
         with:
@@ -157,7 +156,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1/5, 2/5, 3/5, 4/5, 5/5]
+        shard: [1/8, 2/8, 3/8, 4/8, 5/8, 6/8, 7/8, 8/8]
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup
@@ -165,11 +164,8 @@ jobs:
           backend: "true"
           frontend: "true"
           browser: "true"
-      - run: npx playwright test --config playwright.platform.config.ts --shard ${{ matrix.shard }}
+      - run: platform-e2e/shard.sh ${{ matrix.shard }}
         working-directory: frontend
-        env:
-          # Tests per shard, so slow files do not land together. Sizes are relative and only affect speed.
-          PWTEST_SHARD_WEIGHTS: "99:110:122:113:122"
       - if: failure()
         uses: actions/upload-artifact@v4
         with:
@@ -181,8 +177,8 @@ jobs:
   platform-browser-repeat:
     # Runs each browser test file that a pull request adds or changes five times, copies at
     # the same time, so a flaky journey fails here and not later on someone else's branch.
-    # The files are divided over four jobs by size, since one job cannot repeat all of them in
-    # time. Playwright's own shards would not keep the copies of a test together.
+    # The tests are dealt over four jobs, since one job cannot repeat all of them in time.
+    # Playwright's own shards would not keep the copies of a test together.
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -197,8 +193,7 @@ jobs:
           fetch-depth: 2
       - id: changed
         run: |
-          specs=$(git diff --name-only --diff-filter=d --relative=frontend HEAD^1 -- 'frontend/platform-e2e/*.spec.ts' |
-            (cd frontend && xargs -r ls -S) | awk 'NR % 4 == ${{ matrix.part }} % 4' | xargs)
+          specs=$(git diff --name-only --diff-filter=d --relative=frontend HEAD^1 -- 'frontend/platform-e2e/*.spec.ts' | xargs)
           echo "Changed: ${specs:-none}"
           echo "specs=$specs" >> "$GITHUB_OUTPUT"
       - if: steps.changed.outputs.specs
@@ -209,7 +204,7 @@ jobs:
           browser: "true"
       - if: steps.changed.outputs.specs
         # Split on purpose: one argument per file.
-        run: npx playwright test --config playwright.platform.config.ts --repeat-each 5 $SPECS
+        run: platform-e2e/shard.sh ${{ matrix.part }}/4 --repeat-each 5 $SPECS
         working-directory: frontend
         env:
           SPECS: ${{ steps.changed.outputs.specs }}
