@@ -16,7 +16,7 @@ export function ImportText() {
           initialFormat="yaml"
           initialContent=""
           onSaved={(saved) => {
-            visit.saved.current = saved;
+            visit.saved.current = { ...saved, tags: [] };
             go("/recipes/" + saved.id, { replace: true });
             return Promise.resolve();
           }}

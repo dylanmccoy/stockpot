@@ -12,7 +12,7 @@ export const Tag = ({
   <span
     data-ui
     className={
-      "inline-block w-fit rounded-md border px-2 text-sm " +
+      "inline-block w-fit max-w-full rounded-md wrap-anywhere border px-2 text-sm " +
       (strong ? "border-ink font-bold" : "border-edge")
     }
   >

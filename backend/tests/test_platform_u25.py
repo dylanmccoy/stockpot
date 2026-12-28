@@ -396,7 +396,8 @@ def test_a_name_leaves_the_app_nowhere(cook, caplog, monkeypatch):
     replies = [cook.get(f"{base}/export", params={"format": kind}) for kind in ("yaml", "json")]
     replies += [cook.get(f"{base}/history"), cook.post(f"{base}/prompt-exchanges/preview", json={}),
                 cook.post(f"{base}/prompt-exchanges/preview", json={"purpose": "engineering"}),
-                cook.post("/api/training-exports/preview", json={"content": ["recipes"]}), cook.post("/api/evaluation-bundles/preview", json={})]
+                *(cook.post(f"/api/{kind}/preview", json={"manifest_id": "p09", "case_ids": ["rep_grouped_bread"]})
+                  for kind in ("training-exports", "evaluation-bundles"))]
     for reply in replies:
         assert reply.is_success and "Zanzibar" not in reply.text, reply.text
 

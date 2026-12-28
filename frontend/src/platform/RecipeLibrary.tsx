@@ -28,6 +28,13 @@ import {
   plainLetters,
   type CardRecipe,
 } from "./recipes/words";
+import { PickedTags, PickTag } from "./tags/PickedTags";
+import { inWords } from "./tags/tags";
+import {
+  hasAll,
+  type PickedTags as Picked,
+  type TagChange,
+} from "./tags/usePickedTags";
 
 const QUICK_MINUTES = 30;
 /** The chip that needs to know what each recipe lacks. */
@@ -70,6 +77,12 @@ type Props = {
   typed: Typed;
   /** The foods that every recipe has to use. */
   uses: Uses;
+  /** The tags that every recipe has to have. */
+  tags: Picked & {
+    onChanged: (change: TagChange) => void;
+    /** Whether an archived recipe has them and uses the foods. Null while nobody knows. */
+    archived: boolean | null;
+  };
   /** The chosen chip. */
   show: string;
   onShow: (show: string) => void;
@@ -90,6 +103,7 @@ export function RecipeLibrary({
   failed,
   typed,
   uses,
+  tags,
   show,
   onShow,
   first,
@@ -98,20 +112,21 @@ export function RecipeLibrary({
   children,
 }: Props) {
   const pickFood = useRef<HTMLButtonElement>(null);
+  const pickTag = useRef<HTMLButtonElement>(null);
+  const tagged = tags.picked;
   const { words, lines } = typed;
   const matches = useSearch(words);
   const { picked, recipes: using, problem: usesProblem } = uses;
   /** Whether it is known which recipes use the picked foods. */
   const answered = !picked.length || !!using;
-  const used = useMemo(
-    () =>
-      !recipes || !answered
-        ? []
-        : using && picked.length
-          ? recipes.filter(({ id }) => using.has(id))
-          : recipes,
-    [recipes, answered, using, picked.length],
-  );
+  const used = useMemo(() => {
+    if (!recipes || !answered) return [];
+    const kept =
+      using && picked.length
+        ? recipes.filter(({ id }) => using.has(id))
+        : recipes;
+    return tagged.length ? kept.filter((each) => hasAll(each, tagged)) : kept;
+  }, [recipes, answered, using, picked.length, tagged]);
   const titled = useMemo(
     () => used.filter((recipe) => matches(recipe.title)),
     [used, matches],
@@ -145,6 +160,15 @@ export function RecipeLibrary({
     if (usesProblem) return notRead;
     if (picked.length && (!answered || !recipes))
       return `Looking for recipes with ${names}…`;
+    if (tagged.length && !used.length) {
+      const who =
+        tags.archived === false ? "No recipe" : "No recipe in this list";
+      const what = picked.length
+        ? ` with ${inWords(tagged)} uses ${names}`
+        : ` has ${inWords(tagged)}`;
+      const both = (picked.length || tagged.length) > 1 ? " together" : "";
+      return `${who}${what}${both}${tags.archived ? ", but an archived one does" : ""}.`;
+    }
     if (picked.length && !used.length)
       return using?.size
         ? `No recipe in this list uses ${names}, but an archived or new one does.`
@@ -154,9 +178,10 @@ export function RecipeLibrary({
         ? "Your stock is still being checked. What you can make now shows up here."
         : "Your stock could not be checked, so nobody knows what you can make now.";
     if (!nothing) return null;
-    return picked.length
-      ? `No recipe with ${names} matches. Try another word or filter.`
-      : "No recipe matches. Try another word or filter.";
+    const having = [tagged.length && inWords(tagged), picked.length && names]
+      .filter(Boolean)
+      .join(" and with ");
+    return `No recipe ${having && `with ${having} `}matches. Try another word or filter.`;
   }
   return (
     <>
@@ -183,9 +208,11 @@ export function RecipeLibrary({
             ))}
           </Chips>
           <PickFood uses={uses} button={pickFood} />
+          <PickTag tags={tags} button={pickTag} onChanged={tags.onChanged} />
           {actions}
         </div>
         <PickedFoods uses={uses} button={pickFood} />
+        <PickedTags tags={tags} button={pickTag} />
         <div ref={room} />
       </div>
       <p role="status" className="sr-only">
@@ -194,7 +221,9 @@ export function RecipeLibrary({
           : unknown && checking && "Checking your stock…"}
       </p>
       {children}
-      {(recipes?.length || (!!picked.length && (recipes || checking))) && (
+      {(recipes?.length ||
+        (!!tagged.length && recipes) ||
+        (!!picked.length && (recipes || checking))) && (
         <>
           <p role="status" className={usesProblem ? "sr-only" : "empty:hidden"}>
             {says()}
@@ -206,17 +235,26 @@ export function RecipeLibrary({
               </Failed>
             </KeepsFocus>
           )}
-          {recipes &&
-            !!picked.length &&
-            answered &&
-            (nothing || !used.length) &&
-            !waiting && (
-              <KeepsFocus to={pickFood}>
-                <Button className="justify-self-start" onClick={uses.clear}>
-                  {picked.length > 1 ? "Clear these foods" : "Clear this food"}
-                </Button>
-              </KeepsFocus>
-            )}
+          {recipes && answered && (nothing || !used.length) && !waiting && (
+            <div className="flex flex-wrap gap-2 empty:hidden">
+              {!!picked.length && (
+                <KeepsFocus to={pickFood}>
+                  <Button onClick={uses.clear}>
+                    {picked.length > 1
+                      ? "Clear these foods"
+                      : "Clear this food"}
+                  </Button>
+                </KeepsFocus>
+              )}
+              {!!tagged.length && (
+                <KeepsFocus to={pickTag}>
+                  <Button onClick={tags.clear}>
+                    {tagged.length > 1 ? "Clear these tags" : "Clear this tag"}
+                  </Button>
+                </KeepsFocus>
+              )}
+            </div>
+          )}
         </>
       )}
       {!!recipes?.length && (

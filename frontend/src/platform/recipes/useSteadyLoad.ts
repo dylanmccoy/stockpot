@@ -13,6 +13,8 @@ type Shown<T> = {
 export type SteadyLoad<T> = Shown<T> & {
   /** Asks once more, without a press. */
   again: () => Promise<void>;
+  /** Changes what is there, until the next answer. */
+  change: (next: (data: T) => T) => void;
   /** Asks once more for the cook, so the problem goes at once. */
   retry: () => Promise<void>;
 };
@@ -94,5 +96,11 @@ export function useSteadyLoad<T>(
     setShown(latest.current);
     return again();
   }, [again]);
-  return { ...shown, again, retry };
+  const change = useCallback((next: (data: T) => T) => {
+    const { data } = latest.current;
+    if (data === null) return;
+    latest.current = { ...latest.current, data: next(data) };
+    setShown(latest.current);
+  }, []);
+  return { ...shown, again, retry, change };
 }
