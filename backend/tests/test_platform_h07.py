@@ -105,7 +105,7 @@ def test_a_typed_item_reads_back_for_the_household(platform):
     assert item == {
         "id": item["id"], "version": 1, "name": "something for Friday", "food": None, "amount": None, "unit": None, "state": "",
         "basis": "", "package_size": None, "packages": None, "amount_edited": False, "food_edited": False, "uncertain": False, "optional": False,
-        "recipe": None, "added_from": "typed", "added_by": "alice", "added_at": item["added_at"], "ticked_by": None, "ticked_at": None,
+        "recipe": None, "recipe_lines": [], "added_from": "typed", "added_by": "alice", "added_at": item["added_at"], "ticked_by": None, "ticked_at": None,
         "received_purchase_id": None, "received_by": None, "received_at": None, "received_amount": None, "received_unit": None}
     assert item["added_at"].endswith("+00:00")
     assert listed(mia) == listed(alice) == {"items": [item], "bought_items": [], "bought_items_truncated": False}

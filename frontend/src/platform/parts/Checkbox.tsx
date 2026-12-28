@@ -15,8 +15,8 @@ export function Checkbox({
     <label
       data-ui
       className={
-        "flex w-fit max-w-full cursor-pointer items-center gap-3 py-1 has-disabled:cursor-not-allowed has-disabled:text-quiet has-aria-disabled:cursor-not-allowed has-aria-disabled:text-quiet " +
-        (row ? "min-h-18 pl-1 " : "min-h-11 ") +
+        "flex w-fit max-w-full cursor-pointer items-center gap-3 has-disabled:cursor-not-allowed has-disabled:text-quiet has-aria-disabled:cursor-not-allowed has-aria-disabled:text-quiet " +
+        (row ? "min-h-18 py-2 pl-1 " : "min-h-11 py-1 ") +
         className
       }
     >

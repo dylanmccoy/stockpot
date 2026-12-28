@@ -50,6 +50,8 @@ const NAMES: Array<[unit: string, ...words: string[]]> = [
 const UNITS = new Map(
   NAMES.flatMap(([unit, ...words]) => words.map((word) => [word, unit])),
 );
+/** The usual word for a unit, such as “cup” for “c”. Any other word stays. */
+export const unitSpelled = (word: string) => UNITS.get(word) ?? word;
 
 /**
  * What stock counts one of a typed unit as, or null for one that it refuses, such as a cup of no
@@ -66,7 +68,7 @@ export function stockUnit(
     .split(/\s+/);
   const region = words.length > 1 ? REGIONS.get(words[0]) : undefined;
   const word = words.slice(region ? 1 : 0).join(" ");
-  const name = UNITS.get(word) ?? word;
+  const name = unitSpelled(word);
   for (const [unit, factors] of [
     ["g", MASS],
     ["ml", VOLUME],
