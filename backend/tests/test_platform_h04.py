@@ -52,7 +52,7 @@ def test_a_dropped_baseline_cannot_start(platform, monkeypatch):
 
 @pytest.mark.docs
 def test_every_link_leads_somewhere():
-    """In each Markdown file, a link to a file of the repository. `platform_tickets` also checks headings, in docs/platform only."""
+    """In each Markdown file, a link to a file of the repository. `platform_tickets` looks at the tickets only."""
     root = Path(__file__).resolve().parents[2]
     listed = subprocess.run(["git", "ls-files", "-z"], cwd=root, capture_output=True, text=True, check=True).stdout
     files = [name for name in listed.split("\0") if name]
