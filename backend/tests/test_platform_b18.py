@@ -8,13 +8,14 @@ import pytest
 
 from platform_app import typical_weights
 from platform_app.catalog_seed import FOODS
-from tests.platform_fixtures import cook_session, dish_of, platform, recipe
+from tests.platform_fixtures import cook_session, dish_of, installation, platform, recipe, restore_backup
 from tests.test_platform_b10b import undone
 from tests.test_platform_e03b1 import purge
+from tests.test_platform_e04b import batches, preview, use
 from tests.test_platform_e04c import count as recount, track
 from tests.test_platform_e05a import archive
 from tests.test_platform_e05b import plan
-from tests.test_platform_e09a import complete, lines, recorded, refused, review
+from tests.test_platform_e09a import RECORDS, complete, lines, recorded, refused, review
 from tests.test_platform_h07 import change, done, listed, tick
 from tests.test_platform_h08 import add
 from tests.test_platform_h09 import buy, history, on_hand, receive
@@ -155,6 +156,28 @@ def test_merged_foods_agree_on_a_weight_or_have_none():
     assert typical_weights.TypicalWeights({AP: "own"}).of("own") == alone.of(AP)
 
 
+def test_an_undone_or_split_merge_gives_each_food_its_own_weight(kitchen):
+    for food in (AP, WHEAT):
+        kitchen.stock(food, "2000")
+    first = kitchen.merge(WHEAT, AP)
+    assert told(kitchen.client, "1 cup all-purpose flour") == "unsure"
+    kitchen.part(first)
+    assert taken(kitchen.client, "1 cup all-purpose flour") == (125, "g", True)
+    second = kitchen.merge(WHEAT, AP)
+    kitchen.use_up(AP)
+    kitchen.split(second, kitchen.shares(second, "1960", "2000"))
+    assert [taken(kitchen.client, f"1 cup {name}")[0] for name in ("all-purpose flour", "whole wheat flour")] == [125, 120]
+
+
+def test_no_typical_weight_scales_a_linked_recipe(client):
+    """Its flour is counted in grams, but nobody knows how much of a batch a cup of it is."""
+    mix = recipe(client, "mix", {"title": "Mix", "ingredients": [{"text": "2 cups all-purpose flour"}],
+                                 "outputs": [{"label": "Mix", "yield": {"amount": "500", "unit": "g"}, "food_id": AP}]})
+    cake = recipe(client, "cake", {"title": "Cake", "components": [use(mix, "2", "cup")]})
+    [(_, _, scale, inputs)] = batches(preview(client, cake), mix).values()
+    assert (scale, inputs) == (None, {})
+
+
 def test_149_rows_convert():
     table = json.loads(typical_weights.TABLE.read_text(encoding="utf-8"))["weights"]
     stated = [each for weights in typical_weights.rows().values() for name, each in weights.items()
@@ -213,6 +236,27 @@ def test_the_context_a_plan_names_comes_first(client):
     pick = {need["id"]: {"choice_id": need["choices"][0]["id"], "measurement_context": "level"}}
     assert takes(client, made, selections=pick)[0][1] == 140
     assert takes(client, written(client, "1 cup all-purpose flour, divided"))[0][1] == 130
+
+
+def test_a_lost_reply_leaves_one_correction(platform, client):
+    first = done(weighs(client, AP, "130", context="level"))
+    again = [done(weighs(client, AP, "130", key="everywhere", supersedes=first["id"])) for _ in range(2)]
+    assert again[0] == again[1]
+    assert [(each["id"], each["context"]) for each in done(client.get(EVIDENCE))["evidence"]] == [(again[0]["id"], "")]
+    with sqlite3.connect(platform.path) as db:
+        kept = [json.loads(value) for value, in db.execute("SELECT payload FROM measurement_evidence")]
+    assert {each["context"] for each in kept} == {"level", ""}, "The replaced one can still be read"
+    assert [each["action"] for each in seen(platform, "measurement.evidence")] == ["measurement.evidence"] * 2
+
+
+def test_a_recorded_cook_keeps_its_amounts(client):
+    count(client, AP, "2000")
+    record = cooked(client, written(client, "2 cups all-purpose flour"))
+    before = done(client.get(f"{RECORDS}/{record['id']}"))
+    first = done(weighs(client, AP, "130"))
+    done(weighs(client, AP, "140", key="corrected", supersedes=first["id"]))
+    assert done(client.get(f"{RECORDS}/{record['id']}")) == before
+    assert held(client) == ("1750", True)
 
 
 def test_a_context_is_at_most_300_characters(client):
@@ -362,6 +406,13 @@ def test_a_cook_from_before_stays_as_it_was(client, before):
     assert held(client) == ("1900", False)
 
 
+def seen(platform, action):
+    """What was observed of one kind of act."""
+    with sqlite3.connect(platform.path) as db:
+        found = [json.loads(row) for row, in db.execute("SELECT envelope FROM observations ORDER BY rowid")]
+    return [each for each in found if each["action"] == action]
+
+
 STORED = "stock_balances stock_changes measurement_evidence shopping_items cook_records meal_cook_records observations".split()
 
 
@@ -398,6 +449,27 @@ def test_finish_asks_before_it_takes_an_estimate(client, trusted):
     assert held(client) == ("1750", True)
 
 
+def test_a_typical_weight_that_nobody_touched_is_passive(platform, client):
+    count(client, AP, "2000")
+    session = cook_session(client, [dish_of(written(client, "2 cups all-purpose flour"), id="dish")])
+    recorded(client, session, review(client, session))
+    assert [each["choice"] for each in seen(platform, "cook.consume")] == ["passive"]
+
+
+def test_a_backup_keeps_about_and_measurements(tmp_path):
+    path, copy = tmp_path / "platform.sqlite", tmp_path / "copy.sqlite"
+    with installation(path) as instance:
+        client = instance.register()
+        count(client, AP, "2000")
+        cooked(client, written(client, "2 cups all-purpose flour"))
+        done(weighs(client, RICE, "180"))
+        rows = stored(instance)
+    restore_backup(path, copy)
+    with installation(copy) as instance:
+        assert stored(instance) == rows
+        assert held(instance.login()) == ("1750", True)
+
+
 def test_a_purchase_keeps_about(client):
     count(client, AP, "2000")
     cooked(client, written(client, "2 cups all-purpose flour"))
@@ -407,6 +479,14 @@ def test_a_purchase_keeps_about(client):
 
 
 # A dinner
+
+def test_dinner_totals_say_about(client):
+    count(client, AP, "2000")
+    found = plan(client, [dish_of(written(client, text)) for text in ("2 cups all-purpose flour", "300 g all-purpose flour")])
+    [need] = found["needs"]
+    assert [(share["needed"][1], share["unit"], bool(share.get("amount_estimated"))) for share in need["contributions"]] == [
+        ("250", "g", True), ("300", "g", False)]
+
 
 def readiness(client, *made):
     return plan(client, [dish_of(each) for each in made])["required"]

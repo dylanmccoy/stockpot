@@ -441,9 +441,12 @@ def candidates(choice, food_id, stocked, convention, context=""):
                 physical, multiplier = row["unit"], F(1)
                 need, estimate, conversion, state = _converted(choice, physical, convention, facts, context, food["name"], leaving)
             if need and state_matches(row, state):
-                compatible.append((row, physical, multiplier, need, estimate, conversion))
-        target = compatible[0][1] if compatible else _to_buy(choice, convention, facts, context, leaving)
-        need, estimate, conversion, state = _converted(choice, target, convention, facts, context, food["name"], leaving)
+                compatible.append((row, physical, multiplier, need, estimate, conversion, state))
+        if compatible:
+            _, target, _, need, estimate, conversion, state = compatible[0]
+        else:
+            target = _to_buy(choice, convention, facts, context, leaving)
+            need, estimate, conversion, state = _converted(choice, target, convention, facts, context, food["name"], leaving)
         if not need or usable and not state:
             # “To taste” is content with any that fits. An amount that cannot be compared is not.
             some = _on_hand(rows, None if bounds(choice["amount"]) or choice["amount"].get("sum") else enough)
@@ -452,7 +455,7 @@ def candidates(choice, food_id, stocked, convention, context=""):
         resources = []
         accepted = []
         roughly, typical = estimate, is_typical(conversion)
-        for row, physical, multiplier, row_need, row_estimate, row_conversion in compatible:
+        for row, physical, multiplier, row_need, row_estimate, row_conversion, _ in compatible:
             if not row_need[1]:
                 continue
             ratio = need[1] / row_need[1]
