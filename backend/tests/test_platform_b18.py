@@ -1,6 +1,7 @@
 """What a cup of a common food typically weighs, and what a household measured for every recipe (B18)."""
 from fractions import Fraction as F
 import json
+import re
 import sqlite3
 from types import SimpleNamespace
 from typing import Any, cast
@@ -327,7 +328,8 @@ def test_a_household_weight_is_not_for_words_that_nobody_read(client, food, text
     assert (told(client, text), taken(client, text)[0]) == ("unsure", 0)
     made = written(client, text)
     shown = done(client.post(f"/api/recipes/{made['id']}/measurements", json={"mode": "weight_first"}))["lines"]
-    assert "190" not in str(shown)
+    without_ids = re.sub(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}", "", str(shown))  # An ID can have these digits too.
+    assert "190" not in without_ids and "236" in without_ids
 
 
 def test_a_typed_name_is_of_the_food_that_has_it(client):
