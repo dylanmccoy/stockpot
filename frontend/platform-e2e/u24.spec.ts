@@ -145,6 +145,8 @@ test("each state", async ({ page, context }) => {
   open();
   const again = button(page, "Try again");
   await expect(again).toBeVisible();
+  // Out from under the line about the connection, where axe can tell the colors of both.
+  await again.evaluate((it) => it.scrollIntoView({ block: "center" }));
   for (const colorScheme of ["light", "dark"] as const) {
     await expectReadable(page);
     await expectTouchable(page);

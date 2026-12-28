@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Recipe, Reply } from "../api";
-import { useVisit } from "../pages/visit";
 import { useKept } from "../recipes/useKept";
 import { plainLetters } from "../recipes/words";
 import { errorText, usePanelRequest, whyRefused } from "../usePanelRequest";
@@ -33,6 +32,10 @@ type Act = {
 const plain = (name: string) => plainLetters(name).trim().replace(/\s+/g, " ");
 const sameLetters = (one: string, other: string) => plain(one) === plain(other);
 
+/** The recipe page on screen, for a change of its tags that ends after its own visit. */
+let onScreen: { recipe: string; got: (tags: RecipeTag[]) => void } | null =
+  null;
+
 /**
  * Changes the tags of one recipe, one at a time and in the order of the presses. Each reply has all
  * tags of the recipe, so the last one is what the server has. What is typed stays in this tab until
@@ -53,7 +56,6 @@ export function useTagsOfRecipe(
   const waiting = useRef(new Set<string>());
   /** What got no answer. Only the same thing sent next is the same request again. */
   const lost = useRef({ what: "", key: "" });
-  const { tagsPage } = useVisit();
   const url = "/recipes/" + encodeURIComponent(recipe.id);
 
   const show = useCallback(
@@ -73,12 +75,11 @@ export function useTagsOfRecipe(
         refresh();
       },
     };
-    const page = tagsPage;
-    page.current = here;
+    onScreen = here;
     return () => {
-      if (page.current === here) page.current = null;
+      if (onScreen === here) onScreen = null;
     };
-  }, [tagsPage, recipe.id, show, refresh]);
+  }, [recipe.id, show, refresh]);
 
   async function send(
     what: string,
@@ -99,8 +100,7 @@ export function useTagsOfRecipe(
             kept.change((words) => (words === typed ? "" : words));
           show(tags);
           // Another visit of this recipe can be on screen by now.
-          const page = tagsPage.current;
-          if (page?.recipe === recipe.id) page.got(tags);
+          if (onScreen?.recipe === recipe.id) onScreen.got(tags);
         },
       );
       if (reply) {
