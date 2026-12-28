@@ -374,11 +374,12 @@ for (const colorScheme of ["light", "dark"] as const)
       await expect(
         page.getByText("About 1 cup all-purpose flour"),
       ).toBeVisible();
-      await expectReadable(page);
       mkdirSync("shots/u27/after", { recursive: true });
       await page.screenshot({
         path: `shots/u27/after/about-402-${colorScheme}.png`,
       });
+      // It ends in light.
+      await expectReadable(page);
       await tick(page, cup).tap();
       await inStock(page).tap();
       await expect(said(page, "Bought 1 thing")).toBeVisible();
