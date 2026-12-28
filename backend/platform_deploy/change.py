@@ -12,13 +12,14 @@ import sqlite3
 import tempfile
 import time
 
-from platform_deploy import app, compare, nights, processes
+from platform_deploy import app, compare, nights, processes, proxy
 from platform_deploy.installation import Installation, holder, new_name, now, prepare, read_json, sync_folder
 from platform_deploy.keeper import BACKUP_SECONDS
 from platform_deploy.leftover import describe, recorded_since
 from platform_deploy.problems import (
     DONE, FAILED, IN_USE, NO_WAY_BACK, OTHER_VERSION, UNUSABLE, NotNow, Problem, Unfit)
 from platform_deploy.releases import BACKUPS, admin, build, commit_of, ignore_signals, python, say, task
+from platform_deploy.takeover import refuse_unready
 
 ANSWER_SECONDS = 120
 HOPELESS = 4  # Starts that failed in a row.
@@ -62,6 +63,7 @@ def update(installation, checkout, commit, night=None):
         if night:
             night.before_build()
         build(installation, hold, checkout, commit)
+        refuse_unready(installation, commit)
         _let_backup_finish(installation)
         if night:
             night.before_stop()
@@ -83,6 +85,7 @@ def rollback(installation, leave_records, ask):
     with installation.lock() as hold:
         record = installation.record()
         *earlier, target, current = record["pairs"]
+        refuse_unready(installation, target["release"])
         loses = target["version"] != current["version"]
         counted = None
         if loses:
@@ -132,7 +135,7 @@ def restore(installation, archive):
         say("putting it in use")
         installation.set_stopped(True)
         # A release that never answered stays unconfirmed, so the next start can still go back from it.
-        unconfirmed = {name: record[name] for name in ("before", "compared") if name in record}
+        unconfirmed = {name: record[name] for name in ("before", "compared", "proxied") if name in record}
         installation.save({"pairs": [*record["pairs"][:-1], pair], **unconfirmed})
     kept = installation.database(current)
     return [*_shown(installation, pair), ("kept", kept if kept.exists() else "nothing, the file was missing")]
@@ -355,6 +358,8 @@ def _way_back(installation, hold):
 def _switch(installation, hold, before, record):
     ignore_signals()  # From here it is either confirmed or undone.
     say("switching")
+    if proxy.holds(installation):  # Then it has to hold with the new release too.
+        record = {**record, "proxied": True}
     (installation.run / "supervisor.json").unlink(missing_ok=True)  # It can tell of an earlier try.
     installation.save({**record, "before": before})
     if installation.should_run():
@@ -420,6 +425,8 @@ def _confirm(installation, hold, record):
         if problem := wait_for(installation, pair):
             return problem
         if "compared" in record and (problem := _reads_wrongly(installation, hold, record)):
+            return problem
+        if "proxied" in record and (problem := proxy.wait_until_it_answers(installation, pair["release"])):
             return problem
         say("confirming")
         _launch_from(installation, pair["release"])

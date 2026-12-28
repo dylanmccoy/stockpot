@@ -7,7 +7,7 @@ import sqlite3
 import subprocess
 import sys
 
-from platform_deploy import change, copies, keeper, nightly, processes, settings as operator, webkit
+from platform_deploy import certificates, change, copies, keeper, nightly, processes, proxy, settings as operator, webkit
 from platform_deploy.address import address
 from platform_deploy.installation import Installation
 from platform_deploy.problems import DONE, FAILED, Problem
@@ -69,6 +69,7 @@ def _stop(options):
     with installation.lock():
         installation.set_stopped(True)
         change.stop_programs(installation)
+        processes.end(installation.home, (proxy.ROLE, certificates.ROLE))
         if options.all:
             keeper.end(installation)
             _end_the_night(installation)  # `run` can have started it again.
@@ -120,16 +121,21 @@ COMMANDS = {
     "migrate": (lambda options: change.migrate(options.installation), "move an older database to this release", ()),
     "reset-password": (_reset_password, "set a password and sign that person out", (
         ("--username", {"required": True, "help": "whose password to set"}),)),
-    "address": (lambda options: address(options.installation, options.action, options.replace),
+    "address": (lambda options: address(options.installation, options.action, options.replace, options.port,
+                                        options.without_domain),
                 "show, map or unmap the private address", (
         ("action", {"choices": ("show", "map", "unmap")}),
+        ("--port", {"type": int, "help": "try the domain on this port and leave the usual one alone"}),
+        ("--without-domain", {"action": "store_true", "help": "go back to the address from before the domain"}),
         ("--replace", {"action": "store_true", "help": "take the port over from another program"}))),
 }
 # These are for `run` alone.
 INTERNAL = {"supervise": lambda options: ([], keeper.supervise(options.installation)),
             "settle": lambda options: change.settle(options.installation),
             "night": lambda options: nightly.run(options.installation),
-            "copy": lambda options: copies.run(options.installation)}
+            "copy": lambda options: copies.run(options.installation),
+            "certificates": lambda options: certificates.run(options.installation),
+            "proxy": lambda options: proxy.run(options.installation)}
 
 
 class _Parser(argparse.ArgumentParser):

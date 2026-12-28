@@ -20,9 +20,11 @@ DEFAULTS = {
     "STOCKPOT_NIGHTLY": "off",
     "STOCKPOT_NIGHTLY_TIME": "04:00",
     "STOCKPOT_NIGHTLY_SOURCE": "https://github.com/dylanmccoy/stockpot",
+    "STOCKPOT_PROXY_PORT": "8011",
 }
 NIGHTLY, NIGHTLY_PATH, COPIES = "STOCKPOT_NIGHTLY", "STOCKPOT_NIGHTLY_PATH", "STOCKPOT_BACKUP_COPIES"
-NAMES = ("STOCKPOT_HOME", *DEFAULTS, NIGHTLY_PATH, COPIES, *APP)
+DOMAIN, TOKEN_FILE = "STOCKPOT_DOMAIN", "STOCKPOT_DNS_TOKEN_FILE"
+NAMES = ("STOCKPOT_HOME", *DEFAULTS, NIGHTLY_PATH, COPIES, DOMAIN, TOKEN_FILE, *APP)
 V1_FOLDERS = (".local/share/recipe-app", ".local/share/stockpot-releases")
 
 
@@ -41,6 +43,9 @@ class Settings:
     nightly_source: str = DEFAULTS["STOCKPOT_NIGHTLY_SOURCE"]
     nightly_path: tuple[str, ...] = ()  # Folders with `uv`, `node` and `npm`.
     copies: Path | None = None  # The second folder of the backups.
+    domain: str | None = None
+    dns_token_file: Path = Path("/dev/null")
+    proxy_port: int = 8011
 
     @property
     def sends(self):
@@ -77,7 +82,10 @@ def load(text):
         nightly_minute=_time(values, "STOCKPOT_NIGHTLY_TIME"),
         nightly_source=_source(values["STOCKPOT_NIGHTLY_SOURCE"]),
         nightly_path=_folders(values.get(NIGHTLY_PATH)),
-        copies=_copies(values.get(COPIES), values.get("STOCKPOT_HOME")))
+        copies=_copies(values.get(COPIES), values.get("STOCKPOT_HOME")),
+        domain=_domain(values.get(DOMAIN)),
+        dns_token_file=_token_file(values.get(TOKEN_FILE), path),
+        proxy_port=_proxy_port(values))
 
 
 def _parse(path, content):
@@ -97,6 +105,12 @@ def _parse(path, content):
             raise refuse(f"line {number} of {path} {wrong}")
         values[name] = value
     return DEFAULTS | {name: value for name, value in values.items() if value}
+
+
+def named(path):
+    """The names that the operator file sets, in its order. For a message, so without the values."""
+    lines = (line.strip() for line in path.read_text(encoding="utf-8").splitlines())
+    return [line.partition("=")[0].strip() for line in lines if line and not line.startswith("#")]
 
 
 def _number(values, name, least, most):
@@ -142,6 +156,28 @@ def _copies(text, home):
     if home and Path(os.path.normpath(text)).is_relative_to(os.path.normpath(home)):
         raise refuse(f"{COPIES} must be outside of STOCKPOT_HOME, on another disk")
     return Path(text)
+
+
+def _domain(text):
+    if not text:
+        return None
+    text = text.lower()
+    if not re.fullmatch(r"(?=.{4,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]*[a-z0-9]", text) or text.endswith(".ts.net"):
+        raise refuse(f"{DOMAIN} must be a name of your own, such as stockpot.example.com, without https:// and without a port")
+    return text
+
+
+def _token_file(text, operator_file):
+    if text and not Path(text).is_absolute():
+        raise refuse(f"{TOKEN_FILE} must be an absolute path")
+    return Path(text) if text else operator_file.with_name("dns-token")
+
+
+def _proxy_port(values):
+    port = _number(values, "STOCKPOT_PROXY_PORT", 1024, 65535)
+    if values.get(DOMAIN) and port == _number(values, "STOCKPOT_PORT", 1024, 65535):
+        raise refuse("STOCKPOT_PROXY_PORT must be another one than STOCKPOT_PORT")
+    return port
 
 
 def _home(text):

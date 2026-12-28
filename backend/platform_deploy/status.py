@@ -1,5 +1,5 @@
 """One look at the whole installation, without secrets."""
-from platform_deploy import app, copies, nights, processes
+from platform_deploy import app, copies, domain, nights, processes
 from platform_deploy.installation import read_json
 from platform_deploy.upstream import VERSIONS
 from platform_deploy.problems import DONE, FAILED, TOO_OLD
@@ -52,8 +52,10 @@ def status(installation):
         lines.append(("backup_failed", f"{last['tried']} {last['problem']}"))
 
     lines += _second_folder(installation) + _nights(installation, pair)
+    of_domain, address_down = domain.status(installation, pair)
+    lines += of_domain
 
-    if app_problem or worker_problem or not installation.kept_running():
+    if app_problem or worker_problem or address_down or not installation.kept_running():
         return lines, FAILED
     return lines, code if code in (DONE, TOO_OLD) else FAILED
 
