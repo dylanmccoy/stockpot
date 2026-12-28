@@ -347,8 +347,8 @@ def test_code_that_comes_back_needs_its_own_run(github, pick, checkout, then):
     old = github.push(checkout.commit({"frontend/page": "old\n"}, base=checkout.first))
     between = github.push(then())
     github.push(checkout.commit({"frontend/page": "old\n"}), ci=None)
-    assert pick(installed=old).commit == between
     assert pick().commit == between
+    assert pick(installed=old).commit is None  # Main took back what came after it (H11).
 
 
 def test_the_newest_green_one_can_be_some_commits_back(github, pick, then):

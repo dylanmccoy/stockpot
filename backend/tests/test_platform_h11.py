@@ -564,7 +564,7 @@ def test_what_main_took_back_is_not_installed(looking, github, checkout, how, kn
 def test_a_request_beside_a_night_is_not_lost(home):
     """A28: the app did not know of that night yet."""
     folder = home.home / "run/updates"
-    folder.mkdir(parents=True)
+    folder.mkdir(parents=True, exist_ok=True)
     late = {**GOOD, "accepted_at": (datetime.now(timezone.utc) - timedelta(seconds=61)).isoformat()}
     (folder / "request.json").write_text(json.dumps(late))
     with open(nights.lock_file(home.installation), "a") as lock:
