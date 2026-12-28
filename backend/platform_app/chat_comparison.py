@@ -363,15 +363,16 @@ class _Match:
         used = {identity for ids in self.became.values() for identity in ids}
         free = [line for line in lines if line["id"] in self.proven and line["id"] not in used]
         by_words = defaultdict(list)
-        for line in free:
+        for place, line in enumerate(free):
             for said in _unlabelled(line["text"]):
-                by_words[said].append(line["id"])
+                by_words[said].append((place, line["id"]))
         for line in before:
             if line["id"] not in self.became:
-                same = [identity for said in _unlabelled(line["text"]) for identity in by_words[said] if identity not in used]
-                if same:
-                    self.became[line["id"]] = same[:1]
-                    used.add(same[0])
+                same = [(place, identity) for said in _unlabelled(line["text"]) for place, identity in by_words[said]
+                        if identity not in used]
+                if same:  # The first one, so that the same answer always gives the same recipe.
+                    self.became[line["id"]] = [min(same)[1]]
+                    used.add(min(same)[1])
 
 
 def _unlabelled(text):

@@ -5,6 +5,7 @@ import re
 import time
 
 import pytest
+from platform_app import chat_comparison
 
 from tests.platform_fixtures import platform
 from tests.test_platform_b03b import FIXTURES, OPEN, card, count, done, opened, paste, read, recipe_of
@@ -283,6 +284,14 @@ def test_one_line_stands_for_one_of_the_original(platform, steps, answer, lost, 
     seen = preview(alice, draft, "\n".join(["Recipe: Rice", "Ingredients", "1 onion", "Steps", *answer, "End of recipe"]))
     assert [each["page_text"] for each in seen["doubts"] if each["rule"] == "answer_lacks"] == lost
     assert (told(seen, "not_in_original"), "steps_moved" in seen["review_reasons"]) == ([], moved)
+
+
+@pytest.mark.parametrize("label", ["Sauce", "Glaze", "Dough", "Soup", "Salad", "Topping"])
+def test_the_first_of_two_lines_that_a_labelled_step_may_be(label):
+    steps = ["Stir well.", f"1 {label}: stir well."]
+    recipe = {"ingredients": [], "steps": [{"id": "own", "text": f"{label}: stir well."}]}
+    answer = {"ingredients": [], "steps": [{"id": text, "text": text, "group": None} for text in steps]}
+    assert chat_comparison._Match(answer, recipe, chat_comparison.Texts(steps)).became == {"own": ["Stir well."]}
 
 
 def test_foods_in_bold_that_the_first_reading_missed(platform):
