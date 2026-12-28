@@ -63,7 +63,7 @@ class Row(NamedTuple):
     place: int  # The line of the text it stands in.
     text: str
     leads: bool = False  # Whether its colon says that it names the lines below it.
-    in_bold: bool = False  # Whether its signs may say so. A chat writes foods in bold too.
+    dressed: bool = False  # Whether its signs, or a colon in a list, may say so. A chat writes foods in bold too.
 
 
 class Answer(NamedTuple):
@@ -143,8 +143,9 @@ def read(lines):
             ignored.append(place)
         else:
             text = COUNT.sub("", text) or text
-            leads = text.endswith(":") and not _BULLET.match(lines[place].strip())
-            rows[field] += [Row(place, part, leads, marked) for part in card_lines.fitting(text)]
+            colon = text.endswith(":")
+            leads = colon and not _BULLET.match(lines[place].strip())
+            rows[field] += [Row(place, part, leads, marked or colon) for part in card_lines.fitting(text)]
     if not rows["ingredients"] and not rows["steps"]:
         raise NoRecipe
     if any(len(each) > MOST_LINES for each in rows.values()):

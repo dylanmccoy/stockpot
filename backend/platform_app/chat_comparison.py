@@ -113,16 +113,20 @@ class Texts:
 
     def run(self, whole):
         """The places of the first two or more texts in a row that say exactly `whole`, or none."""
-        return next(self._runs(whole), range(0))
+        return next(iter(self.runs(whole)), range(0))
+
+    def runs(self, whole):
+        """The places of every such row, without those that begin inside the one before."""
+        found: list[range] = []
+        for places in self._runs(whole):
+            if not found or places.start >= found[-1].stop:
+                found.append(places)
+        return found
 
     def how_often(self, whole):
         """How often one text or some in a row say exactly `whole`."""
-        runs, end = Counter(), 0
-        for places in self._runs(whole):
-            if places.start >= end:
-                runs[self._source[places.start]] += 1
-                end = places.stop
-        return max(self.times[whole], *runs.values(), 0)
+        rows = Counter(self._source[places.start] for places in self.runs(whole))
+        return max(self.times[whole], *rows.values(), 0)
 
     def _runs(self, whole):
         for start in self._starts.get(whole[0], ())[:MOST_STARTS] if whole else ():
@@ -185,7 +189,7 @@ def _lines(answer, recipe, original, evidence):
         for row in getattr(answer, field):
             name = row.text.strip(" :")
             said = _said(name)
-            if len(name) <= 300 and said not in own and (row.leads and said in original.at or row.in_bold and said in headings):
+            if len(name) <= 300 and said not in own and (row.leads and said in original.at or row.dressed and said in headings):
                 empty += [section.place] if section and not used else []
                 section, used = row._replace(text=name), False
             else:
@@ -202,7 +206,7 @@ def proven(document, original):
     for field in FIELDS:
         lines = document[field]
         now = Texts([line["text"] for line in lines])
-        parts = {place for said in original.at for place in now.run(said)}
+        parts = {place for said, often in original.times.items() for places in now.runs(said)[:often] for place in places}
         for place in sorted(range(len(lines)), key=lambda place: place not in parts):
             said = now.said[place]
             if place in parts or used[said] < original.how_often(said):
@@ -253,22 +257,32 @@ class _Match:
     def _match(self, recipe):
         before = {field: Texts([line["text"] for line in recipe[field]]) for field in FIELDS}
         ours = [(field, line["id"], said) for field in FIELDS for line, said in zip(recipe[field], before[field].said)]
-        # Of two lines that say the same, each needs one of its own. A line can stand in the other list.
-        free = {field: {said: [self.lines[field][place]["id"] for place in places] for said, places in now.at.items()}
+        # Of two lines that say the same, each needs one of its own, or its own row of lines.
+        seen, parts = Counter(), set()
+        for field, identity, said in ours:
+            single = sum(len(now.at.get(said, ())) for now in self.now.values())
+            rows = [[self.lines[each][place]["id"] for place in places]
+                    for each in sorted(FIELDS, key=lambda each: each != field) for places in self.now[each].runs(said)]
+            if single <= seen[said] < single + len(rows):
+                self.became[identity] = rows[seen[said] - single]
+                parts |= set(self.became[identity])
+            seen[said] += 1
+        # A line can stand in the other list. One that is no part of such a row comes first.
+        free = {field: {said: sorted((self.lines[field][place]["id"] for place in places), key=parts.__contains__)
+                        for said, places in now.at.items()}
                 for field, now in self.now.items()}
         for other in (False, True):
             for field, identity, said in ours:
                 same = free[FIELDS[(FIELDS.index(field) + other) % 2]].get(said)
                 if same and identity not in self.became:
                     self.became[identity] = [same.pop(0)]
-        for field, identity, said in ours:
-            if identity not in self.became and (ids := self._run(said, field)):
-                self.became[identity] = ids
+        joined: Counter = Counter()
         for field, now in self.now.items():
             for line, said in zip(self.lines[field], now.said):
-                for own in FIELDS:
-                    for place in before[own].run(said):
-                        self.became.setdefault(recipe[own][place]["id"], [line["id"]])
+                rows = [[recipe[own][place]["id"] for place in places] for own in FIELDS for places in before[own].runs(said)]
+                for identity in rows[joined[said]] if joined[said] < len(rows) else ():
+                    self.became.setdefault(identity, [line["id"]])
+                joined[said] += 1
         self._without_labels(recipe["steps"], self.lines["steps"])
         for _, identity, said in ours:
             if said in self.sections:

@@ -2354,7 +2354,7 @@ test("one of two lines that the original has once", async () => {
   await useAnswer();
   expect(
     await screen.findByRole("group", {
-      name: /^The answer has this line more/,
+      name: /^The answer may have this line more/,
     }),
   ).toBeVisible();
   expect(screen.getByText(/an answer first/)).toBeVisible();

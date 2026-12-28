@@ -244,6 +244,22 @@ def test_a_line_more_often_than_texts_in_a_row_say_it(platform, body, line):
         assert approve(alice, draft, seen, answer.format("\n".join([line, *[first] * more])), key=str(more)).status_code == 422
 
 
+def test_lines_that_the_original_splits_and_has_twice(platform):
+    alice = platform.register()
+    body = ("<html><h1>Pie</h1><h2>Ingredients</h2><h3>Dough</h3><ul><li>1 cup</li><li>sugar</li><li>2 eggs</li></ul>"
+            "<h3>Filling</h3><ul><li>1 cup</li><li>sugar</li><li>3 apples</li></ul><h2>Directions</h2><ol><li>Stir. Rest.</li>"
+            "<li>Fry the eggs. Set aside.</li><li>Stir. Rest.</li><li>Set aside.</li></ol></html>")
+    draft = opened(alice, body)
+    foods, steps = ["1 cup sugar", "2 eggs", "1 cup sugar", "3 apples"], ["Stir.", "Rest.", "Fry the eggs.", "Set aside.", "Stir.", "Rest."]
+    seen = preview(alice, draft, "\n".join(["Recipe: Pie", "Ingredients", *foods, "Steps", *steps, "Set aside.", "End of recipe"]))
+    names = {group["id"]: group["title"] for group in seen["document"]["ingredient_groups"]}
+    assert [(line["text"], names[line["group"]]) for line in seen["document"]["ingredients"]] == list(
+        zip(foods, ["Dough", "Dough", "Filling", "Filling"]))
+    # The last one may be a part of the text above or a line of its own, so it is asked about.
+    assert told(seen, "not_in_original", "answer_lacks") == [("not_in_original", "Set aside.", None, ["keep", "remove"])]
+    assert "steps_moved" not in seen["review_reasons"]
+
+
 def test_foods_in_bold_that_the_first_reading_missed(platform):
     alice = platform.register()
     draft = opened(alice, page(["Bread", "Flour", "Salt", "3 apples", "Steps", "Mix.", "Let it rest."], data=([], ["Mix."])))
@@ -386,6 +402,8 @@ def test_sections_and_the_name(platform):
     assert named["document"]["title"] == draft["document"]["title"]
     assert "For the glaze:" in [each[1] for each in told(named, "not_in_original")]
     assert "For the dough:" not in texts(named["document"], "ingredients")
+    listed = preview(alice, draft, f"Recipe: Cake\nIngredients\n- For the dough:\n- 2 cups flour\n- 3 apples\n{steps}")
+    assert texts(listed["document"], "ingredients") == ["2 cups flour", "3 apples"]
     empty = preview(alice, draft, f"Recipe: Cake\nIngredients\n2 cups flour\n3 apples\nFor the dough:\n{steps}")
     assert empty["not_used"] == ["For the dough:"]  # Nothing in the recipe shows it.
     nameless = pasted(alice, ["Ingredients", "1 onion", "Steps", "Fry the onion."])

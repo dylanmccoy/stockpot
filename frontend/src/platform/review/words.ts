@@ -66,7 +66,7 @@ export function doubtText(
         : "The page does not show this line.";
     case "not_in_original":
       if (data_text !== null)
-        return "The answer has this line more often than the original.";
+        return "The answer may have this line more often than the original.";
       return page_text === null
         ? "No line of the original says exactly this."
         : "No line of the original says exactly this. The nearest one:";
