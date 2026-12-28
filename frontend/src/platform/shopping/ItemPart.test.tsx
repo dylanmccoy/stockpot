@@ -680,13 +680,23 @@ describe("an item in the package of its recipe", () => {
     const s = await start(now(3, edited), can);
     await type(s.user, "Amount", "850");
     await s.show([now(2, { name: "Bread flour" })]);
-    // Only the name is theirs, so what was typed goes on.
-    if (card())
-      expect(card()).toHaveTextContent(
-        /Theirs: 1 can \(15 oz\) flour.*Yours: 850 g flour/,
-      );
+    expect(card()).toHaveTextContent(
+      /Theirs: 1 can \(15 oz\) flour.*Yours: 850 g flour/,
+    );
     await s.show([now(3, { ...edited, amount: "900" })]);
     expect(card()).toHaveTextContent(/Theirs: 900 g.*Yours: 850 g flour/);
+  });
+  test("an open edit from the version before, once the words arrive", async () => {
+    const { recipe_lines: _, ...old } = can;
+    const s = await start(now(2, edited), old);
+    await type(s.user, "Amount", "850");
+    await s.show([can]);
+    expect(card()).toBeNull();
+    expect(await field("Amount")).toHaveValue("850");
+    await s.press();
+    await waitFor(() =>
+      expect(s.patches()).toEqual([{ version: 1, amount: "850" }]),
+    );
   });
   test("saved, and said so", async () => {
     const s = await start(now(2, edited), can);
