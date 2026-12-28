@@ -330,21 +330,25 @@ def test_a_batch_is_planned_after_its_dish_is_recorded(kitchen):
 # Refusals
 
 
-@pytest.mark.parametrize("changes", [
+INVALID_SCHEDULES = [
     {"mode": "soon"}, {"mode": None}, {"ready_by_at": utc("18:30"), "mode": "start_now"}, {"mode": "ready_by"},
     *({"mode": "ready_by", "ready_by_at": value} for value in (
         1767225600, "1767225600", "", "2027-01-01", "2027-01-01T18:30:00", "0001-01-01T00:00:00+05:00",
         "9999-12-31T23:59:00-05:00", "soon")),
     *({"time_zone": value} for value in ("Mars/Phobos", "localtime", "Factory", "", None, "../etc/passwd", "EST+5", 5)),
-    *({"plating_minutes": value} for value in ("-1", "", None, 5, "soon", "1/0", "9" * 11)), {"finish_at": utc("18:30")}])
-def test_invalid_schedules_are_refused(kitchen, changes):
+    *({"plating_minutes": value} for value in ("-1", "", None, 5, "soon", "1/0", "9" * 11)), {"finish_at": utc("18:30")}]
+
+
+def test_invalid_schedules_are_refused(kitchen):
     client = kitchen.register()
     identity, _ = cooking(client, UNTIMED)
     planned(client, identity)
     before = everything(kitchen)
-    response = put(client, identity, 2, **changes)
-    assert (response.status_code, response.json()["detail"]["code"]) == (422, "invalid_request"), response.text
-    assert everything(kitchen) == before
+    for changes in INVALID_SCHEDULES:
+        response = put(client, identity, 2, **changes)
+        assert response.status_code == 422, (changes, response.text)
+        assert response.json()["detail"]["code"] == "invalid_request", changes
+        assert everything(kitchen) == before, changes
 
 
 def test_every_field_of_a_schedule_is_required(kitchen):
