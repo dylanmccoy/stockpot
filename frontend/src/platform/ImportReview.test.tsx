@@ -2061,7 +2061,7 @@ const written = (writeText: unknown) =>
     value: writeText && { writeText },
   });
 
-test("the request while loading, failed and offline", async () => {
+test("the request while it loads, refused and offline", async () => {
   const load = held();
   withChat(imported(), undefined, { [ASK_PAGE]: load.route });
   await openHelp();
