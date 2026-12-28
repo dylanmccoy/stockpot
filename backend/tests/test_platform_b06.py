@@ -581,7 +581,7 @@ def rows(platform):
 
 def test_the_read_keeps_every_field_it_had(platform):
     alice = platform.register()
-    made = fixtures.recipe(alice, document=SOUP) | {"last_rating": None, "last_note": None}
+    made = fixtures.recipe(alice, document=SOUP) | {"last_rating": None, "last_note": None, "tags": []}
     oil, onions = (line["id"] for line in made["document"]["ingredients"])
     steps = [line["id"] for line in made["document"]["steps"]]
     found = alice.get("/api/recipes/" + made["id"]).json()
@@ -651,7 +651,7 @@ def test_a_bare_document_is_read(platform):
     alice = platform.register()
     made = fixtures.recipe(alice)
     assert alice.get("/api/recipes/" + made["id"]).json() == {
-        **made, "scale": "1", "step_details": [], "last_rating": None, "last_note": None}
+        **made, "scale": "1", "step_details": [], "last_rating": None, "last_note": None, "tags": []}
     assert step_details.read({"title": "Soup"}) == []
     assert own(["2 onions"], ["Fry the onions"], engineering=None, convention=None) == [{"i0": "2"}]
 

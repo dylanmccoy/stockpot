@@ -125,6 +125,7 @@ NO_FOOD_ID = {
     "recipe_pictures": "media_type origin drawing updated_at",
     "recipe_view_overrides": "format",
     "recipe_view_preferences": "format",
+    "recipe_tags": "id name normalized",
     "recipe_words": "recipe_id title ingredients steps",
     "recipes": "id",
     "revisions": "id created_at reason",

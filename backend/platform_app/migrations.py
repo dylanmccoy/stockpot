@@ -101,7 +101,8 @@ def _note_the_words_of_each_recipe(move):
 
 
 # The step that makes each version from the one before. Never change a step or version file that has been merged.
-STEPS: dict[int, Callable[[Move], None]] = {2: _note_the_foods_of_each_recipe, 3: _note_the_words_of_each_recipe}
+STEPS: dict[int, Callable[[Move], None]] = {2: _note_the_foods_of_each_recipe, 3: _note_the_words_of_each_recipe,
+                                         4: lambda move: None}
 
 
 @lru_cache(maxsize=1)

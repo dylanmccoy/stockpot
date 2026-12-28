@@ -42,6 +42,7 @@ from platform_app import (
     queue_client,
     recipe_pictures,
     recipe_routes,
+    recipe_tags,
     recognition_routes,
     refusals,
     regeneration,
@@ -69,6 +70,7 @@ def create_app(path: Path, registration_code: str | None = None, frontend_dist: 
     health.install(app, engine, registration_code)
     recipe_routes.install(app, authenticate, engine, kept)
     recipe_pictures.install(app, authenticate, engine)
+    recipe_tags.install(app, authenticate, engine)
     preference_routes.install(app, authenticate, engine)
     measurement_routes.install(app, authenticate, engine)
     promotion.install(app, authenticate, engine)

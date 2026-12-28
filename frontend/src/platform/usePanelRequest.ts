@@ -84,6 +84,7 @@ export const STALE_CODES = [
   "response_changed",
   "shopping_item_changed",
   "stock_changed",
+  "tag_changed",
   "training_consent_changed",
   "transcript_changed",
   "view_preferences_changed",
@@ -107,6 +108,9 @@ export const OTHER_CODES = [
   "purchase_protected",
   "recipe_archived",
   "review_required",
+  "tag_gone",
+  "tag_name_taken",
+  "too_many_tags",
   "undo_refused",
   "wrong_password",
   "wrong_state",
@@ -164,6 +168,8 @@ export type Refusal = {
   /** The food that cannot take what was kept, or the name that is taken already. */
   food_id?: string;
   name?: string;
+  /** The tag that has this name already. */
+  other?: { id: string; name: string; version: number };
   /** The food proposal that is already open. */
   proposal_id?: string;
   /** Earlier imports of the same source. */

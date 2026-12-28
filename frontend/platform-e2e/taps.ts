@@ -26,10 +26,11 @@ export const tapAt = async (
   await page.evaluate((at) => Object.assign(window, { tapAt: at }), at);
   await page.touchscreen.tap(x, y);
 };
-export const middle = async (control: Locator, down = 0.5) => {
+/** `down` and `across` are for another place on it than its middle. */
+export const middle = async (control: Locator, down = 0.5, across = 0.5) => {
   await control.click({ trial: true });
   const { x, y, width, height } = (await control.boundingBox())!;
-  return [x + width / 2, y + height * down] as const;
+  return [x + width * across, y + height * down] as const;
 };
 /** Until what a tap changed is drawn. */
 export const frame = (page: Page) =>

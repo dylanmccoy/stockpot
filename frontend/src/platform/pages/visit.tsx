@@ -13,6 +13,7 @@ import type { Unsettled } from "../BundleImport";
 import type { Answer, PickedFood } from "../recipes/useUses";
 import type { Found } from "../recipes/useWords";
 import type { CardRecipe } from "../recipes/words";
+import type { RecipeTag } from "../tags/tags";
 import type { Change } from "../stock/useCorrections";
 
 type Shown = {
@@ -39,6 +40,8 @@ type Library = {
   /** The foods that the recipes have to use, and what the server last said of them. */
   foods: PickedFood[];
   uses: Answer | null;
+  /** The tags that the recipes have to have. */
+  tags: RecipeTag[];
   /** The visit of the page whose address named a food. */
   linked: string;
   recipes: CardRecipe[] | null;
@@ -102,6 +105,7 @@ export function VisitProvider({
     show: "",
     foods: [],
     uses: null,
+    tags: [],
     linked: "",
     recipes: null,
     place: null,

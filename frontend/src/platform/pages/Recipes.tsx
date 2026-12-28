@@ -40,6 +40,8 @@ import { useUses } from "../recipes/useUses";
 import { useWords } from "../recipes/useWords";
 import { PartlyRead, useSteadyLoad } from "../recipes/useSteadyLoad";
 import { byTitle, type CardRecipe, type ImportLink } from "../recipes/words";
+import { changedIn, hasAll, usePickedTags } from "../tags/usePickedTags";
+import type { TagChange } from "../tags/usePickedTags";
 import { useFocusLost } from "../useFocusLost";
 import { countAsUsed } from "../steadyPage";
 import { usePanelRequest } from "../usePanelRequest";
@@ -212,9 +214,11 @@ export function Recipes() {
   library.current.search = search;
   library.current.show = show;
 
+  const clearTags = useRef(() => {});
   const uses = useUses(room, () => {
     setSearch("");
     setShow("");
+    clearTags.current();
   });
   const link = typedLink(search);
   const typed = useWords(link || isLink(search) ? "" : search, room);
@@ -224,20 +228,32 @@ export function Recipes() {
     foodsAgain();
     wordsAgain();
   }, [foodsAgain, wordsAgain]);
-  const { recipes, problem, partly, again, retry } = useRecipes(
+  const { recipes, problem, partly, again, retry, change } = useRecipes(
     at,
     room,
     listRead,
   );
+  const tags = usePickedTags(recipes);
+  clearTags.current = tags.clear;
   const first = usePlace(at, !!recipes);
   const imports = useImports({ at, room, onRecipes: again });
   const { put, keep, showPastes, look } = imports;
+  const { refresh: refreshTags } = tags;
   useSavedRecipes(recipes, imports.links, again);
 
   // The list in full is asked for once someone looks at what else there is.
   const [more, setMore] = useState(false);
   const none = recipes?.length === 0;
-  const wanted = more || archived || none;
+  const filtered = !!uses.picked.length || !!tags.picked.length;
+  /** Whether only an archived recipe can have the picked tags. */
+  const onlyThere =
+    !!recipes &&
+    !!tags.picked.length &&
+    !recipes.some(
+      (each) =>
+        hasAll(each, tags.picked) && (uses.recipes?.has(each.id) ?? true),
+    );
+  const wanted = more || archived || none || onlyThere;
   const others = useSteadyLoad<ListedRecipe[]>(
     async (read) => {
       if (!wanted) return null;
@@ -248,6 +264,22 @@ export function Recipes() {
     },
     { key: [at, wanted].join(" "), room },
   );
+
+  const fits = useCallback(
+    (recipe: ListedRecipe) =>
+      hasAll(recipe, tags.picked) && (uses.recipes?.has(recipe.id) ?? true),
+    [tags.picked, uses.recipes],
+  );
+  /** A tag that was changed here shows at once. Then all is read again. */
+  function tagChanged(made: TagChange) {
+    tags.changed(made);
+    change((recipes) => changedIn(recipes, made));
+    others.change((recipes) => changedIn(recipes, made));
+    void others.again();
+    // Another visit of this page can be on screen by now.
+    if (library.current.look) library.current.look();
+    else library.current.recipes = null;
+  }
 
   const drafts = useTextDrafts();
   const { set: setDraft, refresh: refreshDrafts } = drafts;
@@ -277,6 +309,7 @@ export function Recipes() {
     const lookNow = () => {
       refreshDrafts();
       showPastes();
+      refreshTags();
       void again();
       void look();
     };
@@ -284,7 +317,7 @@ export function Recipes() {
     return () => {
       if (visit.look === lookNow) visit.look = null;
     };
-  }, [library, refreshDrafts, showPastes, again, look]);
+  }, [library, refreshDrafts, showPastes, refreshTags, again, look]);
 
   function textSaved(made: Captured) {
     const { about } = panel;
@@ -360,6 +393,12 @@ export function Recipes() {
           failed={partly}
           typed={typed}
           uses={uses}
+          tags={{
+            ...tags,
+            onChanged: tagChanged,
+            archived:
+              others.data?.some((each) => each.archived && fits(each)) ?? null,
+          }}
           show={show}
           onShow={setShow}
           first={first}
@@ -402,7 +441,7 @@ export function Recipes() {
               <p>{problem}</p>
             </Failed>
           )}
-          {none && !uses.picked.length && (
+          {none && !filtered && (
             <NoRecipes
               others={others}
               archived={archived}
@@ -421,8 +460,7 @@ export function Recipes() {
             matches={
               uses.picked.length && !uses.recipes
                 ? null
-                : ({ id, title }) =>
-                    matches(title) && (uses.recipes?.has(id) ?? true)
+                : (recipe) => matches(recipe.title) && fits(recipe)
             }
           />
         )}

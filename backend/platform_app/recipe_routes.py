@@ -5,7 +5,7 @@ from typing import Annotated, Any, NotRequired, TypedDict
 from fastapi import Depends, Query, Response
 from pydantic import Field
 
-from platform_app import automatic_foods, catalog, components, recipe_cards, recipe_list, recipe_pictures, recipe_summaries, recipe_words, step_details
+from platform_app import automatic_foods, catalog, components, recipe_cards, recipe_list, recipe_pictures, recipe_summaries, recipe_tags, recipe_words, step_details
 from platform_app import history as lifecycle
 from platform_app.contracts import StrictModel
 from platform_app.database import read_transaction
@@ -38,7 +38,7 @@ class ReadLine(TypedDict):
     automatic: NotRequired[bool]
 
 
-# What one recipe replies. It only documents, as in measurement_evidence.py. The replies to a save lack the last four.
+# What one recipe replies. It only documents, as in measurement_evidence.py. The replies to a save lack the last five.
 class ShownRecipe(TypedDict):
     id: str
     revision_id: str
@@ -52,6 +52,7 @@ class ShownRecipe(TypedDict):
     last_note: str | None
     scale: str
     step_details: list[step_details.StepDetails]
+    tags: list[recipe_tags.RecipeTag]
 
 
 # What any write of a recipe replies.
@@ -83,6 +84,7 @@ class ListedRecipe(TypedDict):
     outputs: list[dict[str, Any]]
     family_title: str
     picture: recipe_pictures.RecipePicture
+    tags: list[recipe_tags.RecipeTag]
 
 
 class RecipeList(TypedDict):
@@ -120,9 +122,11 @@ def install(app, authenticate, engine, kept):
                 FROM recipes r JOIN revisions v ON v.id = r.head_id JOIN family f ON f.id = r.id
                 ORDER BY r.id""", household=actor["household_id"]).mappings().all()
             pictures = recipe_pictures.pictures(connection, actor["household_id"], [row["id"] for row in rows])
+            tags = recipe_tags.of_recipes(connection, actor["household_id"])
         titles = {row["id"]: row["title"] for row in rows}
         return {"recipes": [{**row, "archived": bool(row["archived"]), "outputs": json.loads(row["outputs"] or "[]"),
-                             "family_title": titles[row["family_id"]], "picture": pictures[row["id"]]}
+                             "family_title": titles[row["family_id"]], "picture": pictures[row["id"]],
+                             "tags": tags.get(row["id"], [])}
                             for row in rows if include_archived or not row["archived"]]}
 
     @app.get("/api/recipe-summaries", responses={200: {"model": recipe_summaries.SummaryList}})
@@ -160,7 +164,8 @@ def install(app, authenticate, engine, kept):
         with read_transaction(engine) as connection:
             recipe = read_recipe(connection, actor, recipe_id)
             said = recipe_cards.last_said(connection, actor["household_id"], recipe_id)
-        return {**recipe, **said, "scale": scale, "step_details": step_details.read(recipe["document"], scale)}
+            tags = recipe_tags.of_recipe(connection, actor["household_id"], recipe_id)
+        return {**recipe, **said, "scale": scale, "step_details": step_details.read(recipe["document"], scale), "tags": tags}
 
     @app.post("/api/recipes", status_code=201, responses={201: {"model": SavedRecipe}})
     def create_recipe(payload: Save, actor=Depends(authenticate)):

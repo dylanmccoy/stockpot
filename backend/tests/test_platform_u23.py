@@ -279,7 +279,8 @@ def test_a_write_that_fails_leaves_the_table(kitchen, pair):
 def as_version_1(path):
     """The same records in the version before, which the check of the schema confirms."""
     with closing(sqlite3.connect(path, isolation_level=None)) as db:
-        db.execute("DROP TABLE IF EXISTS recipe_words")  # Of version 3.
+        for later in ("recipe_words", "tagged_recipes", "recipe_tags"):
+            db.execute(f"DROP TABLE IF EXISTS {later}")
         db.execute("DROP TABLE revision_foods")
         db.execute("UPDATE platform_version SET version = ?", (VERSION_1.identity,))
         schema.check(db, VERSION_1.features)

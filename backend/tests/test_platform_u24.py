@@ -341,7 +341,7 @@ def altered(path, *statements):
 
 def reason(path):
     with pytest.raises(schema.SchemaError) as refused:
-        schema.open_read_only(path, VERSION_3.features)
+        schema.open_read_only(path, migrations.versions()[-1].features)
     return str(refused.value)
 
 
@@ -383,7 +383,7 @@ def test_the_check_refuses_changed_tables(platform, tmp_path, problem, statement
     """U24-A11 and A18."""
     path = tmp_path / "changed.sqlite"
     shutil.copy(platform.path, path)
-    schema.open_read_only(path, VERSION_3.features).close()
+    schema.open_read_only(path, migrations.versions()[-1].features).close()
     assert problem in reason(altered(path, *statements))
     with pytest.raises(backup.RestoreError, match="Incompatible platform schema"):
         backup.inspect(path)
@@ -406,6 +406,8 @@ def test_helper_tables_are_not_counted(platform, cook, tmp_path):
 def as_version_2(path):
     """The same records in the version before, which the check of the schema confirms."""
     with closing(sqlite3.connect(path, isolation_level=None)) as db:
+        for later in ("tagged_recipes", "recipe_tags"):
+            db.execute(f"DROP TABLE IF EXISTS {later}")
         db.execute("DROP TABLE recipe_words")
         db.execute("UPDATE platform_version SET version = ?", (VERSION_2.identity,))
         schema.check(db, VERSION_2.features)

@@ -14,6 +14,7 @@ export const listed = ({
   ...recipe,
   title: document.title,
   outputs: document.outputs ?? [],
+  tags: [],
   family_id: recipe.id,
   family_title: document.title,
 });
@@ -46,6 +47,7 @@ export const summarized = (
   unsure_count: 0,
   missing: [],
   unsure: [],
+  tags: [],
   ...changes,
 });
 
