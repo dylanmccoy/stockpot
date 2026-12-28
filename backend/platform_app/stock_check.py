@@ -14,13 +14,14 @@ from fastapi import HTTPException
 from platform_app.catalog_values import key
 from platform_app.catalog import live_relations
 from platform_app.ingredient_models import every_requirement
-from platform_app.measurement_evidence import EvidenceByFood, choice_conversion, usable_evidence
-from platform_app.measurements import unit_info
+from platform_app.measurement_evidence import EvidenceByFood, choice_conversion, is_typical, typical_conversion, usable_evidence
 from platform_app.persistence import execute
 from platform_app.plan_lines import scale_choice
 from platform_app.questions import Asked
 from platform_app.stocked_food import basis_in_stock, beside_name, CONTAINERS, in_stock, is_packed, state_of
-from platform_app import draw_down, food_redirects, preferences, stock
+from platform_app.typical_weights import ENOUGH, TOO_LITTLE
+from platform_app.units import unit_info
+from platform_app import draw_down, food_redirects, preferences, stock, typical_weights
 
 # A named unit stays opaque until a food-specific conversion establishes it.
 opaque_unit = stock.opaque_unit
@@ -93,19 +94,65 @@ def unread_package(choice, convention):
     return unit is None or package_size(choice, convention, unit) is None
 
 
-def converted(choice, target, convention, evidence, context=""):
-    """What a choice asks for in another unit, whether that is an estimate and how it was worked out."""
-    return _converted(choice, target, convention, evidence, context)[:3]
+def converted(choice, target, convention, evidence, context="", leaving=None):
+    """What a choice asks for in another unit, whether that is an estimate and how it was worked out.
+
+    `leaving` is the row of the food that leaves stock, if that is another one than the line names.
+    """
+    return _converted(choice, target, convention, evidence, context, leaving=leaving)[:3]
 
 
-def _converted(choice, target, convention, evidence, context="", name=""):
+_NOT_TOLD: tuple = (None, False, {}, "")
+
+
+def _converted(choice, target, convention, evidence, context="", name="", leaving=None):
     """`converted`, and the state in which stock has that amount.
+
+    The first of these that tells counts: what the recipe states, what the household measured of the food that leaves stock,
+    what it measured of the food of the line, and what the food that leaves stock typically weighs. Two that disagree in one
+    of them tell nothing, and the next one does not settle it.
+    """
+    if not target:
+        return _NOT_TOLD
+    for records in _in_turn(choice, evidence, leaving):
+        found = _measured(choice, target, convention, records, context, name)
+        if found:
+            return found
+    weight = typical_weights.of_choice(evidence.typical(leaving["id"] if leaving else choice.get("food_id")), choice)
+    if weight and choice.get("basis") in (None, "", "consumption"):
+        result = typical_conversion(choice, target, convention, weight, context=context)
+        if result["status"] == "estimated":
+            return bounds(result["amount"]), True, _worked_out(result), in_stock(choice.get("state"), target, packed=is_packed(choice, name))
+    return _NOT_TOLD
+
+
+def _in_turn(choice, evidence, leaving):
+    """The measurements to convert with, as lists to ask one after another.
+
+    What was measured of another food than the line names only counts if it was measured for every recipe.
+    """
+    if not leaving:
+        yield evidence
+        return
+    yield []
+    own = {name: choice.get(name) for name in ("food", "food_id")} | {"form": choice.get("form_constraint")}
+    if records := [{**record, **own} for record in evidence.of_food(leaving["id"]) or ()
+                   if not record.get("context") and key(record.get("form") or "") == key(leaving["form"] or "")]:
+        yield records
+    if records := [record for record in evidence.about(choice) if not record.get("context")]:
+        yield records
+
+
+def _worked_out(result):
+    return {name: result[name] for name in ("version", "path", "evidence", "basis", "state") if name in result}
+
+
+def _measured(choice, target, convention, records, context, name):
+    """`_converted` with these measurements, or None if they say nothing of it.
 
     What was measured with the state as the line says it counts first. Then what is done at home only matters to a volume
     that was measured after it, as in “1 cup chopped onion”. Its weight is a weight of the plain food.
     """
-    if not target:
-        return None, False, {}, ""
     state, basis = choice.get("state") or "", choice.get("basis") or "consumption"
     usable = basis == "usable"
     # A usable amount is only of what was prepared, so all that was done keeps counting.
@@ -114,12 +161,12 @@ def _converted(choice, target, convention, evidence, context="", name=""):
     measured = state if usable else plain if unit in CONTAINERS else in_stock(state, unit)
 
     def read(asked, unit):
-        return choice_conversion(asked, unit, convention, evidence, basis=basis, context=context)
+        return choice_conversion(asked, unit, convention, records, basis=basis, context=context)
 
     def told(result, *earlier):
         steps = [*earlier, result]
         return bounds(result["amount"]), any(each["status"] == "estimated" for each in steps), {
-            **{name: result[name] for name in ("version", "path", "evidence", "basis", "state") if name in result},
+            **_worked_out(result),
             **({name: [part for each in steps for part in each[name]] for name in ("path", "evidence")} if earlier else {})}
 
     result = read(choice, target)
@@ -130,13 +177,14 @@ def _converted(choice, target, convention, evidence, context="", name=""):
     if result["status"] in ("exact", "estimated"):
         return *told(result), in_stock(said if packed else state, target, usable=usable, packed=packed)
     if result["status"] == "unavailable" and measured != plain and not usable:
-        weight = read(choice, "g")
-        if weight["status"] in ("exact", "estimated"):
+        result = read(choice, "g")
+        if result["status"] in ("exact", "estimated"):
+            weight = result
             same = {name: choice[name] for name in ("food", "food_id", "form_constraint", "unit_kind", "basis") if name in choice}
             result = read({**same, "state": plain, "amount": weight["amount"]}, target)
             if result["status"] in ("exact", "estimated"):
                 return *told(result, weight), in_stock(said, "g", packed=packed)
-    return None, False, {}, ""
+    return _NOT_TOLD if result["status"] == "conflict" else None
 
 
 def preferred_unit(choice, convention):
@@ -148,11 +196,11 @@ def preferred_unit(choice, convention):
     return canonical_unit(part.get("unit"), convention)
 
 
-def _to_buy(choice, convention, evidence, context):
+def _to_buy(choice, convention, evidence, context, leaving):
     """The unit to ask for a food in when no balance decides it: its own, or grams for a volume of cut food that has a weight."""
     unit, state = preferred_unit(choice, convention), choice.get("state")
     cut = choice.get("basis") != "usable" and unit not in CONTAINERS and in_stock(state, unit) != in_stock(state, "g")
-    return "g" if cut and converted(choice, "g", convention, evidence, context)[0] else unit
+    return "g" if cut and converted(choice, "g", convention, evidence, context, leaving)[0] else unit
 
 
 def planned_amount(choice, convention, evidence, context=""):
@@ -173,9 +221,9 @@ def planned_amount(choice, convention, evidence, context=""):
     return key(amount.get("unit") or "") or unit, bounds(amount), bool(amount.get("approximate"))
 
 
-def asked_in(choice, convention, evidence, context, unit):
-    """The most that a scaled choice asks for in this unit, or None when nothing tells that."""
-    need, _, _ = converted(in_stock_units(choice), unit, convention, evidence, context)
+def asked_in(choice, convention, evidence, context, leaving, unit):
+    """The most that a scaled choice asks for in this unit, or None when nothing tells that. For `leaving` see `converted`."""
+    need, _, _ = converted(in_stock_units(choice), unit, convention, evidence, context, leaving)
     return str(need[1]) if need else None
 
 
@@ -243,7 +291,7 @@ class Stocked:
         # A food that was merged away has the row of the one it became, and is tracked as that one.
         mode = self.mode(food_id) if food and food["id"] == food_id else None
         return KnownFood(food, self.relations.get(food_id), self.balances.get(food_id), mode, self.favourites.get(food_id),
-                         self._sizes.get(food_id), self.evidence.of_food(food_id))
+                         self._sizes.get(food_id), self.evidence.of_food(food_id), self.evidence.typical(food_id))
 
     def asking(self, about, measured_as, redirects):
         """This stock for who judges one recipe. All it knows it asks for, so that nothing it was told goes unnoticed.
@@ -254,13 +302,14 @@ class Stocked:
             return Asked(lambda food_id: getattr(about(food_id), name))
         return Stocked(
             foods=part("food"), relations=part("satisfied_by"), balances=part("balances"), favourites=part("favourite"), _modes=part("mode"),
-            tracking=cast(Any, SimpleNamespace(redirects=redirects)), evidence=EvidenceByFood(part("measured"), Asked(measured_as)),
+            tracking=cast(Any, SimpleNamespace(redirects=redirects)),
+            evidence=EvidenceByFood(part("measured"), Asked(measured_as), cast(Any, SimpleNamespace(of=lambda food_id: about(food_id).typical))),
             purchase_sizes=cast(Any, Asked(lambda place: (about(place[0]).sizes or {}).get(place[1:]))))
 
 
 class KnownFood(NamedTuple):
     """One food in a `Stocked`: its row, the foods that satisfy it, its balances, its tracking, what this cook prefers to it,
-    its package sizes and its measurements."""
+    its package sizes, its measurements and what it typically weighs."""
 
     food: dict | None = None
     satisfied_by: list | None = None
@@ -269,6 +318,7 @@ class KnownFood(NamedTuple):
     favourite: dict | None = None
     sizes: dict | None = None
     measured: list | None = None
+    typical: typical_weights.Weights | None = None
 
 
 def balance_key(row):
@@ -326,7 +376,7 @@ def candidates(choice, food_id, stocked, convention, context=""):
     ids = [food_id]
     # Only direct, approved satisfaction is automatic. Substitutions require a plan choice.
     if not (choice.get("satisfaction") or choice.get("substitution") or choice.get("package")
-            or choice.get("per_item") or choice.get("equivalents") or choice.get("yield")):
+            or choice.get("per_item") or choice.get("yield")):
         ids += [identity for identity in stocked.relations.get(food_id, [])
                 if matches_form(in_stock(choice.get("state"), None), foods[identity]["form"])
                 and matches_form(choice.get("form_constraint"), foods[identity]["form"])]
@@ -365,21 +415,21 @@ def candidates(choice, food_id, stocked, convention, context=""):
             return not form or matches_form(form, food["form"])
         def enough(row):
             return any(state_matches(row, state_of(choice, unit, food["name"])) for unit in (None, row["unit"]))
-        facts = stocked.evidence if actual == food_id else []
+        facts, leaving = stocked.evidence, None if actual == food_id else food
         compatible = []
         for row in rows:
             measure = balance_measure(row, choice)
             if row["stale"] or not measure:
                 continue
             physical, multiplier = measure
-            need, estimate, conversion, state = _converted(choice, physical, convention, facts, context, food["name"])
+            need, estimate, conversion, state = _converted(choice, physical, convention, facts, context, food["name"], leaving)
             if not need and physical != row["unit"] and not choice.get("package"):
                 physical, multiplier = row["unit"], F(1)
-                need, estimate, conversion, state = _converted(choice, physical, convention, facts, context, food["name"])
+                need, estimate, conversion, state = _converted(choice, physical, convention, facts, context, food["name"], leaving)
             if need and state_matches(row, state):
                 compatible.append((row, physical, multiplier, need, estimate, conversion))
-        target = compatible[0][1] if compatible else _to_buy(choice, convention, facts, context)
-        need, estimate, conversion, state = _converted(choice, target, convention, facts, context, food["name"])
+        target = compatible[0][1] if compatible else _to_buy(choice, convention, facts, context, leaving)
+        need, estimate, conversion, state = _converted(choice, target, convention, facts, context, food["name"], leaving)
         if not need or usable and not state:
             # “To taste” is content with any that fits. An amount that cannot be compared is not.
             some = _on_hand(rows, None if bounds(choice["amount"]) or choice["amount"].get("sum") else enough)
@@ -387,6 +437,7 @@ def candidates(choice, food_id, stocked, convention, context=""):
             continue
         resources = []
         accepted = []
+        roughly, typical = estimate, is_typical(conversion)
         for row, physical, multiplier, row_need, row_estimate, row_conversion in compatible:
             if not row_need[1]:
                 continue
@@ -396,11 +447,12 @@ def candidates(choice, food_id, stocked, convention, context=""):
             identity = draw_down.BalanceKey(actual, row["unit"], row["state"], row["basis"])
             resources.append({"key": identity, "capacity": F(row["value"]), "factor": ratio * multiplier, "conversion": row_conversion, "estimated": row_estimate or bool(row["estimated"])})
             accepted.append(row)
+            typical |= is_typical(row_conversion)
             estimate |= row_estimate or bool(row["estimated"])
         uncertain = any(r["stale"] or (F(r["value"]) > 0 and r not in accepted) for r in rows)
         result.append({**base, "status": "quantity", "resources": resources, "need": need,
             "unit": target, "state": state, "basis": basis_in_stock(choice.get("size"), target),
-            "estimated": estimate, "uncertain_stock": uncertain, "stock_detail": stock_details(rows),
+            "estimated": estimate, "roughly": roughly, "typical": typical, "uncertain_stock": uncertain, "stock_detail": stock_details(rows),
             "package_size": package_size(choice, convention, target)})
     return result
 
@@ -421,17 +473,22 @@ def stock_details(rows):
 
 
 def evaluate(option, remaining):
+    """How one option stands against what is left: its status, how much is short, how much is used and the part that is short.
+
+    A typical weight can be wrong by a scoop. So stock near it is neither enough nor too little.
+    """
     status = option["status"]
     if status != "quantity":
         return status, None, F(0), F(0)
     low, high = option["need"]
+    least, most = (low * TOO_LITTLE, high * ENOUGH) if option.get("typical") else (low, high)
     available = sum((remaining.get(r["key"], r["capacity"]) * r["factor"]
                      for r in option["resources"]), F(0))
     used = min(available, high)
     short = max(F(0), high - available)
-    if not short:
+    if available >= most:
         status = "sufficient"
-    elif option["uncertain_stock"] or available >= low:
+    elif option["uncertain_stock"] or available >= least:
         status = "unknown"
     else:
         status = "short"
@@ -682,7 +739,7 @@ def _at_best(item):
         if _might_cover(option) and (known is None or _holds_some(option)) or measured and not option["need"][0]:
             option = {"status": "available"}
         elif measured:
-            low = option["need"][0]
+            low = option["need"][0] * (TOO_LITTLE if option.get("typical") else 1)
             so_far = known if known and known["status"] == "quantity" else {"need": (low, low), "resources": []}
             whole = so_far["need"][0]
             # Each food can state the need in its own unit, so compare them in the first one's.
@@ -714,15 +771,38 @@ def certainly_missing(items):
     return missing
 
 
+def _too_close(items, chosen, order, end):
+    """The lines that stock covers only if no typical weight is higher than it says. Empty when no line uses one.
+
+    Lines that share stock are judged together, those with an amount of their own first. `end` 0 asks for the low end of each
+    range, and 1 for the high one.
+    """
+    options = {i: items[i]["options"][chosen[i][0]] for i in order}
+    if not any(option.get("typical") for option in options.values()):
+        return frozenset()
+    remaining, close = {}, set()
+    for i in sorted(order, key=lambda i: (items[i]["optional"], bool(options[i].get("typical")))):
+        option = options[i]
+        if option["status"] != "quantity":
+            continue
+        need = option["need"][end] * (ENOUGH if option.get("typical") else 1)
+        option = {**option, "typical": False, "need": (need, need)}
+        if evaluate(option, remaining)[0] != "sufficient":
+            close.add(i)
+        remaining = consume(option, remaining, chosen[i][1])
+    return close
+
+
 def _part_items(stocked, part, reserved):
     """What each line of one part could use, for `allocate`."""
     redirects = stocked.tracking.redirects
     convention = part.document.get("convention") or "us_customary"
     document = food_redirects.live_document(redirects, part.document)
-    requirements = {need["id"]: need for _, need in every_requirement(document)}
+    requirements = {need["id"]: (line, need) for line, need in every_requirement(document)}
     for req in part.plan["requirements"]:
         selected = req["selection"]
-        choices = requirements[req["id"]]["choices"]
+        line, need = requirements[req["id"]]
+        choices = need["choices"]
         allowed = [ch for ch in choices if ch["id"] == selected["choice_id"]] if selected["explicit"] else choices
         if selected.get("stock_food_id"):
             allowed = [ch for ch in allowed if ch["id"] == selected["choice_id"]]
@@ -733,7 +813,7 @@ def _part_items(stocked, part, reserved):
         favourite = preference["value"] if preference else None
         all_options, eligible, options = [], [], []
         for ch in choices:
-            scaled = in_stock_units(scale_choice(ch, F(req["scale_factor"])))
+            scaled = in_stock_units(scale_choice(typical_weights.asked(line, ch), F(req["scale_factor"])))
             if selected.get("substitute") and ch["id"] == selected["choice_id"]:
                 scaled = normalize_units({"food": selected["substitute"], "amount": req["amount"]})
             options_for_choice = candidates(scaled, scaled.get("food_id"), stocked, convention,
@@ -786,8 +866,11 @@ def allocate_parts(stocked, parts, reserved=None, purchases=()):
     # Evaluate in the same constrained order used by the search.
     order = allocation_order(items, range(len(items)))
     missing = certainly_missing(items)
+    too_close, close_at_least = (_too_close(items, chosen, order, end) for end in (1, 0))
     # `least_left` follows the shown choices with every range at its low end.
     remaining, least_left, rows = {}, {}, {}
+    # The lines whose estimate has its margin already, so that one is ready when it is `sufficient`.
+    settled = set()
     for priority, i in enumerate(order):
         item = items[i]
         req = item["req"]
@@ -804,6 +887,8 @@ def allocate_parts(stocked, parts, reserved=None, purchases=()):
             if option_key not in option_rows or available:
                 option_rows[option_key] = entry
         remaining = consume(option, remaining, resource_order)
+        if status == "sufficient" and i in too_close:
+            status = "unknown"
         if i in limited and status not in ("sufficient", "available", "always", "omitted"):
             status = "unknown"
         choices[item["part"]][req["id"]] = option["choice_id"]
@@ -812,10 +897,13 @@ def allocate_parts(stocked, parts, reserved=None, purchases=()):
         available = used if need else None
         low_short = None
         if need:
-            lowest = {**option, "need": (need[0], need[0])}
+            least = need[0] * (TOO_LITTLE if option.get("typical") else 1)
+            lowest = {**option, "typical": False, "need": (least, least)}
             low_short = evaluate(lowest, least_left)[1]
             least_left = consume(lowest, least_left, resource_order)
-            low_short = min(low_short or F(0), need[0] * missing[i])
+            low_short = min(low_short or F(0), least * missing[i])
+            if low_short:  # What is missing for sure is missing from the whole typical weight.
+                low_short += need[0] - least
         # Another food may do for a part of the line. Only a kept food stays the answer then.
         if status == "short" and not low_short or status == "out" and missing[i] < 1 and not (item["kept"] and missing[i]):
             status = "unknown"
@@ -841,6 +929,12 @@ def allocate_parts(stocked, parts, reserved=None, purchases=()):
             row["food_preference"] = item["preference"]
         row["deduction_priority"] = priority
         row["deduction_resources"] = draw_down.stored_sources(option.get("resources") or [], resource_order)
+        if status == "unknown" and i in close_at_least:
+            row["close"] = True
+        if option.get("roughly"):
+            row["amount_estimated"] = True
+        if option.get("typical"):
+            settled.add(i)
         if option.get("package_size"):
             row["package_size"] = str(option["package_size"])
         if option.get("unread_package"):
@@ -849,12 +943,12 @@ def allocate_parts(stocked, parts, reserved=None, purchases=()):
     ordered_rows = [rows[i] for i in range(len(items))]
     unresolved = [{**line, **part.scope} for part in parts for line in unsettled(part.plan)]
     suggestions = grocery_suggestions([*ordered_rows, *purchases], unresolved, stocked.purchase_sizes)
-    def readiness_status(row):
-        if row.get("quantity_unverified") or (row["approximate"] and row["status"] == "sufficient"):
+    def readiness_status(i, row):
+        if row.get("quantity_unverified") or (row["approximate"] and row["status"] == "sufficient" and i not in settled):
             return "unknown"
         return row["status"]
-    required = [readiness_status(r) for r in ordered_rows if r["included"] and not r["optional"]]
-    optional = [readiness_status(r) for r in ordered_rows if r["included"] and r["optional"]]
+    required = [readiness_status(i, r) for i, r in enumerate(ordered_rows) if r["included"] and not r["optional"]]
+    optional = [readiness_status(i, r) for i, r in enumerate(ordered_rows) if r["included"] and r["optional"]]
     for line in unresolved:
         (optional if line.get("optional") else required).append("unknown")
     required += ["short"] * len(purchases)

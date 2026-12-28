@@ -15,11 +15,10 @@ from functools import partial
 import hashlib
 import json
 
-from platform_app import catalog, component_batches, draw_down, food_redirects, split_answers, stock, stock_check, stocked_food
+from platform_app import catalog, component_batches, draw_down, food_redirects, split_answers, stock, stock_check, stocked_food, typical_weights
 from platform_app.database import one
 from platform_app.food_uses import Pick, use_line
-from platform_app.ingredient_models import requirements
-from platform_app.measurement_evidence import usable_evidence
+from platform_app.ingredient_models import every_requirement, requirements
 from platform_app.measurements import trusted_estimates
 from platform_app.persistence import encode
 
@@ -304,22 +303,23 @@ def _raw(connection, actor, snapshot, prepared, chosen_scopes):
         for source in line.row["deduction_resources"] if line.row else ():
             key = draw_down.balance_of(source)
             reserved[key._replace(food_id=food_redirects.resolve(redirects, key.food_id))] += Fraction(line.row["requested"]) / Fraction(source["factor"])
-    _, checked = stock_check.check_parts(connection, actor, parts, reserved)
+    stocked = stock_check.load(connection, actor)
+    _, checked, _ = stock_check.allocate_parts(stocked, parts, reserved)
+    written = {(part.scope["scope_id"], need["id"]): line for part in parts for line, need in every_requirement(part.document)}
     conventions = {part.scope["scope_id"]: part.document.get("convention") or "us_customary" for part in parts}
-    evidence = usable_evidence(connection, actor)
     found = []
     for row in draw_down.proposed(checked["rows"]):
         key = row["scope_id"], row["requirement_id"]
         line, before = planned[key], frozen[key]
         taken = not row["default_skip"]
         choice = food_redirects.live_choice(redirects, line["choice"])
-        # Another food that satisfies the line is not measured with the evidence of this one, as in `stock_check`.
-        facts = evidence if row["food_id"] == choice.get("food_id") else []
+        # Another food that satisfies the line has measurements and a weight of its own, as in `stock_check`.
+        leaving = stocked.foods[row["food_id"]] if row["food_id"] not in (None, choice.get("food_id")) else None
         unit, requested, estimated = row["unit"], row["requested"], row["estimated"]
         if not taken:
             # Still an input of the dish or batch, such as tap water.
             unit, needed, estimated = stock_check.planned_amount(
-                choice, conventions[row["scope_id"]], evidence, line["selection"]["measurement_context"]
+                choice, conventions[row["scope_id"]], stocked.evidence, line["selection"]["measurement_context"]
             ) if line["included"] else (None, None, False)
             unit, requested = (unit, str(needed[1])) if needed else (None, None)
         found.append(Line(
@@ -327,8 +327,8 @@ def _raw(connection, actor, snapshot, prepared, chosen_scopes):
             _view(line["id"], "raw", line["original"], row["food"] if taken else line["food"], unit=unit,
                   requested=requested, optional=line["optional"], estimated=bool(estimated)),
             row=row if taken else None,
-            asked_in=partial(stock_check.asked_in, choice, conventions[row["scope_id"]], facts, line["selection"]["measurement_context"])
-            if taken else None,
+            asked_in=partial(stock_check.asked_in, typical_weights.asked(written[key], choice), conventions[row["scope_id"]], stocked.evidence,
+                             line["selection"]["measurement_context"], leaving) if taken else None,
             explicit=bool(line["explicit"]), suggestion=_default_food(line, before),
             alternatives=stock_check.available(row, "food_id") if stock_check.availability_known(row) else None,
             food_id=(row["food_id"] or before["food_id"]) if line["included"] and not line["selection"]["substitute"] else None,
