@@ -9,5 +9,5 @@
 set -euo pipefail
 backend="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/../backend" && pwd)"
 # A relative path would mean another file from here, and the command refuses one.
-cd "$backend"
+cd $backend
 exec python3 -E -s -m platform_deploy "$@"
