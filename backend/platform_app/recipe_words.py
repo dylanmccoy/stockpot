@@ -26,7 +26,8 @@ _RESERVED = dict(zip((_END, _ON, _OFF, _ESCAPE, "\0"), "\x11\x12\x13\x14\x15"))
 _HIDDEN = str.maketrans({sign: _ESCAPE + name for sign, name in _RESERVED.items()})
 _SHOWN = {name: sign for sign, name in _RESERVED.items()}
 
-# `migrations` fills the table with these two as well. What they give may only change with a new version of the schema.
+# Step 3 of `migrations` fills the table with these two as well. A later version that changes what they give leaves that
+# step a copy of them as they are now, and fills the table anew.
 INSERT = "INSERT INTO recipe_words (recipe_id, title, ingredients, steps) VALUES (:recipe, :title, :ingredients, :steps)"
 
 
@@ -78,7 +79,8 @@ class _Words:
     def __init__(self, typed):
         typed = re.sub(r"[\0-\x1f\x7f\ue000-\uf8ff]", " ", typed)
         # SQLite finds nothing at all for a word without a letter or digit.
-        words = [word for word in dict.fromkeys(map(_bare, typed.split())) if any(map(str.isalnum, word))]
+        # Of a word that is there twice the last one counts, since the last word may still be typed.
+        words = [word for word in dict.fromkeys(map(_bare, reversed(typed.split()))) if any(map(str.isalnum, word))][::-1]
         self._forms = [_forms(word) for word in words]
         self.query = " AND ".join(f"({self._either(word, forms, word is words[-1])})" for word, forms in zip(words, self._forms))
         self.all = frozenset(range(len(words)))

@@ -422,6 +422,45 @@ test("words and foods together", async () => {
   await screen.findByText(NOTHING);
 });
 
+test("a chip that waits for the stock hides nobody", async () => {
+  const slow = held();
+  const edited = recipe("Dal", { revision_id: "new" });
+  const all = ALL.map((each) => (each.id === "dal" ? edited : each));
+  const { user } = visit({
+    "GET /recipe-cards": inTurn(
+      { recipes: ALL.map(cardOf) },
+      { recipes: all.map(cardOf) },
+    ),
+    "GET /recipe-summaries": inTurn({ recipes: ALL }, slow.route),
+  });
+  await ready();
+  await user.type(box(), "cumin");
+  await others("Dal", "Stew");
+  await press(/^Can make now/);
+  await userEvent.click(screen.getByRole("link", { name: "Recipes" }));
+  await waitFor(() => expect(titles(MORE)).toEqual([]));
+  await rest();
+  expect(screen.getByText(/stock is still being checked/)).toBeVisible();
+  expect(titles()).toEqual(["Cumin bread"]);
+  expect(screen.queryByText(/No other|do not fit/)).toBeNull();
+  await slow.answer({ recipes: all });
+  await others("Dal");
+});
+
+test("a chip that leaves out what the server found", async () => {
+  const { user } = visit({
+    [asks("dal")]: { recipes: [{ id: "pilaf", lines: [line("", "dal")] }] },
+  });
+  await ready();
+  await user.type(box(), "dal");
+  await others("Pilaf");
+  await press(/^30 min/);
+  expect(titles()).toEqual(["Dal"]);
+  expect(
+    screen.getByText("The others with these words do not fit this filter."),
+  ).toBeVisible();
+});
+
 test("archived recipes are found by their title only", async () => {
   const { user } = visit({
     "GET /recipes?include_archived=true": {

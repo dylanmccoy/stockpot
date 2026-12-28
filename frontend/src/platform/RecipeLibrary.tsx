@@ -224,7 +224,17 @@ export function RecipeLibrary({
           <Lists
             recipes={recipes}
             shown={shown}
-            others={words && used.length && !nothing ? shownOthers : null}
+            others={
+              // While the chip waits for the stock, nobody knows that there are none.
+              words &&
+              used.length &&
+              !nothing &&
+              (!waiting || unsearched || shownOthers.length)
+                ? shownOthers
+                : null
+            }
+            hidden={others.length > shownOthers.length}
+            waiting={waiting}
             typed={typed}
             unknown={checking ? CHECKING : NOT_CHECKED}
             first={first}
@@ -248,6 +258,8 @@ function BothLists({
   recipes,
   shown,
   others,
+  hidden,
+  waiting,
   typed,
   unknown,
   first,
@@ -257,6 +269,10 @@ function BothLists({
   shown: CardRecipe[];
   /** Null when nobody typed, or when nothing matches at all, which the page tells elsewhere. */
   others: CardRecipe[] | null;
+  /** Whether the chip leaves some of them out. */
+  hidden: boolean;
+  /** Whether nobody knows yet which ones it leaves out. */
+  waiting: boolean;
   typed: Typed;
   /** What a card says while nobody knows what the recipe lacks. */
   unknown: string;
@@ -324,9 +340,13 @@ function BothLists({
                 ? failed
                 : tooLong
                   ? `${NOT_SEARCHED} They can be searched for up to ${LONGEST_SEARCH} letters, and this is longer.`
-                  : more
-                    ? `${more} more with these words.`
-                    : "No other recipe matches."}
+                  : waiting
+                    ? null
+                    : more
+                      ? `${more} more with these words.`
+                      : hidden
+                        ? "The others with these words do not fit this filter."
+                        : "No other recipe matches."}
           </p>
         </>
       )}

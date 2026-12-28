@@ -93,6 +93,13 @@ def test_words_of_ingredients_and_steps(cook):
     assert search(cook, "chili cumin") == {"Chili": [["1 tsp ground ", "cumin", ""]]}
 
 
+def test_a_repeated_last_word_may_still_be_typed(cook):
+    """U24-A29."""
+    make(cook, "Cookies", "peanut buttermilk", "butter")
+    make(cook, "Bread", "buttermilk", "peanuts")
+    assert found(cook, "butter peanut butter") == ["Bread", "Cookies"]
+
+
 def test_which_line_is_shown(cook):
     """U24-A27. The first line with a word, ingredients before steps, and no line that adds nothing."""
     make(cook, "Rice", "1 onion", "2 onions and salt", "salt", steps=["Fry the onion in butter."])
