@@ -1,9 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { Recipe, Reply } from "../api";
+import type { Body, Recipe, Reply } from "../api";
 import { useKept } from "../recipes/useKept";
-import { plainLetters } from "../recipes/words";
 import { errorText, usePanelRequest, whyRefused } from "../usePanelRequest";
-import type { RecipeTag } from "./tags";
+import { sameName, type RecipeTag } from "./tags";
 
 type Said = {
   words: string;
@@ -13,7 +12,7 @@ type Said = {
 type Act = {
   method: "POST" | "DELETE";
   path: string;
-  body: object;
+  body: Omit<Body<"TagRecipe"> | Body<"UntagRecipe">, "operation_id">;
   /**
    * What to say once it is done, or null if the recipe has it otherwise again. That can be after a
    * lost answer, as the server does nothing twice. `before` is what the recipe had until then.
@@ -28,9 +27,6 @@ type Act = {
   /** What was in the box. It goes once the server has the tag. */
   typed?: string;
 };
-
-const plain = (name: string) => plainLetters(name).trim().replace(/\s+/g, " ");
-const sameLetters = (one: string, other: string) => plain(one) === plain(other);
 
 /** The recipe page on screen, for a change of its tags that ends after its own visit. */
 let onScreen: { recipe: string; got: (tags: RecipeTag[]) => void } | null =
@@ -50,6 +46,8 @@ export function useTagsOfRecipe(
   const kept = useKept<string>("new-tag:" + recipe.id, "");
   const [saving, setSaving] = useState(0);
   const [said, setSaid] = useState<Said>({ words: "" });
+  /** The typed tag whose answer was lost, if the recipe could not be read after it either. */
+  const [unsure, setUnsure] = useState("");
   const now = useRef<RecipeTag[]>([]);
   now.current = recipe.tags ?? [];
   const queue = useRef(Promise.resolve());
@@ -81,6 +79,11 @@ export function useTagsOfRecipe(
     };
   }, [recipe.id, show, refresh]);
 
+  /** Empties the box, unless someone typed something else since. */
+  const used = (typed: string | undefined) =>
+    typed !== undefined &&
+    kept.change((words) => (words === typed ? "" : words));
+
   async function send(
     what: string,
     { method, path, body, done, undone, typed }: Act,
@@ -95,9 +98,7 @@ export function useTagsOfRecipe(
         method,
         { operation_id: key, ...body },
         ({ tags }) => {
-          if (typed !== undefined && done(before, tags, again))
-            // Someone may have typed something else since.
-            kept.change((words) => (words === typed ? "" : words));
+          if (done(before, tags, again)) used(typed);
           show(tags);
           // Another visit of this recipe can be on screen by now.
           if (onScreen?.recipe === recipe.id) onScreen.got(tags);
@@ -108,18 +109,29 @@ export function useTagsOfRecipe(
         setSaid(words ? { words } : { words: undone, failed: "pressed" });
       }
       lost.current = { what: "", key: "" };
+      setUnsure("");
     } catch (e) {
       const refusal = whyRefused(e);
       if (refusal) lost.current = { what: "", key: "" };
-      if (refusal?.code === "tag_gone") {
+      const gone = refusal?.code === "tag_gone";
+      if (!refusal || gone) {
         const fresh = await read<Recipe>(url).catch(() => null);
         if (fresh?.tags) show(fresh.tags);
-        setSaid({
-          words: fresh
-            ? "This tag was gone already. These are the tags now."
-            : "This tag was gone already.",
-        });
-        return;
+        setUnsure(fresh || gone ? "" : (typed ?? ""));
+        if (gone)
+          return setSaid({
+            words: fresh
+              ? "This tag was gone already. These are the tags now."
+              : "This tag was gone already.",
+          });
+        // The answer was lost, but the server may have done it.
+        const words = fresh?.tags && done(before, fresh.tags, true);
+        if (words) {
+          lost.current = { what: "", key: "" };
+          setUnsure("");
+          used(typed);
+          return setSaid({ words });
+        }
       }
       if (refusal?.code === "recipe_archived") onReload();
       setSaid({
@@ -144,20 +156,20 @@ export function useTagsOfRecipe(
     act("add " + name, {
       method: "POST",
       path: "/tags",
-      body: { name },
+      body: { name } satisfies Omit<Body<"TagRecipe">, "operation_id">,
       // An offer has the typed letters, so they are used up too.
       typed: kept.shown,
       undone: "The recipe does not have this tag any more. Add it again.",
       done: (before, tags, again) => {
         const had = (tag: RecipeTag) => before.some(({ id }) => id === tag.id);
         // The reply can also have one that someone else added.
-        const same = tags.filter((tag) => sameLetters(tag.name, name));
+        const same = tags.filter((tag) => sameName(tag.name, name));
         const added = same.find((tag) => !had(tag));
         if (added) return `“${added.name}” was added.`;
-        if (!same.length && !tags.every(had)) return "The tag was added.";
-        return again && !same.length
-          ? null
-          : "The recipe has this tag already.";
+        if (same.length) return "The recipe has this tag already.";
+        // The server knows it by another spelling.
+        if (!again && !tags.every(had)) return "The tag was added.";
+        return again ? null : "The recipe has this tag already.";
       },
     });
   return {
@@ -167,6 +179,8 @@ export function useTagsOfRecipe(
       kept.change(() => words);
     },
     said,
+    /** Whether nobody knows if the server has what is in the box. */
+    unsure: !!unsure && unsure === kept.shown,
     saving: saving > 0,
     addTyped: () => adding(kept.shown),
     add: ({ name }: RecipeTag) => adding(name),

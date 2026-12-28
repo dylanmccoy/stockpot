@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { Recipe } from "../api";
 import { Button } from "../parts/Button";
 import { Chip, Chips } from "../parts/Chip";
@@ -8,7 +8,7 @@ import { Failed } from "../parts/States";
 import { Tag as Label } from "../parts/Tag";
 import { KeepsFocus } from "../recipes/PickedFoods";
 import { plainLetters } from "../recipes/words";
-import { useHouseholdTags, type RecipeTag } from "./tags";
+import { sameName, useHouseholdTags, type RecipeTag } from "./tags";
 import { useTagsOfRecipe } from "./useTagsOfRecipe";
 
 /** As many as the server takes. */
@@ -31,6 +31,12 @@ export function TagsOfRecipe({
   const button = useRef<HTMLButtonElement>(null);
   const tags = recipe.tags ?? [];
   const typed = change.typed.trim();
+  const has = tags.some(({ name }) => sameName(name, typed));
+  const { setTyped } = change;
+  useEffect(() => {
+    // It may be there since, after a lost answer or from someone else.
+    if (!open && typed && has) setTyped("");
+  });
   const shown = !hidden && (!!tags.length || !recipe.archived);
   return (
     <>
@@ -50,9 +56,9 @@ export function TagsOfRecipe({
               {tags.length ? "Change tags" : "Add tags"}
             </Button>
           )}
-          {!recipe.archived && !open && typed && (
+          {!recipe.archived && !open && typed && !has && (
             <p className="basis-full wrap-anywhere">
-              “{typed}” is not added yet.
+              “{typed}” {change.unsure ? "may not be" : "is not"} added yet.
             </p>
           )}
         </div>
@@ -100,6 +106,7 @@ function Change({
   const full = tags.length >= MOST_TAGS;
   const words = saving ? "Saving…" : said.words;
   const wrong = !saving && said.failed;
+  const about = useId();
   return (
     <>
       {!!tags.length && (
@@ -132,6 +139,7 @@ function Change({
           className="grow basis-40"
           value={typed}
           aria-invalid={wrong === "typed" || undefined}
+          aria-describedby={wrong === "typed" ? about : undefined}
           onChange={(e) => change.setTyped(e.target.value)}
         />
         <Button ref={add} type="submit" look="main" size="field">
@@ -139,6 +147,7 @@ function Change({
         </Button>
       </form>
       <p
+        id={about}
         role="status"
         className={"empty:hidden " + (wrong ? "font-semibold text-bad" : "")}
       >

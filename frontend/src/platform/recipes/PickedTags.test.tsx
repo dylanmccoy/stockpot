@@ -12,6 +12,7 @@ import {
   type Call,
 } from "../fakeServer";
 import { cardOf, listed, summarized } from "../recipes.fixture";
+import { sameName } from "../tags/tags";
 import type { ShownRecipe } from "./words";
 
 const tag = (name: string) => ({ id: name.toLowerCase(), name });
@@ -465,14 +466,17 @@ test("a refused join says that nothing was saved when the tags cannot load", asy
 });
 
 test("a join without an answer that was done all the same", async () => {
-  visit({
+  const { calls } = visit({
     "GET /tags": inTurn(TAGS, TAGS, known(["Festive", 1], ["Quick", 2])),
     "PATCH /tags/weeknight": refuse(409, {
       code: "tag_name_taken",
       message: "Another tag has this name.",
       other: { ...tag("Quick"), version: 4 },
     }),
-    "POST /tags/weeknight/join": lost,
+    "POST /tags/weeknight/join": inTurn(
+      lost,
+      known(["Festive", 1], ["Quick", 2]),
+    ),
     "GET /recipe-summaries": inTurn(
       { recipes: ALL },
       { recipes: [recipe("Dal", "Quick"), recipe("Pilaf", "Quick"), ALL[2]] },
@@ -492,9 +496,113 @@ test("a join without an answer that was done all the same", async () => {
   await asked.findByText("The server gave no answer.");
   await userEvent.click(asked.getByRole("button", { name: "Keep both" }));
   await sheet.findByText("“Weeknight” is part of “Quick” now.");
+  // The same request again, which the server does only once.
+  expect(sent(calls)[2].body).toEqual(sent(calls)[1].body);
   await userEvent.click(sheet.getByRole("button", { name: "Close" }));
   await waitFor(() => expect(picked()).toEqual(["Quick"]));
   await shows("Dal", "Pilaf");
+});
+
+const GONE = refuse(404, { code: "tag_gone", message: "This tag is gone." });
+const TAKEN = refuse(409, {
+  code: "tag_name_taken",
+  message: "Another tag has this name.",
+  other: { ...tag("Quick"), version: 4 },
+});
+/** Asks to join “Weeknight” into “Quick” and gets no answer. */
+async function loseJoin(routes: Record<string, unknown>) {
+  const app = visit({ "PATCH /tags/weeknight": TAKEN.clone(), ...routes });
+  await shows("Dal", "Pilaf", "Soup");
+  await pick("Weeknight");
+  const sheet = await editTags();
+  await userEvent.click(
+    sheet.getByRole("button", { name: "Rename Weeknight" }),
+  );
+  const box = sheet.getByRole("textbox");
+  await userEvent.clear(box);
+  await userEvent.type(box, "quick{Enter}");
+  const asked = await asks("Make them one tag?");
+  await userEvent.click(asked.getByRole("button", { name: "Make them one" }));
+  await asked.findByText("The server gave no answer.");
+  return { ...app, sheet, asked };
+}
+
+test("a lost join that was not done, while someone else deleted the tag", async () => {
+  const { sheet, asked } = await loseJoin({
+    "GET /tags": inTurn(TAGS, TAGS, known(["Festive", 1], ["Quick", 1])),
+    "POST /tags/weeknight/join": inTurn(lost, GONE.clone()),
+  });
+  await userEvent.click(asked.getByRole("button", { name: "Make them one" }));
+  await sheet.findByText(
+    "“Weeknight” is gone already, so nothing was changed.",
+  );
+  expect(sheet.queryByText(/is part of/)).toBeNull();
+  await userEvent.click(sheet.getByRole("button", { name: "Close" }));
+  await waitFor(() => expect(picked()).toEqual([]));
+});
+
+test("a lost join says nothing that nobody knows, and is over once the tag is deleted", async () => {
+  const { calls, sheet, asked } = await loseJoin({
+    "GET /tags": inTurn(TAGS, TAGS, lost, TAGS),
+    "POST /tags/weeknight/join": lost,
+    "DELETE /tags/weeknight": known(["Festive", 1], ["Quick", 1]),
+  });
+  await userEvent.click(asked.getByRole("button", { name: "Keep both" }));
+  await sheet.findByText(
+    "The server gave no answer, so nobody knows what became of “Weeknight”.",
+  );
+  expect(sheet.queryByText(/Someone changed/)).toBeNull();
+  await userEvent.click(sheet.getByRole("button", { name: "Try again" }));
+  await userEvent.click(sheet.getByRole("button", { name: "Cancel" }));
+  const remove = async (name: string, answer: string) => {
+    await userEvent.click(
+      sheet.getByRole("button", { name: "Delete " + name }),
+    );
+    await userEvent.click(
+      (await asks(`Delete “${name}”?`)).getByRole("button", { name: answer }),
+    );
+  };
+  await remove("Weeknight", "Delete it");
+  await sheet.findByText("“Weeknight” was deleted.");
+  const before = calls.length;
+  await remove("Festive", "Keep it");
+  expect(sheet.queryByText(/Weeknight/)).toBeNull();
+  expect(calls).toHaveLength(before);
+});
+
+test("a lost join asks once about a tag that is gone, not again and again", async () => {
+  const { calls, sheet, asked } = await loseJoin({
+    "GET /tags": inTurn(TAGS, TAGS, known(["Festive", 1], ["Quick", 2])),
+    "POST /tags/weeknight/join": lost,
+  });
+  await userEvent.click(asked.getByRole("button", { name: "Keep both" }));
+  await sheet.findByText("The server gave no answer.");
+  await new Promise((done) => setTimeout(done, 100));
+  expect(sent(calls).filter(({ path }) => path.endsWith("/join"))).toHaveLength(
+    2,
+  );
+});
+
+test("a delete that worked the second time is over", async () => {
+  const { calls } = visit({
+    "GET /tags": TAGS,
+    "DELETE /tags/quick": inTurn(lost, known(["Festive", 1], ["Weeknight", 2])),
+  });
+  await shows("Dal", "Pilaf", "Soup");
+  const sheet = await editTags();
+  await userEvent.click(sheet.getByRole("button", { name: "Delete Quick" }));
+  const asked = await asks("Delete “Quick”?");
+  await userEvent.click(asked.getByRole("button", { name: "Delete it" }));
+  await asked.findByText("The server gave no answer.");
+  await userEvent.click(asked.getByRole("button", { name: "Delete it" }));
+  await sheet.findByText("“Quick” was deleted.");
+  const before = calls.length;
+  await userEvent.click(sheet.getByRole("button", { name: "Delete Festive" }));
+  await userEvent.click(
+    (await asks("Delete “Festive”?")).getByRole("button", { name: "Keep it" }),
+  );
+  expect(sheet.queryByText(/was deleted/)).toBeNull();
+  expect(calls).toHaveLength(before);
 });
 
 test("a tag that is gone needs no more change", async () => {
@@ -653,6 +761,48 @@ test("an offer uses up the letters that found it", async () => {
   expect(sheet.getByRole("textbox")).toHaveValue("");
   await userEvent.click(sheet.getByRole("button", { name: "Close" }));
   expect(screen.queryByText(/is not added yet/)).toBeNull();
+});
+
+test("a tag that was added although its answer was lost", async () => {
+  const { sheet } = await open({
+    "GET /recipes/soup": inTurn(soup("Weeknight"), soup("Late", "Weeknight")),
+    "POST /recipes/soup/tags": lost,
+  });
+  await userEvent.type(sheet.getByRole("textbox"), "late{Enter}");
+  await sheet.findByText("“Late” was added.");
+  expect(sheet.getByRole("textbox")).toHaveValue("");
+  await userEvent.click(sheet.getByRole("button", { name: "Close" }));
+  expect(screen.queryByText(/added yet/)).toBeNull();
+});
+
+test("the page does not call a tag missing that it cannot know or that it has", async () => {
+  const { sheet, unmount } = await open({
+    "GET /recipes/soup": inTurn(soup("Weeknight"), lost),
+    "POST /recipes/soup/tags": lost,
+  });
+  await userEvent.type(sheet.getByRole("textbox"), "Late{Enter}");
+  await sheet.findByText("The server gave no answer.");
+  await userEvent.click(sheet.getByRole("button", { name: "Close" }));
+  expect(await screen.findByText("“Late” may not be added yet.")).toBeVisible();
+  unmount();
+  const next = await open({ "GET /recipes/soup": soup("Late", "Weeknight") });
+  expect(next.sheet.getByRole("textbox")).toHaveValue("");
+  // One that it has already needs no press.
+  await userEvent.type(next.sheet.getByRole("textbox"), " LATE ");
+  await userEvent.click(next.sheet.getByRole("button", { name: "Close" }));
+  expect(screen.queryByText(/added yet/)).toBeNull();
+});
+
+test.each([
+  ["Mom’s  LUNCH ", "mom's lunch", true],
+  ["Cre\u0300me", "Cr\u00e8me", true],
+  ["Straße", "STRASSE", true],
+  ["❤\ufe0f", "❤", true],
+  ["a\u200bb", "ab", true],
+  ["Crème", "Creme", false],
+  ["Quick", "Quic", false],
+])("whether %s and %s are one tag", (one, other, same) => {
+  expect(sameName(one, other)).toBe(same);
 });
 
 test("a tag that was taken off again before its answer came", async () => {

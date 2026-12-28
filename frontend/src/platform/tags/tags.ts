@@ -16,6 +16,28 @@ const quoted = (name: string) => `“${name}”`;
 export const inWords = (tags: RecipeTag[]) =>
   `the tag${tags.length > 1 ? "s" : ""} ${listed(tags.map(({ name }) => quoted(name)))}`;
 
+/**
+ * Whether two names are the same tag, as `normalize` of the server tells. Accents count. Capitals,
+ * spaces, curly apostrophes and signs that nobody sees do not.
+ */
+export const sameName = (one: string, other: string) =>
+  plain(one) === plain(other);
+const plain = (name: string) =>
+  name
+    .normalize("NFC")
+    .replace(/\s+/g, " ")
+    .replace(
+      /\p{Cc}|\p{Cf}|\p{Variation_Selector}|[\u115F\u1160\u3164\uFFA0]/gu,
+      "",
+    )
+    .replace(/[‘’ʼ]/g, "'")
+    .replace(/ +/g, " ")
+    .trim()
+    // “ß” is “SS” in capitals.
+    .toUpperCase()
+    .toLowerCase()
+    .normalize("NFC");
+
 /** Every tag of the household. They are read each time that a sheet with them opens. */
 export function useHouseholdTags(open: boolean) {
   const { read } = usePanelRequest();

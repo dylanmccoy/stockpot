@@ -245,7 +245,15 @@ test.describe("every size, light and dark", () => {
         const looks = async (name: string, readable = true) => {
           if (readable) await expectReadable(page);
           for (const colorScheme of ["light", "dark"] as const) {
-            await page.emulateMedia({ colorScheme });
+            await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+            // A picture halfway through a fade shows colors that nobody sees.
+            await page.evaluate(() =>
+              Promise.all(
+                document
+                  .getAnimations()
+                  .map(({ finished }) => finished.catch(() => undefined)),
+              ),
+            );
             await expectNoSideways(page);
             await expectTouchable(page);
             const large = size > 100 ? "-large" : "";

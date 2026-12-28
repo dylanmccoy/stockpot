@@ -31,12 +31,18 @@ def send(client, method, url, key=None, **body):
     return client.request(method, "/api" + url, json={"operation_id": key or f"tags-{next(KEYS)}", **body})
 
 
+def described(response):
+    if response.is_success:
+        TypeAdapter(recipe_tags.TagsOfRecipe).validate_python(response.json(), strict=True, extra="forbid")
+    return response
+
+
 def add(client, made, name, key=None):
-    return send(client, "POST", f"/recipes/{made['id']}/tags", key, name=name)
+    return described(send(client, "POST", f"/recipes/{made['id']}/tags", key, name=name))
 
 
 def take_off(client, made, tag, key=None):
-    return send(client, "DELETE", f"/recipes/{made['id']}/tags/{tag['id']}", key)
+    return described(send(client, "DELETE", f"/recipes/{made['id']}/tags/{tag['id']}", key))
 
 
 def rename(client, tag, name, key=None):

@@ -144,11 +144,12 @@ def of_household(connection, household):
 def of_recipes(connection, household, recipe_id=None):
     """The tags of each recipe that has some, or of one recipe: `{recipe_id: [{id, name}]}`."""
     found = {}
+    only = "" if recipe_id is None else "AND r.recipe_id = :recipe"
     # One row for each tag, because each row that Python takes lets other work go first.
-    for row in _in_order(execute(connection, """SELECT t.id, t.name, t.normalized, json_group_array(r.recipe_id) AS recipes
+    for row in _in_order(execute(connection, f"""SELECT t.id, t.name, t.normalized, json_group_array(r.recipe_id) AS recipes
             FROM recipe_tags t JOIN tagged_recipes r ON r.tag_id = t.id
-            WHERE t.household_id = :household AND (:recipe IS NULL OR r.recipe_id = :recipe) GROUP BY t.id""",
-            household=household, recipe=recipe_id).mappings()):
+            WHERE t.household_id = :household {only} GROUP BY t.id""",
+            household=household, **({} if recipe_id is None else {"recipe": recipe_id})).mappings()):
         tag = {"id": row["id"], "name": row["name"]}
         for recipe in json.loads(row["recipes"]):
             found.setdefault(recipe, []).append(tag)
