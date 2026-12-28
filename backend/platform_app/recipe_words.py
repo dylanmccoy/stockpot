@@ -78,7 +78,7 @@ class _Words:
     def __init__(self, typed):
         typed = re.sub(r"[\0-\x1f\x7f\ue000-\uf8ff]", " ", typed)
         # SQLite finds nothing at all for a word without a letter or digit.
-        words = [word for word in dict.fromkeys(typed.split()) if any(map(str.isalnum, word))]
+        words = [word for word in dict.fromkeys(map(_bare, typed.split())) if any(map(str.isalnum, word))]
         self._forms = [_forms(word) for word in words]
         self.query = " AND ".join(f"({self._either(word, forms, word is words[-1])})" for word, forms in zip(words, self._forms))
         self.all = frozenset(range(len(words)))
@@ -101,6 +101,11 @@ class _Words:
         return found or self.all  # SQLite marked it, so it has one, in letters that Python reads otherwise.
 
 
+def _bare(word):
+    """A word without the signs around it, such as a comma. SQLite does not count them, and they would hide a plural."""
+    return word.strip("".join(sign for sign in word if unicodedata.category(sign)[0] in "PSC"))
+
+
 def _forms(word):
     """A word as SQLite compares it, and its English singular and plural."""
     plain = _plain(word)
@@ -116,7 +121,8 @@ def _plain(text):
 
 
 def _parts(text):
-    return re.findall(r"[^\W_]+", _plain(text))
+    """Its words, for a comparison. SQLite takes "ς" for "σ", which `lower` keeps apart."""
+    return re.findall(r"[^\W_]+", _plain(text).casefold())
 
 
 def _has(parts, wanted, *, start):
@@ -132,11 +138,11 @@ def _lines(words, title, *fields):
     lacking = words.all - {number for _, mark in _split(title) for number in words.of(mark)}
     found = []
     for field in fields:
-        if not lacking:
-            break
         if _ON not in field:
             continue
         for line in field.split(_BETWEEN):
+            if not lacking:
+                return found
             if _ON not in line:
                 continue
             texts, new = _split(line), []
@@ -170,18 +176,29 @@ def _shortened(texts, rest, new):
             together[-1][1] = end
         else:
             together.append([start, min(end, start + room)])
-    return [_cut(line, marks, start, end, room - (end - start)) for start, end in together]
+    cuts, low = [], 0
+    for (start, end), high in zip(together, [*(start for start, _ in together[1:]), len(line)]):
+        left, right = _around(line, start, end, room - (end - start), low, high)
+        cuts.append(_cut(line, marks, left, right, start))
+        low = right  # The next part repeats nothing of this one.
+    return cuts
 
 
-def _cut(line, marks, start, end, free):
-    """What stands from `start` to `end`, with up to `free` more signs around it and only whole words."""
-    left = max(0, start - free // 2)
-    right = min(len(line), end + free - (start - left))
-    left = max(0, min(left, start - (free - (right - end))))
+def _around(line, start, end, free, low, high):
+    """Where to cut a line to show what stands from `start` to `end`, with up to `free` more signs around it, only whole
+    words, and nothing before `low` or after `high`."""
+    left = max(low, start - free // 2)
+    right = min(high, end + free - (start - left))
+    left = max(low, min(left, start - (free - (right - end))))
     if left:
         left = next((at for at in range(left, start) if line[at - 1].isspace()), start)
     if right < len(line):
         right = next((at for at in range(right, end, -1) if line[at].isspace()), end)
+    return left, right
+
+
+def _cut(line, marks, left, right, start):
+    """The texts of a line from `left` to `right`, which has the mark at `start`."""
     texts, at = [], left
     for first, last in marks:
         if first >= left and first < right and (last <= right or first == start):

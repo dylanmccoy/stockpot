@@ -65,8 +65,11 @@ export function useWords(
   }, [wanted]);
 
   const { data, problem, again, retry } = useSteadyLoad<Found>(
-    async (read, before) => {
-      if (!of || !ready.current) return null;
+    async (read, before, show) => {
+      if (!ready.current) return null;
+      // Whatever is asked now, a failure of before says nothing about it.
+      if (before) show(before);
+      if (!of) return null;
       try {
         const reply = await read<Reply<"RecipesWithWords">>(
           "/recipe-words?q=" + encodeURIComponent(of),

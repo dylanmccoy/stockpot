@@ -249,6 +249,42 @@ test("ingredients and steps that could not be searched", async () => {
   expect(screen.queryByText(NOT_SEARCHED)).toBeNull();
 });
 
+test("a failed second look after an answer without recipes", async () => {
+  const { user, calls } = visit({
+    [asks("saffron")]: inTurn({ recipes: [] }, lost, { recipes: [] }),
+  });
+  await ready();
+  await user.type(box(), "saffron");
+  await screen.findByText(NOTHING);
+  await userEvent.click(screen.getByRole("link", { name: "Recipes" }));
+  expect(await screen.findByText("The server gave no answer.")).toBeVisible();
+  expect(screen.queryByText(NOTHING)).toBeNull();
+  expect(chips()[0]).toBe("All ");
+  await press("Try again");
+  await screen.findByText(NOTHING);
+  expect(asked(calls)).toEqual(["saffron", "saffron", "saffron"]);
+});
+
+test("a failure is over once something else is typed", async () => {
+  const slow = held();
+  const { user, calls } = visit({
+    [asks("cumin")]: inTurn(lost, slow.route, lost, slow.route),
+  });
+  await ready();
+  await user.type(box(), "cumin");
+  await screen.findByText("The server gave no answer.");
+  await user.clear(box());
+  await user.type(box(), "cumin");
+  expect(screen.queryByText("The server gave no answer.")).toBeNull();
+  expect(
+    screen.getByText(LOOKING, { selector: "[aria-hidden]" }),
+  ).toBeVisible();
+  await waitFor(() => expect(asked(calls)).toEqual(["cumin", "cumin"]));
+  expect(screen.queryByText("The server gave no answer.")).toBeNull();
+  await slow.answer(CUMIN);
+  await others("Dal", "Stew");
+});
+
 test("without a connection the titles still work", async () => {
   const { user } = visit({ [asks("dal")]: lost });
   await ready();

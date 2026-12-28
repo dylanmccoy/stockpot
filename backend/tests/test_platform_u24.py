@@ -108,7 +108,8 @@ def test_which_line_is_shown(cook):
     ("egg salt", "2 eggs, salted", True), ("salt egg", "2 eggs, salted", False), ("Zwiebeln", "2 Zwiebeln, gehackt", True),
     ("ZWIEBELN gehackt", "2 Zwiebeln, gehackt", True), ("glass", "1 glas", False), ("as", "a pinch", False),
     ("all-purpose", "250 g all-purpose flour", True), ("all-purpose", "250 g all purpose flour", True), ("all-purpose", "purpose all", False),
-    ("1/2", "1/2 cup milk", True), ("1/2", "2 eggs, 1", False), ("½", "½ cup milk", True), ("don't", "don’t stir", True)])
+    ("1/2", "1/2 cup milk", True), ("1/2", "2 eggs, 1", False), ("½", "½ cup milk", True), ("don't", "don’t stir", True),
+    ("tomatoes,", "1 tomato", True), ("(berries).", "1 berry", True), ("“leaves”", "1 bay leaf", True), ("οδόσ", "1 οδός", True)])
 def test_what_counts_as_a_word(cook, typed, line, wanted):
     """U24-A5, A29 and A30."""
     make(cook, "Recipe", line, "2 tomatoes")
@@ -167,6 +168,24 @@ def test_a_long_step_is_cut(cook):
             assert len(texts) % 2 and 130 < len(shown) <= 160
             assert (shown[0] == "…") == (at > 0) and (shown[-1] == "…") == (at + len(body) < len(long))
             assert (not at or long[at - 1] == " ") and long[at + len(body):at + len(body) + 1] in ("", " ")
+
+
+def test_the_parts_of_a_line_repeat_nothing(cook):
+    """U24-A28. Two words that just do not fit in one part."""
+    for between in (11, 12, 25):
+        step = "cumin " + "and stir well " * between + "then salt"
+        made = make(cook, f"Step {between}", steps=[step])
+        first, second = search(cook, "cumin salt")[made["document"]["title"]]
+        assert [first[1::2], second[1::2]] == [["cumin"], ["salt"]]
+        parts = ["".join(texts) for texts in (first, second)]
+        assert max(map(len, parts)) <= 160 and step.startswith(parts[0][:-1]) and step.endswith(parts[1][1:])
+        assert len(parts[0]) + len(parts[1]) <= len(step) + 2
+
+
+def test_every_word_is_marked_beside_a_sigma(cook):
+    """U24-A27. SQLite takes both forms of the letter for one."""
+    make(cook, "Soup", "1 οδός", steps=["Add cups."])
+    assert search(cook, "cups οδόσ") == {"Soup": [["1 ", "οδός", ""], ["Add ", "cups", "."]]}
 
 
 def test_the_limit_of_a_line(cook):

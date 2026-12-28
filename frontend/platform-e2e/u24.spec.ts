@@ -349,5 +349,11 @@ test("2,500 recipes in the second list", async ({ page }) => {
       .toBe(true);
     await expect.poll(() => cards(others(page)).count()).toBeLessThan(60);
   }
-  await expect(others(page).getByText("to bowl 2499")).toBeInViewport();
+  // The page grows while the last cards get their real height.
+  await expect(async () => {
+    await page.evaluate(() => window.scrollTo(0, 1e9));
+    await expect(others(page).getByText("to bowl 2499")).toBeInViewport({
+      timeout: 200,
+    });
+  }).toPass();
 });

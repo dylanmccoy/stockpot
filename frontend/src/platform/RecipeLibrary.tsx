@@ -127,8 +127,8 @@ export function RecipeLibrary({
   const fits = (CHIPS.find(([id]) => id === show) ?? CHIPS[0])[2];
   const shown = useMemo(() => titled.filter(fits), [titled, fits]);
   const shownOthers = useMemo(() => others.filter(fits), [others, fits]);
-  /** Whether nobody knows yet what else has the words. */
-  const unsearched = !!words && !lines;
+  /** Whether nobody knows what else has the words, or has now. */
+  const unsearched = !!words && (!lines || !!typed.problem);
   const nothing = !shown.length && !shownOthers.length && !unsearched;
   const unknown = !!recipes?.some(({ status }) => !status);
   /** The number of a chip. Of one that nobody knows it is empty and not 0. */
