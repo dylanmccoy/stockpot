@@ -179,8 +179,8 @@ def _from_lego(installation, name):
     try:
         # The names and the token are no arguments, because every program can read those.
         done = subprocess.run(
-            [program, "run", "--accept-tos", "--dns", "cloudflare", "--dns.propagation.wait", "30s", "--key-type",
-             "EC256", "--no-random-sleep", "--log.format", "text"], cwd="/", timeout=LEGO_SECONDS, text=True,
+            [program, "run", "--accept-tos", "--dns", "cloudflare", "--dns.propagation.wait", "30s",
+             "--no-random-sleep", "--log.format", "text"], cwd="/", timeout=LEGO_SECONDS, text=True,
             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
             env=clean_environment(LEGO_PATH=str(folder), LEGO_DOMAINS=name, LEGO_CERT_NAME="domain",
                                   CLOUDFLARE_DNS_API_TOKEN_FILE=str(installation.settings.dns_token_file)))
