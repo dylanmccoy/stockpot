@@ -99,34 +99,20 @@ export const isChanged = (answer: LineAnswer) =>
   answer.amount !== undefined ||
   !!answer.note?.trim();
 
-/** What a line takes from stock with these answers, and whether other changes can make it less, or nothing. */
-export type Taking = { amount: string; upTo?: boolean; orNone?: boolean };
 /**
- * Whether what a line takes of its stock is an estimate: what the recipe asks for, or what is left
- * where another line takes an estimate.
+ * What a line takes from stock with these answers, and whether other changes can make it less, or nothing.
+ * It is `about` that when it takes all of an estimated amount, or all that is left of an estimated balance.
  */
-export const isAbout = (
-  line: Pick<
-    ReviewLine,
-    "amount_estimated" | "shortfall_estimated" | "requested"
-  >,
-  amount: string,
-) =>
-  amount !== "0" &&
-  (!!line.amount_estimated ||
-    (!!line.shortfall_estimated && amount !== line.requested));
-/** With `line`, whose amount can be an estimate until the cook types another one. */
+export type Taking = {
+  amount: string;
+  upTo?: boolean;
+  orNone?: boolean;
+  about?: boolean;
+};
 export const takingWords = (
-  { amount, upTo }: Taking,
+  { amount, upTo, about }: Taking,
   unit: string | null,
-  line?: ReviewLine,
-  answer?: LineAnswer,
-) =>
-  (upTo ? "up to " : "") +
-  (line && answer?.amount === undefined && isAbout(line, amount)
-    ? "about "
-    : "") +
-  measured(amount, unit);
+) => (upTo ? "up to " : "") + (about ? "about " : "") + measured(amount, unit);
 /** Less than any amount, and more than any. It stays that, whatever is added. */
 const UNKNOWN: [Exact, Exact] = [
   [-1n, 0n],
@@ -162,8 +148,13 @@ export function takingOf(
         moreFirst(a.line.available ?? "0", b.line.available ?? "0"),
     );
     /** What each line so far leaves more than `available` counts on: at least, and at most. */
-    const before: Array<{ line: ReviewLine; more: Exact[]; changed: boolean }> =
-      [];
+    const before: Array<{
+      line: ReviewLine;
+      more: Exact[];
+      changed: boolean;
+      /** Nobody knows how much it leaves. */
+      guess: boolean;
+    }> = [];
     for (const { key, line } of inTurn) {
       const answer = answers.lines[key];
       const room = parse(line.available ?? "0")!;
@@ -189,8 +180,18 @@ export function takingOf(
           before.some(({ changed }) => changed),
         );
       });
+      const rough =
+        isRough(review, line) ||
+        before.some(({ line: other, guess }) => guess && share(other, line));
+      const takes = !isNone(most);
       found[key] = {
         amount: most,
+        ...(takes &&
+          (less(most, asked)
+            ? rough
+            : line.amount_estimated && answer?.amount === undefined) && {
+            about: true,
+          }),
         ...(less(least, most) && { upTo: true }),
         ...(isNone(least) && !isNone(most) && { orNone: true }),
       };
@@ -200,11 +201,34 @@ export function takingOf(
         line,
         more: [most, least].map((taken) => minus(counted, parse(taken)!)),
         changed: most !== line.taken || least !== line.taken,
+        guess:
+          takes &&
+          (rough ||
+            !!line.amount_estimated ||
+            (line.estimated && !line.on_hand.some((one) => one.estimated))),
       });
     }
   }
   return found;
 }
+type Place = Pick<ReviewLine["on_hand"][number], "unit" | "state" | "basis">;
+const isAt = (a: Place) => (b: Place) =>
+  a.unit === b.unit && a.state === b.state && a.basis === b.basis;
+/** Whether two lines can use the same stock. One with nothing left names none. */
+const share = (a: ReviewLine, b: ReviewLine) =>
+  !a.on_hand.length ||
+  !b.on_hand.length ||
+  a.on_hand.some((one) => b.on_hand.some(isAt(one)));
+/** Whether stock that a line can use was an estimate before this cook. `on_hand` can count what other lines take. */
+const isRough = ({ foods }: Review, { food_id, on_hand }: ReviewLine) =>
+  !!foods
+    .find(({ id }) => id === food_id)
+    ?.stock.some(
+      (held) =>
+        held.estimated &&
+        !!toNumber(held.value) &&
+        (!on_hand.length || on_hand.some(isAt(held))),
+    );
 /** What a line takes when no other one takes of the same food. */
 function alone(line: ReviewLine, answer?: LineAnswer, again = false): string {
   const { available, estimated, taken, requested } = line;
@@ -461,7 +485,7 @@ export function movedAmounts(
         ? `${line.food} for ${nameOf(scope_id)}`
         : line.food;
     if (amount !== wasAmount || (line.unit !== last.unit && !isNone(amount)))
-      return `${what}: ${takingWords(after[key], unit, line, answers.lines[key])}, was ${takingWords(before[key], last.unit ?? unit, last, answers.lines[key])}`;
+      return `${what}: ${takingWords(after[key], unit)}, was ${takingWords(before[key], last.unit ?? unit)}`;
     return line.estimated && !last.estimated && !isNone(amount)
       ? `${what}: ${takingWords(after[key], unit)} is an estimate now`
       : [];

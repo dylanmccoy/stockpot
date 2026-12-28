@@ -470,6 +470,30 @@ test("a record says what ran out took from stock", async () => {
   expect(shown(/That day was full, so they were not planned$/)).toBeVisible();
 });
 
+test.each([
+  ["about 150 g", { actual: "150" }, { before: "150", before_estimated: true }],
+  ["260 g", { actual: "260" }, { before: "260" }],
+  ["about 300 g", { actual: "300", amount_estimated: true }, { before: "500" }],
+] as const)("the record says %s", (words, line, change) => {
+  const made = finishing().record("sam", ["curry"]);
+  const place = { unit: "g", state: "", basis: "", food_id: "flour" };
+  const taken = lineOf("Flour", "300", {
+    ...line,
+    changes: [{ id: "c", ...place, after: "0", amount: "0", ...change }],
+  } as never);
+  const [scope] = made.scopes;
+  render(
+    <RecordView
+      record={{ ...made, scopes: [{ ...scope, lines: [taken] }] } as never}
+    />,
+  );
+  // `shown` finds words of one element, and these are of several.
+  const page = document.body.textContent;
+  expect(page).toContain(`Flour ${words}`);
+  const before = "before_estimated" in change ? "about 150 g" : change.before;
+  expect(page).toContain(`Stock went from ${before}`);
+});
+
 test("a declined estimate", async () => {
   const { dones } = finishing();
   await open();

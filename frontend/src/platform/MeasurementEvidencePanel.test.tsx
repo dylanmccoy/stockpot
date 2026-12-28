@@ -419,6 +419,14 @@ test.each([
     [cup, { ...cup, id: "all", context: "", source: "Nan" }],
     /“level” · Another weight of this food counts in every recipe$/,
   ],
+  [
+    "a typed name is of the known food, which has a form",
+    [
+      { ...cup, food_id: "flour", form: "fresh" },
+      { ...cup, id: "all", context: "", source: "Nan" },
+    ],
+    /“level” · Another weight of this food counts in every recipe$/,
+  ],
 ])("%s", async (_, evidence, words) => {
   const user = userEvent.setup();
   request
@@ -430,6 +438,22 @@ test.each([
   expect(
     screen.queryByRole("button", { name: /Use in every recipe/ }),
   ).not.toBeInTheDocument();
+});
+
+test("what one piece weighs does not stop a weight per cup", async () => {
+  const user = userEvent.setup();
+  const piece = {
+    ...{ ...cup, id: "piece", context: "", unit_kind: "item" },
+    from_amount: { kind: "measured", value: "1", unit: "each" },
+  };
+  request
+    .mockResolvedValueOnce({ evidence: [cup, piece] })
+    .mockResolvedValueOnce({ candidates: [] });
+  renderPanel(<MeasurementEvidencePanel />);
+  await user.click(screen.getByText("Food measurement evidence"));
+  expect(
+    await screen.findByRole("button", { name: /Use in every recipe/ }),
+  ).toBeInTheDocument();
 });
 
 test("a measurement that someone else corrected is read again", async () => {

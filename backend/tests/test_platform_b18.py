@@ -248,9 +248,9 @@ def shared(amounts, held):
         "id": f"choice {n}", "food": "All-purpose flour", "food_id": AP, "amount": {"kind": "measured", "value": str(value), "unit": unit}}]}]}}
         for n, (value, unit) in enumerate(amounts)]}
     stocked = stock_check.Stocked(
-        foods={AP: {"id": AP, "name": "All-purpose flour", "form": ""}}, relations={}, favourites={}, purchase_sizes={}, _modes={AP: "quantity"},
+        foods={AP: {"id": AP, "name": "All-purpose flour", "form": ""}}, relations={}, favourites={}, purchase_sizes={},
         balances={AP: [{"food_id": AP, "unit": "g", "state": "", "basis": "", "value": str(held), "estimated": 0, "stale": 0, "version": 1}]},
-        tracking=cast(Any, SimpleNamespace(redirects={})), evidence=EvidenceByFood({}, {}, typical_weights.TypicalWeights({})))
+        tracking=cast(Any, SimpleNamespace(redirects={}, choose=lambda food: {"value": "quantity"})), evidence=EvidenceByFood({}, {}, typical_weights.TypicalWeights({})))
     return stock_check.allocate_parts(stocked, [stock_check.Part(document, resolve_plan(document))])[1]["rows"]
 
 
@@ -269,6 +269,20 @@ def test_ready_and_missing_keep_their_margins(cups, grams, held, off, near):
         "missing" if any(shortages.sort(row) == shortages.MISSING for row in rows) else "unsure")
     assert said == ("ready" if stock >= ready else "missing" if stock < least else "unsure")
     assert sum(F(row["allocated"]) for row in rows) == min(stock, exact + estimate)
+
+
+@given(st.lists(st.tuples(st.integers(1, 12), st.booleans()), min_size=1, max_size=4), st.integers(0, 1500))
+def test_a_shortage_is_an_estimate_where_the_weight_of_a_cup_changes_it(needs, held):
+    """The shortage of a line in grams is exact as long as cups that weigh 80% of the table leave it the same."""
+    rows = {row["requirement_id"]: row for row in shared([(F(size, 4), "cup") if cups else (F(size * 50), "g") for size, cups in needs], held)}
+    left = [F(held), F(held)]
+    for n, (size, cups) in enumerate(needs):
+        asked = [F(125 * size, 4), F(25 * size)] if cups else [F(size * 50)] * 2
+        short = [each - min(each, some) for each, some in zip(asked, left)]
+        left = [some - min(each, some) for each, some in zip(asked, left)]
+        assert F(rows[f"need {n}"]["shortfall"]) == short[0]
+        if not cups:
+            assert rows[f"need {n}"].get("shortfall_estimated", False) == (short[0] != short[1])
 
 
 # What the household measured
@@ -422,7 +436,7 @@ def test_cups_and_grams_share_one_line(client):
     assert {item["unit"] for item in listed(client)["items"]} == {"g"}
 
 
-@pytest.mark.parametrize(("held", "wanted"), [("200", "350"), ("320", "230"), ("400", "150"), ("500", "50"), ("613", None)])
+@pytest.mark.parametrize(("held", "wanted"), [("240", "310"), ("320", "230"), ("400", "150"), ("500", "50"), ("613", None)])
 @pytest.mark.parametrize("apart", [True, False])
 def test_what_an_estimate_leaves_is_an_estimate(client, held, wanted, apart):
     """The 300 g are exact, but nobody knows how much flour the cups leave for them."""
@@ -434,7 +448,39 @@ def test_what_an_estimate_leaves_is_an_estimate(client, held, wanted, apart):
     assert all(item["estimated"] for item in items)
     [need] = plan(client, [dish_of(each) for each in made])["needs"]
     exact = need["contributions"][1]
-    assert exact.get("shortfall_estimated", False) == bool(wanted) and "amount_estimated" not in exact
+    assert exact.get("shortfall_estimated", False) == need.get("shortfall_estimated", False) == bool(wanted) and "amount_estimated" not in exact
+
+
+@pytest.mark.parametrize(("held_", "bought", "about"), [("0", "300", False), ("100", "300", False), ("200", "300", False), ("240", "300", True), ("400", "150", True)])
+def test_what_is_missing_either_way_is_exact(client, held_, bought, about):
+    """With 200 g or less the cups take it all, also at the low end of what they weigh."""
+    count(client, AP, held_)
+    made = [written(client, "2 cups all-purpose flour"), written(client, "300 g all-purpose flour")]
+    [grams] = [item for item in add(client, *made) if item["recipe"]["title"] == "300 g all-purpose flour"]
+    assert (grams["amount"], grams.get("estimated", False)) == (bought, about)
+    buy(client, done(tick(client, grams)))
+    assert held(client) == (str(int(held_) + int(bought)), about)
+
+
+def test_a_total_says_about_as_its_line_does(client):
+    count(client, AP, "400")
+    needs = plan(client, [dish_of(written(client, "2 cups flour")), dish_of(written(client, "300 g all-purpose flour (optional)"))])["needs"]
+    [need] = [each for each in needs if each["contributions"][0]["needed"][1] == "300"]
+    assert (need["shortfall"], need["estimated"], need["shortfall_estimated"]) == ("150", False, True)
+
+
+@pytest.mark.parametrize("trusted", [False, True])
+@pytest.mark.parametrize(("home", "edit", "takes_", "about"), [("400", {}, "150", True), ("260", {"skip": True}, "260", False), ("260", {"accept_estimate": False}, "260", False)])
+def test_the_record_says_about_only_after_an_estimate(client, home, edit, takes_, about, trusted):
+    if trusted:
+        done(client.post("/api/preferences/trusted-estimates", json={"operation_id": "trust", "enabled": True}))
+    count(client, AP, home)
+    session = cook_session(client, [dish_of(written(client, "2 cups all-purpose flour", "300 g all-purpose flour"), id="dish")])
+    shown = review(client, session)
+    edits = [{"scope_id": "dish", "line_id": lines(shown)[0]["line_id"], **edit}] if edit else []
+    grams = lines(recorded(client, session, shown, edits=edits))[1]
+    [change] = grams["changes"]
+    assert (grams["actual"], change.get("before_estimated", False)) == (takes_, about) and "shortfall_estimated" not in grams
 
 
 def test_without_any_at_home_the_unit_stays(client):

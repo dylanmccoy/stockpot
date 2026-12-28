@@ -382,7 +382,9 @@ class _Counted:
                           "sufficient" if states <= {"sufficient", "always"} else
                           "available" if states <= {"sufficient", "always", "available"} else
                           "low" if states <= {"sufficient", "always", "available", "low"} else "unknown",
-                "estimated": any(share.estimated for share in shares)}
+                "estimated": any(share.estimated for share in shares),
+                **({"shortfall_estimated": True} if any(share.row.get(name) for share in shares if share.most
+                                                        for name in stock_check.ESTIMATES) else {})}
         return {**need, "accounting": self._accounting(shares, needed, sum(taken, Fraction()) if taken else None, least, most),
                 "contributions": [share.view for share in shares]}
 

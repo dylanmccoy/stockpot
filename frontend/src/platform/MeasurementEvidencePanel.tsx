@@ -55,12 +55,17 @@ const initial = () =>
   }) satisfies EvidenceInput;
 
 const named = (row: Evidence) => row.food.trim().toLowerCase();
+const stateOf = (row: Evidence) => (row.state ?? "").trim().toLowerCase();
 /** Whether two measurements are of one food, measured in one way. A typed name can be of a known food. */
 const isOfTheSame = (a: Evidence, b: Evidence) =>
-  (a.food_id && b.food_id ? a.food_id === b.food_id : named(a) === named(b)) &&
-  a.state === b.state &&
-  (a.form ?? "") === (b.form ?? "") &&
-  a.basis === b.basis;
+  // The server gives a typed name the form of its food, so only two known foods can differ in it.
+  (a.food_id && b.food_id
+    ? a.food_id === b.food_id && (a.form ?? "") === (b.form ?? "")
+    : named(a) === named(b)) &&
+  stateOf(a) === stateOf(b) &&
+  a.basis === b.basis &&
+  // What one onion weighs says nothing of a cup of them.
+  (a.unit_kind ?? null) === (b.unit_kind ?? null);
 
 const BASES = [
   ["purchase", "Purchase"],

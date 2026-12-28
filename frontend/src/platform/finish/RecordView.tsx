@@ -8,7 +8,6 @@ import { Failed, Loading } from "../parts/States";
 import { usePanelRequest } from "../usePanelRequest";
 import { measured, readable, toNumber } from "../readableAmount";
 import { Button } from "../parts/Button";
-import { isAbout } from "./answers";
 import { useUndoCook } from "./UndoCooks";
 import {
   cookedOn,
@@ -191,15 +190,18 @@ function Emptied({ gone }: { gone: Reply<"RanOut"> }) {
 
 function Recorded({ line }: { line: RecordLine }) {
   const { food, original, unit, requested, actual, changes, note } = line;
-  const short =
-    !changes.length ||
-    (requested !== null && toNumber(actual) < toNumber(requested));
+  const less = requested !== null && toNumber(actual) < toNumber(requested);
+  const short = !changes.length || less;
+  // All that is left of an estimated balance is an estimate, whatever the line asks for.
+  const about = less
+    ? changes.some((change) => change.before_estimated)
+    : line.amount_estimated;
   return (
     <>
       <p>
         <span className="font-bold">{food}</span>{" "}
         {changes.length
-          ? (isAbout(line, actual) ? "about " : "") + measured(actual, unit)
+          ? (about ? "about " : "") + measured(actual, unit)
           : "took nothing"}
         {line.estimated && !!changes.length && ", an estimate"}
       </p>
@@ -208,6 +210,7 @@ function Recorded({ line }: { line: RecordLine }) {
         {changes.map((change) => (
           <p key={change.id}>
             Stock{kindOf(change)} went from{" "}
+            {change.before_estimated && "about "}
             {measured(change.before, change.unit)} to{" "}
             {change.estimated && "about "}
             {measured(change.after, change.unit)}

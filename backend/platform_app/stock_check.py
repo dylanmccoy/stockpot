@@ -950,10 +950,13 @@ def allocate_parts(stocked, parts, reserved=None, purchases=()):
                      "food": candidate["food"], "status": candidate_status, "available": available}
             if option_key not in option_rows or available:
                 option_rows[option_key] = entry
-        left_by_guess = bool(short) and any(resource["key"] in guessed for resource in option.get("resources") or [])
+        held = {resource["key"]: resource["capacity"] for resource in option.get("resources") or []}
+        rough = guessed | {resource["key"] for resource in option.get("resources") or [] if resource["estimated"]}
+        # One that is empty also at the low end of what the lines before took gives nothing for sure.
+        by_guess = any(name in rough and (remaining.get(name, most) or least_left.get(name, most)) for name, most in held.items())
         before, remaining = remaining, consume(option, remaining, resource_order)
-        if option.get("roughly") or left_by_guess:
-            guessed |= {name for name, left in remaining.items() if left != before.get(name)}
+        if option.get("roughly") or by_guess:
+            guessed |= {name for name, most in held.items() if remaining.get(name, most) != before.get(name, most)}
         if status == "sufficient" and i in too_close:
             status = "unknown"
         if i in limited and status not in ("sufficient", "available", "always", "omitted"):
@@ -1000,7 +1003,7 @@ def allocate_parts(stocked, parts, reserved=None, purchases=()):
             row["close"] = True
         if option.get("roughly"):
             row["amount_estimated"] = True
-        if left_by_guess:
+        if short and by_guess:
             row["shortfall_estimated"] = True
         if option.get("typical"):
             settled.add(i)

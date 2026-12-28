@@ -5416,11 +5416,6 @@ export interface components {
             reason: string;
             /** Requested */
             requested: string | null;
-            /**
-             * Shortfall Estimated
-             * @constant
-             */
-            shortfall_estimated?: true;
             /** Unit */
             unit: string | null;
             /** Unused */
@@ -5531,11 +5526,6 @@ export interface components {
             reason: string;
             /** Requested */
             requested: string | null;
-            /**
-             * Shortfall Estimated
-             * @constant
-             */
-            shortfall_estimated?: true;
             /** Taken */
             taken: string;
             /** Unit */
@@ -9540,6 +9530,11 @@ export interface components {
             basis: string;
             /** Before */
             before: string;
+            /**
+             * Before Estimated
+             * @constant
+             */
+            before_estimated?: true;
             /** Estimated */
             estimated: boolean;
             /** Food Id */
@@ -10553,6 +10548,11 @@ export interface components {
             basis: string;
             /** Before */
             before: string;
+            /**
+             * Before Estimated
+             * @constant
+             */
+            before_estimated?: true;
             /** Estimated */
             estimated: boolean;
             /** Food Id */

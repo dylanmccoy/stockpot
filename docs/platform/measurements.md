@@ -131,7 +131,7 @@ A cup is a volume and stock counts flour in grams. [`stock_check`](../../backend
 | Lines that share stock are judged together | Two lines could each pass alone |
 | None for a food that the household made. A merged food has what its starter foods agree on | Nobody knows what it weighs |
 | “Packed” counts where the table was packed, as for brown sugar. “Melted” and “softened” count for butter, also where the reader left them over | A cup of it weighs the same |
-| What it leaves of a balance for another line is an estimate too, and so is what that line is short of | 300 g beside 2 cups of flour |
+| What it leaves of a balance for another line is an estimate too, and so is what that line is short of. If the line is short of the same with cups of 80% of the weight, that is exact | 300 g beside 2 cups: with 400 g at home about 150 g is missing, with 100 g it is 300 g |
 | It never scales a linked recipe, and counts as no evidence | Only an exact amount may |
 | A balance in another unit that only a typical weight compares stays out where the others are enough | An exact line would become an estimate for nothing |
 

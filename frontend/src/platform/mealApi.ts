@@ -92,6 +92,8 @@ type Amounts = {
   estimated: boolean;
 };
 export type Need = Amounts & {
+  /** What is missing is an estimate, though what is needed can be exact. */
+  shortfall_estimated?: true;
   food_id: string | null;
   food: string;
   state: string;

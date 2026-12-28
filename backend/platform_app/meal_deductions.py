@@ -326,7 +326,7 @@ def _raw(connection, actor, snapshot, prepared, chosen_scopes):
             row["scope_id"],
             _view(line["id"], "raw", line["original"], row["food"] if taken else line["food"], unit=unit,
                   requested=requested, optional=line["optional"], estimated=bool(estimated),
-                  **{name: True for name in stock_check.ESTIMATES if taken and row.get(name)}),
+                  **({"amount_estimated": True} if taken and row.get("amount_estimated") else {})),
             row=row if taken else None,
             asked_in=partial(stock_check.asked_in, typical_weights.asked(written[key], choice), conventions[row["scope_id"]], stocked.evidence,
                              line["selection"]["measurement_context"], leaving) if taken else None,
@@ -438,7 +438,7 @@ def _taken(connection, actor, line, edit, operation_id, reason, reviewed=None):
     if unused and effect["reason"] == draw_down.LIMITED:
         effect["reason"] = "Not enough stock that this line can use. It could not use other stock of this food"
     if edit and edit.amount is not None:
-        view = {name: value for name, value in view.items() if name not in stock_check.ESTIMATES}  # The cook said how much.
+        view = {name: value for name, value in view.items() if name != "amount_estimated"}  # The cook said how much.
     return {**view, "requested": effect["requested"], "estimated": estimated,
             "available": str(available),
             "on_hand": [balance for balance, _ in held], "unused": unused, "needs_approval": needs_approval,
@@ -475,7 +475,8 @@ def _change(connection, actor, change):
 
     The food is the one in use, so a review made before two foods became one no longer matches.
     """
-    kept = one(connection, "SELECT food_id, state, basis FROM stock_changes WHERE id=:id", id=change["id"])
+    kept = one(connection, "SELECT food_id, state, basis, before_estimated FROM stock_changes WHERE id=:id", id=change["id"])
     food_id = food_redirects.resolve(food_redirects.saved(connection, actor["household_id"]), kept["food_id"])
     return {**{name: change[name] for name in ("id", "unit", "before", "after", "amount", "estimated")},
+            **({"before_estimated": True} if kept["before_estimated"] else {}),
             "food_id": food_id, **stocked_food.place(change["unit"], kept["state"], kept["basis"])._asdict()}

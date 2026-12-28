@@ -127,8 +127,7 @@ function Line({
           <span className="font-normal">
             {!deduct || none
               ? "takes nothing"
-              : takingWords(taking, unit, line, answer) +
-                (estimated ? ", an estimate" : "")}
+              : takingWords(taking, unit) + (estimated ? ", an estimate" : "")}
           </span>
           {why && (
             <span className="block text-sm font-normal text-quiet">{why}</span>

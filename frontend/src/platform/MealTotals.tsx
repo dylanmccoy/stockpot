@@ -60,7 +60,7 @@ export function lacking(need: Need): string | null {
   const say = (value: string) => amount(value, told.unit);
   const least = told.shortfall_min ?? "0";
   // Stock or a conversion can be an estimate, and so is what it leaves missing.
-  const about = told.estimated ? "about " : "";
+  const about = told.estimated || need.shortfall_estimated ? "about " : "";
   if (need.status === "unknown")
     return told.shortfall && told.shortfall !== "0"
       ? `up to ${about}${say(told.shortfall)}`
@@ -240,6 +240,19 @@ function Worked({
   );
 }
 
+/** Whether what leaves stock for a need is an estimate. */
+function takesAbout(need: Need): boolean {
+  const told = need.accounting ?? need;
+  if (!told.shortfall || told.shortfall === "0") return told.estimated;
+  // It takes all that is left. That is exact, unless something outside this need took an estimate before.
+  return (
+    need.contributions.some((share) => share.shortfall_estimated) &&
+    !need.contributions.some(
+      (share) => share.amount_estimated && !share.shortfall_estimated,
+    )
+  );
+}
+
 function NeedRow({
   need,
   from,
@@ -267,7 +280,7 @@ function NeedRow({
         {told.allocated && told.allocated !== "0" && (
           <>
             {" "}
-            · {told.estimated && "about "}
+            · {takesAbout(need) && "about "}
             {amount(told.allocated, told.unit)} from stock
           </>
         )}
