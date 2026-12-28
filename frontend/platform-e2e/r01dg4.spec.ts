@@ -138,6 +138,8 @@ test("cut off in the middle of a ring, and stopped on the return", async ({
   await tones(page, 1);
   await cutOff(page);
   await pass(page, 1500);
+  // It was cut off before the third tone, or nothing would be left of it.
+  expect((await heardBy(page)).length).toBeLessThan(3);
   await stop(page, "Rice");
   await onlyTheNext(page, timer);
 });
