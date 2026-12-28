@@ -70,6 +70,8 @@ class Line(NamedTuple):
     # The balance it goes to, and how much in its unit. An item that changes no stock has neither.
     place: Place | None = None
     credit: Fraction | None = None
+    # Nobody said how much was bought, and the list had an estimate.
+    estimated: bool = False
 
     @property
     def choice(self):
@@ -106,7 +108,8 @@ def _line(c, actor, row, sent, tracking, uncounted) -> tuple[Line, Problem | Non
     # The list shows the wanted amount and a screen works out the packages. Either can come back, however long it is.
     shown = row["amount"] if sent.amount == row["amount"] else suggested and str(suggested)
     amount = suggested if sent.amount is None else groceries.positive(sent.amount, shown)
-    line = Line(dict(row), suggested, amount, sent.unit or row["unit"], sent.amount is not None)
+    line = Line(dict(row), suggested, amount, sent.unit or row["unit"], sent.amount is not None,
+                estimated=sent.amount is None and not packages and shopping.is_estimated(row))
     mode = stock.setting(c, actor["household_id"], row["food_id"], tracking)[0] if row["food_id"] else None
     if mode not in ("quantity", "presence"):
         return line, None
@@ -115,7 +118,7 @@ def _line(c, actor, row, sent, tracking, uncounted) -> tuple[Line, Problem | Non
         place = Place(food, "presence", "", "")
         return line._replace(place=place), "needs_count" if place.balance in uncounted else None
     # A piece in a recipe can be a part, as in “1 piece of ginger”. One that a cook typed is a whole.
-    unclear = row["added_from"] == "recipe" and not row["amount_edited"] and key(row["unit"] or "") in stock.PIECES
+    unclear = shopping.reason_of(row) == "recipe" and not row["amount_edited"] and key(row["unit"] or "") in stock.PIECES
     if unclear or _counted(row["unit"]) is None:
         line = line._replace(suggested=None)  # Nothing would count without an amount and unit sent.
     counted = None if unclear and not sent.unit else _counted(line.unit)
@@ -147,7 +150,8 @@ def _buy(c, actor, operation_id, lines, tracking):
     changes = {}
     for place in {line.place.balance: line.place for line in lines if line.place}.values():
         total = credits[place.balance]
-        counted = {} if total is None else {"unit": place.unit, "state": place.state, "basis": place.basis, "exact": total}
+        counted = {} if total is None else {"unit": place.unit, "state": place.state, "basis": place.basis, "exact": total,
+                                             "estimated": any(line.estimated for line in lines if line.place and line.place.balance == place.balance)}
         changes[place.balance] = groceries.credit(c, actor, operation_id, place.food, purchase, **counted, tracking=tracking)["id"]
     for line in lines:
         saved = {"at": now.isoformat(), "amount": None if line.amount is None else str(line.amount),

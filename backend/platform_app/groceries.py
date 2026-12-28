@@ -367,12 +367,12 @@ def needs_count(c, household, food, unit=None, state="", basis=""):
     return bool(row and row["stale"])
 
 
-def credit(c, actor, operation_id, food, purchase, *, unit=None, state="", basis="", exact=None, tracking=None):
+def credit(c, actor, operation_id, food, purchase, *, unit=None, state="", basis="", exact=None, estimated=False, tracking=None):
     """Add to one balance, or mark a presence item available when no unit is given. The `exact` amount was checked before."""
     row = balance_row(c, actor["household_id"], food, unit, state, basis)
     added = stock.Change(operation_id=operation_id, food_id=food, action="add",
         version=row["version"] if row else 0,
-        unit=unit or "g", state=state, basis=basis, reason="Received purchase " + purchase)
+        unit=unit or "g", state=state, basis=basis, estimated=estimated, reason="Received purchase " + purchase)
     return stock.write(c, actor, added, exact, tracking)[0]
 
 

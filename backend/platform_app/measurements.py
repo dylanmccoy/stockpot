@@ -199,13 +199,28 @@ def scale_factor(raw):
         raise ValueError("Scale must be a positive fraction or number up to 1000") from exc
 
 
-def present(document, options, records=(), accounting=(), display=None):
-    """Show a recipe's amounts. `display` holds the reader's own units for the personal view."""
+def _as_measured(line, choice, target, convention, records, basis, context):
+    return choice_conversion(choice, target, convention, records, basis, context)
+
+
+def present(document, options, records=(), accounting=(), display=None, convert=_as_measured):
+    """Show a recipe's amounts. `display` holds the reader's own units for the personal view.
+
+    `convert` works out a choice of a line in another unit, such as `stock_check.shown_conversion`.
+    """
     scale = scale_factor(options.scale)
     explicit = document.get("convention")
     convention = options.override or explicit or options.fallback
     mode = "original" if options.mode == "personal" else options.mode
     lines = {}
+
+    def units_for(line, choice):
+        """The units that this line can be shown in, with grams for a cup of a food with a weight."""
+        known = available_units(choice, records)
+        info = unit_info(choice["amount"].get("unit"), convention)
+        weighed = info and info[1] == "volume" and "g" not in known and convert(line, choice, "g", convention, records, options.basis, options.context)
+        return [*known, *(["g"] if weighed and weighed["status"] in ("exact", "estimated") else [])]
+
     for line in document.get("ingredients", []):
         if not needs_no_review(line):
             continue
@@ -233,7 +248,7 @@ def present(document, options, records=(), accounting=(), display=None):
                     unit = amount.get("unit") or ((amount.get("sum") or [{}])[0].get("unit"))
                     info = unit_info(unit, convention)
                     if info and info[1] == "volume":
-                        check = choice_conversion(choice, "g", convention, records, options.basis, options.context)
+                        check = convert(line, choice, "g", convention, records, options.basis, options.context)
                         if check["status"] in ("exact", "estimated", "conflict"):
                             target = "g"
                     choice_mode = "original" if not info or info[1] == "count" else "metric"
@@ -244,14 +259,14 @@ def present(document, options, records=(), accounting=(), display=None):
                                  if options.basis == "usable" else amount.get("unit"))
                 details = {}
                 if requested:
-                    resolution = choice_conversion(choice, requested, convention, records, options.basis, options.context)
+                    resolution = convert(line, choice, requested, convention, records, options.basis, options.context)
                     details = {"resolution": resolution}
                     if resolution["status"] in ("exact", "estimated"):
                         amount = resolution["amount"]
                     else:
                         # Display the original source when a requested conversion cannot be established.
                         converted = convert_amount(amount, convention, "original", scale)
-                        converted["units"] = list(dict.fromkeys([*converted["units"], *available_units(choice, records)]))
+                        converted["units"] = list(dict.fromkeys([*converted["units"], *units_for(line, choice)]))
                         additional = [{"purpose": a["purpose"], **convert_amount(a, convention, "original", scale)}
                                       for a in choice.get("additional") or []]
                         results.append({"id": identity, "food": choice["food"], "requirement_id": req.get("id"),
@@ -266,7 +281,7 @@ def present(document, options, records=(), accounting=(), display=None):
                         details = {"resolution": check}
                 converted = convert_amount(amount, convention, "original" if requested or details.get("resolution", {}).get("status") == "unavailable" else choice_mode,
                                            scale, presentation_precision=bool(requested and details.get("resolution", {}).get("status") in ("exact", "estimated")))
-                converted["units"] = list(dict.fromkeys([*converted["units"], *available_units(choice, records)]))
+                converted["units"] = list(dict.fromkeys([*converted["units"], *units_for(line, choice)]))
                 if details.get("resolution", {}).get("status") == "estimated":
                     converted["estimated"] = True
                 if choice.get("size") and not unit_info(choice["amount"].get("unit"), convention):

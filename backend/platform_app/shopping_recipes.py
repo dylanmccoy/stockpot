@@ -178,7 +178,10 @@ class _Item:
     def worked_out(self, revision_id, names):
         """The columns that these needs come to."""
         first, amounts, row = self.needs[0], [need.amount for need in self.needs if need.amount is not None], self.row
-        covers = list({encode([*sorted(_spots([each]))]): each for need in (*self.needs, *self.covered) for each in need.covers}.values())
+        # An estimate is one of the item's amount, so what stock covers brings none.
+        estimated = {"estimated": True} if any(need.estimated and need.amount is not None for need in self.needs) else {}
+        covers = list({encode([*sorted(_spots([each]))]): {**each, **estimated}
+                       for need in (*self.needs, *self.covered) for each in need.covers}.values())
         # An item that got its food, or was renamed, keeps its name.
         named = row and (row["food_id"] or row["name"] != self.covers[0].get("words"))
         name = row["name"] if named else names[first.food_id] if first.food_id else first.name

@@ -102,6 +102,20 @@ def converted(choice, target, convention, evidence, context="", leaving=None):
     return _converted(choice, target, convention, evidence, context, leaving=leaving)[:3]
 
 
+def shown_conversion(line, choice, target, convention, records, basis, context):
+    """`choice_conversion` for a page, which also knows what a cup of the food typically weighs. It converts as stock does."""
+    result = choice_conversion(choice, target, convention, records, basis, context)
+    if result["status"] != "unavailable" or basis != "consumption":
+        return result
+    need, estimated, conversion, _ = _converted(typical_weights.asked(line, choice), target, convention, records, context)
+    if not need:
+        return result
+    low, high = map(str, need)
+    amount = {**choice["amount"], "sum": None, "unit": target, "source_unit": None, "approximate": estimated,
+              "value": low if low == high else None, "min": None if low == high else low, "max": None if low == high else high}
+    return {"status": "estimated" if estimated else "exact", "amount": amount, **conversion}
+
+
 _NOT_TOLD: tuple = (None, False, {}, "")
 
 
