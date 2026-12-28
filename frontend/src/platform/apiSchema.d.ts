@@ -294,6 +294,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/chat-answers/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Preview Text */
+        post: operations["preview_text_api_chat_answers_preview_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/chat-request": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read General Request */
+        get: operations["read_general_request_api_chat_request_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/components/review": {
         parameters: {
             query?: never;
@@ -1851,6 +1885,40 @@ export interface paths {
         put?: never;
         /** Choose Candidate */
         post: operations["choose_candidate_api_imports__import_id__candidate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/imports/{import_id}/chat-answer/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Preview Answer */
+        post: operations["preview_answer_api_imports__import_id__chat_answer_preview_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/imports/{import_id}/chat-request": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Request */
+        get: operations["read_request_api_imports__import_id__chat_request_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -4848,6 +4916,38 @@ export interface components {
             /** Version */
             version: string;
         };
+        /** ChatReading */
+        ChatReading: {
+            /** Document */
+            document: {
+                [key: string]: unknown;
+            };
+            /** Doubts */
+            doubts: components["schemas"]["ShownDoubt"][];
+            /** Left Out Lines */
+            left_out_lines: string[];
+            /**
+             * Not Used
+             * @description The lines of the answer's recipe that were read as nothing.
+             */
+            not_used: string[];
+            /**
+             * Reason Lines
+             * @description The IDs of the lines that a reason is about.
+             */
+            reason_lines: {
+                [key: string]: string[];
+            };
+            /** Review Reasons */
+            review_reasons: string[];
+            /**
+             * Split Lines
+             * @description By the ID of a doubt about several foods.
+             */
+            split_lines: {
+                [key: string]: string[] | null;
+            };
+        };
         /** Check */
         Check: {
             /** Checked */
@@ -6071,6 +6171,12 @@ export interface components {
         Edited: {
             document: components["schemas"]["WholeDocument"];
         };
+        /** EditedImport */
+        EditedImport: {
+            /** Chat Answer */
+            chat_answer?: string | null;
+            document: components["schemas"]["WholeDocument"];
+        };
         /** EmptiedStock */
         EmptiedStock: {
             /** After */
@@ -6705,6 +6811,11 @@ export interface components {
             /** Units */
             units: string[];
         };
+        /** GeneralRequest */
+        GeneralRequest: {
+            /** Text */
+            text: string;
+        };
         /** Generate */
         Generate: {
             /** Operation Id */
@@ -6995,6 +7106,8 @@ export interface components {
             version: string;
             /** Warnings */
             warnings: string[];
+            /** Written By Chat */
+            written_by_chat?: boolean;
         };
         /** ImportLink */
         ImportLink: {
@@ -8905,6 +9018,21 @@ export interface components {
             /** Top */
             top: number;
         };
+        /** PageRequest */
+        PageRequest: {
+            /**
+             * Cut
+             * @description Whether the page is too long to be in the request as a whole.
+             */
+            cut: boolean;
+            /**
+             * Removed Count
+             * @description How many private things were taken out of its words.
+             */
+            removed_count: number;
+            /** Text */
+            text: string;
+        };
         /**
          * Passage
          * @description Words in the pinned source that the reviewer says give one ingredient's amount.
@@ -8939,6 +9067,11 @@ export interface components {
             operation_id: string;
             /** Url */
             url: string;
+        };
+        /** Pasted */
+        Pasted: {
+            /** Chat Answer */
+            chat_answer: string;
         };
         /** PersonalDisplay */
         PersonalDisplay: {
@@ -10292,6 +10425,14 @@ export interface components {
             /** Step Recall */
             step_recall: number | null;
             wrong_numbers: components["schemas"]["CountedMistakes"];
+        };
+        /** RecipeText */
+        RecipeText: {
+            /**
+             * Text
+             * @description The recipe of the answer in the form that was asked for.
+             */
+            text: string;
         };
         /** RecipeView */
         RecipeView: {
@@ -12024,7 +12165,7 @@ export interface components {
              * Rule
              * @enum {string}
              */
-            rule: "no_step_uses" | "two_foods" | "texts_differ" | "local_check";
+            rule: "no_step_uses" | "two_foods" | "texts_differ" | "local_check" | "not_in_original" | "answer_lacks";
         };
         /** ShownMeasurements */
         ShownMeasurements: {
@@ -14027,6 +14168,8 @@ export interface components {
          * @description Without `doubts` this is the approval that asks about whole lists.
          */
         platform_app__imports__Approval: {
+            /** Chat Answer */
+            chat_answer?: string | null;
             document?: components["schemas"]["WholeDocument"] | null;
             /** Doubts */
             doubts?: components["schemas"]["platform_app__imports__Answer"][] | null;
@@ -15103,6 +15246,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SavedChallenge"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    preview_text_api_chat_answers_preview_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Pasted"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecipeText"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_general_request_api_chat_request_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GeneralRequest"];
                 };
             };
             /** @description Validation Error */
@@ -18904,6 +19113,76 @@ export interface operations {
             };
         };
     };
+    preview_answer_api_imports__import_id__chat_answer_preview_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                import_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Pasted"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChatReading"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_request_api_imports__import_id__chat_request_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                import_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PageRequest"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     read_import_check_api_imports__import_id__check_get: {
         parameters: {
             query?: never;
@@ -19061,7 +19340,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["Edited"];
+                "application/json": components["schemas"]["EditedImport"];
             };
         };
         responses: {

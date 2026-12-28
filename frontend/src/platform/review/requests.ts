@@ -27,10 +27,15 @@ const ofImport = (id: string): Asks => {
     path,
     scope: "import-review:" + id,
     look: (read) => read<Import>(path),
-    save(write, { id: key, revision, value: { document, sent } }) {
+    save(write, { id: key, revision, value }) {
+      const { document, sent, chat } = value;
       const body = { operation_id: key, draft_id: revision, document };
       return sent
-        ? write<Import>(path + "/approve", "POST", { ...body, doubts: sent })
+        ? write<Import>(path + "/approve", "POST", {
+            ...body,
+            doubts: sent,
+            ...(chat && { chat_answer: chat.text }),
+          })
         : write<Import>(path, "PUT", body);
     },
     moved: (e) =>
