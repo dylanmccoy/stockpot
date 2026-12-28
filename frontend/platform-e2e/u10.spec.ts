@@ -166,6 +166,7 @@ async function fakeAudio(page: Page, { press = false } = {}) {
     );
     const node = () => ({
       connect: (next: unknown) => next,
+      disconnect: () => undefined,
       frequency: { value: 0 },
       gain: {
         setValueAtTime: () => undefined,

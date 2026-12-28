@@ -301,6 +301,8 @@ npm run test:e2e:webkit
 - `--with-deps` needs root. `PLATFORM_TEST_WEBKIT` names the program of another build.
 - The [config](../../frontend/playwright.webkit.config.ts) takes away what an iPhone may lack,
   and names the tests that Playwright cannot run there.
+- `r01dg4.spec.ts` listens to the real sound, so WebKit needs a place to play it. Without an audio
+  device set `GST_PLUGIN_PATH_1_0` to a folder with `libgstcoreelements.so`, which has a silent one.
 - It is no iPhone. Sound, the swipe itself, the keyboard on the screen and the Home Screen need [a real one](tickets/U18.md).
 
 ## Finish the ticket
