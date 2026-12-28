@@ -215,7 +215,7 @@ test("an answer after all foods were taken away changes nothing", async () => {
   expect(foods()).toEqual([]);
 });
 
-test("a read that fails", async () => {
+test("a lost read", async () => {
   const { calls } = visit({
     ["GET " + BUTTER]: inTurn(
       lost,
@@ -252,7 +252,7 @@ test("a read that fails", async () => {
   expect(screen.queryByText(/could not load/)).toBeNull();
 });
 
-test("a failed second look keeps the earlier answer beside the message", async () => {
+test("a lost second look keeps the earlier answer beside the message", async () => {
   visit({
     ["GET " + BUTTER]: inTurn(answer(["Butter"], "dal"), lost),
   });
@@ -496,7 +496,7 @@ test("a food picked before the recipes are in", async () => {
   await shows("Dal");
 });
 
-test("a read that fails before the recipes are in", async () => {
+test("a lost read before the recipes are in", async () => {
   const cards = held();
   visit({
     "GET /recipe-cards": cards.route,
