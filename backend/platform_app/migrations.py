@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Callable
 
 from platform_app import schema
+from platform_app.ingredient_models import foods_named
 from platform_app.schema import Feature
 
 FOLDER = Path(__file__).with_name("schema_versions")
@@ -85,8 +86,15 @@ class Move:
                 raise schema.SchemaError(f"the step for {table} {problem} {', '.join(names)}")
 
 
+def _note_the_foods_of_each_recipe(move):
+    """Fill `revision_foods` as `recipe_foods.copy` does for a new revision."""
+    for revision, document in move.run("SELECT v.id, v.document FROM recipes r JOIN revisions v ON v.id = r.head_id").fetchall():
+        for food in sorted(foods_named(json.loads(document))):
+            move.run("INSERT INTO revision_foods (food_id, revision_id) VALUES (?, ?)", (food, revision))
+
+
 # The step that makes each version from the one before. Never change a step or version file that has been merged.
-STEPS: dict[int, Callable[[Move], None]] = {}
+STEPS: dict[int, Callable[[Move], None]] = {2: _note_the_foods_of_each_recipe}
 
 
 @lru_cache(maxsize=1)

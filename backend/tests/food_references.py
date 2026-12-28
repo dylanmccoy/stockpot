@@ -29,6 +29,7 @@ FOOD_ID = {
     "conversions": "document",
     "prompt_exchanges": "validated_document draft_response",
     "revisions": "document",
+    "revision_foods": "food_id",
     "cook_reviews": "snapshot checked_again",
     "cook_sessions": "snapshot",
     "meal_cook_reviews": "review",

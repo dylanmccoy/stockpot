@@ -2846,6 +2846,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/recipe-foods": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Recipes With Foods
+         * @description The recipes that use all of these foods.
+         */
+        get: operations["list_recipes_with_foods_api_recipe_foods_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/recipe-summaries": {
         parameters: {
             query?: never;
@@ -9089,6 +9109,15 @@ export interface components {
             /** Operation Id */
             operation_id: string;
         };
+        /** PickedFood */
+        PickedFood: {
+            /** Form */
+            form: string;
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+        };
         /** PlainAmount */
         PlainAmount: {
             /** Approximate */
@@ -10464,6 +10493,19 @@ export interface components {
             recipe_id?: string | null;
             /** Version */
             version: number;
+        };
+        /** RecipesWithFoods */
+        RecipesWithFoods: {
+            /**
+             * Foods
+             * @description Those in use now that the IDs stand for, each once, in the order asked.
+             */
+            foods: components["schemas"]["PickedFood"][];
+            /**
+             * Recipe Ids
+             * @description Archived recipes too.
+             */
+            recipe_ids: string[];
         };
         /** Recognize */
         Recognize: {
@@ -21586,6 +21628,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CardList"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_recipes_with_foods_api_recipe_foods_get: {
+        parameters: {
+            query: {
+                food_id: string[];
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecipesWithFoods"];
                 };
             };
             /** @description Validation Error */

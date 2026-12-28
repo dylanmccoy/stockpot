@@ -18,7 +18,7 @@ See the [owner map](../../backend/platform_app/AGENTS.md#schema-owners).
 Every saved reply stores an actor, operation ID, request hash, original response
 and the records it is about. [Six feature stores](../../.scratch/operation-receipts/spec.md)
 merged into `operations` after that baseline, so 45 of the 51 tables remain.
-The table below adds eleven later ones. The owner map covers the rest.
+The table below adds twelve later ones. The owner map covers the rest.
 
 | Table | Named indexes | Feature owner | Persisted meaning |
 | --- | --- | --- | --- |
@@ -29,6 +29,7 @@ The table below adds eleven later ones. The owner map covers the rest.
 | `join_codes` | `join_codes_household` | `accounts_schema.py` | Hash of a code that adds one member, who made it, its state and expiry |
 | `recipes` | — | `recipes.py` | Household head, archive state and fork source revision |
 | `revisions` | — | `recipes.py` | Immutable numbered document, parent, author and reason |
+| `revision_foods` | `revision_foods_revision` | `recipes_schema.py` | A copy of the foods that each current revision names, by the ID in the document ([ADR 0002](../adr/0002-recipe-json-is-the-source-of-truth.md)). A new revision and a removal change it, through `recipe_foods.py` |
 | `operations` | — | `operations.py` | One saved reply per client write, with the records whose removal erases it |
 | `observations` | — | `observations.py` | Versioned event per actor, operation and effect key |
 | `purge_authorizations` | — | `history.py` | Temporary revision deletion gate |
