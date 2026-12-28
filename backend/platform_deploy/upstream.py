@@ -173,6 +173,11 @@ class Upstream:
         # A merge also brings commits from before it, which lack the one in use.
         return [each for each in self._git("rev-list", "--first-parent", f"{commit}..{OURS}").split() if each in with_it]
 
+    def went_back(self, commit, installed):
+        """Whether main took back this commit, which came after the installed one: it was reverted or removed."""
+        commits = self._newer_than(installed) or []
+        return commit not in commits or any(self.key(each) == self.key(installed) for each in commits[:commits.index(commit)])
+
     def key(self, commit):
         if commit not in self.keys:
             self.keys[commit] = code_key(self._git("ls-tree", "-r", "--full-tree", commit))
@@ -243,13 +248,13 @@ class Upstream:
         first_problem, waits = None, None
         before, asked = self.version(installed), 0
         for place, commit in enumerate(commits):
+            if self.key(commit) == ours:  # What came between was taken back, whatever CI says by now.
+                break
             number, identity = self.version(commit)
             if waits and identity != before[1]:
                 continue  # One that waits is enough to name, and each question counts.
             try:
                 self._check_runs(commit, commits[place:], runs, installed)
-                if self.key(commit) == ours:  # What came between was taken back.
-                    break
                 if (same := bad.get(self.key(commit))) is not None:
                     return Choice(outcome="failed", waits=waits, reason=f"commit {commit} is not tried again: {refused[same]}")
                 asked += 1

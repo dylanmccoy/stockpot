@@ -52,7 +52,7 @@ class Asked(Steps):
         if "before" in self.installation.record():
             return  # In place, but not seen to work yet. `run` confirms it or goes back, and `offers.py` tells which.
         self.request = offers.note(self.installation, self.request, state="ended", outcome=outcome, message=message,
-                                   ended_at=now(), release=self.installation.pair()["release"])
+                                   ended_at=now(), **({"release": self.commit} if outcome == "done" else {}))
 
     def _progress(self, message, step="checking"):
         self.request = offers.note(self.installation, self.request, message=message, step=step)
@@ -73,8 +73,10 @@ class Asked(Steps):
         self._check_the_room()
         upstream = self._upstream()
         upstream.fetch()
-        if not upstream.contains(self.commit, self.pair["release"]):
-            raise Ended("changed", f"commit {self.commit} does not contain the release in use any more")
+        if upstream.went_back(self.commit, self.pair["release"]):
+            self.state = {**self.state, "waits": None}
+            nights.save(self.installation, self.state)
+            raise Ended("changed", f"main took commit {self.commit} back")
         self._translate(lambda: self._test(upstream))
         self._progress(f"it builds commit {self.commit}")
         self._translate(lambda: change.update(installation, upstream.folder, self.commit, self))

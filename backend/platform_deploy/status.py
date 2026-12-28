@@ -82,7 +82,7 @@ def _nights(installation, pair):
     if not settings.copies:
         lines.append(("nightly_problem", "no second folder for the backups is set, so no update is installed"))
     lines.append(("last_night", _last_night(installation, state, minute)))
-    waits = state.get("waits")
+    waits = state.get("waits") or {}
     is_offered = offers.is_offered(installation, settings, waits, pair)
     if is_offered or (waits and waits.get("changes_database", True) and waits["version"] > _version_of(installation, pair)):
         why = (f"changes the database from version {waits['from']} to {waits['version']}, so no night installs it"

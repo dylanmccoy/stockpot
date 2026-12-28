@@ -97,7 +97,8 @@ class Offers:
 
     def __init__(self, installation, say, open_log):
         self.installation, self.say, self.open_log = installation, say, open_log
-        self.process = self.told = self.record = self.news = None
+        self.process = self.told = self.news = None
+        self.record: dict = {}
         self.next_look = 0
 
     def turn(self, settings, ready):
@@ -129,7 +130,7 @@ class Offers:
     def _found(self, record, settings):
         installation, pair = self.installation, record["pairs"][-1]
         night = nights.read(installation)
-        waits, running, request = night.get("waits"), self._running(night), asked(installation)
+        waits, running, request = night.get("waits") or {}, self._running(night), asked(installation)
         return {
             "looks": settings.nightly,
             "looked_at": night.get("looked_at"),
@@ -170,7 +171,9 @@ class Offers:
             ("did_not_work", nights.refused(installation)[request["commit"]]["reason"])
             if request["commit"] in nights.refused(installation) else
             ("cut_off", "it was cut off before the switch"))
-        return note(installation, request, state="ended", outcome=outcome, message=message, ended_at=now(), release=release)
+        # It keeps the release that was in use when somebody asked, so that a later update by hand takes it over.
+        return note(installation, request, state="ended", outcome=outcome, message=message, ended_at=now(),
+                    **({"release": release} if outcome == "done" else {}))
 
     # --- What the app asks for ----------------------------------------------------
 
@@ -187,11 +190,11 @@ class Offers:
         before = asked(self.installation)
         if (before.get("accepted_at"), before.get("offer")) == (found["accepted_at"], found["offer"]):
             return True  # It was taken already, and the file could not be removed then.
-        waits, pair = nights.read(self.installation).get("waits"), self.record["pairs"][-1]
+        waits, pair = nights.read(self.installation).get("waits") or {}, self.record["pairs"][-1]
         request = {"state": "ended", "outcome": "cut_off", "commit": None, "release": pair["release"], "ended_at": now(),
                    "accepted_at": found["accepted_at"], "offer": found["offer"]}
         if not timedelta(0) <= age <= TAKEN_WITHIN:
-            if not self._runs():  # Whoever runs has the file.
+            if before.get("state") != "running":  # The runner of that one still writes there.
                 note(self.installation, request, message="nothing took the request within a minute")
             return True
         if self._runs():

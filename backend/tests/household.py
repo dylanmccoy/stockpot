@@ -293,7 +293,11 @@ class Household:
             return exc.code, exc.read().decode()
 
     def ask(self, method, path, body=None, token=None, headers=None):
-        status, text = self.call(method, path, body, token, headers)
+        """Sent again while an update to another database is not confirmed yet, as a page does."""
+        def answer():
+            status, text = self.call(method, path, body, token, headers)
+            return None if status == 503 and "updated a moment ago" in text else (status, text)
+        status, text = until(answer, 20, "the app to save")
         assert status < 300, (status, text)
         return json.loads(text)
 
@@ -302,10 +306,7 @@ class Household:
                         headers={"X-Registration-Code": CODE})["token"]
 
     def save_recipe(self, token, title):
-        """Sent again while an update to another database is not confirmed yet, as a page does."""
-        request = "POST", "/api/recipes", {"operation_id": title, "document": {"title": title}}, token
-        until(lambda: self.call(*request)[0] != 503, 20, "the app to save")
-        return self.ask(*request)
+        return self.ask("POST", "/api/recipes", {"operation_id": title, "document": {"title": title}}, token)
 
     def titles(self, token):
         return sorted(recipe["title"] for recipe in self.ask("GET", "/api/recipes", token=token)["recipes"])

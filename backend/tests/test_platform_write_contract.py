@@ -224,6 +224,12 @@ def sample(route, kind=None):
     return register
 
 
+# First, because a cook of another sample would have to be named.
+@sample("POST /api/updates")
+def _(k):
+    return {}, {"offer": OFFER, "cooks_digest": None}, {}
+
+
 class Kitchen:
     """One signed-in household and the records that samples start from."""
 
@@ -1612,11 +1618,6 @@ def spec(tmp_path_factory):
     app = create_app(tmp_path_factory.mktemp("spec") / "platform.sqlite", "fixture-code")
     yield app.openapi()
     app.state.engine.dispose()
-
-
-@sample("POST /api/updates")
-def _(k):
-    return {}, {"offer": OFFER, "cooks_digest": None}, {}
 
 
 def fields_of(spec, route):

@@ -2,6 +2,7 @@ import { expect, type Page, type Route } from "@playwright/test";
 import { button, make, press } from "./cooking";
 import {
   onEachDevice,
+  place,
   register,
   SCREENS,
   settings,
@@ -61,6 +62,10 @@ async function installation(page: Page, state: State) {
   const pc = {
     state,
     away: false,
+    /** An earlier release has no such route. */
+    lacksRoute: false,
+    /** What the page waits for when it asks which files the app has now. */
+    files: Promise.resolve(),
     /** Whether the app has files that this page is not made of. */
     newer: false,
     asked: [] as Array<{ offer: string; cooks_digest: string | null }>,
@@ -70,6 +75,11 @@ async function installation(page: Page, state: State) {
   };
   await page.route("**/api/updates", async (route) => {
     if (pc.away) return route.abort();
+    if (pc.lacksRoute)
+      return route.fulfill({
+        status: 404,
+        json: { detail: { code: "not_found", message: "Not found" } },
+      });
     if (route.request().method() === "GET")
       return route.fulfill({ json: pc.state });
     pc.asked.push(route.request().postDataJSON());
@@ -85,6 +95,7 @@ async function installation(page: Page, state: State) {
   await page.route(isPage, async (route: Route) => {
     if (route.request().isNavigationRequest()) return route.fallback();
     if (pc.away) return route.abort();
+    await pc.files;
     const response = await route.fetch();
     const text = await response.text();
     return route.fulfill({
@@ -259,6 +270,44 @@ test("a page that was frozen during the update catches up", async ({
   await seen(page, true);
   await expect.poll(() => pc.opened).toBe(opened + 1);
   await expect(updates(page)).toContainText("The update is installed.");
+});
+
+test("a page that was left meanwhile does not load by itself", async ({
+  page,
+}) => {
+  await register(page, { chef: true });
+  const pc = await installation(page, installing);
+  await settings(page).click();
+  await expect(updates(page)).toContainText("The update is being installed");
+  let answer = () => {};
+  pc.files = new Promise((resolve) => (answer = resolve));
+  pc.newer = true;
+  pc.state = done;
+  await expect(updates(page)).toContainText("The update is installed.");
+  await place(page, "Recipes").click();
+  await button(page, "New recipe").click();
+  const title = page.getByRole("textbox", { name: "Title", exact: true });
+  await title.fill("Half a soup");
+  const after = pc.opened;
+  answer();
+  await expect(bar(page)).toBeVisible();
+  await expect(title).toHaveValue("Half a soup");
+  expect(pc.opened).toBe(after);
+});
+
+test("after a rollback to a release without updates the bar still comes", async ({
+  page,
+}) => {
+  await register(page, { chef: true });
+  const pc = await installation(page, installing);
+  await settings(page).click();
+  await expect(updates(page)).toContainText("The update is being installed");
+  pc.lacksRoute = true;
+  pc.newer = true;
+  await expect(updates(page)).toHaveCount(0);
+  await seen(page, false);
+  await seen(page, true);
+  await expect(bar(page)).toBeVisible();
 });
 
 test("another page keeps its text and offers the new version", async ({

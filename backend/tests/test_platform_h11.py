@@ -1,6 +1,7 @@
 """H11: Settings says what is new and starts an update that waits. GitHub and the tests in WebKit are pretended. Linux only."""
 from contextlib import closing
 from datetime import datetime, timedelta, timezone
+import fcntl
 import json
 import os
 import re
@@ -8,6 +9,7 @@ import shutil
 import signal
 import sqlite3
 from threading import Barrier, Thread
+import time
 
 import pytest
 
@@ -520,6 +522,58 @@ def test_a_request_that_is_cut_off(looking, github, checkout, start, how):
 
 
 @pytest.mark.long
+def test_an_update_by_hand_takes_a_cut_off_request_away(looking, github, checkout, start, newer):
+    """A13, A15: also one that came before the app could tell that the request was cut off."""
+    github.push(checkout.commit({"frontend/slow-tests": ""}, base=start[1]["migrated"]))
+    looking.run()
+    looking.press()
+    until(looking.tested, 60, "the tests")
+    looking.do("stop", "--all")
+    looking.close()
+    (looking.home / "run/stopped").unlink()
+    looking.do("update", "--checkout", checkout.path, "--commit", newer)
+    looking.run()
+    looking.settled(120)
+    assert looking.see(lambda found: not found["running"], "the end")["problem"] is None
+
+
+@pytest.mark.long
+@pytest.mark.parametrize("known", [True, False])
+@pytest.mark.parametrize("how", ["reverted", "removed"])
+def test_what_main_took_back_is_not_installed(looking, github, checkout, how, known):
+    """A29, A43: neither after the next look, nor by a press before it."""
+    bad = github.push(checkout.commit({"frontend/page": "a bad page\n"}, base=checkout.first))
+    looking.run()
+    found = looking.offered()
+    page = checkout.git("show", f"{checkout.first}:frontend/page") + "\n"
+    # The checks of a revert can still run. Its code is known all the same.
+    github.push(checkout.commit({"frontend/page": page}, base=bad) if how == "reverted" else checkout.first, ci="unfinished")
+    if known:
+        before = looking.state()["looked_at"]
+        time.sleep(1)
+        looking.tomorrow()
+        until(lambda: looking.state()["looked_at"] != before and looking.state()["state"] == "ended", 60, "the next look")
+    else:
+        assert looking.press(found)[0] == 202
+        assert looking.ended()["problem"]["code"] == "cut_off" and "took commit" in looking.status()["last_request"]
+    looking.see(lambda found: not found["update"], "that it is gone")
+    assert not looking.tested()
+    looking.kept(checkout.first)
+
+
+def test_a_request_beside_a_night_is_not_lost(home):
+    """A28: the app did not know of that night yet."""
+    folder = home.home / "run/updates"
+    folder.mkdir(parents=True)
+    late = {**GOOD, "accepted_at": (datetime.now(timezone.utc) - timedelta(seconds=61)).isoformat()}
+    (folder / "request.json").write_text(json.dumps(late))
+    with open(nights.lock_file(home.installation), "a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        offers.Offers(home.installation, print, None).turn(home.installation.settings, True)
+    assert offers.asked(home.installation)["outcome"] == "cut_off" and not (folder / "request.json").exists()
+
+
+@pytest.mark.long
 @pytest.mark.parametrize("works", [True, False])
 def test_a_kill_after_the_switch(looking, github, checkout, start, works):
     """A36: the next start confirms it or goes back, and Settings says which."""
@@ -597,7 +651,8 @@ def test_what_ends_a_request_without_a_switch(looking, github, checkout, start, 
     offers.note(here, request)
     asked.run(here)
     last = looking.last()
-    assert (last["state"], last["outcome"]) == ("ended", outcome), last
+    # What a change by hand cut off is told no more once `supervise` saw it.
+    assert last["state"] == "ended" and last["outcome"] in (outcome, None if change == "by hand" else outcome), last
     looking.kept(checkout.first)
     if outcome != "did_not_work":
         assert looking.pids("app") == [app]

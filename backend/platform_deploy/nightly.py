@@ -303,8 +303,8 @@ class Night(Steps):
         raise (Later if choice.outcome == "unfinished" else Ended)(choice.outcome, choice.reason)
 
     def _still_waits(self, upstream, old, commit, refused):
-        """Whether the update that waited is still newer than what is in use and what this look found, and did not fail."""
-        return (old["commit"] != self.pair["release"] and upstream.contains(old["commit"], self.pair["release"])
+        """Whether main still has the update that waited, newer than what is in use and what this look found, and it did not fail."""
+        return (not upstream.went_back(old["commit"], self.pair["release"])
                 and not (commit and upstream.contains(commit, old["commit"]))
                 and not upstream.failed_code(refused, old["commit"])
                 and (old.get("changes_database", True) or self.installation.settings.looks_only))

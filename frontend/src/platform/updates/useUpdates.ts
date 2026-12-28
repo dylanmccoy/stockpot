@@ -51,7 +51,15 @@ export function useUpdates(keepsText: () => boolean) {
     watched.current ??= data!.updated_at;
     holdBar(true);
   }, [installs, data]);
-  useEffect(() => () => holdBar(false), []);
+  /** The page can be left while it asks for the new release. */
+  const open = useRef(false);
+  useEffect(() => {
+    open.current = true;
+    return () => {
+      open.current = false;
+      holdBar(false);
+    };
+  }, []);
 
   /** The update that this page watched is over. */
   const ended = useCallback(async ({ updated_at }: Updates) => {
@@ -60,6 +68,7 @@ export function useUpdates(keepsText: () => boolean) {
     if (updated_at && updated_at !== before) {
       setInstalled(updated_at);
       const newer = await lookForRelease();
+      if (!open.current) return;
       if (newer && !keeps.current() && rememberLoaded(updated_at))
         return loadRelease();
     }
@@ -94,7 +103,10 @@ export function useUpdates(keepsText: () => boolean) {
     fail: (e) => {
       if (e instanceof RequestError) {
         // An earlier release, without this route, is in use again.
-        if (e.status === 404) setGone(true);
+        if (e.status === 404) {
+          setGone(true);
+          holdBar(false);
+        }
         lost.current = null;
         return setAway("");
       }
