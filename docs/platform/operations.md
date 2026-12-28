@@ -315,7 +315,7 @@ What was recorded in the platform stays there and does not come along. Nobody ha
    (cd "$CHECKOUT/backend" && uv sync --frozen)
    ```
 
-   Leave the checkout there while v1 runs. Work on the platform in another worktree. `git switch main` and `uv sync` end it.
+   Leave the checkout there while v1 runs. Work on the platform in another worktree.
 2. In PowerShell as administrator, start v1 again.
 
    ```powershell
@@ -333,3 +333,19 @@ What was recorded in the platform stays there and does not come along. Nobody ha
    ```
 
 4. Open the address on a phone and check that v1 answers. The platform can keep running beside it.
+
+To leave v1 again, first turn its tasks off in PowerShell as administrator, or its keeper takes the address back.
+
+```powershell
+Disable-ScheduledTask -TaskName RecipeAppWslKeeper
+Disable-ScheduledTask -TaskName RecipeAppDailyBackup
+```
+
+Then stop v1 while its scripts are still there, give the address to the platform, and put the checkout back.
+
+```sh
+"$CHECKOUT/deploy/wsl-keeper.sh" stop
+"$HOUSEHOLD/platform.sh" "$FILE" address map --replace
+git -C "$CHECKOUT" switch main
+(cd "$CHECKOUT/backend" && uv sync --frozen)
+```

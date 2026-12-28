@@ -5,6 +5,8 @@ __pycache__/
 .venv/
 backend/.venv/
 *.db
+*.db-*
+*.db.worker*
 .env
 
 # Node

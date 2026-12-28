@@ -33,7 +33,7 @@ configure({
     }),
 });
 
-// No test may reach the network. One that needs an answer replaces this.
+// The app asks with `fetch` only, and no test may reach the network. One that needs an answer replaces this.
 globalThis.fetch = (input) =>
   Promise.reject(
     new TypeError(

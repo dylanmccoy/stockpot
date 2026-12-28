@@ -32,9 +32,9 @@ typecheck: ## Type-check backend + frontend
 build: ## Production build of the page (also type-checks)
 	cd frontend && npm run build
 
-# Each worktree gets a database of its own. Git ignores it. Never name the household's.
-dev-backend: export STOCKPOT_PLATFORM_DB ?= $(CURDIR)/backend/dev.db
-dev-backend: export STOCKPOT_PLATFORM_REGISTRATION_CODE ?= dev
+# Each worktree gets a database of its own. Git ignores it. An exported variable changes nothing, so it is never the household's.
+dev-backend: export STOCKPOT_PLATFORM_DB = $(CURDIR)/backend/dev.db
+dev-backend: export STOCKPOT_PLATFORM_REGISTRATION_CODE = dev
 dev-backend: ## Run the API (127.0.0.1:8019). Register with the code "dev"
 	cd backend && uv run uvicorn platform_app.main:from_environment --factory --host 127.0.0.1 --port 8019
 
