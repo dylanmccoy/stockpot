@@ -11,7 +11,7 @@ from bs4 import BeautifulSoup
 import extruct
 from recipe_scrapers import scrape_html
 
-from platform_app import card_lines, page_lines, recipe_facts
+from platform_app import card_lines, page_facts, page_lines, recipe_facts
 from platform_app.capture import BLOCKS, extract, part_fractions
 from platform_app.text_repair import repaired, without_half_emoji
 
@@ -307,6 +307,14 @@ def distinct(metadata):
     return list(kept.values())
 
 
+def spoken_of(metadata, data):
+    """For each recipe of `data` the servings and time fields that any of its copies says something about, clear or not."""
+    fields = defaultdict(set)
+    for doc, _, _, found in metadata:
+        fields[wording(doc)] |= found.keys()
+    return [fields[wording(doc)] for doc, _, _ in data]
+
+
 def ask_library(library, data, page):
     """Let the library improve the one recipe it read, and note that in the recipe's source."""
     # With two recipes of one name, the library fills the gaps of one from the other.
@@ -427,6 +435,10 @@ def visible_cards(spans, data):
             list_started = False
             skipped, unread = [], 0
             current["locators"].append({"field": field, "locator": span["locator"], "role": "heading"})
+            continue
+        if not data and span["kind"] == "heading" and current and page_facts.states_facts(value):
+            # "Serves 4" is the title of nothing.
+            current["locators"].append({"field": field or "title", "locator": span["locator"], "role": "around"})
             continue
         if span["kind"] == "heading":
             skipped, unread, outer = [], 0, []
@@ -679,6 +691,7 @@ def extract_cards(raw, media_type, origin=None, *, check=True):
         library["steps"] = page_lines.without_numbers(library["steps"])
     # Before matching, so a page that repeats its data reads like one that states it once.
     data = distinct(metadata)
+    spoken = spoken_of(metadata, data)
     if library:
         ask_library(library, data, card_lines.key(" ".join(span["text"] for span in evidence["spans"])))
     visible = []
@@ -707,16 +720,26 @@ def extract_cards(raw, media_type, origin=None, *, check=True):
 
     said = page_lines.all_said(evidence["spans"])
 
-    def add_settled(entry, card, own_facts):
+    def printed(card):
+        """The servings and time that the page prints beside this card, and the spans that say them."""
+        own = {place["locator"] for place in locators_of(card)}
+        several = {entry["locator"] for _, other in visible if other is not card for entry in locators_of(other) if entry["field"] != "title"}
+        return page_facts.read(evidence["spans"], card, several - own)
+
+    def add_settled(entry, card, own_facts, known):
         fill_in(card, entry[0], evidence["spans"], searches, taken)
         tools, unsure = page_lines.tools(evidence["spans"], [x["text"] for x in entry[0]["ingredients"]])
         before = card["lines"]
+        shown_facts, _ = printed(card)
         pairs, unclear = cleaned(entry, card, tools, said)
         settled = [merge(shown, each[0]) for each, shown in pairs]
         missing = lines_missing(entry[0], before, pairs, settled, tools, evidence["spans"])
         for (each, shown), (merged, conflicts) in zip(pairs, settled):
             if own_facts:
                 merged.update(recipe_facts.stated(entry[0]))
+            if len(pairs) == 1:
+                # Its data can be of another recipe, or say it in words that prove nothing. Then only the same number counts.
+                merged.update({field: value for field, value in shown_facts.items() if field not in known or entry[0].get(field) == value})
             add(merged, each, locators_of(shown), conflicts, unclear)
             if unsure:
                 candidates[-1]["perhaps_tools"] = sorted(unsure)
@@ -725,16 +748,20 @@ def extract_cards(raw, media_type, origin=None, *, check=True):
 
     for place, (doc, card) in enumerate(visible):
         if place in matched:
-            add_settled(data[matched[place]], card, place in sure)
+            add_settled(data[matched[place]], card, place in sure, spoken[matched[place]])
         else:
+            facts, said_there = printed(card)
+            # "Serves 4" straight under "Ingredients" was read as one of them.
+            card = with_lines(dict(card), {field: [line for line in card["lines"][field] if not said_there & set(line.locators)]
+                                           for field in LINE_FIELDS})
             card = under_names(card, NO_DATA)
-            add({**doc, **{field: lines_of(card, field) for field in LINE_FIELDS}}, locators=locators_of(card))
+            add({**doc, **facts, **{field: lines_of(card, field) for field in LINE_FIELDS}}, locators=locators_of(card))
     # Keep unmatched standalone recipes; nested recommendation lists are excluded above.
     for index, entry in enumerate(data):
         if index in matched.values() or fingerprint(entry[0]) in fingerprints:
             continue
         if card := shown_card(entry, evidence["spans"], searches, taken):
-            add_settled(entry, card, True)
+            add_settled(entry, card, True, spoken[index])
         else:
             entry[0]["ingredients"] = page_lines.under_headings(entry[0]["ingredients"])
             add(entry[0], entry)
@@ -755,7 +782,7 @@ def extract_cards(raw, media_type, origin=None, *, check=True):
         warnings.append("Steps are missing")
     if any(doc is first for doc in shortened):
         warnings.append(f"Only the first {STEP_LIMIT} steps were read")
-    spans = [{name: value for name, value in span.items() if name != "tag"} for span in evidence["spans"]]  # Only for `beside`.
+    spans = [{name: value for name, value in span.items() if name not in ("tag", "linked")} for span in evidence["spans"]]  # Only for this reading.
     return first, {**evidence, "spans": spans, "warnings": warnings, "version": VERSION, "candidates": candidates,
                                        "selected": selected, "structured_sources": structured_sources,
                                        "snapshot": hashlib.sha256(raw).hexdigest()}

@@ -529,9 +529,10 @@ def test_the_text_of_an_image_reads_only_the_form(platform):
 @pytest.mark.parametrize("body,answer,servings,unused", [
     (page(), GOOD, 4, []),
     (page([text for each in TEXTS for text in (("Servings", "4") if each == "Serves 4" else (each,))]), GOOD, 4, []),
-    (page(), GOOD.replace("Servings: 4", "Servings: 6"), None, ["Servings: 6"]),
+    (page(), GOOD.replace("Servings: 4", "Servings: 6"), 4, ["Servings: 6"]),
+    (page([each for each in TEXTS if each != "Serves 4"]), GOOD.replace("Servings: 4", "Servings: 6"), None, ["Servings: 6"]),
     (page(recipeYield="4 servings"), GOOD.replace("Servings: 4", "Servings: 6"), 4, ["Servings: 6"]),
-    (page(), GOOD.replace("Servings: 4", "Servings: 4\nServings: 6"), None, ["Servings: 4", "Servings: 6"]),
+    (page([each for each in TEXTS if each != "Serves 4"]), GOOD.replace("Servings: 4", "Servings: 4\nServings: 6"), None, ["Servings: 4", "Servings: 6"]),
 ])
 def test_a_number_that_the_page_does_not_say_is_not_used(platform, body, answer, servings, unused):
     alice = platform.register()

@@ -315,8 +315,9 @@ def test_loose_page_data_still_gives_its_values():
     assert facts(cards(loose_json({"recipeYield": 4, "totalTime": "PT1H"}))[0]) == (4, 60)
 
 
-def test_visible_words_are_not_read():
-    document, = cards(("<p>Serves 4</p>" + card_html(line="Serves 4")).encode())
+def test_visible_words_count_only_beside_the_recipe():
+    """`test_platform_page_facts.py` has what is beside it."""
+    document, = cards(("<p>Serves 4</p>" + card_html()).encode())
     assert facts(document) == (None, None)
 
 
