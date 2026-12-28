@@ -23,9 +23,6 @@ LABELS = {"ingredients": "ingredients", "ingredient": "ingredients",
           "directions": "steps", "instructions": "steps", "method": "steps",
           "steps": "steps", "preparation": "steps"}
 BULLET = re.compile(r"\s*[*•]\s+")
-# A list of these only chooses the measures or servings of what follows it.
-MEASURES = r"(?:(?:us|uk|imperial|metric)(?: customary)?|\d{1,2}x)"
-CHOICE = re.compile(rf"{MEASURES}(?:[\s/|]+{MEASURES})*", re.I)
 LINE_FIELDS = ("ingredients", "steps")
 NO_DATA = {field: () for field in LINE_FIELDS}
 SEARCHES = 6  # Fields to look for in the lists of one page.
@@ -391,12 +388,17 @@ def recipes_named(html, title):
     return [recipe for _, recipe in recipes_in(found) if joined(recipe.get("name")) == joined(title)]
 
 
-def visible_cards(spans):
-    """The recipes that a page shows under headings we know, each with the lines of its fields and its locators."""
+def visible_cards(spans, data):
+    """The recipes that a page shows under headings we know, each with the lines of its fields and its locators.
+    `data` are the documents that its page data gives."""
+    # A list item that the data has too is a line, also one such as "Black pepper:".
+    listed = {field: {card_lines.key(line["text"]) for doc in data for line in doc[field] if not line["text"].rstrip().endswith(":")}
+              for field in LINE_FIELDS}
     cards = []
     current = None
     field = None
     group = None
+    outer = None  # The list and section around a list within a list, which that one's name does not reach.
     title_level = 6
     list_started = False
     skipped = []  # The texts behind the last list of this field, which another list can follow.
@@ -421,13 +423,13 @@ def visible_cards(spans):
                 parts = current["parts"]
             field = LABELS[label]
             names = {page_lines.part_key(line.group) for _, line in parts["ingredients"] if line.group} if field == "steps" else set()
-            group = None
+            group = outer = None
             list_started = False
             skipped, unread = [], 0
             current["locators"].append({"field": field, "locator": span["locator"], "role": "heading"})
             continue
         if span["kind"] == "heading":
-            skipped, unread = [], 0
+            skipped, unread, outer = [], 0, None
             if current and level <= title_level and any(parts.values()):
                 cards.append(current)
                 current = None
@@ -446,27 +448,36 @@ def visible_cards(spans):
                 title_level = level
             continue
         if current and field:
+            item = span["kind"] == "item"
+            if outer and item and span.get("list") == outer[0]:
+                group, outer = outer[1], None
             # "For the icing:" is often a text or an item before a list, and no heading.
-            leads, is_name = page_lines.leads_a_list(spans, place), page_lines.names_section(value, steps=field == "steps", parts=names)
+            leads = page_lines.leads_a_list(spans, place)
+            is_name = not (item and card_lines.key(value) in listed[field]) and page_lines.names_section(
+                value, steps=field == "steps", parts=names, item=item)
             if leads and is_name:
+                outer = (span.get("list"), group) if item else None
                 group = page_lines.section(value)
                 current["locators"].append({"field": field, "locator": span["locator"], "role": "name"})
                 continue
-            if span["kind"] == "item":
-                list_started = list_started or not (span.get("button") or CHOICE.fullmatch(value))
-                # Far behind the last list another one is no part of the recipe.
-                current["locators"] += [entry for entry in skipped if len(skipped) <= page_lines.NEAR]
+            if item:
+                list_started = list_started or not (span.get("button") or page_lines.CHOICE.fullmatch(value))
+                current["locators"] += skipped
                 skipped, unread = [], 0
             elif list_started:
                 if is_name:
                     unread = page_lines.NEAR
-                if leads and page_lines.may_name(value):
-                    group = None  # The list behind "Meanwhile, make the sauce:" or "Topping" can be of another part.
+                if is_name or leads and page_lines.may_name(value):
+                    # The list behind "Meanwhile, make the sauce:" or "Topping" can be of another part. So can one behind a
+                    # name and a note.
+                    group = outer = None
                 (current["locators"] if unread else skipped).append({"field": field, "locator": span["locator"], "role": "beside"})
                 unread = max(0, unread - 1)
                 continue
             if line := page_lines.line(span, group):
                 parts[field].append((span, line))
+            if item and leads and value.rstrip().endswith(":") and card_lines.key(value) not in listed[field]:
+                group = outer = None
     if current and any(parts.values()):
         cards.append(current)
     cards = _across_tools(cards)
@@ -673,7 +684,7 @@ def extract_cards(raw, media_type, origin=None, *, check=True):
         ask_library(library, data, card_lines.key(" ".join(span["text"] for span in evidence["spans"])))
     visible = []
     fingerprints = set()
-    for card in visible_cards(evidence["spans"])[:200]:
+    for card in visible_cards(evidence["spans"], [doc for doc, *_ in data])[:200]:
         doc = {"version": 1, "title": card["title"], **{field: lines_of(card, field) for field in LINE_FIELDS}}
         if fingerprint(doc) not in fingerprints:
             fingerprints.add(fingerprint(doc))
@@ -682,7 +693,8 @@ def extract_cards(raw, media_type, origin=None, *, check=True):
     candidates = []
     shortened = []
     searches = []
-    taken = {entry["locator"] for _, card in visible for entry in locators_of(card)}
+    # A text beside the lines can still be one of the other field.
+    taken = {entry["locator"] for _, card in visible for entry in locators_of(card) if entry.get("role") != "beside"}
 
     def add(doc, entry=None, locators=(), conflicts=(), unclear=False):
         if len(doc["steps"]) > STEP_LIMIT or (entry and any(entry[1] is other for other in cut)):

@@ -419,12 +419,18 @@ def _between_lists(chosen, spans):
     """The texts before and between the lists of a field that the recipe does not have, each with its place among the locators."""
     known = {(field, card_lines.key(text)) for field in FIELDS for line in chosen["document"][field] for text in (line["text"], line.get("group") or "")}
     known |= {(conflict["field"], card_lines.key(text)) for conflict in chosen.get("conflicts") or [] for text in conflict["visible"]}
+    lines = {field: [card_lines.key(line["text"]) for line in chosen["document"][field]] for field in FIELDS}
+
+    def said(field, own):
+        """Whether a line has this text. A page can also print its ingredients, or parts of them, between the steps."""
+        return own in lines["steps"] or own in lines["ingredients"] or field == "steps" and any(own in line for line in lines["ingredients"])
     # Where the page has data, the reader looked whether a text between two lists can be a line. The name of a part
     # that no line has as its section is always one that is lost. An import from before has neither role.
     roles = ("name",) if chosen.get("structured_source") and not chosen.get("lines_missing") else ("name", "beside")
-    found = [(place, entry["field"], spans[entry["locator"]]["text"]) for place, entry in enumerate(chosen.get("locators") or [])
+    found = [(place, entry["field"], entry["role"], spans[entry["locator"]]["text"]) for place, entry in enumerate(chosen.get("locators") or [])
              if entry.get("role") in roles and entry["locator"] in spans]
-    return [(place, text) for place, field, text in found if (field, card_lines.key(text)) not in known and not page_lines.surely_no_line(text)]
+    return [(place, text) for place, field, role, text in found if (field, own := card_lines.key(text)) not in known
+            and not (role == "beside" and said(field, own)) and not page_lines.surely_no_line(text)]
 
 
 def _only_an_amount(text):

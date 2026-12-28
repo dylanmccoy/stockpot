@@ -51,7 +51,9 @@ def test_other_names(told, name):
 @pytest.mark.parametrize("told", ["", ALL])
 @pytest.mark.parametrize("text", [
     "Tip: toast the nuts first:", "Toast the nuts first:", "Toast nuts:", "While the carrots roast, make the sauce:", "Make a brine of:", "Serve with:",
-    "Note:", "You will also need:", "To each jar add:", "For best results use:", "Sam says:", "Green sauce", "OR:"])
+    "Note:", "You will also need:", "To each jar add:", "For best results use:", "Sam says:", "Green sauce", "OR:", "In a bowl, mix:", "Mix in a bowl:",
+    "In a separate bowl:", "Once cool, mix:", "Microwave:", "Black pepper:", "For example:", "For easier cleanup:", "Allergens:",
+    "Optional:", "Variation:", "For the sauce, blend these:"])
 def test_a_text_that_may_be_no_name_is_none_and_is_not_lost(told, text):
     read = Import(page(f"<p>{text}</p>", told=told))
     # Nobody knows whether the list behind it goes on with the part before it.
@@ -117,17 +119,81 @@ def test_where_the_page_and_its_data_disagree():
     assert read.sections() == in_parts(FIRST, SECOND) and read.clear
 
 
+@pytest.mark.parametrize("told", ["", ALL])
+def test_a_note_behind_the_name_leaves_its_list_without_a_section(told):
+    read = Import(page(f"<p>{SECOND}</p><p>This can be made a day ahead of the dinner.</p>", told=told))
+    assert read.sections() == in_parts(FIRST, None) and SECOND in lines_left_out(read)
+
+
+@pytest.mark.parametrize("told", ["", data([*CARROTS, *SAUCE, "1 lemon"], STEPS, "Carrots")])
+def test_the_name_of_a_list_within_a_list_ends_with_it(told):
+    inner = f"<ul><li>2 lb carrots</li><li>1 tbsp olive oil</li><li>{SECOND}{items(SAUCE)}</li><li>1 lemon</li></ul>"
+    assert Import(page("", told=told, carrots=inner, sauce=" ")).sections() == [*in_parts(FIRST, SECOND), (FIRST, "1 lemon")]
+
+
+@pytest.mark.parametrize("line", ["To serve, crusty bread", "Black pepper:", "Salt and pepper to taste:", "Lemon wedges to serve:", "For frying"])
+def test_a_line_that_the_data_lists_is_no_name(line):
+    told = data([*CARROTS, line.rstrip(":"), *SAUCE], STEPS, "Carrots")
+    for html in (page("", told=told, carrots=items([*CARROTS, line])), page("", told=told, carrots=items([*CARROTS, line, *SAUCE]), sauce=" ")):
+        assert [food.rstrip(":") for food in Import(html).foods] == [*CARROTS, line.rstrip(":"), *SAUCE]
+
+
+@pytest.mark.parametrize("line", ["To serve, crusty bread", "For dusting, icing sugar", "To finish - flaky sea salt", "For frying", "To serve crusty bread"])
+def test_an_ingredient_for_something_is_no_name(line):
+    assert Import(page("", carrots=items([*CARROTS, line, *SAUCE]), sauce=" ")).foods == [*CARROTS, line, *SAUCE]
+    assert Import(page("", carrots=items([*CARROTS, line]))).foods == [*CARROTS, line, *SAUCE]
+    step = "To serve, ladle into bowls"
+    assert [text for _, text in Import(page("", steps=items([ROAST, step, BLEND], "ol"))).sections("steps")] == [ROAST, step, BLEND]
+
+
+def test_no_text_between_two_lists_is_lost_however_many():
+    notes = [f"This is note {word} about the carrots." for word in "one two three four five six seven eight nine ten".split()]
+    for told in ("", ALL):
+        read = Import(page("".join(f"<p>{note}</p>" for note in notes), told=told))
+        assert lines_left_out(read) == notes and "lines_left_out" in read.reasons
+
+
+def test_a_choice_of_measures_ends_no_section():
+    assert Import(page("<p>US Customary</p>", told=ALL)).sections() == in_parts(FIRST, FIRST)
+
+
+def test_a_text_of_the_other_field_is_not_lost():
+    """Steps that stand as text behind the ingredients, with another list far below them."""
+    steps = [f"Stir the carrots in the pan for the {n} time and wait until they are soft." for n in "first second third fourth fifth sixth seventh eighth".split()]
+    html = (f"<html>{data(CARROTS, steps, 'Carrots')}<h1>Carrots</h1><h2>Ingredients</h2>{items(CARROTS)}"
+            f"{''.join(f'<p>{each}</p>' for each in steps)}<ul><li>Facebook</li><li>Email</li></ul></html>")
+    read = Import(html)
+    assert [text for _, text in read.sections("steps")] == steps and not set(steps) & set(lines_left_out(read))
+
+
+def test_a_refused_name_under_other_headings():
+    told = data([*CARROTS, *SAUCE, "2 oz hazelnuts", "1 lemon"], STEPS, "Carrots")
+    html = page(told=told, sauce=f"{items(SAUCE)}<p>Toast the nuts first:</p>{items(['2 oz hazelnuts', '1 lemon'])}").replace(
+        "Ingredients</h2>", "What goes in</h2>")
+    read = Import(html)
+    assert read.sections() == [*in_parts(None, SECOND), (None, "2 oz hazelnuts"), (None, "1 lemon")]
+    assert lines_left_out(read) == ["Toast the nuts first:"] and "lines_left_out" in read.reasons
+
+
+@pytest.mark.parametrize("name", ["Para o molho do frango:", "Para as coberturas:", "Recheio do bolo:", "Na omáčku a prílohu:"])
+def test_a_name_in_another_language_counts_as_before(name):
+    foods, more, steps = ["500 g cenouras", "2 colheres azeite"], ["1 ramo salsa", "30 g alcaparras"], ["Asse as cenouras no forno.", "Bata a salsa."]
+    html = (f"<html>{data([*foods, *more], steps, 'Cenouras')}<h1>Cenouras</h1><h2>Ingredientes principais</h2>{items(foods)}<p>{name}</p>{items(more)}"
+            f"<h2>Modo de fazer</h2>{items(steps, 'ol')}</html>")
+    assert Import(html).sections() == in_parts(None, name, (foods, more))
+
+
 def test_a_page_under_other_headings():
     html = page(told=ALL, between="", carrots=items([*CARROTS, SECOND])).replace("Ingredients</h2>", "What goes in</h2>")
     assert Import(html).sections() == in_parts(None, SECOND)
     html = page("<p>Toast the nuts first:</p>", told=ALL).replace("Ingredients</h2>", "What goes in</h2>")
-    assert "Toast the nuts first:" not in {name for name, _ in Import(html).sections()}
+    assert Import(html).sections() == in_parts(None, None)
 
 
 def test_a_caption_between_the_name_and_its_list():
     assert Import(page(f"<p>{SECOND}</p><figure><img><figcaption>Capers</figcaption></figure>")).sections() == in_parts(FIRST, SECOND)
 
 
-@pytest.mark.parametrize("text", ["For the " + "a " * 8000 + ":", "Cook time:", "Servings:", "Yield:", "Step 2:", "For 4 people:", ":", ""])
+@pytest.mark.parametrize("text", ["For the " + "a " * 8000 + ":", "Cook time:", "Servings:", "Yield:", "Step 2:", "For 4 people:", "Photo by Sam:", ":", ""])
 def test_what_names_no_part(text):
     assert not page_lines.names_section(text)

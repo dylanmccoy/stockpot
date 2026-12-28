@@ -19,6 +19,9 @@ from platform_app.text_repair import repaired
 
 NEAR = 8  # Spans between two lines of one list, such as a heading, a picture's text and an advertisement.
 WORK = 300_000  # Comparisons in one search of a page, so that a hostile page cannot take minutes.
+# A list of these only chooses the measures or servings of what follows it.
+MEASURES = r"(?:(?:us|uk|imperial|metric)(?: customary)?|\d{1,2}x)"
+CHOICE = re.compile(rf"{MEASURES}(?:[\s/|]+{MEASURES})*", re.I)
 # A text that is only an amount, such as "2 1/2 cups", "ca. 200 g" or "1 can (400 g)".
 AMOUNT = re.compile(r"(?:(?:ca|about|approx|circa)\W+)?\d[\d\s/.,x–-]*(?:[^\W\d_]+(?:\([^()]*\))?[\s.,]*){0,2}(?:\([^()]*\))?\W*")
 # "Step 1", "Schritt 01" and "Étape 2:", or only a number.
@@ -236,17 +239,30 @@ def find(spans, texts, *, steps, taken):
         # The data has only the first steps, so the page can have more sections of them.
         label, start, last = _more_sections(spans, label, start, first, last)
     headings = [] if label is None else [{"locator": spans[label]["locator"], "role": "heading"}]
-    group, parts = None, []
+    group, outer, parts = None, None, []
+    english = ENGLISH.search(" ".join(texts))
     for span in spans[start:last + 1]:
+        if outer and span["kind"] == "item" and span.get("list") == outer[0]:
+            group, outer = outer[1], None
         if span["kind"] == "heading":
-            group = section(span["text"])
+            group, outer = section(span["text"]), None
             headings.append({"locator": span["locator"], "role": "group"})
-        elif span["locator"] not in taken and span["locator"] not in places and (
-                names_section(span["text"], steps=steps) and (not steps and span["kind"] != "item" or leads_a_list(spans, span["locator"]))):
+            continue
+        if span["locator"] in taken:
+            continue
+        item, leads = span["kind"] == "item", leads_a_list(spans, span["locator"])
+        # The words of a sentence are only known in English.
+        if span["locator"] not in places and (not steps and not item or leads) and (
+                names_section(span["text"], steps=steps, item=item) or not english and not steps and not item and _short_label(span["text"])):
+            outer = (span.get("list"), group) if item else None
             group = section(span["text"])  # "For the icing:" is a text between the ingredients.
             headings.append({"locator": span["locator"], "role": "name"})
-        elif span["locator"] not in taken and (span["kind"] == "item" or not items) and (each := line(span, group)):
+        elif (item or not items) and (each := line(span, group)):
             parts.append((span, each))
+        elif not item and items:
+            if leads and may_name(span["text"]):
+                group = None
+            headings.append({"locator": span["locator"], "role": "beside"})
     if not steps and 4 * sum(_is_sentence(each.text) for _, each in parts) > len(parts):
         return None  # The list went on into the method.
     # The data's last step can go on into the text behind the list, such as "Links:" and a link.
@@ -263,29 +279,37 @@ def find(spans, texts, *, steps, taken):
 # "For the icing", "To serve" and "To make the icing" say themselves that they name a part.
 FOR_PART = re.compile(
     r"(?:for|to (?:serve|garnish|decorate|finish|assemble|top|make|prepare|cook|bake|fry|roast|glaze|coat|dust|fill|dress|plate))\b", re.I)
+# Without a colon an item says so only like this. "For frying" or "To serve crusty bread" can be a line of its list.
+SURE_PART = re.compile(r"(?:for (?:the|your)\s.+|to \w+(?: (?:the|your)\s.+)?)", re.I)
 ARTICLES = {"the", "a", "an", "your", "some", "all"}
 # What stands before an article within a name, as in "Filling for the pie". In "Toast the nuts" it is a verb.
 JOINS = {"for", "of", "and", "with", "in", "on", "to"}
 # A word that no name of a part has. It belongs to a sentence, a note, a comment or a fact about the whole recipe.
 SENTENCE_WORDS = frozenset("""
-    add after ahead am are as at be been before best but calories can categories category combine did do each else first from get has
-    have here how i if is it it's keep let like made makes making may meanwhile more must need needed needs next not note now or our
-    please recipe recipes remember replied results said says see serves serving's servings should sure take that then these they this
-    those time times together try until up use using want was we well were what when where which while who why will wrote yield yields
-    you you'll you're""".split())
+    add advertisement after ahead allergens am are as at be been before best better but calories can categories category combine credit
+    customary did do each easier else example first from get has have here how i if imperial is it it's keep let like made makes making may
+    meanwhile metric more must need needed needs next not note now once or our photo please posted remember replied results said says see
+    serves serving's servings should sponsored storage store sure take that then these they this those time times together try until up use
+    using want was we well were what when where which while who why will wrote yield yields you you'll you're""".split())
 # A name does not start with one of these unless "to" stands before it, as in "To serve".
 VERBS = frozenset("""
-    assemble bake beat blend boil bring brush chill choose chop coat cook cool cover crush cut dice drain drizzle fold fry garnish
-    gather grate grease grill heat knead leave line marinate measure melt mince peel place pour preheat prep prepare press put reduce
-    reserve rest rinse roast roll scatter season serve set simmer slice soak sprinkle start stir strain toast toss turn wash
-    whip whisk""".split())
+    assemble bake beat blend boil bring broil brush chill choose chop coat cook cool cover crush cut dice drain drizzle fold fry garnish
+    gather grate grease grill heat knead leave line marinate measure melt microwave mince mix peel place pour preheat prep prepare press
+    pulse put reduce reserve rinse roast roll saute sauté scatter season serve set simmer slice soak sprinkle start stir strain toast toss
+    turn wash whip whisk""".split())
+# A whole text that says something of the lines behind it and names no part.
+REMARK = re.compile(r"(?:optional|variations?|rest|serving)", re.I)
+# "Black pepper", "Salt to taste" and "Lemon wedges to serve" are ingredients, also with a colon.
+SEASONING = re.compile(r"(?:.*\b)?(?:salt|pepper)|.*\w\s+(?:to|for) (?:taste|serve|serving|garnish|garnishing|decorate|sprinkling|dusting)", re.I)
+ENGLISH = re.compile(r"\b(?:the|and|with|cups?|teaspoons?|tablespoons?|chopped|fresh)\b", re.I)
 
 
-def names_section(text, *, steps=False, parts: Collection[str] = ()):
+def names_section(text, *, steps=False, parts: Collection[str] = (), item=False):
     """Whether a text or list item is the name of the part that follows it, such as "For the icing:" or "Icing:".
 
     A sentence with a colon, such as "Toast the nuts first:", is none. A page has more of those among its steps, so
-    there a name says "for" or "to", or is one of `parts`, the keys of the names among the ingredients.
+    there a name says "for" or "to", or is one of `parts`, the keys of the names among the ingredients. An `item` can
+    be a line of its list, so without a colon it has to say more.
     """
     if len(text) > 100:
         return False
@@ -293,25 +317,36 @@ def names_section(text, *, steps=False, parts: Collection[str] = ()):
     name = said.rstrip(" :")
     if part_key(name) in parts:
         return True
-    explicit = FOR_PART.match(name)
+    colon, explicit = said.endswith(":"), FOR_PART.match(name)
     words = re.findall(r"[^\W\d_]+(?:['-][^\W\d_]+)*", name.casefold().replace("’", "'"))
-    if not words or numbers(name) or re.search(r"[.!?:;|]", name) or not (explicit or said.endswith(":")):
+    if not words or numbers(name) or re.search(r"[,.!?:;|]|\s[-–—]\s", name) or not (colon or explicit and (not item or SURE_PART.fullmatch(name))):
         return False
     if heads_tools(name):
         return not steps
-    if (steps and not explicit) or len(wording(name)) > (8 if explicit else 5) or card_lines.OTHER_SECTION.search(name):
+    if (steps and not explicit) or len(wording(name)) > (8 if explicit and colon else 5) or card_lines.OTHER_SECTION.search(name):
+        return False
+    if REMARK.fullmatch(name) or not explicit and SEASONING.fullmatch(name):
         return False
     begins = 2 if explicit and words[0] == "to" else 0  # "To make" is no part of what the name says.
-    told = re.search(r",\s*(\w+)", name.casefold())  # "For the sauce, blend the oil and herbs"
-    if SENTENCE_WORDS & set(words[begins:]) or told and told[1] in VERBS or words[-1] in JOINS or (words[0] in VERBS and words[:2] != ["stir", "fry"]):
+    if SENTENCE_WORDS & set(words[begins:]) or words[-1] in JOINS or words[0] in VERBS and words[:2] != ["stir", "fry"]:
         return False
+    if words[0] in JOINS and not explicit or explicit and words[1:2] and words[1].endswith("ier"):
+        return False  # "In a separate bowl" and "For crispier skin".
+    if not colon and VERBS & set(words[3:]):
+        return False  # "For the sauce blend everything"
     return all(word not in ARTICLES or n <= begins or words[n - 1] in JOINS for n, word in enumerate(words))
+
+
+def _short_label(text):
+    """Whether a text ends in a colon and has few words and no number, in any language."""
+    return text.rstrip().endswith(":") and 0 < len(wording(text)) <= 5 and not numbers(text)
 
 
 def may_name(text):
     """Whether a text straight before a list may say what that holds, so that the section before it may end there."""
     text = text.strip()
-    return text.endswith(":") or len(text) <= 60 and len(wording(text)) <= 5 and text[-1] not in ".!?" and not surely_no_line(text)
+    return not CHOICE.fullmatch(text) and (
+        text.endswith(":") or len(text) <= 60 and len(wording(text)) <= 5 and text[-1] not in ".!?" and not surely_no_line(text))
 
 
 def part_key(name):
@@ -337,7 +372,7 @@ def under_own_names(lines, data=(), *, steps):
     itself decides, so then the lines stay.
     """
     names = {n for n, (each, behind) in enumerate(zip(lines, lines[1:])) if (each.list, each.group) == (behind.list, behind.group)
-             and FOR_PART.match(each.text) and names_section(each.text, steps=steps)}
+             and FOR_PART.match(each.text) and names_section(each.text, steps=steps, item=True)}
     keys = tuple({key(lines[n].text) for n in names})
     if not names or any(each.get("group") or key(each["text"]).startswith(keys) for each in data):
         return lines
