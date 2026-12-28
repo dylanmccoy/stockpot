@@ -2,7 +2,7 @@ import { builtinEnvironments, type Environment } from "vitest/environments";
 
 const { jsdom } = builtinEnvironments;
 
-// MSW needs these. jsdom has none, and Vitest does not copy them into a VM context.
+// Node's `Response` and `Blob` use these. jsdom has none, and Vitest does not copy them into a VM context.
 const STREAMS = {
   CompressionStream,
   DecompressionStream,

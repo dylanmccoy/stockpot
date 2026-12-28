@@ -30,32 +30,28 @@ All backend commands run from `backend/`; all frontend commands from `frontend/`
 | Task | Command |
 | --- | --- |
 | Install backend deps | `uv sync` |
-| Run backend (dev) | `uv run uvicorn app.main:app --reload` (serves on :8000, OpenAPI at `/docs`) |
+| Run backend (dev) | `make dev-backend` from the root (serves on 127.0.0.1:8019, OpenAPI at `/docs`, database `backend/dev.db`) |
 | Run all backend tests | `uv run pytest -n auto --dist worksteal` (up to 12 parallel workers; drop both flags to debug with `-s` or `--pdb`) |
-| Run one backend test | `uv run pytest tests/test_recipes.py::test_create_and_list_recipe` |
+| Run one backend test | `uv run pytest tests/test_platform_p01.py::test_identity_reorder_edit_conflict_and_retry` |
 | Lint backend | `uv run ruff check` (mistakes only; rules in `pyproject.toml`) |
 | Type-check backend | `uv run basedpyright` (fails on errors outside its [baseline](docs/platform/testing.md#python-type-baseline)) |
 | Add a backend dep | `uv add <pkg>` (runtime) / `uv add --dev <pkg>` (dev) |
 | Install frontend deps | `npm install` |
-| Run frontend (dev) | `npm run dev` (serves on :5173, proxies `/api` → `:8000`) |
+| Run frontend (dev) | `npm run dev` (serves on 127.0.0.1:5179, proxies `/api` → `:8019`) |
 | Type-check + build frontend | `npm run build` |
 | Type-check only | `npm run typecheck` |
 | Update the platform's API types | `npm run api:types` after each change to a platform route or model, and after each merge of main (needs `uv` on PATH, no server) |
 | Lint frontend | `npm run lint` (ESLint; `.eslintrc.cjs`) |
 | Format frontend | `npm run format` / check with `npm run format:check` (Prettier) |
-| Run frontend tests | `npm run test:run` (Vitest + MSW) |
-| Run browser E2E / visual tests | `npm run test:e2e` (Playwright; boots the dev server itself, no backend. It also picks up `smoke.production.spec.ts`, which fails here) |
-| Run auth integration E2E vs real backend | `npm run test:integration` (needs `uv` on PATH; `playwright.integration.config.ts` boots an isolated throwaway-DB backend + Vite on dedicated ports) |
-| Run production-serving smoke E2E | `npm run build && npm run test:e2e:production` (needs `uv` on PATH; boots the *built* frontend behind a real backend, one origin, no dev proxy — see root `README.md` "Operating the server" #4) |
-| Update visual baselines | `npm run test:e2e:update` (regenerate on the same OS CI uses) |
+| Run frontend tests | `npm run test:run` (Vitest) |
+| Run browser tests | `npx playwright test --config playwright.platform.config.ts` (needs `uv` on PATH; builds the page and boots a disposable API itself) |
 | One-time Playwright browser setup | `npx playwright install --with-deps chromium` (the `--with-deps` half needs root) |
 
 Local dev needs two terminals: backend and frontend.
 
 ## Architecture
 
-Two independent apps in one repo; the only contract between them is the JSON HTTP
-API under `/api`.
+A backend and a frontend. The only contract between them is the JSON HTTP API under `/api`.
 
 **Per-area maps.** Each pairs features with source files, requirements and tests.
 Read only the one you need, before opening spec files.
@@ -63,34 +59,23 @@ Read only the one you need, before opening spec files.
 | Area | Backend | Frontend |
 | --- | --- | --- |
 | Platform | [platform_app](backend/platform_app/AGENTS.md) | [src/platform](frontend/src/platform/AGENTS.md) |
-| V1 | [app](backend/app/AGENTS.md) | [v1 map](docs/frontend/v1-map.md) |
 
-- **Backend** (`backend/app/`) — layered FastAPI, one-way imports
-  `config → database → models → schemas/routers → main`. Mutating routers use
-  `route_class=TransactionRoute`, which owns the commit; `get_db` only owns
-  session lifetime — handlers commit nothing themselves. Tests wire the app
-  via `create_app(test_settings, test_engine)`, the only test-database seam
-  (real HTTP through `TestClient`, no dependency overrides). V1 creates
-  missing tables at startup. Use a separate platform development database.
-  Follow the [fresh schema policy](docs/platform/implementation.md#schema-changes)
-  while fixtures are disposable. Never delete a database on model edits.
-- **Frontend** (`frontend/src/`) — Vite + React 19 + TS strict, `react-router-dom`
-  v6, CSS Modules + a token layer. V1 uses TanStack Query for all server state and
-  MSW for tests. It was built mock-first against MSW, then wired to real endpoints.
-  The platform uses its own [request module](frontend/src/platform/usePanelRequest.ts).
+- **Backend** (`backend/platform_app/`) — FastAPI, SQLAlchemy and SQLite. `create_app` in
+  `main.py` lists the features, and each one installs its own routes. Every new write uses
+  [`operations.run`](docs/platform/implementation.md#authenticated-reads-and-writes), which owns
+  the transaction. Every change to a table or starter food needs a
+  [migration](docs/platform/implementation.md#schema-changes). Never delete a database on model edits.
+- **Household installation** (`backend/platform_deploy/`, `deploy/`) — installs, updates and
+  rolls back releases on the household PC. See [operations](docs/platform/operations.md).
+- **Frontend** (`frontend/src/platform/`) — Vite + React 19 + TS strict, `react-router-dom` v6.
+  Requests go through its own [request module](frontend/src/platform/usePanelRequest.ts).
 
 **Platform work** follows [the platform plan](docs/platform/README.md) and
 [ticket order](docs/platform/tickets/README.md). Use the
 [implementation workflow](docs/platform/implementation.md) and
-[platform test commands](docs/platform/testing.md). These supersede v1 contracts
-and phase rules for this initiative. Use isolated fixtures and leave v1 data alone.
+[platform test commands](docs/platform/testing.md). Use isolated fixtures and leave the data of
+the household alone.
 Use only public names of other modules and [ask the owner](docs/platform/implementation.md#ask-the-owner).
-
-**V1 specs.** For v1 work only. Do not read them for platform tickets.
-
-- `.scratch/backend-v1/spec.md` is the API contract of v1.
-- `docs/frontend/` covers the frontend only and is never a backend requirement source.
-- [H04](docs/platform/tickets/H04.md) lists every v1 file and mention, and removes them after the switch.
 
 ## GitHub CLI
 
@@ -106,12 +91,10 @@ Use only public names of other modules and [ask the owner](docs/platform/impleme
 | Effort (`.scratch/<slug>/`) | Status |
 | --- | --- |
 | `engineering-recipes-and-meals` | source requirements — read only the sections a platform ticket links |
-| `post-v1-route` | closed, except the friction log (ticket 03), which waits for household use of the platform |
-| `design-review` | closed: v1 is being retired. What still matters is in platform tickets H01 to H04 |
+| `household-use` | open: the [friction log](.scratch/household-use/issues/01-record-real-use-friction.md) of real household use |
 
-`backend-v1` and `private-household-deployment` shipped. Open them only when code
-or a v1 map cites a section. Finished planning docs removed in December 2026 are in
-git history: `git show 647fc5a:<path>`.
+[Household operation](docs/platform/operations.md) says where the code, plans and data of the first app are.
+Planning docs removed in December 2026 are in git history: `git show 647fc5a:<path>`.
 
 ## Agent skills
 

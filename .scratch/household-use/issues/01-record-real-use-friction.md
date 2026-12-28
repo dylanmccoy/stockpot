@@ -2,8 +2,8 @@
 
 Type: task
 Status: open
-Blocked by: platform go-live ([H03](../../../docs/platform/tickets/H03.md))
-Parent: ../map.md
+Blocked by: nothing. The household uses the platform since 2026-12-28 ([H03](../../../docs/platform/tickets/H03.md))
+Parent: none. It was ticket 03 of an earlier map, whose tickets 04, 05 and 07 it names below
 
 ## Question
 

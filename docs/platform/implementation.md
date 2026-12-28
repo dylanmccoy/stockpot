@@ -92,7 +92,7 @@ Use F04 to check dependencies and evidence. Reviewers still judge the results.
    engineering work, follow the [crosswalk](engineering.md#ticket-crosswalk)
    to the relevant original checklists. Apply the
    [superseding decisions](engineering.md#superseded-assumptions) first.
-   Old issue statuses, dependencies and v1 implementations do not govern this build.
+   Old issue statuses and dependencies do not govern this build.
 3. Check that each acceptance criterion gives a starting fixture, action,
    visible result, persisted effects and test name. The acceptance section is
    the only checklist. Tick it or add a criterion. Reword or
@@ -112,7 +112,7 @@ same IDs. Change the title under that key and expect 409 with no second recipe.
 - Each open row describes one session. Implement its numbered steps, then
   prove its checks and fill in the proof table. Keep sibling features out of scope.
   For linked original issues apply [platform overrides](engineering.md#superseded-assumptions)
-  first. Ignore prior completion marks and v1 test paths.
+  first. Ignore prior completion marks and test paths.
   A deferred row also needs its [trigger](tickets/README.md#deferred-within-this-backlog).
 - Paths in **Files** start at the repository root. Linked files exist on the
   planning baseline. A ticket ID beside a filename names the prerequisite
@@ -140,8 +140,7 @@ same IDs. Change the title under that key and expect 409 with no second recipe.
 Use the [backend map](../../backend/platform_app/AGENTS.md) or [frontend map](../../frontend/src/platform/AGENTS.md) for links to specific files and tests.
 
 Search within [backend/platform_app](../../backend/platform_app) and
-[frontend/src/platform](../../frontend/src/platform). The similarly named v1
-features in `backend/app` and `frontend/src/pages` use different contracts.
+[frontend/src/platform](../../frontend/src/platform).
 Python names below omit `.py`, React names omit `.tsx`. IDs identify example
 tests in [the test map](testing.md#choose-the-test).
 
@@ -364,7 +363,7 @@ or foreign keys. The result must match the new definitions, or the file stays as
 - **Not merged yet** · Edited the definitions again? Delete your own new version file and run `freeze_schema` again.
 - **Another ticket merged a version first** · Git reports a conflict on the version file. Keep main's file and step. Delete yours, run `freeze_schema` for the next number and move your step to it.
 - **Your own development file** · Run `migrate` on it, or use an unused path. A file made from an unmerged version cannot be migrated.
-- **Existing databases** · Never delete, repair or convert one by hand. Keep household and v1 paths separate.
+- **Existing databases** · Never delete, repair or convert one by hand. Keep every path of the household out of development.
 - **Other versions** · Document, event, job and manifest versions stay as they are.
 
 ### Browser changes

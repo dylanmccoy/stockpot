@@ -9,10 +9,9 @@ backend/.venv/
 
 # Node
 node_modules/
-frontend/dist/
 *.tsbuildinfo
 
-# Playwright (browser E2E) — keep e2e/__snapshots__/ committed as baselines
+# Playwright
 frontend/test-results/
 frontend/playwright-report/
 frontend/blob-report/
@@ -27,15 +26,12 @@ frontend/playwright/.cache/
 .claude/worktrees/
 .claude/settings.local.json
 
-# Deployment (private-household-deployment) — host-specific operator config
+# What the first app left in the checkout of the household PC. Never commit or delete it (docs/platform/operations.md)
 deploy/deploy.env
 deploy/deploy.env.bak-*
+frontend/dist/
 
-# Deployment update (ticket 04b) — staged / previous served build, swapped by deploy/update.sh
-frontend/dist.staging/
-frontend/dist.prev/
-
-# Isolated platform build
+# The build of the page
 frontend/dist-platform/
 frontend/e02a2-shots/
 # Screenshots for visual review. Playwright empties test-results/ on every run

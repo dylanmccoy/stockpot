@@ -1,4 +1,10 @@
-"""H04: what stays of the baseline that read a page with v1's importer."""
+"""H04: what stays of a baseline that read pages with the first app, and links to what is still here."""
+
+from pathlib import Path
+import re
+import subprocess
+
+import pytest
 
 from platform_app import evaluation
 from tests.platform_fixtures import platform
@@ -42,3 +48,22 @@ def test_a_dropped_baseline_cannot_start(platform, monkeypatch):
         422, {"detail": {"code": "invalid_request", "message": "Choose a registered manifest and baseline"}})
     assert children.launches == [] and rows(platform, "evaluation_runs", "operations") == {
         "evaluation_runs": 0, "operations": 0}
+
+
+@pytest.mark.docs
+def test_every_link_leads_somewhere():
+    """In each Markdown file, a link to a file of the repository. `platform_tickets` also checks headings, in docs/platform only."""
+    root = Path(__file__).resolve().parents[2]
+    listed = subprocess.run(["git", "ls-files", "-z"], cwd=root, capture_output=True, text=True, check=True).stdout
+    files = [name for name in listed.split("\0") if name]
+    here = {root / name for name in files}
+    here |= {folder for file in here for folder in file.parents}
+    lost = []
+    for name in files:
+        if not name.endswith(".md") or name.startswith("backend/tests/fixtures/"):
+            continue
+        prose = re.sub(r"```.*?```|`[^`\n]*`", "", (root / name).read_text(encoding="utf-8"), flags=re.S)
+        for link in re.findall(r"\]\(([^)#\s]+)[^)]*\)", prose):
+            if not re.match(r"[a-z]+:", link) and Path((root / name).parent / link).resolve() not in here:
+                lost.append(f"{name}: {link}")
+    assert not lost

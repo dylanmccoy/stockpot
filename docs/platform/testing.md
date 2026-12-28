@@ -57,7 +57,7 @@ in `frontend/src/platform`. Signed-in journeys live in `frontend/platform-e2e`.
 ### Shared platform fixtures
 
 Import only the fixtures you use from [platform_fixtures](../../backend/tests/platform_fixtures.py).
-The platform setup is local to each test module. Leave the v1 conftest and sealed
+The platform setup is local to each test module. Leave sealed
 evaluation data out of it.
 
 ```python
@@ -309,11 +309,10 @@ npm run test:e2e:webkit
 | --- | --- | --- |
 | Backend code | `backend/` | `uv run ruff check`, `uv run basedpyright`, `uv run pytest -n auto --dist worksteal` |
 | Frontend code | `frontend/` | `npm run typecheck`, `npm run lint`, `npm run format:check`, `npm run test:run`, `npm run build` |
-| Platform UI or a changed journey | `frontend/` | `npx vite build --config vite.platform.config.ts` and `npx playwright test --config playwright.platform.config.ts` |
+| Platform UI or a changed journey | `frontend/` | `npx playwright test --config playwright.platform.config.ts` |
 | Shared API contract | Both | Run the affected client and server checks above, including the signed-in journey |
 
-The default Vite build and `npm run test:e2e` target v1. The platform
-build produces `dist-platform/platform.html`. Platform Playwright builds
+`npm run build` produces `dist-platform/platform.html`. Playwright builds
 and serves its own unminified development bundle, which polls every 50 ms.
 A successful browser run alone cannot verify the production build.
 
@@ -363,7 +362,7 @@ Post one PR comment per review round, and one for the attack pass if it ran.
 
 ### Python type baseline
 
-`uv run basedpyright` checks `app`, `platform_app`, `platform_deploy` and `scripts`. Errors that predate the check are listed in `backend/.basedpyright/baseline.json`. Only others fail.
+`uv run basedpyright` checks `platform_app`, `platform_deploy` and `scripts`. Errors that predate the check are listed in `backend/.basedpyright/baseline.json`. Only others fail.
 
 | You see | Do |
 | --- | --- |

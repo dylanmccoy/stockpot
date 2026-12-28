@@ -1,6 +1,6 @@
 # frontend/src/platform
 
-Use the assigned [roadmap row](../../../docs/platform/tickets/README.md), its handoff and the [platform contracts](../../../docs/platform/README.md#shared-requirements-for-every-ticket). The parent app’s v1 file map and phase rules apply only to v1.
+Use the assigned [roadmap row](../../../docs/platform/tickets/README.md), its handoff and the [platform contracts](../../../docs/platform/README.md#shared-requirements-for-every-ticket).
 
 Open `/`. [main.tsx](main.tsx) mounts [App](App.tsx), which remounts everything when the person changes. Each page has an address and a file in [pages](pages/AGENTS.md). Read that before you add or change one. The panels, such as [RecipeLibrary](RecipeLibrary.tsx), [RecipePage](RecipePage.tsx) and [RecipeEditor](RecipeEditor.tsx), report back to their page through props. [api.ts](api.ts) supplies the session token from [signIn.ts](signIn.ts) and the `/api` prefix, and drops responses that arrive after the session changes. New screens are made of the [theme and parts](parts/AGENTS.md). Read that first. [platform.css](platform.css) holds only the classes that several screens share. Its rules give way to a utility.
 
@@ -92,7 +92,7 @@ Test links open colocated Vitest files followed by signed-in journeys from `fron
 - Add to the shopping list with `add` or `addRecipes` of [useShoppingList](shopping/ShoppingList.tsx). It keeps the request over a page change and a reload, and says what came of it. A panel that writes to `/shopping-list` with `usePanelRequest` updates the list and the number in the menu by itself.
 - What waits to be sent, such as a pasted link, is kept with [useKept](recipes/useKept.ts). It has no saved version to merge with.
 - New panel names in tickets describe future work.
-- [Platform Playwright](../../playwright.platform.config.ts) boots a disposable API and Vite. Use [apiUrl](../../platform-e2e/api-url.ts) for direct calls. The default v1 browser suite targets a different app.
+- [Platform Playwright](../../playwright.platform.config.ts) boots a disposable API and Vite. Use [apiUrl](../../platform-e2e/api-url.ts) for direct calls.
 
 ## Verify
 
