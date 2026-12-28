@@ -6,7 +6,7 @@ old value costs time and is never wrong. What was used longest ago goes first wh
 from collections import OrderedDict
 from threading import Lock
 
-LIMIT = 90_000_000  # bytes, as `questions.weight` counts them, for all households and members together. It counts too many.
+LIMIT = 100_000_000  # bytes, as `questions.weight` counts them, for all households and members together. It counts too many.
 
 
 class KeptResults:

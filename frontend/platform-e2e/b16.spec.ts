@@ -1,5 +1,5 @@
-import { expect, type Page } from "@playwright/test";
-import { EVERY_LINE, lists, type Shown } from "./cards";
+import { expect, type Locator, type Page } from "@playwright/test";
+import { EVERY_LINE, lists, scrollTo, type Shown } from "./cards";
 import { butter, button, count, seed, tabTo } from "./dinners";
 import {
   openLibrary,
@@ -74,7 +74,7 @@ for (const [name, viewport, size] of [
   }) => {
     await page.emulateMedia({ reducedMotion: "reduce" });
     // All cards are in view, so each has its real height.
-    await page.setViewportSize({ width: viewport.width, height: 5000 });
+    await page.setViewportSize({ width: viewport.width, height: 12_000 });
     await register(page, { chef: true });
     await page.addStyleTag({ content: `html { font-size: ${size}%; }` });
     // More than nine, so the number of a chip can have two digits.
@@ -98,7 +98,7 @@ for (const [name, viewport, size] of [
     await page.emulateMedia({ colorScheme: "light" });
     await page.setViewportSize(viewport);
     await shot(page, "checking-" + name);
-    await page.setViewportSize({ width: viewport.width, height: 5000 });
+    await page.setViewportSize({ width: viewport.width, height: 12_000 });
 
     checked.open();
     await expect(button(page, "Can make now 13")).toBeVisible();
@@ -118,7 +118,8 @@ for (const [name, viewport, size] of [
 ] as const)
   test(`the stock could not be checked · ${name}`, async ({ page }) => {
     await page.emulateMedia({ reducedMotion: "reduce" });
-    await page.setViewportSize(viewport);
+    // Every card is near the screen, so each is on the page.
+    await page.setViewportSize({ width: viewport.width, height: 12_000 });
     await register(page, { chef: true });
     await page.addStyleTag({ content: `html { font-size: ${size}%; }` });
     await lists(page, EVERY_LINE);
@@ -132,6 +133,7 @@ for (const [name, viewport, size] of [
     );
     for (const line of (await layout(page)).lines)
       expect(line).toMatchObject({ rows: 1, cut: false });
+    await page.setViewportSize(viewport);
     await expectNoSideways(page);
     await expectTouchable(page);
     await expectReadable(page);
@@ -215,4 +217,158 @@ test("a reload shows what the server has now", async ({ page }) => {
   await page.reload();
   await expect(card).toContainText("You have everything");
   await expect(button(page, "Can make now 1")).toBeVisible();
+});
+
+test.describe("2,500 recipes", () => {
+  const title = (i: number) =>
+    `Soup ${String(i).padStart(4, "0")}${i % 3 ? "" : " with a title that takes two lines or more"}`;
+  const MANY = Array.from({ length: 2500 }, (_, i) => ({ title: title(i) }));
+  const cards = (page: Page) => list(page).locator("li[id]");
+  const recipe = (page: Page, i: number) =>
+    list(page).getByRole("link", { name: title(i), exact: true });
+  const top = async (card: Locator) =>
+    Math.round((await card.boundingBox())!.y);
+  /** The numbers of the cards on the page. */
+  const numbers = (page: Page) =>
+    cards(page).evaluateAll((all) =>
+      all.map((card) => Number(card.ariaPosInSet)),
+    );
+  const inARow = (found: number[]) =>
+    found.map((_, i) => found[0] + i).join() === found.join();
+
+  test.beforeEach(async ({ page }) => {
+    // A card under the pointer lifts, which is not what is measured.
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.setViewportSize(SCREENS.phone);
+    await register(page, { chef: true });
+    await lists(page, MANY);
+    await openLibrary(page);
+    await expect(button(page, "Can make now 2500")).toBeVisible();
+  });
+
+  test("the cards near the screen are there, from the first to the last", async ({
+    page,
+  }) => {
+    for (const far of [0.2, 0.7, 1]) {
+      await page.evaluate(
+        (far) => window.scrollTo(0, document.body.scrollHeight * far),
+        far,
+      );
+      await expect(async () => {
+        const found = await numbers(page);
+        expect(found.length).toBeGreaterThan(8);
+        expect(found.length).toBeLessThan(60);
+        expect(inARow(found)).toBe(true);
+      }).toPass();
+      // The whole screen is full of cards.
+      const at = (y: number) =>
+        page.evaluate(
+          // One of the two is not the space between two rows.
+          (y) =>
+            [y, y + 20].some((y) =>
+              document.elementFromPoint(100, y)?.closest("li[id]"),
+            ),
+          y,
+        );
+      expect(await at(120)).toBe(true);
+      expect(await at(600)).toBe(true);
+    }
+    await expect(recipe(page, 2499)).toBeInViewport();
+    expect(
+      await cards(page)
+        .last()
+        .evaluate((card) => [card.ariaPosInSet, card.ariaSetSize]),
+    ).toEqual(["2500", "2500"]);
+    await page.getByRole("searchbox").fill("1234");
+    await expect(cards(page)).toHaveCount(1);
+    await expect(recipe(page, 1234)).toBeInViewport();
+    await page.getByRole("searchbox").fill("");
+    await expect(button(page, "All 2500")).toBeVisible();
+    await expect(cards(page).first()).toBeInViewport();
+  });
+
+  test("Tab goes from card to card", async ({ page }) => {
+    await recipe(page, 0).focus();
+    for (let i = 1; i <= 40; i++) {
+      await page.keyboard.press("Tab");
+      await expect(recipe(page, i)).toBeFocused();
+      await expect(recipe(page, i)).toBeInViewport();
+    }
+    // The one with the focus stays, however far the reader scrolls.
+    await page.evaluate(() => window.scrollTo(0, 100_000));
+    await expect(recipe(page, 0)).toHaveCount(0);
+    await expect(recipe(page, 40)).toBeFocused();
+  });
+
+  test("Back finds the same place, and scrolling up from it moves nothing by itself", async ({
+    page,
+  }) => {
+    const { id } = await seed(page, {
+      title: "Soup",
+      ingredients: [],
+      steps: [],
+    });
+    await page.route("**/api/recipes/made-up-*", (route) =>
+      route.continue({
+        url: route
+          .request()
+          .url()
+          .replace(/made-up-\d+/, id),
+      }),
+    );
+    await page.evaluate(() => window.scrollTo(0, 60_000));
+    await expect.poll(async () => (await numbers(page))[0]).toBeGreaterThan(99);
+    const card = cards(page).nth(9);
+    await expect(card).toBeVisible();
+    const here = page.locator("#" + (await card.getAttribute("id")));
+    await here.evaluate((node) => node.scrollIntoView({ block: "center" }));
+    let before = NaN;
+    await expect(async () => {
+      const last = before;
+      before = await top(here);
+      expect(before).toBe(last);
+    }).toPass();
+    await here.getByRole("link").click();
+    await expect(page).toHaveURL(/made-up-\d+$/);
+    await page.goBack();
+    await expect(here).toBeInViewport();
+    await expect
+      .poll(async () => Math.abs((await top(here)) - before))
+      .toBeLessThan(3);
+
+    // None of the cards above was measured yet.
+    for (let i = 0; i < 30; i++) {
+      const found = await page.evaluate(async () => {
+        const all = [...document.querySelectorAll("li[id^='recipe-']")];
+        const card = all.find((each) => each.getBoundingClientRect().top > 60)!;
+        const before = card.getBoundingClientRect().top;
+        window.scrollBy(0, -120);
+        for (let i = 0; i < 4; i++) await new Promise(requestAnimationFrame);
+        return card.getBoundingClientRect().top - before;
+      });
+      expect(Math.abs(found - 120)).toBeLessThan(2);
+    }
+  });
+
+  test("recipes that come late move nothing for someone far down", async ({
+    page,
+  }) => {
+    const checked = gate();
+    const more = [{ title: "A cake" }, { title: "A pie" }, { title: "A tart" }];
+    // Its first part has the old list, and its second one three recipes above that.
+    await lists(page, [...MANY, ...more], undefined, checked.opened);
+    await page.route("**/api/recipe-cards", (route) => route.abort());
+    await page.getByRole("link", { name: "Recipes", exact: true }).click();
+    await scrollTo(page, recipe(page, 60));
+    await recipe(page, 60).evaluate((link) =>
+      link.scrollIntoView({ block: "center" }),
+    );
+    const before = await top(recipe(page, 60));
+    checked.open();
+    await expect(button(page, "All 2503")).toBeVisible();
+    // A row has two cards, so three more put it in the other column of a later row.
+    expect(Math.abs((await top(recipe(page, 60))) - before)).toBeLessThan(300);
+    await expect(recipe(page, 60)).toBeInViewport();
+    expect(inARow(await numbers(page))).toBe(true);
+  });
 });

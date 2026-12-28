@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { expect, type Locator, type Page } from "@playwright/test";
-import { EVERY_LINE, lists, type Shown } from "./cards";
+import { EVERY_LINE, lists, scrollTo, type Shown } from "./cards";
 import { button, call, seed, tabTo } from "./dinners";
 import {
   openLibrary,
@@ -310,6 +310,7 @@ test("Back finds the same place", async ({ page }) => {
   await box(page).fill("soup");
   await button(page, /^30 min or less/).click();
   const middle = recipe(page, "Soup 071");
+  await scrollTo(page, middle);
   await middle.evaluate((link) => link.scrollIntoView({ block: "center" }));
   const place = async () => Math.round((await middle.boundingBox())!.y);
   // Until the cards around it have their real height.
@@ -360,7 +361,7 @@ test("a busy list moves no card", async ({ page }) => {
   await expect(first).toBeVisible();
   const place = async () => Math.round((await first.boundingBox())!.y);
   const before = await place();
-  const problem = page.getByText("Your stock could not be checked.");
+  const problem = page.getByText("Your stock could not be checked.").last();
   // Held down, so nothing is drawn yet.
   await first.hover();
   await page.mouse.down();
@@ -402,7 +403,8 @@ test.describe("by touch, below the cards", () => {
       await last.scrollIntoViewIfNeeded();
       const { x, y, width, height } = (await last.boundingBox())!;
       answer();
-      await expect(recipe(page, "Soup 0")).toBeVisible();
+      // The first ones can be too far above the screen to be on the page.
+      await expect(recipe(page, "Soup " + (count - 1))).toBeAttached();
       // The cards get their real height as they are drawn.
       await page.evaluate(async () => {
         for (let i = 0; i < 5; i++) await new Promise(requestAnimationFrame);

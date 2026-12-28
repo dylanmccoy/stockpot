@@ -83,7 +83,8 @@ class Library:
             # What a read that was given up had worked out is as good as the rest.
             self._cards.keep()
             if not same:
-                self._keep(results)
+                self._put(self._place, _Kept(results, self._names.mark))
+            self._forget_removed()
         return found
 
     def _judge(self, answers, recipe):
@@ -101,10 +102,9 @@ class Library:
         shown = checked.shown(Asked(lambda food_id: food["name"] if (food := foods.get(food_id)) else None))
         return _Result(recipe["revision_id"], json.dumps(shown, ensure_ascii=False, separators=(",", ":")), frozenset(checked.taken()), answers.noted())
 
-    def _keep(self, results):
-        """Keep these for this member, and forget the recipes that are gone for every member."""
+    def _forget_removed(self):
+        """Forget the recipes that are gone, also what another member has of one that this member never read."""
         household, _ = self._place
-        self._put(self._place, _Kept(results, self._names.mark))
         there = {recipe["id"] for recipe in self._recipes}
         for _, *place in self._kept.places("results", household):
             others = self._kept.get("results", *place)

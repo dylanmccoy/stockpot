@@ -775,6 +775,19 @@ def test_a_removed_recipe_is_forgotten(library):
     assert mentions()["results", mia] == [] and not any(mentions().values())
 
 
+def test_a_recipe_that_the_reader_never_saw_is_forgotten_too(library):
+    """Alice's own results never had it, so nothing of hers changes."""
+    alice, mia = library.clients
+    listed(alice)
+    made = cook(alice, "Brief", butter("10"))
+    listed(mia)
+    archive(alice, made)
+    assert purge(alice, made["id"]).status_code == 200
+    listed(alice)
+    kept = alice.app.state.kept
+    assert not any(made["id"] in kept.get(*place).results for place in kept.places("results"))
+
+
 # Times
 
 

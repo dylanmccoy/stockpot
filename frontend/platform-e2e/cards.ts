@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 
 /** What a test says of a recipe on the page. */
 export type Shown = {
@@ -79,6 +79,15 @@ export async function lists(
       },
     });
   });
+}
+
+/** Scrolls down as a reader does, until `card` is on the page. Cards far from the screen are not. */
+export async function scrollTo(page: Page, card: Locator) {
+  await expect(async () => {
+    if (!(await card.count()))
+      await page.evaluate(() => window.scrollBy(0, window.innerHeight));
+    await expect(card).toHaveCount(1, { timeout: 50 });
+  }).toPass({ intervals: [0] });
 }
 
 const FOODS = [

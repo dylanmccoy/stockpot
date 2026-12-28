@@ -69,7 +69,8 @@ export function useSteadyLoad<T>(
       };
       try {
         const data = await load(read, latest.current.data, (sofar) =>
-          draw({ ...latest.current, data: sofar }),
+          // The server answers again, so an earlier problem is over until it fails once more.
+          draw({ data: sofar, problem: "", partly: false }),
         );
         if (data === null) return null;
         draw({ data, problem: "", partly: false });

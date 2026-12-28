@@ -1309,10 +1309,10 @@ test("only one of the two reads fails", async () => {
 
   // Each revision that has an answer keeps it, also when the check of it fails.
   await user.click(screen.getByRole("link", { name: "Recipes" }));
+  expect(await screen.findByText("Not today")).toBeVisible();
   expect(
-    await screen.findByText("Your stock could not be checked."),
+    screen.getAllByText("Your stock could not be checked.")[1],
   ).toBeVisible();
-  expect(screen.getByText("Not today")).toBeVisible();
   expect(foodLines()).toMatchObject({ Soup: "Missing leek" });
   expect(sent(calls, CARDS)).toHaveLength(2);
 
@@ -1356,6 +1356,42 @@ test("cards without an answer say that the stock was not checked", async () => {
   expect(titles()).toEqual(["Coconut dal"]);
   expect(button("Can make now 1")).toBeVisible();
   expect(statuses()).toEqual([]);
+});
+
+test("a failed check is said also when every card has an answer", async () => {
+  const { user } = visit({
+    [CARDS]: cards(...DAL_AND_SOUP),
+    [STOCK]: inTurn(recipes(...DAL_AND_SOUP), refuse(500, "Not today")),
+  });
+  await list();
+  await waitFor(() => expect(button("Can make now 1")).toBeVisible());
+  await user.click(screen.getByRole("link", { name: "Recipes" }));
+  await screen.findByText("Not today");
+  expect(statuses()).toEqual(["Your stock could not be checked."]);
+});
+
+test("the next read after a failed check says that it is checking", async () => {
+  const later = held();
+  const { user } = visit({
+    [CARDS]: inTurn(
+      cards(...DAL_AND_SOUP),
+      cards(...DAL_AND_SOUP, recipe("Rice")),
+    ),
+    [STOCK]: inTurn(refuse(500, "Not today"), later.route),
+  });
+  await list();
+  await screen.findByText("Not today");
+  // Not by “Try again”, but as after a save.
+  await user.click(screen.getByRole("link", { name: "Recipes" }));
+  await waitFor(() => expect(titles()).toContain("Rice"));
+  expect(new Set(Object.values(foodLines()))).toEqual(
+    new Set(["Checking stock…"]),
+  );
+  expect(screen.queryByText("Not today")).toBeNull();
+  expect(statuses()).toEqual(["Checking your stock…"]);
+  await later.answer(refuse(500, "Still not"));
+  expect(screen.getByText("Still not")).toBeVisible();
+  expect(foodLines().Rice).toBe("Stock not checked");
 });
 
 test("both reads fail", async () => {

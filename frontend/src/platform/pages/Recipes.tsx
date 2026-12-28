@@ -135,22 +135,24 @@ function useSavedRecipes(
 
 /**
  * Back finds the page where it was left. The browser knows only how far down that was, and the
- * cards above get their real height once someone sees them.
+ * cards above get their real height once someone sees them. It returns the recipe to go to.
  */
 function usePlace(at: string, ready: boolean) {
   const { library } = useVisit();
-  const start = useRef({ back: useNavigationType() === "POP", ready });
-  useLayoutEffect(() => {
+  const back = useNavigationType() === "POP";
+  const [first] = useState(() => {
     const { place } = library.current;
-    const { back, ready } = start.current;
+    return back && ready && place?.at === at ? place : null;
+  });
+  useLayoutEffect(() => {
     let frame = 0;
-    if (back && ready && place?.at === at) {
+    if (first?.at === at) {
       let left = PLACE_FRAMES;
       const put = () => {
-        const card = window.document.getElementById(place.id);
+        const card = window.document.getElementById(first.id);
         if (!card) return;
         const { top } = card.getBoundingClientRect();
-        window.scrollBy({ top: top - place.top, behavior: "instant" });
+        window.scrollBy({ top: top - first.top, behavior: "instant" });
         if (left--) frame = requestAnimationFrame(put);
       };
       put();
@@ -165,7 +167,8 @@ function usePlace(at: string, ready: boolean) {
         ? { at, id: card.id, top: card.getBoundingClientRect().top }
         : null;
     };
-  }, [at, library]);
+  }, [at, library, first]);
+  return first?.id.replace("recipe-", "");
 }
 
 export function Recipes() {
@@ -185,7 +188,7 @@ export function Recipes() {
   library.current.show = show;
 
   const { recipes, problem, partly, again, retry } = useRecipes(at, room);
-  usePlace(at, !!recipes);
+  const first = usePlace(at, !!recipes);
   const imports = useImports({ at, room, onRecipes: again });
   const { put, keep, showPastes, look } = imports;
   useSavedRecipes(recipes, imports.links, again);
@@ -315,9 +318,11 @@ export function Recipes() {
         <RecipeLibrary
           recipes={recipes}
           checking={!problem}
+          failed={partly}
           search={words}
           show={show}
           onShow={setShow}
+          first={first}
           room={room}
           actions={
             <>
