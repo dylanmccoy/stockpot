@@ -175,15 +175,13 @@ export function useAlarm({
     let active = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
     /** Those that have a turn now which was not had yet. */
-    const turns = (due = latest.current.due) => {
-      const { now } = latest.current;
-      return due.flatMap(({ id, at }) => {
-        const turn = turnOf(at, now());
+    const turns = (due = latest.current.due, now = latest.current.now()) =>
+      due.flatMap(({ id, at }) => {
+        const turn = turnOf(at, now);
         return turn === null || (had.current.get(id + at) ?? -1) >= turn
           ? []
           : [{ key: id + at, turn }];
       });
-    };
     const ring = async () => {
       // Tones for one that waits would all come at its first press.
       if (audio.current?.state !== "running") return;
@@ -199,7 +197,9 @@ export function useAlarm({
         clearTimeout(late);
         if (!active) return;
       }
-      const now = turns(known ?? undefined);
+      // One look for both, or a turn that begins between two of them would wait for the next one.
+      const looked = latest.current.now();
+      const now = turns(known ?? undefined, looked);
       for (const { key, turn } of now) had.current.set(key, turn);
       if (now.length) {
         silence.start();
@@ -207,7 +207,7 @@ export function useAlarm({
         quiet.current = latest.current.now() + TONES_MS;
       }
       settle();
-      const wait = untilNext(latest.current.due, latest.current.now());
+      const wait = untilNext(latest.current.due, looked);
       if (wait !== null) timer = setTimeout(() => void ring(), wait);
     };
     void ring();

@@ -50,6 +50,32 @@ test("three tones at the end and every 10 seconds after it, six times in a minut
   expect(audio.tones()).toBe(18);
 });
 
+// A wait can end a moment early, so the millisecond of a turn can come between two looks at the clock.
+test.each([0, 1, 2, 3, 4, 5])(
+  "each turn rings on time and once, with %i looks at the clock before it",
+  async (early) => {
+    let at = 0;
+    let looks = 0;
+    const now = () => {
+      if (Date.now() !== at) looks = 0;
+      at = Date.now();
+      return looks++ < early ? at - 0.5 : at;
+    };
+    const due = [ended(-3)];
+    renderHook(() => useAlarm({ due, now, wakes: 0, ask: async () => due }));
+    await pass(2.9);
+    expect(audio.tones()).toBe(0);
+    for (let turn = 1; turn <= 6; turn++) {
+      await pass(0.2);
+      expect(audio.tones()).toBe(3 * turn);
+      await pass(9.8);
+      expect(audio.tones()).toBe(3 * turn);
+    }
+    await pass(600);
+    expect(audio.tones()).toBe(18);
+  },
+);
+
 test("late by 25 seconds it joins for the rest of the minute, and later than that it is quiet", async () => {
   alarm([ended(25)]);
   await pass(0);
