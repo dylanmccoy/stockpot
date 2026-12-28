@@ -218,7 +218,7 @@ class Night:
             if exc.code == NO_WAY_BACK:
                 raise Ended("broken", f"commit {self.commit}: {exc}") from exc
             if self.commit in nights.refused(self.installation):
-                raise Ended("failed", f"commit {self.commit} did not work: {exc}") from exc
+                raise Ended("failed", str(exc)) from exc  # Names the release, which is the commit.
             self._check_the_room()  # What was built is gone again, so this can miss it.
             raise Later("busy" if exc.code == IN_USE else "not_done", str(exc)) from exc
         except (OSError, RuntimeError, ValueError, sqlite3.Error) as exc:
