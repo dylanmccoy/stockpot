@@ -260,6 +260,20 @@ def test_lines_that_the_original_splits_and_has_twice(platform):
     assert "steps_moved" not in seen["review_reasons"]
 
 
+@pytest.mark.parametrize("steps,answer,lost,moved", [
+    (["Fry the onion. Set aside.", "Boil the rice.", "Set aside."], ["Fry the onion.", "Set aside.", "Boil the rice."], ["Set aside."], False),
+    (["Stir.", "Rest.", "Fold.", "Stir. Rest."], ["Stir. Rest.", "Fold."], ["Stir.", "Rest."], True),
+    (["Stir. Rest.", "Fold.", "Stir. Rest."], ["Stir.", "Rest.", "Fold."], ["Stir. Rest."], False),
+    (["Stir. Rest.", "Fold.", "Stir. Rest."], ["Stir.", "Rest.", "Fold.", "Stir. Rest."], [], False),
+])
+def test_one_line_stands_for_one_of_the_original(platform, steps, answer, lost, moved):
+    alice = platform.register()
+    draft = opened(alice, card(["1 onion"], steps))
+    seen = preview(alice, draft, "\n".join(["Recipe: Rice", "Ingredients", "1 onion", "Steps", *answer, "End of recipe"]))
+    assert [each["page_text"] for each in seen["doubts"] if each["rule"] == "answer_lacks"] == lost
+    assert (told(seen, "not_in_original"), "steps_moved" in seen["review_reasons"]) == ([], moved)
+
+
 def test_foods_in_bold_that_the_first_reading_missed(platform):
     alice = platform.register()
     draft = opened(alice, page(["Bread", "Flour", "Salt", "3 apples", "Steps", "Mix.", "Let it rest."], data=([], ["Mix."])))

@@ -101,6 +101,7 @@ class Texts:
         self.texts = [text for texts in sources for text in texts]
         self.said = [_said(text) for text in self.texts]
         self.at, self._starts = defaultdict(list), defaultdict(list)
+        self._rows: dict[tuple, list] = {}
         self._source = [n for n, texts in enumerate(sources) for _ in texts]
         self.times: Counter = Counter()
         said = iter(self.said)
@@ -117,11 +118,17 @@ class Texts:
 
     def runs(self, whole):
         """The places of every such row, without those that begin inside the one before."""
-        found: list[range] = []
-        for places in self._runs(whole):
-            if not found or places.start >= found[-1].stop:
-                found.append(places)
-        return found
+        if whole not in self._rows:
+            found: list[range] = []
+            for places in self._runs(whole):
+                if not found or places.start >= found[-1].stop:
+                    found.append(places)
+            self._rows[whole] = found
+        return self._rows[whole]
+
+    def places(self, whole):
+        """The places of every text and every such row that says exactly `whole`, in their order."""
+        return sorted([*(range(place, place + 1) for place in self.at.get(whole, ())), *self.runs(whole)], key=lambda each: each.start)
 
     def how_often(self, whole):
         """How often one text or some in a row say exactly `whole`."""
@@ -257,32 +264,31 @@ class _Match:
     def _match(self, recipe):
         before = {field: Texts([line["text"] for line in recipe[field]]) for field in FIELDS}
         ours = [(field, line["id"], said) for field in FIELDS for line, said in zip(recipe[field], before[field].said)]
-        # Of two lines that say the same, each needs one of its own, or its own row of lines.
-        seen, parts = Counter(), set()
-        for field, identity, said in ours:
-            single = sum(len(now.at.get(said, ())) for now in self.now.values())
-            rows = [[self.lines[each][place]["id"] for place in places]
-                    for each in sorted(FIELDS, key=lambda each: each != field) for places in self.now[each].runs(said)]
-            if single <= seen[said] < single + len(rows):
-                self.became[identity] = rows[seen[said] - single]
-                parts |= set(self.became[identity])
-            seen[said] += 1
-        # A line can stand in the other list. One that is no part of such a row comes first.
-        free = {field: {said: sorted((self.lines[field][place]["id"] for place in places), key=parts.__contains__)
-                        for said, places in now.at.items()}
-                for field, now in self.now.items()}
-        for other in (False, True):
-            for field, identity, said in ours:
-                same = free[FIELDS[(FIELDS.index(field) + other) % 2]].get(said)
-                if same and identity not in self.became:
-                    self.became[identity] = [same.pop(0)]
-        joined: Counter = Counter()
+        used: set[str] = set()
+
+        def take(identity, said, field):
+            for places in self.now[field].places(said):
+                ids = [self.lines[field][place]["id"] for place in places]
+                if identity not in self.became and used.isdisjoint(ids):
+                    self.became[identity] = ids
+                    used.update(ids)
+        # Each line needs lines of its own, or one that is lost has no name. What the answer splits comes first, because its
+        # parts can say the same as a whole line. A line can stand in the other list.
+        split = {said for _, _, said in ours if any(now.runs(said) for now in self.now.values())}
+        for first in (True, False):
+            for other in (False, True):
+                for field, identity, said in ours:
+                    if (said in split) == first:
+                        take(identity, said, FIELDS[(FIELDS.index(field) + other) % 2])
+        # A line of the answer can be some lines in a row.
         for field, now in self.now.items():
             for line, said in zip(self.lines[field], now.said):
-                rows = [[recipe[own][place]["id"] for place in places] for own in FIELDS for places in before[own].runs(said)]
-                for identity in rows[joined[said]] if joined[said] < len(rows) else ():
-                    self.became.setdefault(identity, [line["id"]])
-                joined[said] += 1
+                rows = [ids for own in FIELDS for places in before[own].runs(said)
+                        if not self.became.keys() >= (ids := {recipe[own][place]["id"] for place in places})]
+                if rows and line["id"] not in used:
+                    used.add(line["id"])
+                    for identity in rows[0]:
+                        self.became.setdefault(identity, [line["id"]])
         self._without_labels(recipe["steps"], self.lines["steps"])
         for _, identity, said in ours:
             if said in self.sections:
