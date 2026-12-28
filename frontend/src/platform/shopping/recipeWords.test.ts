@@ -125,6 +125,63 @@ describe("cans", () => {
     ).toBe("850 g black beans");
   });
 
+  test("another amount of the title does not speak for this one", () => {
+    const of = (title: string, words: string, amount: string, unit: string) => {
+      const [, one, kind, size, holds] =
+        /^(\d+) (\w+)(?: \((\d+) (\w+)\))?/.exec(words)!;
+      return from(title, "Black beans", amount, unit, [
+        line(
+          words,
+          one,
+          kind.replace(/s$/, ""),
+          size ? [size, holds] : undefined,
+        ),
+      ]);
+    };
+    const tacos = of("Tacos", "2 cans black beans", "2", "can");
+    const can = "1 can (400 g) black beans";
+    expect(said(of("Chili", can, "400", "g"), tacos)).toEqual([
+      "400 g black beans + 2 cans",
+      "Chili: 1 can (400 g) black beans · Tacos",
+    ]);
+    expect(said(of("Chili", can, "800", "g"), tacos)).toEqual([
+      "800 g black beans + 2 cans",
+      "Chili: the recipe has 1 can (400 g) black beans · Tacos",
+    ]);
+    expect(said(of("Chili", "400 g black beans", "400", "g"), tacos)).toEqual([
+      "400 g black beans + 2 cans",
+      "Chili · Tacos",
+    ]);
+    expect(
+      said(
+        of("Chili", "1 bag (500 g) black beans", "500", "g"),
+        of("Tacos", "1 bag black beans", "1", "bag"),
+      ),
+    ).toEqual([
+      "500 g black beans + 1 bag",
+      "Chili: 1 bag (500 g) black beans · Tacos",
+    ]);
+    // Both lines in one recipe.
+    expect(
+      said(of("Chili", can, "400", "g"), {
+        ...tacos,
+        recipe: { id: "Chili", title: "Chili", revision_id: "r" },
+      }),
+    ).toEqual([
+      "400 g black beans + 2 cans",
+      "Chili: 1 can (400 g) black beans + 2 cans black beans",
+    ]);
+  });
+  test("a dozen is a number", () => {
+    const eggs = (amount: string) =>
+      said(
+        from("Cake", "Egg", amount, "unit", [
+          { ...line("1 dozen eggs", "1", "dozen") },
+        ]),
+      )[1];
+    expect([eggs("12"), eggs("24")]).toEqual(["Cake", "Cake"]);
+  });
+
   test("what somebody changed wins", () => {
     expect(said(chili("900", edited))).toEqual(["900 g black beans", HAS]);
     expect(

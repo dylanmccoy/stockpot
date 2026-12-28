@@ -7728,6 +7728,28 @@ export interface components {
             unsure: boolean;
             worker: components["schemas"]["AiWorker"];
         };
+        /** LineMeasure */
+        LineMeasure: {
+            /**
+             * Amount
+             * @description How many of `unit` the line asks for as written. Null for a range or a choice of foods.
+             */
+            amount: string | null;
+            /**
+             * One
+             * @description How much one of them is in the unit of the item, exactly.
+             */
+            one: string;
+            /**
+             * Size
+             * @description What one package holds, in `size_unit`. Both are null without a package.
+             */
+            size: string | null;
+            /** Size Unit */
+            size_unit: string | null;
+            /** Unit */
+            unit: string;
+        };
         /**
          * LinePart
          * @description A part of a line. `start` and `end` count characters.
@@ -8297,31 +8319,9 @@ export interface components {
             ready: boolean;
         };
         /** Measure */
-        "Measure-Input": {
+        Measure: {
             /** Amount */
             amount: string;
-            /** Unit */
-            unit: string;
-        };
-        /** Measure */
-        "Measure-Output": {
-            /**
-             * Amount
-             * @description How many of `unit` the line asks for as written. Null for a range or a choice of foods.
-             */
-            amount: string | null;
-            /**
-             * One
-             * @description How much one of them is in the unit of the item, exactly.
-             */
-            one: string;
-            /**
-             * Size
-             * @description What one package holds, in `size_unit`. Both are null without a package.
-             */
-            size: string | null;
-            /** Size Unit */
-            size_unit: string | null;
             /** Unit */
             unit: string;
         };
@@ -10207,7 +10207,7 @@ export interface components {
              */
             beside: string[];
             /** @description Null if the line is no single measure of the item's food, or someone changed the item. */
-            measure: components["schemas"]["Measure-Output"] | null;
+            measure: components["schemas"]["LineMeasure"] | null;
             /**
              * Recipe
              * @description The linked recipe that has the line, or null for the item's own.
@@ -10232,7 +10232,7 @@ export interface components {
             id?: string | null;
             /** Label */
             label: string;
-            yield?: components["schemas"]["Measure-Input"] | null;
+            yield?: components["schemas"]["Measure"] | null;
         };
         /** RecipePhoto */
         RecipePhoto: {
@@ -14287,7 +14287,7 @@ export interface components {
         platform_app__promotion__Output: {
             /** Label */
             label: string;
-            yield?: components["schemas"]["Measure-Input"] | null;
+            yield?: components["schemas"]["Measure"] | null;
         };
         /** Selection */
         platform_app__promotion__Selection: {

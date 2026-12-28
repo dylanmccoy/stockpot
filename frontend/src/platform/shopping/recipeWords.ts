@@ -6,7 +6,7 @@ import {
   linesFrom,
   nameOf,
   reasonOf,
-  titleOf,
+  titlesOf,
   wordsIn,
   type Item,
   type RecipeLine,
@@ -61,8 +61,8 @@ function wordsOf(items: Item[], most = Infinity) {
 }
 
 const AT_HOME = new Set([...CUTS, "melted", "softened"]);
-const SAID_ANYWAY = wordsIn("and about");
-const ABOUT = SAID_ANYWAY[1];
+const [ABOUT] = wordsIn("about");
+const SAID_ANYWAY = [...wordsIn("and"), ABOUT];
 /** Nobody needs both to see that one is the other. */
 const ONE_WORD: Record<string, string> = { kg: "g", ml: "l" };
 const NUMBER = /^\d+(?:[.,]\d+)?(?:\/0*[1-9]\d*)?$/;
@@ -100,13 +100,14 @@ function bare(text: string) {
     .replace(/\b(?:to taste|as needed)\b/gi, "");
 }
 
-/** These words without the number, or the range, that the line begins with. */
+/** These words without the number, or the range, that the line begins with. “1 dozen” is one number. */
 function withoutNumber(words: string[], text: string) {
   const start = words[0] === ABOUT ? 1 : 0;
   if (!isNumber(words[start] ?? "")) return words;
   const to = ["to", "or"].includes(words[start + 1]) ? start + 2 : start + 1;
   const isRange = RANGE.test(text) && isNumber(words[to] ?? "");
-  return words.slice((isRange ? to : start) + 1);
+  const end = (isRange ? to : start) + 1;
+  return words.slice(words[end] === "dozen" ? end + 1 : end);
 }
 /** Without the size of its package, once: “1 carton (1 l) 1% milk” has another 1. */
 function withoutSize(words: string[], size: string | null | undefined) {
@@ -114,7 +115,10 @@ function withoutSize(words: string[], size: string | null | undefined) {
   return words.filter((_, i) => i !== at);
 }
 
-/** Whether a line of a recipe says something that decides what one buys and the title does not say. */
+/**
+ * Whether a line of a recipe says something that decides what one buys and the title does not say.
+ * `title` has the words of this item's own amount: in “400 g black beans + 2 cans” the 400 g are no cans.
+ */
 function saysMore(item: Item, line: RecipeLine, title: string[]) {
   const { food } = item;
   const known = new Set([
@@ -146,11 +150,16 @@ export function reasonsOf(items: Item[], me: string): string[] {
       if (reason === item.recipe?.title) group.reason = reason;
     }
   }
-  const title = compared(titleOf(items));
+  const title = new Map(
+    titlesOf(items).flatMap(({ words, of }) => {
+      const said = compared(words);
+      return of.map((item) => [item, said] as const);
+    }),
+  );
   let told = 0;
   return [...groups.values()].map(({ reason, items }) => {
     const says = items.some((item) =>
-      linesFrom(item).some((line) => saysMore(item, line, title)),
+      linesFrom(item).some((line) => saysMore(item, line, title.get(item)!)),
     );
     if (!says) return reason;
     return `${reason}: ${told++ < SHOWN ? wordsOf(items, SHOWN) : "see details"}`;

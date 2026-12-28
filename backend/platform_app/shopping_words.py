@@ -18,7 +18,7 @@ from platform_app.persistence import encode, execute
 from platform_app.units import unit_info
 
 
-class Measure(TypedDict):
+class LineMeasure(TypedDict):
     amount: Annotated[str | None, Field(description="How many of `unit` the line asks for as written. Null for a range or a choice of foods.")]
     unit: str
     size: Annotated[str | None, Field(description="What one package holds, in `size_unit`. Both are null without a package.")]
@@ -30,7 +30,7 @@ class RecipeLine(TypedDict):
     text: str
     recipe: Annotated[str | None, Field(description="The linked recipe that has the line, or null for the item's own.")]
     beside: Annotated[list[str], Field(description="The other foods that the line asks for.")]
-    measure: Annotated[Measure | None, Field(description="Null if the line is no single measure of the item's food, or someone changed the item.")]
+    measure: Annotated[LineMeasure | None, Field(description="Null if the line is no single measure of the item's food, or someone changed the item.")]
 
 
 class _Revision:
@@ -88,7 +88,7 @@ class Recipes:
                 "beside": [choice["food"] for need in needs if mine and need not in mine for choice in need["choices"]],
                 "measure": self._measure(row, revision.convention, mine, covers)}
 
-    def _measure(self, row, convention, needs, covers) -> Measure | None:
+    def _measure(self, row, convention, needs, covers) -> LineMeasure | None:
         if len(needs) != 1 or row["amount_edited"] or row["food_edited"] or any(cover.get("substitute") for cover in covers):
             return None
         choices = needs[0]["choices"]
@@ -115,7 +115,7 @@ class _Covered(NamedTuple):
     covers: list
 
 
-def _one(unit, choice, listed, convention) -> Measure | None:
+def _one(unit, choice, listed, convention) -> LineMeasure | None:
     """One of a recipe's units or packages in the unit that the list counts in, or None where that needs a conversion."""
     package, known = choice.get("package"), unit_info(unit, convention)
     if choice.get("per_item"):
