@@ -25,7 +25,7 @@ make dev-backend    # the API on http://127.0.0.1:8019, with a database of its o
 make dev-frontend   # the page on http://127.0.0.1:5179
 ```
 
-- Register with the code `dev`. The database is `backend/dev.db` in this checkout. For another one, add `STOCKPOT_PLATFORM_DB=<absolute path>` to the command.
+- Register with the code `dev`. The database is `backend/dev.db` in this checkout. For another one, run `make dev-backend STOCKPOT_PLATFORM_DB=<absolute path>`.
 - The [installation guide](docs/platform/install.md) has the settings, the operator commands and local AI.
 - Never point a development server at the database of the household.
 

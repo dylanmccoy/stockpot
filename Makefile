@@ -36,7 +36,7 @@ build: ## Production build of the page (also type-checks)
 dev-backend: export STOCKPOT_PLATFORM_DB = $(CURDIR)/backend/dev.db
 dev-backend: export STOCKPOT_PLATFORM_REGISTRATION_CODE = dev
 dev-backend: ## Run the API (127.0.0.1:8019). Register with the code "dev"
-	cd backend && uv run uvicorn platform_app.main:from_environment --factory --host 127.0.0.1 --port 8019
+	cd backend && uv run uvicorn platform_app.main:from_environment --factory --reload --host 127.0.0.1 --port 8019
 
 dev-frontend: ## Run the page (127.0.0.1:5179), which asks the API
 	cd frontend && npm run dev

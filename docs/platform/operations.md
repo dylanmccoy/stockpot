@@ -107,6 +107,8 @@ $task = @{ Distro = "Ubuntu"; Installation = "/home/you/.local/share/stockpot-ho
 - It starts within a minute. Check with `status`.
 - If only Linux restarts, the task starts it again within five minutes.
 - After the next restart of Windows, compare `linux_started` with the times of `app` and `worker` in `status`.
+- If `keeper` does not run, `(Get-ScheduledTaskInfo StockpotPlatform).LastTaskResult` has the exit code, and the command that `-ShowCommand` prints shows the error.
+- If Windows does not open `http://127.0.0.1:8010` while `status` exits 0, set `localhostForwarding=true` under `[wsl2]` in `%UserProfile%\.wslconfig`, and run `wsl --shutdown`.
 - If WSL does not start with nobody signed in, register again with `-LogonType Password`. It asks for your Windows password.
 
 ## Two accounts
@@ -269,7 +271,7 @@ The code of v1 is no longer on main. The tag `v1-last` is the last commit that h
 
 ### Where v1 is
 
-Everything of v1 on the household PC is still there. Nothing of the platform reads, changes or deletes it.
+Everything of v1 on the household PC is still there. Nothing of the platform reads, changes or deletes it, and Git ignores what is in the checkout.
 
 | What | Where |
 | --- | --- |
@@ -277,7 +279,8 @@ Everything of v1 on the household PC is still there. Nothing of the platform rea
 | Backups | `~/.local/share/recipe-app/backups` |
 | Copies from before a restore, older pages, logs | `pre-restore`, `builds` and `run` in the same folder |
 | Releases | `~/.local/share/stockpot-releases`, one folder for each commit. The last one is `68621b4c` |
-| Settings | `deploy/deploy.env` in the checkout, with older copies beside it, and `backend/.env`. Git ignores them |
+| Settings, in the checkout | `deploy/deploy.env`, with older copies beside it, `backend/.env` and `frontend/.env` |
+| Page and test database, in the checkout | `frontend/dist` and `backend/recipe.db` |
 | Its queue for local AI | `~/.local/share/stockpot-local-ai` |
 | Windows tasks | `RecipeAppWslKeeper` and `RecipeAppDailyBackup`, both turned off |
 

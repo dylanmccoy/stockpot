@@ -1,6 +1,6 @@
 # Private platform development installation
 
-`make dev-backend` and `make dev-frontend` do what this section says, with `backend/dev.db` and the code `dev`.
+`make dev-backend` and `make dev-frontend` start both parts, with `backend/dev.db` and the code `dev`. They ignore exported settings of those two. The rest of this section does it by hand.
 
 Set an absolute path to a **new** file and
 use a separate file per worktree.
@@ -19,7 +19,7 @@ independent household. Start the isolated API with
 uv run uvicorn platform_app.main:from_environment --factory --host 127.0.0.1 --port 8019
 ```
 
-From `frontend` run `npm ci` once, or `npx` takes another version of Vite and fails.
+From `frontend` run `npm ci` once.
 Then run `npm run dev` and open
 `http://127.0.0.1:5179/platform.html`. Set `PLATFORM_API_TARGET` if using another
 private API port. For a production build use
