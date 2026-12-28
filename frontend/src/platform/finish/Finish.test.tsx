@@ -30,7 +30,9 @@ import {
   title,
   type,
 } from "./finish.fixture";
+import { NOTHING, type Review } from "./answers";
 import { RecordView } from "./RecordView";
+import { StockList } from "./StockList";
 
 beforeEach(() => {
   vi.useFakeTimers({ now: FRIDAY });
@@ -509,6 +511,33 @@ test.each([
     "500": "500 g",
   }[change.before];
   expect(page).toContain(`went from ${before}`);
+});
+
+test.each([
+  ["about 206 g", { unit: "ml", value: "200", measure_estimated: true }],
+  ["200 g", { unit: "bag", basis: "200 g", value: "1" }],
+])("a line and its details both say %s", (words, balance) => {
+  const amount = words.replace(/\D/g, "");
+  const line = lineOf("Flour", "300", {
+    ...{ available: amount, taken: amount, actual: "0", estimated: true },
+    on_hand: [{ state: "", basis: "", estimated: false, ...balance }],
+  } as never);
+  const review = {
+    ...{ id: "rev", foods: [], expansion: { problem: null } },
+    scopes: [{ scope_id: "a", batch_id: null, lines: [line], fresh: [] }],
+  } as unknown as Review;
+  render(
+    <StockList
+      review={review}
+      answers={NOTHING}
+      nameOf={() => "Bread"}
+      onLine={() => {}}
+      onSplit={() => {}}
+    />,
+  );
+  const shownText = document.body.textContent;
+  expect(shownText).toContain(`Flour ${words}, an estimate`);
+  expect(shownText).toContain(`It asks for 300 g, and ${words} can be used.`);
 });
 
 test("a declined estimate", async () => {

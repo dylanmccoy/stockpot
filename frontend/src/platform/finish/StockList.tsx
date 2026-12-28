@@ -145,7 +145,7 @@ function Line({
         {optional && !/\boptional\b/i.test(original) && " (optional)"}
         {available !== null &&
           requested !== null &&
-          `. It asks for ${line.amount_estimated ? "about " : ""}${measured(requested, unit)}, and ${on_hand.some((held) => held.estimated) ? "about " : ""}${measured(available, unit)} can be used.`}
+          `. It asks for ${line.amount_estimated ? "about " : ""}${measured(requested, unit)}, and ${on_hand.some((held) => held.estimated || held.measure_estimated) ? "about " : ""}${measured(available, unit)} can be used.`}
       </p>
       {available !== null && (
         <>
