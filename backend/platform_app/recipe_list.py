@@ -26,12 +26,12 @@ class _Result:
         return weight((self.revision_id, self.shown, self.taken)) + 8 * len(self.facts) + 100
 
 
-@dataclass(frozen=True, slots=True)
-class _Said:
-    """The names of a household's foods, and what each remark says beside them."""
+@dataclass(frozen=True, slots=True, eq=False)
+class _Kept:
+    """Results by recipe, and the mark of the names that their remarks were read with."""
 
-    names: line_remarks.Names
-    remarks: dict
+    results: dict
+    names: object
 
 
 class Library:
@@ -49,32 +49,28 @@ class Library:
         names = {food_id: food["name"] for food_id, food in self.household.stocked.foods.items()}
         self._cards = recipe_cards.Cards(connection, actor["household_id"], [
             (recipe["id"], recipe["revision_id"]) for recipe in self._recipes], names, kept)
-        self._said = self._names(connection, actor["household_id"])
-        self.remarks = line_remarks.Remarks(self._said.names)
-
-    def _names(self, connection, household):
-        before = self._kept.get("remarks", household)
-        names = line_remarks.Names(Foods(connection, household), before and before.names)
-        return before if before and names.same_as(before.names) else _Said(names, {})
+        before = kept.get("names", actor["household_id"])
+        self._names = line_remarks.Names(Foods(connection, actor["household_id"]), before)
+        if before and self._names.same_as(before):
+            self._names = before
+        self.remarks = line_remarks.Remarks(self._names)
 
     def judged(self):
         """Work out each summary, in the order of the recipe list, with the foods that the recipe would take from stock.
 
         A generator that steps often and returns the list. Yield from it before anything else here is used.
         """
-        yield from self._said.names.prepare()
-        remarks = {}
-
-        def remark(said):
-            remarks[said] = self._said.remarks.get(said) or self.remarks.read(*said)
-            return remarks[said]
-        answers = Answers({**self.household.answers(), "optional": self.inclusion.choose, "remark": remark})
-        before = self._kept.get("results", *self._place) or {}
-        changed = answers.changed({fact for result in before.values() for fact in result.facts})
+        yield from self._names.prepare()
+        self._kept.put("names", self._place[0], value=self._names, size=self._names.size())
+        answers = Answers({**self.household.answers(), "optional": self.inclusion.choose, "remark": lambda said: self.remarks.read(*said)})
+        kept = self._kept.get("results", *self._place) or _Kept({}, None)
+        before = kept.results
+        # Which remark names a food is the slowest question, and only the names decide it.
+        changed = answers.changed({fact for result in before.values() for fact in result.facts}, ["remark"] if kept.names is self._names.mark else [])
         yield
         results = {recipe["id"]: result for recipe in self._recipes if (result := before.get(recipe["id"]))
                    and result.revision_id == recipe["revision_id"] and changed.isdisjoint(result.facts)}
-        same = len(results) == len(before) == len(self._recipes)
+        same = kept.names is self._names.mark and len(results) == len(before) == len(self._recipes)
         found = []
         try:
             for recipe in self._recipes:
@@ -88,9 +84,6 @@ class Library:
             self._cards.keep()
             if not same:
                 self._keep(results)
-            if remarks.keys() != self._said.remarks.keys():
-                self._kept.put("remarks", self._place[0], value=_Said(self._said.names, remarks),
-                               size=self._said.names.size() + weight(remarks))
         return found
 
     def _judge(self, answers, recipe):
@@ -111,16 +104,16 @@ class Library:
     def _keep(self, results):
         """Keep these for this member, and forget the recipes that are gone for every member."""
         household, _ = self._place
-        self._put(self._place, results)
+        self._put(self._place, _Kept(results, self._names.mark))
         there = {recipe["id"] for recipe in self._recipes}
         for _, *place in self._kept.places("results", household):
-            others = self._kept.get("results", *place) or {}
-            if not others.keys() <= there:
-                self._put(place, {recipe_id: result for recipe_id, result in others.items() if recipe_id in there})
+            others = self._kept.get("results", *place)
+            if others and not others.results.keys() <= there:
+                self._put(place, _Kept({recipe_id: result for recipe_id, result in others.results.items() if recipe_id in there}, others.names))
 
-    def _put(self, place, results):
-        facts = {fact for result in results.values() for fact in result.facts}
-        self._kept.put("results", *place, value=results, size=sum(result.size() for result in results.values()) + sum(fact.size for fact in facts))
+    def _put(self, place, kept):
+        facts = {fact for result in kept.results.values() for fact in result.facts}
+        self._kept.put("results", *place, value=kept, size=sum(result.size() for result in kept.results.values()) + sum(fact.size for fact in facts))
 
 
 def begin(connection, actor, kept):

@@ -6,7 +6,7 @@ old value costs time and is never wrong. What was used longest ago goes first wh
 from collections import OrderedDict
 from threading import Lock
 
-LIMIT = 64 * 1024 * 1024  # bytes, as `questions.weight` counts them, for all households and members together
+LIMIT = 90_000_000  # bytes, as `questions.weight` counts them, for all households and members together. It counts too many.
 
 
 class KeptResults:
@@ -24,8 +24,10 @@ class KeptResults:
 
     def put(self, *place, value, size):
         with self._lock:
+            self._kept.pop(place, None)
+            if size > self.limit:
+                return  # It would push out all the others and then not fit either.
             self._kept[place] = value, size
-            self._kept.move_to_end(place)
             while self._size() > self.limit:
                 self._kept.popitem(last=False)
 
@@ -33,6 +35,10 @@ class KeptResults:
         """Every place that starts like this."""
         with self._lock:
             return [place for place in self._kept if place[:len(start)] == start]
+
+    def clear(self):
+        with self._lock:
+            self._kept.clear()
 
     def size(self):
         with self._lock:

@@ -73,11 +73,16 @@ class Answers:
         noted, self._noted = self._noted, set()
         return tuple(noted)
 
-    def changed(self, facts):
-        """The facts whose question has another answer here. The others are used again, so equal ones are kept once."""
+    def changed(self, facts, known=()):
+        """The facts whose question has another answer here. The others are used again, so equal ones are kept once.
+
+        `known` names the kinds whose answers are certain to be the same.
+        """
         found = set()
         for fact in facts:
             now = self._facts.get(fact.question)
+            if now is None and fact.question[0] in known:
+                now = self._facts[fact.question] = fact
             if now is None:
                 answer = self._kinds[fact.question[0]](fact.question[1])
                 now = self._facts[fact.question] = fact if answer == fact.answer else Fact(fact.question, answer)
@@ -90,7 +95,7 @@ def weight(value):
     """About how many bytes a value takes. What it shares with others counts again, so this is never too low."""
     size = sys.getsizeof(value)
     if isinstance(value, Mapping):
-        return size + sum(weight(name) + weight(each) for name, each in value.items())
+        return size + sum(map(weight, value.values()))  # Every row shares the names of its columns.
     if isinstance(value, (list, tuple, set, frozenset)):
         return size + sum(map(weight, value))
     return size + 2 * sys.getsizeof(1) if isinstance(value, Fraction) else size

@@ -2,11 +2,12 @@
 from collections import defaultdict
 from dataclasses import dataclass, field, replace
 from fractions import Fraction as F
+from functools import cached_property
 import math
 from itertools import permutations
 import re
 from types import SimpleNamespace
-from typing import Any, cast
+from typing import Any, NamedTuple, cast
 
 from fastapi import HTTPException
 
@@ -228,26 +229,46 @@ class Stocked:
                                  if balance_key(row) in taken else row for row in self.balances_of(food_id)]
         return replace(self, balances=balances)
 
-    def answers(self):
-        """What this stock says to each kind of question that `asking` leads to."""
-        return {"food": self._about, "size": self.purchase_sizes.get, "measured": self.evidence.found.get}
+    @cached_property
+    def _sizes(self):
+        """The package sizes of each food, by unit, state and basis."""
+        found = {}
+        for (food_id, *place), size in self.purchase_sizes.items():
+            found.setdefault(food_id, {})[tuple(place)] = size
+        return found
 
-    def _about(self, food_id):
-        """All that is known of one food: itself, the foods that satisfy it, its balances, its tracking and what this cook prefers."""
+    def about(self, food_id):
+        """All that this stock knows of one food."""
         food = self.foods.get(food_id)
-        found = (food, self.relations.get(food_id), self.balances.get(food_id), self.mode(food_id) if food and food["id"] == food_id else None,
-                 self.favourites.get(food_id))
-        return None if found == (None,) * 5 else found
+        # A food that was merged away has the row of the one it became, and is tracked as that one.
+        mode = self.mode(food_id) if food and food["id"] == food_id else None
+        return KnownFood(food, self.relations.get(food_id), self.balances.get(food_id), mode, self.favourites.get(food_id),
+                         self._sizes.get(food_id), self.evidence.of_food(food_id))
 
-    def asking(self, ask):
-        """This stock for who judges one recipe. It gets every answer from `ask` and nothing else, so nothing goes unnoticed."""
-        def part(position):
-            return Asked(lambda food_id: (ask("food", food_id) or (None,) * 5)[position])
-        return Stocked(foods=part(0), relations=part(1), balances=part(2), favourites=part(4),
-                       tracking=cast(Any, SimpleNamespace(redirects=Asked(lambda food_id: ask("live", food_id)))),
-                       purchase_sizes=Asked(lambda place: ask("size", place)),
-                       evidence=EvidenceByFood(Asked(lambda food: ask("measured", food))), _modes=part(3))
+    def asking(self, about, measured_as, redirects):
+        """This stock for who judges one recipe. All it knows it asks for, so that nothing it was told goes unnoticed.
 
+        `about` gives a `KnownFood`, and `measured_as` the measurements of something without a food.
+        """
+        def part(name):
+            return Asked(lambda food_id: getattr(about(food_id), name))
+        return Stocked(
+            foods=part("food"), relations=part("satisfied_by"), balances=part("balances"), favourites=part("favourite"), _modes=part("mode"),
+            tracking=cast(Any, SimpleNamespace(redirects=redirects)), evidence=EvidenceByFood(part("measured"), Asked(measured_as)),
+            purchase_sizes=Asked(lambda place: (about(place[0]).sizes or {}).get(place[1:])))
+
+
+class KnownFood(NamedTuple):
+    """One food in a `Stocked`: its row, the foods that satisfy it, its balances, its tracking, what this cook prefers to it,
+    its package sizes and its measurements."""
+
+    food: dict | None = None
+    satisfied_by: list | None = None
+    balances: list | None = None
+    mode: str | None = None
+    favourite: dict | None = None
+    sizes: dict | None = None
+    measured: list | None = None
 
 
 def balance_key(row):

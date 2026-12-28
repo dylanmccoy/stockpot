@@ -206,13 +206,21 @@ def list_evidence(connection, actor, food=None):
 
 
 class EvidenceByFood:
-    """Measurements to convert with, found by the food they are about. `found` has them by `food_scope`."""
+    """Measurements to convert with, by the ID of their food, or by the name of what has none."""
 
-    def __init__(self, found):
-        self.found = found
+    def __init__(self, by_food, by_name):
+        self._by_food, self._by_name = by_food, by_name
+
+    def of_food(self, food_id):
+        return self._by_food.get(food_id)
+
+    def of_name(self, name):
+        return self._by_name.get(name)
 
     def about(self, choice):
-        return self.found.get(food_scope(choice), ())
+        """Those that can be about a choice, as `matches_food` compares them."""
+        food_id = choice.get("food_id")
+        return (self.of_food(food_id) if food_id else self.of_name(key(choice.get("food") or ""))) or ()
 
 
 def _about(records, choice):
@@ -226,12 +234,13 @@ def usable_evidence(connection, actor):
     The choice to convert needs that food too. `food_redirects.live_document` gives it.
     """
     redirects = food_redirects.saved(connection, actor["household_id"])
-    found = {}
+    by_food, by_name = {}, {}
     for entry in list_evidence(connection, actor):
         if not entry.get("unassigned"):
             entry = food_redirects.live_choice(redirects, entry)
-            found.setdefault(food_scope(entry), []).append(entry)
-    return EvidenceByFood(found)
+            food_id = entry.get("food_id")
+            (by_food if food_id else by_name).setdefault(food_id or key(entry.get("food") or ""), []).append(entry)
+    return EvidenceByFood(by_food, by_name)
 
 
 def _check_food(connection, household, payload):
@@ -355,6 +364,11 @@ def scalar_ratio(a):
 
 def food_scope(food):
     return "id:" + food["food_id"] if food.get("food_id") else "name:" + key(food.get("food") or "")
+
+
+def food_of_scope(scope):
+    """The food ID in a `food_scope`, or None for something without a food."""
+    return scope.removeprefix("id:") if scope.startswith("id:") else None
 
 
 def matches_food(record, choice):

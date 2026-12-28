@@ -19,6 +19,7 @@ from collections import deque
 from fractions import Fraction as F
 from functools import cached_property, lru_cache
 import re
+import sys
 
 from platform_app.catalog_values import key, plurals
 from platform_app.ingredient_parser import A_LENGTH, ALSO_DONE, HOW, MAY_COUNT, PREPS, UNITS, WORDS
@@ -88,7 +89,7 @@ ADDS = re.compile(rf"(?:(?:plus|and|with|then|or) )?(?:(?:another|an extra|an ad
 FIGURE = r"\d+(?:[.,/]\d+)?(?: \d+/\d+)?"
 NUMBERS = re.compile(rf"(?<![\w.])(?:{FIGURE}\s*(?:-|to)\s*)?(?P<last>{FIGURE})(?![\d/])"
                      rf"|(?<!\w)(?:a )?(?P<word>{'|'.join(WORDS)}|half an?|couple|several|few|dozen|quarter|third)(?: of)?(?: an?)?(?!\w)")
-SIZE_OF_A_NAME = 3000  # bytes, in every form and with its food
+SIZE_OF_A_NAME = 900  # bytes, in every form and with its food
 LIMIT = 200  # Characters. A longer remark is no note about one food.
 
 
@@ -127,12 +128,13 @@ class Names:
     """What a remark can name: the names and relations of one household's foods. `foods` is a `food_matching.Foods`.
 
     With 10,000 foods the index takes long, so `prepare` makes it in pieces. `before` is an earlier one that lends the
-    wording of each name it knows.
+    forms of each name it knows.
     """
 
     def __init__(self, foods, before=None):
-        self.of = foods.names
+        self.of = {food: tuple(sorted(names)) for food, names in foods.names.items()}
         self.satisfying = {(row["source_id"], row["target_id"]) for row in foods.relations if row["kind"] == "satisfies"}
+        self.mark = object()  # Equal only to itself, for who keeps what was read with these names and not the names.
         self._lent, self.forms = before.forms if before else {}, {}
 
     def same_as(self, other):
@@ -149,31 +151,35 @@ class Names:
     @cached_property
     def exact(self):
         """The foods of each name as it is written."""
-        found = {}
-        for food, names in self.of.items():
-            for name in names:
-                found.setdefault(name, set()).add(food)
-        return found
+        deque(self.prepare(), 0)
+        return self.exact
 
     @cached_property
     def by_first_word(self):
         """The foods of each name, by its first word and then by all its words, in the singular and the plural."""
-        return deque(self.prepare(), 1).pop()
+        deque(self.prepare(), 0)
+        return self.by_first_word
 
     def prepare(self):
-        """Make `by_first_word`, with a step for each food. The last step gives it."""
-        found = {}
+        """Make `exact` and `by_first_word`, with a step for each food."""
+        if "by_first_word" in vars(self):
+            return
+        exact, by_words, by_first_word = {}, {}, {}
         for food, names in self.of.items():
+            only = frozenset([food])
             for name in names:
                 if name not in self.forms:
                     self.forms[name] = self._lent.get(name) or _forms(name)
-                for words in self.forms[name]:
-                    found.setdefault(words[0], {}).setdefault(words, set()).add(food)
-            yield None
+                for found, called in ((exact, name), *((by_words, words) for words in self.forms[name])):
+                    # Nearly every name has one food, and all names of it share this set.
+                    if found.setdefault(called, only) is not only:
+                        found[called] = foods = found[called] if isinstance(found[called], set) else {*found[called]}
+                        foods.add(food)
+            yield
         # The longest first, so "chicken broth" is not read as "chicken".
-        self._lent = {}
-        self.by_first_word = {first: sorted(named.items(), key=lambda pair: -len(pair[0])) for first, named in found.items()}
-        yield self.by_first_word
+        for words in sorted(by_words, key=len, reverse=True):
+            by_first_word.setdefault(words[0], []).append((words, by_words[words]))
+        self._lent, self.exact, self.by_first_word = {}, exact, by_first_word
 
 
 def _forms(name):
@@ -181,7 +187,7 @@ def _forms(name):
     # "Pepper" by itself is no food's name, because it means two. Either one is still a food.
     known = (name, *(["pepper"] if name in ("black pepper", "white pepper") else []))
     # A food that is called "-" has none.
-    return tuple({words for each in known for form in (each, *plurals(each)) if (words := tuple(_plain(form)[0].split()))})
+    return tuple({words for each in known for form in (each, *plurals(each)) if (words := tuple(map(sys.intern, _plain(form)[0].split())))})
 
 
 class Remarks:
