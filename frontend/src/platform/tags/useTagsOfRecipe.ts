@@ -59,6 +59,7 @@ export function useTagsOfRecipe(
    */
   const {
     shown: unsure,
+    latest: latestUnsure,
     change: keepUnsure,
     refresh: refreshUnsure,
   } = useKept<string>("unsure-tag:" + recipe.id, "");
@@ -114,7 +115,10 @@ export function useTagsOfRecipe(
     const key = again ? lost.current.key : crypto.randomUUID();
     lost.current = { what, key };
     const before = now.current;
+    // An earlier try may have been saved, whatever becomes of this one.
+    const doubted = !!typed && latestUnsure() === typed;
     if (typed) setUnsure(typed);
+    arrived();
     try {
       const reply = await write<Reply<"TagsOfRecipe">>(
         url + path,
@@ -134,7 +138,7 @@ export function useTagsOfRecipe(
     } catch (e) {
       const refusal = whyRefused(e);
       if (refusal) lost.current = { what: "", key: "" };
-      if (refusal && typed) setUnsure("");
+      if (refusal && typed && !doubted) setUnsure("");
       const gone = refusal?.code === "tag_gone";
       if (!refusal || gone) {
         const fresh = await read<Recipe>(url).catch(() => null);

@@ -802,6 +802,22 @@ test("a tag that nobody knows about stays in doubt after another change without 
   expect(await screen.findByText("“Late” may not be added yet.")).toBeVisible();
 });
 
+test("a refusal of the second try says nothing about the first", async () => {
+  const { sheet } = await open({
+    "GET /recipes/soup": inTurn(soup("Weeknight"), lost),
+    "POST /recipes/soup/tags": inTurn(
+      lost,
+      refuse(503, { code: "busy", message: "Try again soon." }),
+    ),
+  });
+  await userEvent.type(sheet.getByRole("textbox"), "Late{Enter}");
+  await sheet.findByText("The server gave no answer.");
+  await userEvent.click(sheet.getByRole("button", { name: "Add" }));
+  await sheet.findByText("Try again soon.");
+  await userEvent.click(sheet.getByRole("button", { name: "Close" }));
+  expect(await screen.findByText("“Late” may not be added yet.")).toBeVisible();
+});
+
 test("the page does not call a tag missing that it cannot know or that it has", async () => {
   const { sheet, unmount } = await open({
     "GET /recipes/soup": inTurn(soup("Weeknight"), lost),

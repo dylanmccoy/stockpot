@@ -87,6 +87,14 @@ test("a button that goes away under the finger", () => {
   // Drawn anew it is still the same.
   during(button("+"), button("+"), 5000);
   expect(pressed).toEqual(["Finish together", "+"]);
+  // Also when its name comes from what is around it.
+  const row = `<div data-own="Bread">${button("Undo")}</div>`;
+  const place = { clientX: 100, clientY: 25 };
+  draw(row);
+  send("pointerdown", rows()[0], 9000, place);
+  rows()[0].outerHTML = button("Undo");
+  send("click", rows()[0], 9080, place);
+  expect(pressed).toEqual(["Finish together", "+", "Undo"]);
 });
 
 test("a third tap is no longer for the first one", () => {

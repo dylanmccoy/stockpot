@@ -108,12 +108,13 @@ export function ignoreSecondTaps() {
   };
 
   /** What the finger came down on went away under it, so the click fell on what was behind. */
-  const isBehind = (node: Element, { hit }: Press) => {
+  const isBehind = (node: Element, { hit, there }: Press) => {
     const meant = controlOf(hit);
+    if (!meant || meant.isConnected) return false;
+    // Its name can come from what is around it, which it has left.
+    const name = there.find(({ node }) => node === meant)?.name;
     return (
-      !!meant &&
-      !meant.isConnected &&
-      (node.tagName !== meant.tagName || nameOf(node) !== nameOf(meant))
+      node.tagName !== meant.tagName || nameOf(node) !== (name ?? nameOf(meant))
     );
   };
 
