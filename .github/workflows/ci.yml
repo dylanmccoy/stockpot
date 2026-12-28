@@ -52,15 +52,13 @@ jobs:
 
   # Leaves the mark that `tested` looks for. Its name is the whole message.
   record:
-    needs: [backend, frontend, frontend-checks, integration, deployment, platform-browser, platform-browser-repeat]
+    needs: [backend, frontend, frontend-checks, platform-browser, platform-browser-repeat]
     # Each suite by name, so that a skipped one never counts as passed. Only a pull request repeats.
     if: >-
       !cancelled()
       && needs.backend.result == 'success'
       && needs.frontend.result == 'success'
       && needs.frontend-checks.result == 'success'
-      && needs.integration.result == 'success'
-      && needs.deployment.result == 'success'
       && needs.platform-browser.result == 'success'
       && (needs.platform-browser-repeat.result == 'success' || github.event_name != 'pull_request')
     runs-on: ubuntu-latest
@@ -132,93 +130,6 @@ jobs:
         working-directory: frontend
       - run: npm run build
         working-directory: frontend
-      - run: npx vite build --config vite.platform.config.ts
-        working-directory: frontend
-
-  integration:
-    # Deployment ticket 01c: the existing real-backend Playwright integration
-    # suite (playwright.integration.config.ts) — the real SPA driving a real
-    # FastAPI process through the Vite dev proxy, on dedicated ports against a
-    # disposable SQLite database the harness owns. Separate from
-    # `deployment`, which checks the built single-origin deployment: the
-    # dev-proxy suite passing must not stand in for that coverage. Needs both
-    # uv (backend) and node (Vite + Playwright), so it's its own job.
-    # Not split: it takes under two minutes, and GitHub runs only 20 jobs at once.
-    needs: tested
-    if: ${{ !cancelled() && !needs.tested.outputs.run }}
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: ./.github/actions/setup
-        with:
-          backend: "true"
-          frontend: "true"
-          browser: "true"
-      - run: npm run test:integration
-        working-directory: frontend
-      - if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: playwright-integration-report
-          path: |
-            frontend/playwright-report/
-            frontend/test-results/
-          retention-days: 7
-          if-no-files-found: ignore
-
-  deployment:
-    # Three suites that all need the built frontend, so it is built once. Each one runs even if
-    # another fails, with output folders of its own, because Playwright empties them.
-    #
-    # Deployment ticket 01a (`test:e2e:production`): the built frontend served by the FastAPI app
-    # itself under one origin, driving a real backend process against a disposable database.
-    #
-    # Deployment ticket 04a: install and run the app through the real deploy/
-    # scripts (deploy/install.sh --adopt-from + deploy/control.sh), adopting an
-    # existing household database via a live snapshot and serving the built
-    # frontend + API on one origin. Distinct from the production suite: that seeds a
-    # fresh database in place; this exercises data adoption through the scripts.
-    #
-    # Ticket 04b adds the `deployment-update` run in the same job: it drives
-    # deploy/update.sh against the started deployment (validate build →
-    # pre-maintenance snapshot → stop → switch → restart on the same explicit
-    # database) and checks records and later writes survive the replacement build.
-    needs: tested
-    if: ${{ !cancelled() && !needs.tested.outputs.run }}
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: ./.github/actions/setup
-        with:
-          backend: "true"
-          frontend: "true"
-          browser: "true"
-      - id: build
-        run: npm run build
-        working-directory: frontend
-      - run: npm run test:e2e:production -- --output test-results/production
-        working-directory: frontend
-        env:
-          PLAYWRIGHT_HTML_OUTPUT_DIR: playwright-report/production
-      - if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        run: npm run test:e2e:deployment -- --output test-results/deployment
-        working-directory: frontend
-        env:
-          PLAYWRIGHT_HTML_OUTPUT_DIR: playwright-report/deployment
-      - if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        run: npm run test:e2e:deployment-update -- --output test-results/deployment-update
-        working-directory: frontend
-        env:
-          PLAYWRIGHT_HTML_OUTPUT_DIR: playwright-report/deployment-update
-      - if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: playwright-deployment-report
-          path: |
-            frontend/playwright-report/
-            frontend/test-results/
-          retention-days: 7
-          if-no-files-found: ignore
 
   platform-browser:
     needs: tested

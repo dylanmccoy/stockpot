@@ -77,7 +77,7 @@ REBUILT = re.compile(
 POLL_SECONDS, WAIT_SECONDS = 30, 45 * 60
 
 
-TEST_FOLDERS = ("backend/tests", "frontend/src", "frontend/platform-e2e", "frontend/e2e")
+TEST_FOLDERS = ("backend/tests", "frontend/src", "frontend/platform-e2e")
 TEST_FILE = re.compile(r"^test_\w+\.py$|\.(?:test|spec)\.[jt]sx?$")
 # Slots a draft leaves for results. The reader takes __SHA__ for bold, so find it unread.
 SLOT = re.compile(r"__[A-Z][A-Z_]*__")
@@ -643,7 +643,7 @@ def code_gates(root: Path, changed: list[str]) -> dict[str, str | None]:
     steps: dict[str, tuple[str, list[str]]] = {}
     if python:
         steps["Python lint"] = ("backend", [sys.executable, "-m", "ruff", "check", "--quiet", "--output-format", "concise", "."])
-    if any(f.startswith(("app/", "platform_app/", "scripts/")) for f in python):
+    if any(f.startswith(("platform_app/", "platform_deploy/", "scripts/")) for f in python):
         # Locked, so a fixed error asks for the smaller baseline instead of leaving it uncommitted.
         steps["Python types"] = ("backend", [sys.executable, "-m", "basedpyright", "--baselinemode=lock"])
     if pytests:

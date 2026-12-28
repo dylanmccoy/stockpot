@@ -12,6 +12,8 @@ type Heard = {
   audio?: AudioContext;
   /** When each tone began, by the clock of the device. */
   tones: number[];
+  /** Whether to stop the sound at the next first tone of a ring. */
+  cut?: boolean;
 };
 const heardBy = (page: Page) =>
   page.evaluate(() => (window as unknown as { heard: Heard }).heard.tones);
@@ -37,8 +39,15 @@ function listen() {
       for (let i = 0; i < wave.length; i++) {
         const at = first + i / audio.sampleRate;
         if (at <= from || Math.abs(wave[i]) <= 0.02) continue;
-        if (loud < 0 || at - loud > 0.05)
-          heard.tones.push(Date.now() - (to - at) * 1000);
+        if (loud < 0 || at - loud > 0.05) {
+          const began = Date.now() - (to - at) * 1000;
+          // The tones of one ring are 0.3 s apart.
+          if (heard.cut && !(began - heard.tones.at(-1)! < 500)) {
+            void audio.suspend();
+            heard.cut = false;
+          }
+          heard.tones.push(began);
+        }
         loud = at;
       }
       from = Math.max(from, to);
@@ -104,6 +113,22 @@ const cutOff = (page: Page) =>
   page.evaluate(() =>
     (window as unknown as { heard: Heard }).heard.audio!.suspend(),
   );
+/**
+ * The same at the first tone of a ring. The page does it, because a busy machine may tell the test
+ * of that tone only after the last one.
+ */
+async function cutOffARing(page: Page) {
+  await page.evaluate(() => {
+    (window as unknown as { heard: Heard }).heard.cut = true;
+  });
+  await page.waitForFunction(
+    () => !(window as unknown as { heard: Heard }).heard.cut,
+  );
+  const first = (await heardBy(page)).length;
+  await pass(page, 1500);
+  // It was cut off before the third tone, or nothing would be left of it.
+  expect((await heardBy(page)).length - first).toBeLessThan(2);
+}
 /** Starts another timer. Nothing is heard before that one ends, and then it rings on time. */
 async function onlyTheNext(
   page: Page,
@@ -135,11 +160,7 @@ test("cut off in the middle of a ring, and stopped on the return", async ({
 }) => {
   const timer = await cooking(page);
   await timer("Rice", 2);
-  await tones(page, 1);
-  await cutOff(page);
-  await pass(page, 1500);
-  // It was cut off before the third tone, or nothing would be left of it.
-  expect((await heardBy(page)).length).toBeLessThan(3);
+  await cutOffARing(page);
   await stop(page, "Rice");
   await onlyTheNext(page, timer);
 });
@@ -162,9 +183,7 @@ test("cut off in the middle of a ring, and any press on the return", async ({
 }) => {
   const timer = await cooking(page);
   await timer("Rice", 2);
-  await tones(page, 1);
-  await cutOff(page);
-  await pass(page, 1500);
+  await cutOffARing(page);
   const before = (await heardBy(page)).length;
   await page.getByRole("heading", { level: 1 }).tap();
   // It still rings, so it begins again and not where it was cut off.

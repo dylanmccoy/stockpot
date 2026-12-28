@@ -1,9 +1,7 @@
 import "@testing-library/jest-dom/vitest";
-import { afterAll, afterEach, beforeAll } from "vitest";
+import { afterEach } from "vitest";
 import { transferableAbortController } from "node:util";
 import { cleanup, configure, getConfig } from "@testing-library/react";
-import { server } from "./test/server";
-import { resetFormatPreferences } from "./test/handlers";
 
 // Node fetch requires its own AbortSignal when running under jsdom.
 const nodeController = transferableAbortController();
@@ -35,13 +33,15 @@ configure({
     }),
 });
 
-// Start the MSW server once for the whole suite. `onUnhandledRequest: "error"`
-// makes any un-mocked request a hard failure, so no test can hit the network.
-beforeAll(() => server.listen({ onUnhandledRequest: "error" }));
+// The app asks with `fetch` only, and no test may reach the network. One that needs an answer replaces this.
+globalThis.fetch = (input) =>
+  Promise.reject(
+    new TypeError(
+      `This test gives no answer for ${input instanceof Request ? input.url : input}`,
+    ),
+  );
 
 afterEach(() => {
-  server.resetHandlers();
-  resetFormatPreferences();
   cleanup();
   try {
     localStorage.clear();
@@ -49,5 +49,3 @@ afterEach(() => {
     /* storage unavailable in this environment */
   }
 });
-
-afterAll(() => server.close());

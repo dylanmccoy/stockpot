@@ -23,7 +23,7 @@ R01 verifies the integrated application including coordinated meals. It is a rea
 | [Import and inference](import.md) | Source acquisition, validation, queued jobs and review |
 | [Evaluation and improvement](evaluation.md) | Datasets, scoring, replay and reviewed Codex-assisted improvements |
 | [Engineering and meals](engineering.md) | Coordinated cooking, retained scenarios and mapping of all 38 earlier issues |
-| [Household operation](operations.md) | Install, update, back up and roll back on the household PC, and the switch from v1 |
+| [Household operation](operations.md) | Install, update, back up and roll back on the household PC. Where the first app and its data are |
 | [Release report](release-report.md) | The candidate, how it was checked, and what it cannot do |
 | [Roadmap](tickets/README.md) | Direct prerequisites, release passes, household use and deferred tickets |
 | [Foundation](tickets/README.md#foundation) and [parallel plan](tickets/parallel-plan.md) | Five prerequisites, queue ownership and handoffs for remaining tickets |
@@ -31,7 +31,7 @@ R01 verifies the integrated application including coordinated meals. It is a rea
 | [Decisions and gaps](followups.md) | Choices made during implementation, plus known bugs and gaps with their owners |
 | [Separate local AI handoff](../local-ai-handoff.md) | What Stockpot needs from the queue, which another project owns |
 
-These documents govern the next build. [Household privacy](../adr/0001-independent-households.md) remains in force. V1 plans do not apply. The [engineering reconciliation](engineering.md) states which earlier requirements carry forward. The broker handoff creates no delivery dependency. Decisions about preferred libraries, migration tooling and numerical guardrails are initial engineering recommendations subject to evidence.
+These documents govern the next build. [Household privacy](../adr/0001-independent-households.md) remains in force. The [engineering reconciliation](engineering.md) states which earlier requirements carry forward. The broker handoff creates no delivery dependency. Decisions about preferred libraries, migration tooling and numerical guardrails are initial engineering recommendations subject to evidence.
 
 ## Shared requirements for every ticket
 
