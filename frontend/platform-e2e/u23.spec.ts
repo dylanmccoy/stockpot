@@ -223,43 +223,46 @@ test("offline, foods can still be taken away", async ({ page, context }) => {
   await context.setOffline(false);
 });
 
-test("every size, light and dark", async ({ page }) => {
-  await kitchen(page);
-  await pick(page, "Butter");
-  await pick(page, "Rice");
-  await expect(button(page, "All 1")).toBeVisible();
-  for (const { width, height } of Object.values(DEVICES))
-    for (const size of width === 390 ? [100, 200] : [100])
-      for (const colorScheme of ["light", "dark"] as const) {
-        await page.setViewportSize({ width, height });
-        await page.emulateMedia({ colorScheme });
-        await page.evaluate(
-          (size) => (document.documentElement.style.fontSize = size + "%"),
-          size,
-        );
-        const name = [width, size > 100 && "large", colorScheme]
-          .filter(Boolean)
-          .join("-");
-        await expectNoSideways(page);
-        await expectReadable(page);
-        await expectTouchable(page);
-        await shot(page, "after-" + name);
-        await button(page, "Uses…").click();
-        await picker(page).getByLabel("Search foods").fill("onion");
-        await button(page, "Find foods").click();
-        await expect(
-          picker(page).getByRole("button", {
-            name: "Onion (fresh)",
-            exact: true,
-          }),
-        ).toBeVisible();
-        await expectNoSideways(page);
-        await expectReadable(page);
-        await expectTouchable(page);
-        await shot(page, "picker-" + name);
-        await page.keyboard.press("Escape");
-        await expect(picker(page)).toHaveCount(0);
-      }
+test.describe("every size, light and dark", () => {
+  // One test for each width, as all of them take a minute on the runner.
+  for (const [device, { width, height }] of Object.entries(DEVICES))
+    test(device, async ({ page }) => {
+      await kitchen(page);
+      await pick(page, "Butter");
+      await pick(page, "Rice");
+      await expect(button(page, "All 1")).toBeVisible();
+      for (const size of width === 390 ? [100, 200] : [100])
+        for (const colorScheme of ["light", "dark"] as const) {
+          await page.setViewportSize({ width, height });
+          await page.emulateMedia({ colorScheme });
+          await page.evaluate(
+            (size) => (document.documentElement.style.fontSize = size + "%"),
+            size,
+          );
+          const name = [width, size > 100 && "large", colorScheme]
+            .filter(Boolean)
+            .join("-");
+          await expectNoSideways(page);
+          await expectReadable(page);
+          await expectTouchable(page);
+          await shot(page, "after-" + name);
+          await button(page, "Uses…").click();
+          await picker(page).getByLabel("Search foods").fill("onion");
+          await button(page, "Find foods").click();
+          await expect(
+            picker(page).getByRole("button", {
+              name: "Onion (fresh)",
+              exact: true,
+            }),
+          ).toBeVisible();
+          await expectNoSideways(page);
+          await expectReadable(page);
+          await expectTouchable(page);
+          await shot(page, "picker-" + name);
+          await page.keyboard.press("Escape");
+          await expect(picker(page)).toHaveCount(0);
+        }
+    });
 });
 
 test("ten foods and long names fit a phone", async ({ page }) => {
