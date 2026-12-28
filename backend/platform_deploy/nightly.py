@@ -114,7 +114,7 @@ class Night:
         self._judge_what_was_cut_off()
         self._find_tools()
         upstream = Upstream(installation.settings.nightly_source, installation.home / "nightly" / "checkout",
-                            installation.home, self.state.get("marks", []))
+                            installation.home, self.state.get("marks", []), self._keys_of_failed_code())
         self.commit = self._choose(upstream)
         self._check_the_app(START_SECONDS)
         self._check_the_backups()
@@ -152,14 +152,17 @@ class Night:
         if missing := [tool for tool in TOOLS if not shutil.which(tool)]:
             raise Ended("no_tools", f"cannot find {', '.join(missing)}. Name the folders in {operator.NIGHTLY_PATH}")
 
+    def _keys_of_failed_code(self):
+        """By commit, because main need not contain it, as after a squash."""
+        found = {commit: key_of(self.installation.releases / commit) for commit in nights.refused(self.installation)}
+        if begun := self.state.get("begun"):
+            found[begun["commit"]] = begun["key"]
+        return {commit: key for commit, key in found.items() if key}
+
     def _choose(self, upstream):
         refused = {commit: found["reason"] for commit, found in nights.refused(self.installation).items()}
-        for commit in refused:
-            if key := key_of(self.installation.releases / commit):
-                upstream.keys[commit] = key
         begun = self.state.get("begun") or {}
         if len(set(begun.get("nights", ())) - {self.day}) >= MOST_NIGHTS:
-            upstream.keys[begun["commit"]] = begun["key"]
             refused.setdefault(begun["commit"], f"it was begun on {MOST_NIGHTS} nights and never came to an end")
         try:
             upstream.fetch()
