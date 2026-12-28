@@ -11,7 +11,7 @@ from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from platform_app import food_redirects, operations, split_answers, typical_weights
-from platform_app.catalog import names_for, visible
+from platform_app.catalog import names_for, the_food_named, visible
 from platform_app.catalog_values import key
 from platform_app.ingredient_models import Amount, requirements
 from platform_app.persistence import encode, execute, uid
@@ -256,6 +256,10 @@ def usable_evidence(connection, actor):
             entry = food_redirects.live_choice(redirects, entry)
             food_id = entry.get("food_id")
             (by_food if food_id else by_name).setdefault(food_id or key(entry.get("food") or ""), []).append(entry)
+            # A typed name is of the food that has it too, or no recipe with that food would use what someone weighed.
+            if not food_id and not entry.get("context") and (food := the_food_named(connection, actor["household_id"], entry["food"])):
+                named = {**entry, "food_id": food["id"], "form": entry.get("form") or food["form"]}
+                by_food.setdefault(food["id"], []).append(named)
     return EvidenceByFood(by_food, by_name, typical_weights.TypicalWeights(redirects))
 
 

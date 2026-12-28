@@ -60,10 +60,10 @@ def taken(client, text, convention="us_customary"):
     return amount, unit, estimated
 
 
-def weighs(client, food, grams, key="weigh", unit="cup", **fields):
+def weighs(client, food, grams, key="weigh", unit="cup", name=None, **fields):
     """Save what one cup of this food weighs. Without a context it counts in every recipe."""
     return client.post(EVIDENCE, json={
-        "operation_id": key, "food": STARTERS[food][0], "food_id": food, "form": STARTERS[food][1],
+        "operation_id": key, "food": name or STARTERS[food][0], "food_id": food, "form": STARTERS[food][1],
         "convention": "us_customary", "source": "Kitchen scale", "certainty": "exact", "provenance": "measured",
         "from_amount": {"value": "1", "unit": unit}, "to_amount": {"value": grams, "unit": "g"}, **fields})
 
@@ -208,6 +208,35 @@ def test_lines_that_share_stock_count_together(client, texts, held, says):
     assert status(client, written(client, *texts)) == says
 
 
+@pytest.mark.parametrize(("held", "wanted"), [
+    ("300", (None, "g", True, False)), ("260", (None, "g", True, False)), ("230", ("20", "g", True, True)), ("150", ("100", "g", False, True))])
+def test_flour_near_the_estimate_is_the_flour_at_home(client, held, wanted):
+    """Not the plain flour that the line names, of which there is none."""
+    count(client, AP, held)
+    made = written(client, "2 cups flour")
+    assert wants(client, made) == [("All-purpose flour", *wanted)]
+    assert takes(client, made) == [("All-purpose flour", min(float(held), 250), "g", True)]
+
+
+@pytest.mark.parametrize("volume", ["0", "10"])
+def test_grams_that_are_enough_need_no_estimate(client, volume):
+    count(client, AP, "300")
+    recount(client, AP, volume, "ml", operation="ml")
+    made = written(client, "300 g all-purpose flour")
+    assert (status(client, made), takes(client, made), add(client, made)) == ("ready", [("All-purpose flour", 300, "g", False)], [])
+
+
+def test_an_empty_volume_makes_no_estimate(client):
+    count(client, AP, "0", "ml")
+    assert wants(client, written(client, "300 g all-purpose flour")) == [("All-purpose flour", "300", "g", False, False)]
+
+
+def test_volume_and_grams_add_up(client):
+    count(client, AP, "200")
+    recount(client, AP, "1000", "ml", operation="ml")
+    assert told(client, "300 g all-purpose flour") == "ready"
+
+
 # What the household measured
 
 def test_a_measurement_without_a_context_counts_everywhere(client):
@@ -222,6 +251,49 @@ def test_a_spoon_weighs_a_cup(client):
     count(client, AP, "2000")
     done(weighs(client, AP, "8", unit="tbsp"))
     assert taken(client, "1 cup all-purpose flour") == (128, "g", False)
+
+
+@pytest.mark.parametrize(("food", "own", "text"), [
+    (BUTTER, "250", "1 cup butter, melted"), (BUTTER, "250", "1 cup butter, softened"), (BUTTER, "250", "1 cup melted butter"),
+    (BROWN, "190", "1 cup packed brown sugar"), (BROWN, "190", "1 cup brown sugar, packed"), (WALNUTS, "110", "1 cup walnuts, chopped"),
+    (AP, "130", "1 cup all-purpose flour, plus more for dusting"), (AP, "130", "1 cup flour, divided")])
+def test_a_household_weight_goes_before_the_table_in_every_wording(client, food, own, text):
+    count(client, food, "2000")
+    done(weighs(client, food, own))
+    assert taken(client, text) == (int(own), "g", False)
+
+
+def test_what_was_weighed_packed_counts_first_for_packed(client):
+    count(client, BROWN, "2000")
+    done(weighs(client, BROWN, "150", key="loose"))
+    done(weighs(client, BROWN, "230", key="packed", state="packed"))
+    assert [taken(client, text)[0] for text in ("1 cup packed brown sugar", "1 cup brown sugar, packed", "1 cup brown sugar")] == [230, 230, 150]
+
+
+@pytest.mark.parametrize(("food", "text"), [
+    (RICE, "1 cup long-grain rice, cooked"), (SPINACH, "1 cup spinach, cooked and squeezed dry"), (AP, "1 cup all-purpose flour, sifted"),
+    (ONION, "1 cup chopped onion, cooked")])
+def test_a_household_weight_is_not_for_words_that_nobody_read(client, food, text):
+    """A cup that was weighed raw says nothing of a cooked one, on no page."""
+    count(client, food, "2000")
+    done(weighs(client, food, "190"))
+    assert (told(client, text), taken(client, text)[0]) == ("unsure", 0)
+    made = written(client, text)
+    shown = done(client.post(f"/api/recipes/{made['id']}/measurements", json={"mode": "weight_first"}))["lines"]
+    assert "190" not in str(shown)
+
+
+def test_a_typed_name_is_of_the_food_that_has_it(client):
+    count(client, AP, "2000")
+    count(client, ONION, "2000", operation="onion")
+    done(weighs(client, AP, "150", name="all-purpose  Flour", food_id=None))
+    done(weighs(client, ONION, "140", key="onion weighs", name="onion", food_id=None, form=""))
+    done(weighs(client, AP, "99", key="unknown", name="Moon flour", food_id=None))
+    assert taken(client, "1 cup all-purpose flour") == (150, "g", False)
+    assert taken(client, "1 cup onion") == (140, "g", False)
+    done(weighs(client, AP, "160", key="limited", name="Butter", food_id=None, context="level"))
+    count(client, BUTTER, "2000", operation="butter")
+    assert taken(client, "1 cup butter") == (227, "g", True)
 
 
 def test_a_context_limits_a_measurement_until_it_is_corrected(client):
@@ -522,7 +594,8 @@ def test_a_typical_weight_is_no_evidence(client):
     """It is in no list of measurements, and a recipe says nothing of it in an export."""
     made = written(client, "2 cups all-purpose flour")
     assert done(client.get(EVIDENCE))["evidence"] == [] and done(client.get("/api/measurements/candidates"))["candidates"] == []
-    assert "125" not in client.get(f"/api/recipes/{made['id']}/export", params={"format": "json"}).text
+    exported = client.get(f"/api/recipes/{made['id']}/export", params={"format": "json"}).text
+    assert "2 cups" in exported and not any(word in exported for word in ("USDA", "typical", '125"', '250"'))
 
 
 def test_an_accepted_estimate_and_raw_for_cooked_change_nothing(client):

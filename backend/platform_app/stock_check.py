@@ -104,10 +104,11 @@ def converted(choice, target, convention, evidence, context="", leaving=None):
 
 def shown_conversion(line, choice, target, convention, records, basis, context):
     """`choice_conversion` for a page, which also knows what a cup of the food typically weighs. It converts as stock does."""
-    result = choice_conversion(choice, target, convention, records, basis, context)
+    asked = typical_weights.asked(line, choice)
+    result = choice_conversion(choice, target, convention, _of_plan(asked, convention, records), basis, context)
     if result["status"] != "unavailable" or basis != "consumption":
         return result
-    need, estimated, conversion, _ = _converted(typical_weights.asked(line, choice), target, convention, records, context)
+    need, estimated, conversion, _ = _converted(asked, target, convention, records, context)
     if not need:
         return result
     low, high = map(str, need)
@@ -128,27 +129,43 @@ def _converted(choice, target, convention, evidence, context="", name="", leavin
     """
     if not target:
         return _NOT_TOLD
-    for records in _in_turn(choice, evidence, leaving):
-        found = _measured(choice, target, convention, records, context, name)
-        if found:
-            return found
-    weight = typical_weights.of_choice(evidence.typical(leaving["id"] if leaving else choice.get("food_id")), choice)
+    weights = evidence.typical(leaving["id"] if leaving else choice.get("food_id"))
+    in_home_state = in_stock(choice.get("state"), target, packed=is_packed(choice, name))
+    of_plan = [] if leaving else [record for record in evidence.about(choice) if record.get("context")]
+    if found := _measured(choice, target, convention, of_plan, context, name):
+        return found
+    for records in _everywhere(choice, evidence, leaving):
+        for reading in _readings(weights, choice, convention):
+            if found := _measured(reading, target, convention, records, context, name):
+                need, estimated, conversion, state = found
+                return need, estimated, conversion, state if reading is choice else in_home_state
+    weight = typical_weights.of_choice(weights, choice)
     if weight and choice.get("basis") in (None, "", "consumption"):
         result = typical_conversion(choice, target, convention, weight, context=context)
         if result["status"] == "estimated":
-            return bounds(result["amount"]), True, _worked_out(result), in_stock(choice.get("state"), target, packed=is_packed(choice, name))
+            return bounds(result["amount"]), True, _worked_out(result), in_home_state
     return _NOT_TOLD
 
 
-def _in_turn(choice, evidence, leaving):
-    """The measurements to convert with, as lists to ask one after another.
+def _readings(weights, choice, convention):
+    """`measured_as` of a cup or a weight. A number of pieces is that of the food whatever else a line says."""
+    amount = choice.get("amount") or {}
+    return typical_weights.measured_as(weights, choice) if amount.get("sum") or unit_info(amount.get("unit"), convention) else [choice]
 
-    What was measured of another food than the line names only counts if it was measured for every recipe.
-    """
+
+def _of_plan(choice, convention, evidence):
+    """The measurements to ask for a choice as it is written: without those for every recipe if words nobody read may change it."""
+    if _readings(None, choice, convention):
+        return evidence
+    return [record for record in evidence.about(choice) if record.get("context")]
+
+
+def _everywhere(choice, evidence, leaving):
+    """What the household measured for every recipe, as lists to ask one after another: of the food that leaves stock first."""
     if not leaving:
-        yield evidence
+        if records := [record for record in evidence.about(choice) if not record.get("context")]:
+            yield records
         return
-    yield []
     own = {name: choice.get(name) for name in ("food", "food_id")} | {"form": choice.get("form_constraint")}
     if records := [{**record, **own} for record in evidence.of_food(leaving["id"]) or ()
                    if not record.get("context") and key(record.get("form") or "") == key(leaving["form"] or "")]:
@@ -441,7 +458,8 @@ def candidates(choice, food_id, stocked, convention, context=""):
                 physical, multiplier = row["unit"], F(1)
                 need, estimate, conversion, state = _converted(choice, physical, convention, facts, context, food["name"], leaving)
             if need and state_matches(row, state):
-                compatible.append((row, physical, multiplier, need, estimate, conversion, state))
+                compatible.append(_Compared(row, physical, multiplier, need, estimate, conversion, state))
+        compatible = _without_guesses(compatible)
         if compatible:
             _, target, _, need, estimate, conversion, state = compatible[0]
         else:
@@ -474,6 +492,29 @@ def candidates(choice, food_id, stocked, convention, context=""):
     return result
 
 
+class _Compared(NamedTuple):
+    """One balance beside what a choice asks for in its `unit`, of which it holds `multiplier` for each of its own."""
+
+    row: Any
+    unit: str
+    multiplier: F
+    need: tuple[F, F]
+    estimated: bool
+    conversion: dict
+    state: str
+
+
+def _without_guesses(compatible: list[_Compared]) -> list[_Compared]:
+    """The balances to count, without those that only a typical weight compares where others do, so that a line is no estimate for nothing.
+
+    An empty one tells nothing, unless the food is counted in grams, in which it is then asked for.
+    """
+    told = [each for each in compatible if not is_typical(each.conversion)]
+    guessed = [each for each in compatible if is_typical(each.conversion) and (F(each.row["value"]) or not told and each.unit == "g")]
+    covered = sum((F(each.row["value"]) * each.multiplier / each.need[1] for each in told if each.need[1]), F(0))
+    return told if told and covered >= 1 else [*told, *guessed]
+
+
 def _on_hand(rows, enough=None):
     """What a counted food's balances say about a need that has no amount in their units: some, none or unclear.
 
@@ -492,7 +533,7 @@ def stock_details(rows):
 def evaluate(option, remaining):
     """How one option stands against what is left: its status, how much is short, how much is used and the part that is short.
 
-    A typical weight can be wrong by a scoop. So stock near it is neither enough nor too little.
+    A typical weight can be wrong by a scoop. So stock near it is neither enough nor too little, and that part counts its margin.
     """
     status = option["status"]
     if status != "quantity":
@@ -509,7 +550,7 @@ def evaluate(option, remaining):
         status = "unknown"
     else:
         status = "short"
-    return status, short, used, (short / high if high else F(0))
+    return status, short, used, max(F(0), (most - available) / most if most else F(0))
 
 
 def consume(option, remaining, order=None):

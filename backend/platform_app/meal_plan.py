@@ -14,8 +14,9 @@ import math
 from fastapi import HTTPException
 from pydantic import Field, model_validator
 
-from platform_app import component_batches, cook_plan, food_redirects, meals, preferences, stock, stock_check, stocked_food
+from platform_app import component_batches, cook_plan, food_redirects, meals, preferences, stock, stock_check, stocked_food, typical_weights
 from platform_app.catalog_values import key
+from platform_app.ingredient_models import every_requirement
 from platform_app.measurement_evidence import choice_conversion, food_scope
 from platform_app.persistence import encode
 from platform_app.plan_lines import resolve_plan
@@ -293,6 +294,8 @@ class _Share:
     # The stock row's own identity, which shopping groups by.
     row: dict
     convention: str
+    # Whether the line has words that nobody read, so that no weight of its food is right for it.
+    unread: bool = False
 
 
 class _Counted:
@@ -305,6 +308,7 @@ class _Counted:
     def add_lines(self, group):
         lines = {line["id"]: line for line in group.plan["requirements"]}
         convention = _convention(group.document)
+        unread = {need["id"] for source, need in every_requirement(group.document) if typical_weights.unread(source)}
         for row in group.rows:
             line = lines[row["requirement_id"]]
             if not line["included"]:
@@ -325,7 +329,7 @@ class _Counted:
                 unit, stocked_food.state_of(asked, unit, self.foods.get(asked.get("food_id"), {}).get("name", "")),
                 stocked_food.basis_in_stock(asked.get("size"), unit), usable, asked.get("state") or "", needed,
                 None if row["allocated"] is None else Fraction(row["allocated"]),
-                least, most, row["status"], estimated, row, convention))
+                least, most, row["status"], estimated, row, convention, line["id"] in unread))
 
     def add_bought(self, dish, purchases):
         """Prepared portions the cook chose to buy, one share per linked use."""
@@ -396,12 +400,13 @@ class _Counted:
         sizes = {unit_info(unit, each.convention) for each in shares} if unit else ()
         if needed is None or len(sizes) != 1:
             return None
+        evidence = [] if any(each.unread for each in shares) else self.evidence
 
         def told(low, high):
             amount = {"unit": share.unit, **({"value": str(low)} if low == high else {"min": str(low), "max": str(high)})}
             result = choice_conversion({"food": share.food, "food_id": share.food_id, "state": state,
                                         "basis": "usable" if share.usable else None, "amount": amount},
-                                       unit, share.convention, self.evidence)
+                                       unit, share.convention, evidence)
             values = stock_check.bounds(result["amount"]) if result["status"] in ("exact", "estimated") else None
             return values, result["status"] == "estimated"
 

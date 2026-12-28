@@ -131,6 +131,13 @@ A cup is a volume and stock counts flour in grams. [`stock_check`](../../backend
 | Lines that share stock are judged together | Two lines could each pass alone |
 | None for a food that the household made. A merged food has what its starter foods agree on | Nobody knows what it weighs |
 | It never scales a linked recipe, and counts as no evidence | Only an exact amount may |
+| A balance in another unit that only a typical weight compares stays out where the others are enough | An exact line would become an estimate for nothing |
+
+A weight that the household measured without a context follows these too:
+
+- It is not for a cup or a weight with words that nobody read. A cup of raw rice says nothing of “1 cup rice, cooked”.
+- It counts for melted and softened butter and for packed brown sugar, which the table weighs alike. One saved as packed goes first there.
+- A typed food name is of the one food that has exactly that name.
 
 ## Required examples
 

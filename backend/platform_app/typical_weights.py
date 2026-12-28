@@ -118,7 +118,7 @@ def said(line: dict, choice: dict) -> str | None:
     """
     if choice.get("size"):
         return None
-    left = line_remarks.beyond_more((line.get("interpretation") or {}).get("unresolved") or [])
+    left = unread(line)
     stages = [stage for stage in (choice.get("state") or "").split("; ") if stage]
     done = [each for each in choice.get("preparation") or [] if not any(stage.startswith(each + " ") for stage in stages)]
     beside = [*map(key, done), *left]
@@ -129,8 +129,26 @@ def said(line: dict, choice: dict) -> str | None:
 
 
 def asked(line: dict, choice: dict) -> dict:
-    """A choice that also names what it asks to weigh, for `of_choice`. One without that has no typical weight."""
-    return {**choice, "weighed_as": said(line, choice)}
+    """A choice that also names what it asks to weigh, for `of_choice` and `measured_as`. One without that has no typical weight."""
+    return {**choice, "weighed_as": said(line, choice), "unread": bool(unread(line))}
+
+
+def unread(line: dict) -> list[str]:
+    """The remarks of a line that can change what a cup of its food weighs."""
+    return line_remarks.beyond_more((line.get("interpretation") or {}).get("unresolved") or [])
+
+
+def measured_as(weights: Weights | None, choice: dict) -> list[dict]:
+    """How to ask for the household's own weight of a choice, one after another. None is right for a line with words nobody read.
+
+    A cup of melted butter is a cup of butter, and brown sugar is packed to be measured, so what the household weighed counts
+    for those too. It saves neither word with it, unless it weighed both.
+    """
+    measured = choice.get("weighed_as")
+    if measured in (*_PACKED, *_SOFT) and measured in (weights or {}):
+        plain = {**choice, "preparation": [], "unread": False}
+        return [{**plain, "state": state} for state in (measured, *(["pack" + _BEFORE] if measured in _PACKED else []), "")]
+    return [] if choice.get("unread") else [choice]
 
 
 def of_choice(weights: Weights | None, choice: dict) -> Weight | None:
