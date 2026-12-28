@@ -45,10 +45,19 @@ FAKES = {
         chmod +x .venv/bin/python
         env > site/environment
         test ! -e broken-uv""",
+    # The tests in WebKit can do something meanwhile, note their ports, hang, or fail.
     "npm": """
+        if [ "$1" = run ]; then
+            echo "tests $PLATFORM_TEST_API_PORT $PLATFORM_TEST_WEB_PORT" >> "$TESTED"
+            if [ -e during-tests ]; then sh ./during-tests; fi
+            test ! -e slow-tests || { sleep 300 & echo $! > "$TESTED.sleeper"; wait; }
+            test ! -e failing-test
+            exit
+        fi
         mkdir -p node_modules/vite/bin
         test ! -e broken-npm""",
     "node": """
+        if [ "$1" = -e ]; then test ! -e no-webkit; exit; fi
         test ! -e slow-node || { sleep 300 & echo $! > sleeper; wait; }
         mkdir -p dist-platform/assets
         { echo '<html>'; cat page; env | grep ^VITE_ || true; cat .env 2>/dev/null || true; } > dist-platform/platform.html""",
@@ -101,7 +110,7 @@ def built_once(factory, name, build):
         return folder, json.loads(done.read_text())
 
 
-def only_the_basics(main):
+def only_the_basics(main, also=()):
     """`main.py` without the features that no deployment test asks for.
 
     These tests start the app over and over, about twenty times in the longest, and a start is mostly the import of all
@@ -110,7 +119,7 @@ def only_the_basics(main):
     """
     assert main.count(PRELOAD) == 1
     installs = re.findall(r"^    (?:\w+ = )?(\w+)\.install\(", main, re.M)
-    extra = [name for name in installs if name not in BASICS]
+    extra = [name for name in installs if name not in (*BASICS, *also)]
     assert set(BASICS) < set(installs) and len(extra) > 20, "main.py no longer installs its features line by line"
     main = main.replace(PRELOAD, "")
     for name in extra:
@@ -124,26 +133,27 @@ def only_the_basics(main):
 class Checkout:
     """A repository with this code. Each release under test is a commit of it."""
 
-    def __init__(self, path, first=None, whole=False):
-        """With `first`, the repository is there already. Its app has every feature only if it is `whole`."""
+    def __init__(self, path, first=None, whole=False, also=(), files=None):
+        """With `first`, the repository is there already. Its app has every feature only if it is `whole`, and else the
+        basic ones and those of `also`. `files` come on top."""
         self.path, self.first = path, first
         if not first:
-            self._make(path, whole)
+            self._make(path, whole, also, files or {})
 
-    def _make(self, path, whole):
+    def _make(self, path, whole, also, files):
         backend = path / "backend"
         for name in PACKAGES:
             shutil.copytree(BACKEND / name, backend / name, ignore=shutil.ignore_patterns("__pycache__"))
         if not whole:
             main = backend / "platform_app" / "main.py"
-            main.write_text(only_the_basics(main.read_text()))
+            main.write_text(only_the_basics(main.read_text(), also))
         for name in PACKAGES:  # By the content of a source file, because each commit gives it another time.
             compileall.compile_dir(backend / name, quiet=1, invalidation_mode=py_compile.PycInvalidationMode.CHECKED_HASH)
         (path / "deploy").mkdir()
         shutil.copy2(ROOT / "deploy" / "platform.sh", path / "deploy")
         (path / "frontend").mkdir()
         self.git("init", "-q", "-b", "main")
-        self.first = self.commit({"frontend/page": "first page\n", ".gitignore": "__pycache__\n.env\n.env.production\ndeploy.env\n"})
+        self.first = self.commit({"frontend/page": "first page\n", ".gitignore": "__pycache__\n.env\n.env.production\ndeploy.env\n", **files})
 
     def git(self, *arguments):
         environment = {name: value for name, value in os.environ.items() if not name.startswith("GIT_")}
@@ -190,7 +200,7 @@ class Household:
         fakes = base / "bin"
         fakes.mkdir(exist_ok=True)
         for name, script in FAKES.items():
-            (fakes / name).write_text(f"#!/bin/sh\nset -e\nCHECKOUT='{checkout.path}'\n" + textwrap.dedent(script) + "\n")
+            (fakes / name).write_text(f"#!/bin/sh\nset -e\nCHECKOUT='{checkout.path}'\nTESTED='{base / 'tested'}'\n" + textwrap.dedent(script) + "\n")
             (fakes / name).chmod(0o755)
         (base / "user").mkdir(exist_ok=True)
         self.env = {"PATH": f"{fakes}:{os.environ['PATH']}", "HOME": str(base / "user"), "LANG": "C.UTF-8"}

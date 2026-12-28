@@ -14,7 +14,7 @@ import sys
 
 sys.path.insert(0, os.getcwd())
 
-from platform_deploy import __main__, app, change, releases
+from platform_deploy import __main__, app, change, nightly, releases
 
 how, wanted, *arguments = sys.argv[1:]
 seen = []
@@ -63,7 +63,7 @@ def cut_off(installation, hold, pair, original=app.try_out):
 
 if how == "cut":
     app.try_out = cut_off
-releases.say = change.say = saying
+releases.say = change.say = nightly.say = saying
 around(os, "replace")
 around(os, "rename")
 code = __main__.main(arguments)

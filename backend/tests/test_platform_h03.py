@@ -937,7 +937,7 @@ def steps_of(household, *command):
 UPDATE_STEPS = ["release", "stopping", "backing", "migrating", "trying", "placing platform", "switching",
                 "placing current.json", "waiting", "confirming", "placing platform.sh", "placing current.json"]
 ROLLBACK_STEPS = ["stopping", "backing", "trying", "switching", "placing current.json", "waiting", "confirming",
-                  "placing platform.sh", "placing current.json"]
+                  "placing platform.sh", "placing current.json", "placing refused.json"]
 RESTORE_STEPS = ["restoring", "trying", "placing platform", "putting", "placing stopped", "placing current.json"]
 
 
