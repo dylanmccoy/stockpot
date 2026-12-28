@@ -6,6 +6,7 @@ say exactly it, so words inside a longer text, such as a comment or a hidden ins
 """
 from collections import Counter, defaultdict
 import hashlib
+from itertools import accumulate
 import re
 from typing import NamedTuple
 import unicodedata
@@ -24,6 +25,7 @@ _NUMBERED, _LABELLED = re.compile(r"^\d{1,2}\s+"), re.compile(r"^[^:]{1,80}:\s*"
 _BESIDE = re.compile(r"\s*[|·•]\s*")  # "Total time: 35 minutes | Serves 4"
 # So that a hostile page cannot take minutes: places to start from, and lines to compare one line with.
 MOST_STARTS, MOST_ALIKE = 200, 10
+MOST_SPLIT = 12  # Lines on both sides that say the same with other line breaks.
 
 
 class Compared(NamedTuple):
@@ -126,10 +128,6 @@ class Texts:
             self._rows[whole] = found
         return self._rows[whole]
 
-    def places(self, whole):
-        """The places of every text and every such row that says exactly `whole`, in their order."""
-        return sorted([*(range(place, place + 1) for place in self.at.get(whole, ())), *self.runs(whole)], key=lambda each: each.start)
-
     def how_often(self, whole):
         """How often one text or some in a row say exactly `whole`."""
         rows = Counter(self._source[places.start] for places in self.runs(whole))
@@ -206,20 +204,76 @@ def _lines(answer, recipe, original, evidence):
     return lines, empty
 
 
-def proven(document, original):
+def proven(document, original, matched=(), used=()):
     """The IDs of the lines that whole texts say: one, or some in a row. Lines in a row can also make up one text, such
-    as the steps of one paragraph. A text proves as many lines as there are of it."""
-    found, used = set(), Counter()
+    as the steps of one paragraph. A text proves as many lines as there are of it. `matched` are lines that are proven
+    already, and `used` the texts that did that."""
+    lines = {field: Texts([line["text"] for line in document[field]]) for field in FIELDS}
+    found = set(matched)
+    used = Counter(used) | Counter(said for field, now in lines.items() for line, said in zip(document[field], now.said)
+                                   if line["id"] in found)
+
+    def left(field):
+        return ((line["id"], said) for line, said in zip(document[field], lines[field].said) if line["id"] not in found)
+    for field, now in lines.items():
+        for whole, often in original.times.items():
+            for places in now.runs(whole):
+                parts = {document[field][place]["id"]: now.said[place] for place in places}
+                if used[whole] < often and not parts.keys() <= found:
+                    used[whole] += 1
+                    used.update(said for identity, said in parts.items() if identity not in found)
+                    found.update(parts)
     for field in FIELDS:
-        lines = document[field]
-        now = Texts([line["text"] for line in lines])
-        parts = {place for said, often in original.times.items() for places in now.runs(said)[:often] for place in places}
-        for place in sorted(range(len(lines)), key=lambda place: place not in parts):
-            said = now.said[place]
-            if place in parts or used[said] < original.how_often(said):
+        for identity, said in left(field):
+            if used[said] < original.times[said]:
                 used[said] += 1
-                found.add(lines[place]["id"])
+                found.add(identity)
+    for field in FIELDS:
+        for identity, said in left(field):
+            row = Counter(original.said[place] for place in original.run(said))
+            if row and used[said] < original.how_often(said) and all(used[each] + n <= original.times[each] for each, n in row.items()):
+                used.update([said, *row.elements()])
+                found.add(identity)
     return found
+
+
+def _aligned(ours, theirs):
+    """The parts of two lists that say the same in the same order, as places in both. A part is as short as it can be: one
+    line on each side, or one that the other side splits. Of all ways this one keeps the most words."""
+    best = [[0] * (len(theirs) + 1) for _ in range(len(ours) + 1)]
+    ends = {}
+    for i in reversed(range(len(ours))):
+        for j in reversed(range(len(theirs))):
+            best[i][j] = max(best[i + 1][j], best[i][j + 1])
+            if ours[i] and theirs[j] and ours[i][0] == theirs[j][0] and (end := _same_part(ours, i, theirs, j)):
+                words = sum(map(len, ours[i:end[0]])) + best[end[0]][end[1]]
+                if words >= best[i][j]:
+                    best[i][j], ends[i, j] = words, end
+    i = j = 0
+    while i < len(ours) and j < len(theirs):
+        if (i, j) in ends:
+            end = ends[i, j]
+            yield range(i, end[0]), range(j, end[1])
+            i, j = end
+        elif best[i + 1][j] >= best[i][j + 1]:
+            i += 1
+        else:
+            j += 1
+
+
+def _same_part(ours, i, theirs, j):
+    """Where the shortest part ends that starts at these two lines and says the same in both lists, or None."""
+    ends, words, other = [i + 1, j + 1], list(ours[i]), list(theirs[j])
+    while words != other:
+        shorter, longer = sorted((words, other), key=len)
+        if longer[:len(shorter)] != shorter or len(shorter) == len(longer):
+            return None
+        side, lines = (0, ours) if shorter is words else (1, theirs)
+        if ends[side] == len(lines) or not lines[ends[side]] or ends[0] - i + ends[1] - j > MOST_SPLIT:
+            return None
+        shorter += lines[ends[side]]
+        ends[side] += 1
+    return tuple(ends)
 
 
 class _Match:
@@ -230,9 +284,14 @@ class _Match:
         self.lines = {field: document[field] for field in FIELDS}
         self.now = {field: Texts([line["text"] for line in document[field]]) for field in FIELDS}
         self.sections = {_said(line["group"]) for field in FIELDS for line in document[field] if line["group"]}
-        self.proven = proven(document, original)
         self.became: dict[str, list] = {}  # By the ID of a line of the recipe as it was read. A section name became no line.
-        self._match(recipe)
+        used = self._match(recipe)
+        self.proven = proven(document, original, {identity for ids in self.became.values() for identity in ids}, used)
+        self._without_labels(recipe["steps"], self.lines["steps"])
+        for field in FIELDS:
+            for line in recipe[field]:
+                if _said(line["text"]) in self.sections:
+                    self.became.setdefault(line["id"], [])
 
     def _run(self, said, first=FIELDS[0]):
         for field in sorted(FIELDS, key=lambda field: field != first):
@@ -262,49 +321,57 @@ class _Match:
         return [ids[0] for line in self.recipe["steps"] if (ids := self.became.get(line["id"])) and ids[0] in steps]
 
     def _match(self, recipe):
+        """Gives each line of the recipe lines of its own, or one that is lost would have no name. What says the same in
+        the same order comes first, and then what the answer moved. Returns the texts that found their lines."""
         before = {field: Texts([line["text"] for line in recipe[field]]) for field in FIELDS}
-        ours = [(field, line["id"], said) for field in FIELDS for line, said in zip(recipe[field], before[field].said)]
         used: set[str] = set()
 
-        def take(identity, said, field):
-            for places in self.now[field].places(said):
-                ids = [self.lines[field][place]["id"] for place in places]
-                if identity not in self.became and used.isdisjoint(ids):
-                    self.became[identity] = ids
-                    used.update(ids)
-        # Each line needs lines of its own, or one that is lost has no name. What the answer splits comes first, because its
-        # parts can say the same as a whole line. A line can stand in the other list.
-        split = {said for _, _, said in ours if any(now.runs(said) for now in self.now.values())}
-        for first in (True, False):
-            for other in (False, True):
-                for field, identity, said in ours:
-                    if (said in split) == first:
-                        take(identity, said, FIELDS[(FIELDS.index(field) + other) % 2])
-        # A line of the answer can be some lines in a row.
-        for field, now in self.now.items():
-            for line, said in zip(self.lines[field], now.said):
-                rows = [ids for own in FIELDS for places in before[own].runs(said)
-                        if not self.became.keys() >= (ids := {recipe[own][place]["id"] for place in places})]
-                if rows and line["id"] not in used:
-                    used.add(line["id"])
-                    for identity in rows[0]:
-                        self.became.setdefault(identity, [line["id"]])
-        self._without_labels(recipe["steps"], self.lines["steps"])
-        for _, identity, said in ours:
-            if said in self.sections:
-                self.became.setdefault(identity, [])
+        def pair(own, places, field, theirs):
+            """Each line gets those that have some of its words."""
+            ids = [self.lines[field][place]["id"] for place in theirs]
+            used.update(ids)
+            ends = [*accumulate(len(self.now[field].said[place]) for place in theirs)]
+            start = 0
+            for place in places:
+                end = start + len(before[own].said[place])
+                self.became[recipe[own][place]["id"]] = [
+                    identity for identity, last, words in zip(ids, ends, map(len, (self.now[field].said[n] for n in theirs)))
+                    if last > start and last - words < end]
+                start = end
+
+        def is_free(own, places, field, theirs):
+            return not any(recipe[own][place]["id"] in self.became for place in places) and used.isdisjoint(
+                self.lines[field][place]["id"] for place in theirs)
+        for field in FIELDS:
+            for places, theirs in _aligned(before[field].said, self.now[field].said):
+                pair(field, places, field, theirs)
+        for other in (False, True):
+            for own in FIELDS:
+                field = FIELDS[(FIELDS.index(own) + other) % 2]
+                ours, now = before[own], self.now[field]
+                # The longest first, because their parts can say the same as another line. The answer splits, joins or keeps.
+                found = [(range(place, place + 1), theirs) for place, said in enumerate(ours.said) for theirs in now.runs(said)]
+                found += [(places, range(place, place + 1)) for place, said in enumerate(now.said) for places in ours.runs(said)]
+                found += [(range(place, place + 1), range(same, same + 1)) for place, said in enumerate(ours.said) for same in now.at.get(said, ())]
+                for places, theirs in found:
+                    if is_free(own, places, field, theirs):
+                        pair(own, places, field, theirs)
+        return [said for field in FIELDS for line, said in zip(recipe[field], before[field].said) if line["id"] in self.became]
 
     def _without_labels(self, before, lines):
         """A page can name or number a step, as in "Sauce: stir well", and its data has only the step."""
         used = {identity for ids in self.became.values() for identity in ids}
         free = [line for line in lines if line["id"] in self.proven and line["id"] not in used]
+        by_words = defaultdict(list)
+        for line in free:
+            for said in _unlabelled(line["text"]):
+                by_words[said].append(line["id"])
         for line in before:
-            if line["id"] in self.became:
-                continue
-            same = next((each for each in free if _unlabelled(each["text"]) & _unlabelled(line["text"])), None)
-            if same:
-                free.remove(same)
-                self.became[line["id"]] = [same["id"]]
+            if line["id"] not in self.became:
+                same = [identity for said in _unlabelled(line["text"]) for identity in by_words[said] if identity not in used]
+                if same:
+                    self.became[line["id"]] = same[:1]
+                    used.add(same[0])
 
 
 def _unlabelled(text):

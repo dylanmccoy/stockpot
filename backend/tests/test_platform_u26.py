@@ -244,6 +244,16 @@ def test_a_line_more_often_than_texts_in_a_row_say_it(platform, body, line):
         assert approve(alice, draft, seen, answer.format("\n".join([line, *[first] * more])), key=str(more)).status_code == 422
 
 
+def test_a_line_beside_one_that_joins_it_with_another(platform):
+    alice = platform.register()
+    draft = opened(alice, card(["1 cup cream", "whipped", "2 eggs", "1 cup cream"], ["Mix."]))
+    foods = ["1 cup cream whipped", "2 eggs", "1 cup cream"]
+    for more in (0, 1):
+        answer = "\n".join(["Recipe: Bread", "Ingredients", *foods, *foods[2:] * more, "Steps", "Mix.", "End of recipe"])
+        assert told(preview(alice, draft, answer), "not_in_original", "answer_lacks") == [
+            ("not_in_original", "1 cup cream", None, ["keep", "remove"])] * more
+
+
 def test_lines_that_the_original_splits_and_has_twice(platform):
     alice = platform.register()
     body = ("<html><h1>Pie</h1><h2>Ingredients</h2><h3>Dough</h3><ul><li>1 cup</li><li>sugar</li><li>2 eggs</li></ul>"
@@ -255,14 +265,15 @@ def test_lines_that_the_original_splits_and_has_twice(platform):
     names = {group["id"]: group["title"] for group in seen["document"]["ingredient_groups"]}
     assert [(line["text"], names[line["group"]]) for line in seen["document"]["ingredients"]] == list(
         zip(foods, ["Dough", "Dough", "Filling", "Filling"]))
-    # The last one may be a part of the text above or a line of its own, so it is asked about.
-    assert told(seen, "not_in_original", "answer_lacks") == [("not_in_original", "Set aside.", None, ["keep", "remove"])]
+    assert told(seen, "not_in_original", "answer_lacks") == []
     assert "steps_moved" not in seen["review_reasons"]
 
 
 @pytest.mark.parametrize("steps,answer,lost,moved", [
     (["Fry the onion. Set aside.", "Boil the rice.", "Set aside."], ["Fry the onion.", "Set aside.", "Boil the rice."], ["Set aside."], False),
-    (["Stir.", "Rest.", "Fold.", "Stir. Rest."], ["Stir. Rest.", "Fold."], ["Stir.", "Rest."], True),
+    (["Stir.", "Rest.", "Fold.", "Stir. Rest."], ["Stir. Rest.", "Fold."], ["Stir. Rest."], False),
+    (["Fry the onion.", "Set aside.", "Boil the rice.", "Set aside."], ["Fry the onion. Set aside.", "Boil the rice.", "Set aside."], [], False),
+    (["Stir.", "Rest.", "Fold."], ["Fold.", "Stir."], ["Rest."], True),
     (["Stir. Rest.", "Fold.", "Stir. Rest."], ["Stir.", "Rest.", "Fold."], ["Stir. Rest."], False),
     (["Stir. Rest.", "Fold.", "Stir. Rest."], ["Stir.", "Rest.", "Fold.", "Stir. Rest."], [], False),
 ])
