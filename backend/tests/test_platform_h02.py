@@ -20,7 +20,7 @@ import time
 import httpx
 import pytest
 
-from platform_app import accounts, admin, backup, build, database, migrations, schema, upgrade
+from platform_app import accounts, admin, backup, build, database, migrations, readings, schema, upgrade
 from platform_app.schema import Feature
 from tests import later_build, platform_fixtures as fixtures
 from tests.platform_fixtures import platform, queue
@@ -191,6 +191,8 @@ COMPLETE = {
     "restore": {"archive": "/x/a.manifest.json", "to": "/x/new.sqlite"},
     "reset-password": {"database": "/x/platform.sqlite", "username": "alice"},
     "migrate": {"database": "/x/platform.sqlite", "archives": "/x/archives"},
+    "cooking": {"database": "/x/platform.sqlite", "hours": "3"},
+    "readings": {"database": "/x/platform.sqlite"},
 }
 
 
@@ -209,7 +211,7 @@ def test_a_command_without_its_path_creates_nothing(command, tmp_path, home, mon
 
 
 @pytest.mark.parametrize("name, option", [
-    (name, option) for name, given in COMPLETE.items() for option in given if option not in ("username", "max-age-hours")])
+    (name, option) for name, given in COMPLETE.items() for option in given if option not in ("username", "max-age-hours", "hours")])
 def test_a_relative_path_is_refused(command, tmp_path, home, monkeypatch, name, option):
     monkeypatch.chdir(home.parent)
     before = listing(tmp_path)
@@ -228,6 +230,8 @@ def test_an_unusable_file_is_refused_unchanged(command, tmp_path, archives, late
         assert command("backup", database=path, archives=archives) == 4
         assert command("migrate", database=path, archives=archives) == 4
         assert command("reset-password", database=path, username="alice", typed=SECRET) == 4
+        assert command("cooking", database=path, hours=3) == 4
+        assert command("readings", database=path) == 4
         assert str(path.name) in command.problem or "not a" in command.problem
         later()
     assert listing(tmp_path) == before and not archives.exists()
@@ -238,6 +242,8 @@ def test_a_missing_file_is_not_created(command, tmp_path, archives):
     assert command("backup", database=gone, archives=archives) == 2
     assert command("migrate", database=gone, archives=archives) == 2
     assert command("reset-password", database=gone, username="alice", typed=SECRET) == 2
+    assert command("cooking", database=gone, hours=3) == 2
+    assert command("readings", database=gone) == 2
     assert command("verify", archive=gone) == 2
     assert command("restore", archive=gone, to=tmp_path / "new.sqlite") == 2
     assert command("status", archives=archives, max_age_hours=1) == 5
@@ -402,6 +408,15 @@ def test_status_trusts_no_archive_from_the_future(command, home, archives):
 def test_status_needs_a_usable_limit(command, archives, limit):
     assert command("status", f"--max-age-hours={limit}", archives=archives) == 2
     assert "--max-age-hours" in command.problem
+
+
+def test_what_an_update_at_night_asks(command, tmp_path, home, monkeypatch):
+    assert command("cooking", database=home, hours=3) == 0 and command.out == {"cooking": "no"}
+    copy = tmp_path / "copy.sqlite"
+    shutil.copy(home, copy)
+    assert command("readings", database=copy) == 0 and command.out["recipes/1/1"].startswith("1 ")
+    monkeypatch.setitem(readings.PARTS, "recipes", readings.Part(1, lambda get, _: get("/api/nothing")))
+    assert command("readings", database=copy) == 1 and "answers 404" in command.problem
 
 
 def test_restore_needs_an_unused_path_and_signs_out(command, tmp_path, home, archives):
@@ -1130,6 +1145,13 @@ CODES = {
     ("migrate", 2): test_a_missing_file_is_not_created,
     ("migrate", 3): test_migrate_refuses_a_running_app_or_worker,
     ("migrate", 4): test_an_unusable_file_is_refused_unchanged,
+    ("cooking", 0): test_what_an_update_at_night_asks,
+    ("cooking", 2): test_a_missing_file_is_not_created,
+    ("cooking", 4): test_an_unusable_file_is_refused_unchanged,
+    ("readings", 0): test_what_an_update_at_night_asks,
+    ("readings", 1): test_what_an_update_at_night_asks,
+    ("readings", 2): test_a_missing_file_is_not_created,
+    ("readings", 4): test_an_unusable_file_is_refused_unchanged,
 }
 
 

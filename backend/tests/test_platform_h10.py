@@ -11,12 +11,14 @@ import sys
 from types import SimpleNamespace
 
 import pytest
+from sqlalchemy import text
 
-from platform_app import cook_sessions
+from platform_app import cook_sessions, readings
 from platform_deploy import compare, copies, keeper, nightly, nights, processes, settings as operator, webkit
 from platform_deploy.installation import Installation, holder
 from platform_deploy.problems import IN_USE
 from platform_deploy.upstream import NoAnswer, Upstream
+from tests import platform_fixtures as fixtures
 from tests.fake_github import FORK, SYNC, FakeGitHub
 from tests.household import BACKEND, CODE, PASSWORD, ROOT, Checkout, Household, alive, built_once, rows, until
 
@@ -473,6 +475,39 @@ def test_no_request_holds_a_login_or_a_name(github, home, newer):
 
 
 # --- Whether somebody cooks --------------------------------------------------------------------
+
+PLAN = ("INSERT INTO planned_meals(id, household_id, version, created_by, created_at, planned_on, slot, position, kind, recipe_id, scale) "
+        "SELECT :id, household_id, 1, id, :now, :day, 'dinner', 0, 'cook', :recipe, '1' FROM users WHERE username = 'bob'")
+
+
+def test_each_part_is_read_for_each_household(tmp_path):
+    """A7: two households with some of everything, and then one more change."""
+    path = tmp_path / "platform.sqlite"
+
+    def read():
+        copy = tmp_path / "copy.sqlite"
+        copy.unlink(missing_ok=True)
+        compare.snapshot(path, copy)
+        return dict(readings.read(copy))
+    with fixtures.installation(path) as platform:
+        alice, bob = platform.register(), platform.register("bob")
+        for client in (alice, bob):
+            soup = fixtures.recipe(client)
+            fixtures.stock(client)
+            fixtures.cook_session(client, [fixtures.dish_of(soup, id="1")])
+        with platform.app.state.engine.begin() as db:
+            for day in ("2026-01-01", "2026-12-28"):  # Further apart than one page of the plan.
+                db.execute(text(PLAN), {"id": day, "day": day, "recipe": soup["id"], "now": day})
+        before = read()
+        assert set(before) == {"households/1/all", *(f"{part}/1/{number}" for part in readings.PARTS for number in (1, 2))}
+        counts = {name: found.split()[0] for name, found in before.items()}
+        assert counts["households/1/all"] == "2" and {counts[f"recipes/1/{n}"] for n in (1, 2)} == {"1"}
+        assert {counts["plans/1/1"], counts["plans/1/2"]} == {"0", "2"} and counts["cooks/1/1"] == counts["cooks/1/2"] == "1"
+        assert read() == before  # Signing in or the time changes nothing.
+        fixtures.stock(alice, operation="again", version=1, amount="5")
+        changed = {name for name, found in read().items() if found != before[name]}
+        assert len(changed) == 1 and changed.pop().startswith("stock/1/")
+
 
 NOW = datetime(2026, 12, 28, 9, tzinfo=timezone.utc)
 
