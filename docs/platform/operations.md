@@ -1,13 +1,14 @@
 # Run the platform for a household
 
-One script installs, updates, backs up and rolls back the platform on the household PC. It runs beside v1 and never touches it. For development, use the [development installation](install.md).
+One script installs, updates, backs up and rolls back the platform on the household PC. For development, use the [development installation](install.md).
 
 | You want to | Go to |
 | --- | --- |
 | Set it up | [First install](#first-install), [Start it with Windows](#start-it-with-windows), [Private address](#private-address), [Two accounts](#two-accounts) |
 | Change the version | [Update](#update), [Roll back](#roll-back) |
 | Repair something | [Read the status](#read-the-status), [Restore a backup](#restore-a-backup), [Reset a password](#reset-a-password) |
-| Leave v1 | [Switch from v1](#switch-from-v1) |
+| Prepare the PC and the phones | [Keep the PC awake](#keep-the-pc-awake), [Phones](#phones) |
+| Find or start v1, the first app | [Switch from v1](#switch-from-v1) |
 
 The examples use these names. Set them in each new terminal:
 
@@ -23,7 +24,7 @@ The only place that settings come from. `.env` files and exported variables chan
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
-| `STOCKPOT_HOME` | None, required | The folder of the installation. On the Linux file system, outside of any checkout and apart from v1. Never change it later |
+| `STOCKPOT_HOME` | None, required | The folder of the installation. On the Linux file system, outside of any checkout and apart from the folders of v1. Never change it later |
 | `STOCKPOT_PORT` | `8010` | The port on this PC. v1 has `8000` |
 | `STOCKPOT_PLATFORM_REGISTRATION_CODE` | None: registration is closed | Who has this code can create a household |
 | `STOCKPOT_PLATFORM_INFERENCE_URL` | None: no local AI and no worker | The local queue |
@@ -106,6 +107,8 @@ $task = @{ Distro = "Ubuntu"; Installation = "/home/you/.local/share/stockpot-ho
 - It starts within a minute. Check with `status`.
 - If only Linux restarts, the task starts it again within five minutes.
 - After the next restart of Windows, compare `linux_started` with the times of `app` and `worker` in `status`.
+- If `keeper` does not run, `(Get-ScheduledTaskInfo StockpotPlatform).LastTaskResult` has the exit code, and the command that `-ShowCommand` prints shows the error.
+- If Windows does not open `http://127.0.0.1:8010` while `status` exits 0, set `localhostForwarding=true` under `[wsl2]` in `%UserProfile%\.wslconfig`, and run `wsl --shutdown`.
 - If WSL does not start with nobody signed in, register again with `-LogonType Password`. It asks for your Windows password.
 
 ## Two accounts
@@ -134,8 +137,36 @@ Tailscale gives the devices of the household one HTTPS address. The app itself l
 
 - These change `STOCKPOT_HTTPS_PORT` only. Other ports keep serving what they serve.
 - `map` refuses while Tailscale Funnel is on, because that opens the PC to the internet.
-- While v1 has port 443, `map` exits 2 and names it. Use another port, such as `8444`, to try the platform beside v1.
+- While another program has the port, `map` exits 2 and names it. Use another port, such as `8444`, or take it over with `map --replace`.
 - Turn on **Run unattended** in Tailscale on Windows, so the address works with nobody signed in.
+- Every device in the tailnet can reach the address. To allow only some, write a rule for this PC in the [access controls](https://login.tailscale.com/admin/acls) of Tailscale. Everyone still signs in to the app.
+- Never use `tailscale funnel` or a port forward of the router. Both open the PC to the internet.
+
+## Keep the PC awake
+
+A PC that sleeps serves nobody. In PowerShell:
+
+```powershell
+powercfg /change standby-timeout-ac 0
+powercfg /change hibernate-timeout-ac 0
+```
+
+On a laptop, also set what closing the lid does to **Do nothing** while it is plugged in.
+
+## Phones
+
+1. Invite the person to the tailnet, in Tailscale under **Users**.
+2. On the phone, install Tailscale, sign in, allow the VPN and turn it on. **Connect on demand** (iPhone) or **Always-on VPN** (Android) keeps it on.
+3. Open the address that `address show` prints, in Safari or Chrome. There is no certificate warning. Add it to the Home Screen.
+4. Sign in with the person's own account.
+
+| If | Do |
+| --- | --- |
+| The address is not found | Turn Tailscale on. Check that the access rules cover this phone |
+| A certificate warning | Compare the address with `address show`. Never go past the warning |
+| It opens, but signing in fails | It is the account and not the network. [Reset the password](#reset-a-password) |
+
+The app needs a connection. It does not work offline.
 
 ## Read the status
 
@@ -234,118 +265,29 @@ For a trial installation. This deletes its records.
 
 ## Switch from v1
 
-Only after [R01D](tickets/R01D.md) passed and Dylan said go. An agent does all of it. v1 data is not moved. The platform starts empty.
+v1 was the first app of the household. Dylan switched to the platform on 2026-12-28, with an empty database. The [guide of that day](https://github.com/dylanmccoy/stockpot/blob/v1-last/docs/platform/operations.md#switch-from-v1) has the steps. One of its checks is left, [H03-G1](followups.md#bugs-and-gaps): [a start with nobody signed in](#check-a-start-with-nobody-signed-in).
 
-**Needs Dylan in person** · Running PowerShell as administrator, choosing the account passwords, opening the address on a phone and signing in there, and a time to restart Windows. Only if the task needs `-LogonType Password`, also the Windows password.
+The code of v1 is no longer on main. The tag `v1-last` has all of it, with its specs and plans: `git show v1-last:<path>`. Its [README](https://github.com/dylanmccoy/stockpot/blob/v1-last/README.md#operating-the-server) says how to run v1, and how to restore one of its backups.
 
-**Checks that only the switch can make** · [H03](tickets/H03.md) left these three open as [H03-G1](followups.md#bugs-and-gaps). Do each at its step, record the result there, and close the row when all passed. Until then v1 stays installed, and [H04](tickets/H04.md) waits. Nobody rehearses the way back to v1, because Dylan needs none (2026-12-27).
+### Where v1 is
 
-| Check | When | Pass |
-| --- | --- | --- |
-| [Real address](#check-the-real-address) | Before v1 stops | The phone opens the platform on a spare port, and v1 keeps its address |
-| [Windows task](#check-the-windows-task) | Before v1 stops | The task runs the platform |
-| [Nobody signed in](#check-a-start-with-nobody-signed-in) | Before v1 stops | After a restart of Windows, the platform ran before anyone signed in |
+Everything of v1 on the household PC is still there. Nothing of the platform reads, changes or deletes it, and Git ignores what is in the checkout.
 
-If a check fails and its section does not help, stop there. The household keeps using v1. Tell Dylan and open a ticket.
-
-1. Install the platform beside v1, as above, up to closing registration, but leave port 443 to v1. `status` exits 0. Then make the first three checks.
-2. Set `STOCKPOT_HTTPS_PORT` to the port of v1, which is `443`. If you tried another port, run `address unmap` before you change it. Then look where the address leads.
-
-   ```sh
-   "$HOUSEHOLD/platform.sh" "$FILE" address show
-   ```
-
-   Go on only if it leads to v1, `http://127.0.0.1:8000`. It exits 1, because the address does not lead to the platform yet. This is the address that every device uses.
-
-3. Back up v1 a last time, from the checkout that runs it.
-
-   ```sh
-   "$CHECKOUT/deploy/backup-run.sh"
-   ```
-
-4. In PowerShell as administrator, turn off the tasks of v1. Then stop v1. Its data and releases stay.
-
-   ```powershell
-   Disable-ScheduledTask -TaskName RecipeAppWslKeeper
-   Disable-ScheduledTask -TaskName RecipeAppDailyBackup
-   ```
-
-   ```sh
-   "$CHECKOUT/deploy/wsl-keeper.sh" stop
-   ```
-
-   This comes first, because the keeper of v1 can take the address back at any time.
-
-5. Move the address. From here every device opens the platform.
-
-   ```sh
-   "$HOUSEHOLD/platform.sh" "$FILE" address map --replace
-   ```
-
-6. Open the address on a phone and sign in. If it does not open, go back to v1 at once.
-
-### Check the real address
-
-1. Set `STOCKPOT_HTTPS_PORT=8444` in the operator file. Then
-
-   ```sh
-   tailscale.exe serve status
-   "$HOUSEHOLD/platform.sh" "$FILE" address map
-   tailscale.exe serve status
-   ```
-
-   **Expect** · `address map` exits 0 and shows `https://<this PC>:8444/ leads to http://127.0.0.1:8010`. The second list has that line more, and every other line is unchanged.
-2. Open `https://<this PC>:8444` on a phone that is in Tailscale, and sign in. Then open the usual address.
-   **Expect** · The first shows the platform and the second still shows v1.
-3. Take it away again.
-
-   ```sh
-   "$HOUSEHOLD/platform.sh" "$FILE" address unmap
-   tailscale.exe serve status
-   ```
-
-   **Expect** · Exit 0, `address: none`, and the list from the start.
-
-| If | Do |
+| What | Where |
 | --- | --- |
-| `map` exits 1 and names Funnel | Ask Dylan what uses it. Nothing was changed |
-| `map` exits 2 | Another program has 8444. Choose another port |
-| The phone does not open it, but `status` exits 0 | Check that the phone is connected to Tailscale, and that its access rules allow port 8444 |
-| Another line changed | Put it back with `tailscale.exe serve --bg --https=<port> <target>`, as in the first list. Never use `serve reset` |
-
-### Check the Windows task
-
-1. End the installation, so that only the task can start it.
-
-   ```sh
-   "$HOUSEHOLD/platform.sh" "$FILE" stop --all
-   "$HOUSEHOLD/platform.sh" "$FILE" start
-   ```
-
-   **Expect** · `start` exits 1, because nothing runs that starts the app.
-2. Register the task as in [Start it with Windows](#start-it-with-windows), and start it. Don't start `run` by hand, or `status` passes without the task.
-
-   ```powershell
-   Start-ScheduledTask -TaskName StockpotPlatform
-   ```
-
-   Wait a minute, then look.
-
-   ```sh
-   "$HOUSEHOLD/platform.sh" "$FILE" status
-   ```
-
-   **Expect** · Exit 0, `keeper: running`, and `app` running since just now. No window is open.
-
-| If | Do |
-| --- | --- |
-| Registering says that access is denied | Use PowerShell as administrator |
-| `keeper: not running` | Run `(Get-ScheduledTaskInfo StockpotPlatform).LastTaskResult` in PowerShell, and the command that `-ShowCommand` prints. The second one shows the error |
-| It runs by hand but not from the task | Register again with `-LogonType Password` |
+| Database | `~/.local/share/recipe-app/recipe.db` |
+| Backups | `~/.local/share/recipe-app/backups` |
+| Copies from before a restore, older pages, logs | `pre-restore`, `builds` and `run` in the same folder |
+| Releases | `~/.local/share/stockpot-releases`, one folder for each commit. The last one is `68621b4c` |
+| Settings, in the checkout | `deploy/deploy.env`, with older copies beside it, `backend/.env` and `frontend/.env` |
+| Built page, in the checkout | `frontend/dist` |
+| Development database, in the checkout | `backend/recipe.db`. By default the first install of v1 copied it, so it can hold early records of the household |
+| Its queue for local AI | `~/.local/share/stockpot-local-ai` |
+| Windows tasks | `RecipeAppWslKeeper` and `RecipeAppDailyBackup`, both turned off |
 
 ### Check a start with nobody signed in
 
-1. Use the next restart of Windows, or ask Dylan for a time. v1 goes down with it and comes back by its own task. Leave the PC at the sign-in screen for ten minutes.
+1. Use the next restart of Windows, or ask Dylan for a time. Leave the PC at the sign-in screen for ten minutes.
 2. After signing in, compare the times.
 
    ```powershell
@@ -367,9 +309,18 @@ If a check fails and its section does not help, stop there. The household keeps 
 
 ### Go back to v1
 
-What was recorded in the platform stays there and does not come along.
+What was recorded in the platform stays there and does not come along. Nobody has tried this on the household PC, because Dylan needs no way back (2026-12-27).
 
-1. In PowerShell as administrator, start v1 again.
+1. Get the scripts of v1. The Windows tasks and `deploy/deploy.env` need them in the checkout itself, so a second folder does not do.
+
+   ```sh
+   git -C "$CHECKOUT" fetch origin tag v1-last
+   git -C "$CHECKOUT" switch --detach v1-last
+   (cd "$CHECKOUT/backend" && uv sync --frozen)
+   ```
+
+   Leave the checkout there while v1 runs. Work on the platform in another worktree.
+2. In PowerShell as administrator, start v1 again.
 
    ```powershell
    Enable-ScheduledTask -TaskName RecipeAppDailyBackup
@@ -377,7 +328,7 @@ What was recorded in the platform stays there and does not come along.
    Start-ScheduledTask -TaskName RecipeAppWslKeeper
    ```
 
-2. Wait until v1 answers, then give it the address. This takes it from the platform.
+3. Wait until v1 answers, then give it the address. This takes it from the platform.
 
    ```sh
    until curl -fsS http://127.0.0.1:8000/api/health; do sleep 2; done
@@ -385,4 +336,20 @@ What was recorded in the platform stays there and does not come along.
    "$CHECKOUT/deploy/tailscale-serve.sh" status
    ```
 
-3. Open the address on a phone and check that v1 answers. The platform can keep running beside it.
+4. Open the address on a phone and check that v1 answers. The platform can keep running beside it.
+
+To leave v1 again, first turn its tasks off in PowerShell as administrator, or its keeper takes the address back.
+
+```powershell
+Disable-ScheduledTask -TaskName RecipeAppWslKeeper
+Disable-ScheduledTask -TaskName RecipeAppDailyBackup
+```
+
+Then stop v1 while its scripts are still there, give the address to the platform, and put the checkout back.
+
+```sh
+"$CHECKOUT/deploy/wsl-keeper.sh" stop
+"$HOUSEHOLD/platform.sh" "$FILE" address map --replace
+git -C "$CHECKOUT" switch main
+(cd "$CHECKOUT/backend" && uv sync --frozen)
+```

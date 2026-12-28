@@ -4,8 +4,7 @@
 #   deploy/platform.sh <operator file> <command> [options]
 #
 # Commands, settings and exit codes are in docs/platform/operations.md. An installation has its own copy of this
-# script in each release, and `platform.sh` in its folder leads to the one in use. It never sources lib.sh or
-# deploy.env, which belong to the earlier app.
+# script in each release, and `platform.sh` in its folder leads to the one in use.
 
 set -euo pipefail
 backend="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/../backend" && pwd)"

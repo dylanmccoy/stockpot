@@ -1,7 +1,6 @@
 import { availableParallelism } from "node:os";
 import { fileURLToPath } from "node:url";
-import { defineConfig } from "vite";
-import { configDefaults } from "vitest/config";
+import { configDefaults, defineConfig } from "vitest/config";
 import react from "@vitejs/plugin-react";
 
 // Each test file still gets its own modules and window, but a worker loads jsdom only once.
@@ -10,19 +9,9 @@ const fastPool = Number(process.versions.node.split(".")[0]) >= 24;
 
 const here = fileURLToPath(new URL(".", import.meta.url));
 
-// Dev server proxies /api to the FastAPI backend so the frontend can use
-// same-origin fetches. `VITE_API_PROXY_TARGET` overrides the target so the
-// `integration` Playwright config can point a throwaway dev server at its own
-// isolated backend instead of the default :8000.
-
+// For Vitest only. `vite.platform.config.ts` serves and builds the app.
 export default defineConfig({
   plugins: [react()],
-  server: {
-    port: 5173,
-    proxy: {
-      "/api": process.env.VITE_API_PROXY_TARGET || "http://localhost:8000",
-    },
-  },
   test: {
     ...(fastPool
       ? { pool: "vmThreads", environment: "./src/test/vmEnvironment.ts" }
@@ -43,9 +32,7 @@ export default defineConfig({
     setupFiles: ["./src/setupTests.ts"],
     // Styles are left out, except for the test that reads them as text.
     css: { include: /\.css\?raw$/ },
-    // A developer's own .env must not change results. Tests that need the flag stub it.
-    env: { VITE_ENABLE_REGISTER: "" },
-    // Playwright owns `e2e/` — keep its specs out of the Vitest run.
-    exclude: [...configDefaults.exclude, "e2e/**", "platform-e2e/**"],
+    // Playwright runs these.
+    exclude: [...configDefaults.exclude, "platform-e2e/**"],
   },
 });

@@ -1,6 +1,6 @@
 # backend/platform_app
 
-Use the assigned [roadmap row](../../docs/platform/tickets/README.md), its handoff and the [platform contracts](../../docs/platform/README.md#shared-requirements-for-every-ticket). The parent app’s v1 file map and phase rules apply only to v1.
+Use the assigned [roadmap row](../../docs/platform/tickets/README.md), its handoff and the [platform contracts](../../docs/platform/README.md#shared-requirements-for-every-ticket).
 
 Start at [main.create_app](main.py) for feature wiring and the application engine. Routes live in `<feature>_routes` or the feature module's `install`. Add a new feature with one `install` line there. [from_environment](main.py) serves a configured installation. For tests use a temporary SQLite path and registration code.
 
@@ -161,7 +161,7 @@ Each module holds one feature's tables, indexes, triggers and seeds.
 - Read a food ID for live work through [food_redirects.py](food_redirects.py), after hashing the request and the batch or line it belongs to. Keep the ID as saved in revisions, snapshots, records and the ledger.
 - Store and release source bytes only through `keep_bytes`, `stored_bytes` and `release_bytes` in [source_blobs.py](source_blobs.py). A new table that names a blob must be counted there.
 - Keep HTTP and model work outside transactions. [Worker.tick](worker_ticks.py) alternates between import stages and owner jobs. An owner offers its `Handler` as `HANDLER`. List it in `HANDLERS` of [`worker_ticks`](worker_ticks.py), or its jobs are never sent. Let [`owned_jobs`](owned_jobs.py) own every state change. Log a failure there with [`log_failure`](worker_log.py), since an error can quote an answer. Use the [fake queue](../tests/fake_queue.py) for tests.
-- Use [platform_browser_server.py](../tests/platform_browser_server.py) for isolated signed-in browser tests. Keep v1 data untouched.
+- Use [platform_browser_server.py](../tests/platform_browser_server.py) for isolated signed-in browser tests.
 
 ## Verify
 

@@ -786,8 +786,8 @@ def test_the_address_is_blank_on_every_row_and_in_a_backup(kitchen, pages, tmp_p
 
 
 def test_no_reply_record_or_log_has_the_address(tmp_path, pages, clock, caplog):
-    caplog.set_level(logging.DEBUG)
-    logging.getLogger("httpx").setLevel(logging.WARNING)
+    caplog.set_level(logging.WARNING, logger="httpx")
+    caplog.set_level(logging.DEBUG)  # Last, because each call also sets what is caught of every logger.
     said = []
     with installation(tmp_path / "platform.sqlite", clock=clock) as instance:
         alice = by_hand(instance).register()

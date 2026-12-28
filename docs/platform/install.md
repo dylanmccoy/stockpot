@@ -1,7 +1,8 @@
 # Private platform development installation
 
-The platform uses its own application factory and database. The existing Stockpot
-service and database are unchanged. Set an absolute path to a **new** file and
+`make dev-backend` and `make dev-frontend` start both parts, with `backend/dev.db` and the code `dev`. They ignore an exported database path or code. The rest of this section does it by hand.
+
+Set an absolute path to a **new** file and
 use a separate file per worktree.
 
 - **Unused path** · Startup creates the complete schema there. If the first start fails, the path stays unused, so start again.
@@ -18,11 +19,11 @@ independent household. Start the isolated API with
 uv run uvicorn platform_app.main:from_environment --factory --host 127.0.0.1 --port 8019
 ```
 
-From `frontend` run `npm ci` once, or `npx` takes another version of Vite and fails.
-Then run `npx vite --config vite.platform.config.ts` and open
+From `frontend` run `npm ci` once.
+Then run `npm run dev` and open
 `http://127.0.0.1:5179/platform.html`. Set `PLATFORM_API_TARGET` if using another
 private API port. For a production build use
-`npx vite build --config vite.platform.config.ts`. Set
+`npm run build`. Set
 `STOCKPOT_PLATFORM_FRONTEND` to the absolute `frontend/dist-platform` directory
 to serve that build at the API root. This is an isolated development installation.
 Never point it at the household database or expose it publicly.
