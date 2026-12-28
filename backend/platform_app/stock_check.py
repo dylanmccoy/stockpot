@@ -4,7 +4,7 @@ from dataclasses import dataclass, field, replace
 from fractions import Fraction as F
 from functools import cached_property
 import math
-from itertools import permutations
+from itertools import permutations, product
 import re
 from types import SimpleNamespace
 from typing import Any, NamedTuple, cast
@@ -585,8 +585,15 @@ def _weighs(unit, estimated):
     return (1 if unit == "g" else -1) if estimated else 0
 
 
-# What is off when an estimate is: the weight of a cup, and what a balance holds that is an estimate itself.
-_OFF = [(weight, held) for weight in (TOO_LITTLE, ENOUGH) for held in (TOO_LITTLE, ENOUGH)]
+def _off(options):
+    """How far the estimates of these lines can be off: the weight of a cup, and what a balance holds that is an estimate itself."""
+    weighed = guessed = False
+    for option in options:
+        resources = option.get("resources") or []
+        weighed = weighed or bool(option.get("weighs")) or any(each["weighs"] for each in resources)
+        guessed = guessed or any(each["guessed"] for each in resources)
+    band, exact = (TOO_LITTLE, ENOUGH), (F(1),)
+    return [*product(band if weighed else exact, band if guessed else exact)] if weighed or guessed else []
 
 
 def draw(option, left, order, weight, held):
@@ -972,7 +979,7 @@ def allocate_parts(stocked, parts, reserved=None, purchases=()):
     # `least_left` follows the shown choices with every range at its low end.
     remaining, least_left, rows = {}, {}, {}
     # What is left where the estimates are off. An amount is an estimate if it is another one there.
-    off, takes = [(*each, {}) for each in _OFF], [{} for _ in parts]
+    off, takes = [(*each, {}) for each in _off(items[i]["options"][chosen[i][0]] for i in order)], [{} for _ in parts]
     # The lines whose estimate has its margin already, so that one is ready when it is `sufficient`.
     settled = set()
     for priority, i in enumerate(order):
