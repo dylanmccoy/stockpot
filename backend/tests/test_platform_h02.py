@@ -742,6 +742,7 @@ def test_a_migration_and_a_restore_leave_no_deleted_text(command, home, archives
     assert home.read_bytes().count(secret[:900]) == pages.count(secret[:900])
 
 
+@pytest.mark.long
 def test_fresh_and_migrated_files_are_equal(command, tmp_path, archives, later):
     old = make_old(tmp_path / "old.sqlite")
     later()
