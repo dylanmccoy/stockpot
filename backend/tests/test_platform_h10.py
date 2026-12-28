@@ -1287,20 +1287,20 @@ def test_status_tells_why_a_night_did_nothing(household, github, checkout, then,
     household.kept(checkout.first)
 
 
-def test_a_night_that_did_not_take_place_is_named(household, monkeypatch):
-    """A46, A47."""
+def test_a_night_that_did_not_take_place_is_named(home):
+    """A46, A47. Nothing runs, because `supervise` would note the switch of its own operator file."""
     minute = (datetime.now() - timedelta(hours=4)).hour * 60
-    household.set_night(STOCKPOT_NIGHTLY_TIME=f"{minute // 60:02}:00")
-    installation = household.installation
-    assert household.told()["last_night"] == "none yet"
+    home.set_night(STOCKPOT_NIGHTLY_TIME=f"{minute // 60:02}:00")
+    installation = home.installation
+    assert home.told()["last_night"] == "none yet"
     nights.note_switch(installation, True, minute)
-    assert household.told()["last_night"] == "none yet"  # They were off until now.
-    path = household.home / "run/nightly-on.json"
+    assert home.told()["last_night"] == "none yet"  # They were off until now.
+    path = home.home / "run/nightly-on.json"
     path.write_text(json.dumps({"since": "2026-01-01T00:00:00", "minute": minute}))
     over = nights.last_over(datetime.now(), minute)
-    assert household.told()["last_night"].startswith(f"{over}: did not take place")
-    household.write_state({"night": over, "state": "running", "message": "it tests commit x"})
-    assert "was cut off" in household.told()["last_night"]
+    assert home.told()["last_night"].startswith(f"{over}: did not take place")
+    home.write_state({"night": over, "state": "running", "message": "it tests commit x"})
+    assert "was cut off" in home.told()["last_night"]
     nights.note_switch(installation, False, minute)
     assert not path.exists()
 
