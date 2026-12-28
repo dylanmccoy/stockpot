@@ -186,23 +186,6 @@ test("shows a scaled reserve at both ends in vertical stages", () => {
   );
 });
 
-test("tracing from a collapsed group expands it", () => {
-  const onToggleGroup = vi.fn();
-  render(
-    <VerticalStages
-      document={carbonara()}
-      collapsed={new Set(["sauce"])}
-      onToggleGroup={onToggleGroup}
-    />,
-  );
-  screen
-    .getByRole("button", {
-      name: "Trace 50 g parmesan (ingredient 4) from Whisk sauce",
-    })
-    .click();
-  expect(onToggleGroup).toHaveBeenCalledWith("sauce");
-});
-
 test("vertical stages show plan notes and a quantity control", () => {
   render(
     <VerticalStages
@@ -225,7 +208,7 @@ test("vertical stages show plan notes and a quantity control", () => {
   ).toBeInTheDocument();
 });
 
-test("tracing a hidden ingredient expands it and focuses the ingredient control", () => {
+test("tracing from a collapsed group expands it and focuses the ingredient control", () => {
   const onToggleGroup = vi.fn();
   const { rerender } = render(
     <VerticalStages

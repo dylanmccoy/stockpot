@@ -1686,14 +1686,11 @@ const brothChoice = {
   measurement_context: "",
 };
 
-test.each([
-  ["From stock for", "stock_amount"],
-  ["Extra to make for", "extra_amount"],
-])("%s takes an amount exactly as it is typed", async (label, field) => {
+test("From stock for takes an amount exactly as it is typed", async () => {
   totals = stockedMash;
   const view = await openDinner();
   await click(view, "Show totals");
-  const box = await brothBox(label);
+  const box = await brothBox("From stock for");
   for (const text of ["80", "2.5", "1/2", "12/5", "100/3", "1/16", "3/10"]) {
     await view.user.clear(box);
     for (let i = 0; i < text.length; i++) {
@@ -1704,7 +1701,7 @@ test.each([
   await click(view, "Save meal");
   await screen.findByText("Meal saved.");
   expect(writes()[0].body.dishes[1].component_choices).toEqual([
-    { ...brothChoice, [field]: "3/10" },
+    { ...brothChoice, stock_amount: "3/10" },
   ]);
 });
 

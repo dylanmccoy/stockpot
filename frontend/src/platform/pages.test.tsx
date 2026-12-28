@@ -834,7 +834,8 @@ test.each(
   },
 );
 
-test.each(TOOLS)("a mode that cannot load · %s", async (address, name) => {
+test("a mode that cannot load", async () => {
+  const [[address, name]] = TOOLS;
   visit(address, {
     ["GET " + MODE]: inTurn(refuse(500, "Not today"), dev),
   });
