@@ -201,7 +201,9 @@ test("Save waits for the lines that the original lacks", async ({ page }) => {
   await expect(page.getByRole("alert")).toContainText(
     "2 lines need an answer first",
   );
-  const cream = page.getByRole("group", { name: /^The original does not/ });
+  const cream = page.getByRole("group", {
+    name: /^No line of the original.*nearest/,
+  });
   await expect(cream).toBeFocused();
   expect(await recipes(page)).toEqual([]);
   await button(page, "Use this: ½ cup cream").click();
@@ -239,7 +241,7 @@ test("a reload keeps the answer and the way back", async ({ page }) => {
   await page.reload();
   await expect(button(page, /^Edit 3 cups cream/)).toBeVisible();
   await expect(button(page, /^Edit step 2.*Add the cream\./)).toBeVisible();
-  await expect(page.getByText("The original does not say")).toHaveCount(0);
+  await expect(page.getByText("No line of the original")).toHaveCount(0);
   await button(page, "Show original").first().click();
   await expect(answerBox(page)).toHaveValue(answer("3 cups cream"));
   await button(page, "Go back to the recipe before the answer").click();

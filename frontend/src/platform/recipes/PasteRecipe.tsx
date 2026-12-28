@@ -73,7 +73,7 @@ export function PasteRecipe({
   const { shown, latest, set } = drafts;
   const name = draftName(about);
   const { text } = shown[name] ?? NO_DRAFT;
-  const answer = useAnswerText("text");
+  const answer = useAnswerText("text:" + name);
   const { upload, run, busy, error, setError } = usePanelRequest();
   const [file, setFile] = useState<File | null>(null);
   const fileKey = useRef<{ file: File; key: string } | null>(null);

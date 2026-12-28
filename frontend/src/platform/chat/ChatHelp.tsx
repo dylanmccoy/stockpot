@@ -6,6 +6,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import type { Reply } from "../api";
 import { useOnline } from "../pages/useOnline";
 import { Button } from "../parts/Button";
 import { TextArea } from "../parts/Field";
@@ -15,7 +16,8 @@ import { useKept } from "../recipes/useKept";
 import { errorText, usePanelRequest } from "../usePanelRequest";
 
 /** What the server gives to copy. Only the request about a page has more than its words. */
-type Asking = { text: string; cut?: boolean; removed_count?: number };
+type Asking = Reply<"GeneralRequest"> &
+  Partial<Pick<Reply<"PageRequest">, "cut" | "removed_count">>;
 
 /** The words to copy, loaded as soon as they can be needed: an iPhone copies only during the press. */
 function useRequest(path: string, wanted: boolean) {

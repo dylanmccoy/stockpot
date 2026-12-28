@@ -10,19 +10,17 @@ import re
 from typing import NamedTuple
 import unicodedata
 
-from platform_app import card_lines, chat_answer, import_decisions, import_doubts, recipe_facts
+from platform_app import card_lines, chat_answer, import_decisions, import_doubts, kept_lines, recipe_facts
 from platform_app.import_doubts import FIELDS, HELD, LACKED, NOT_IN_ORIGINAL, Doubt
 from platform_app.recipes import with_empty_fields
 from platform_app.text_repair import with_plain_notes
 
-GROUPS = {"ingredients": "ingredient_groups", "steps": "instruction_groups"}
 _TOKEN = re.compile(rf"{card_lines.NUMBER.pattern}|[^\W\d_]+|%|(?<=\d)[\"'″′”’]")
 # Signs that change an amount, in the words that `_said` then finds. In "1 T" and "1 t" only the case tells them apart.
-_AMOUNTS = ((re.compile(r"(?<=[\d¼-¾⅐-⅞])(\s?)T\b"), r"\1 tbsp"), (re.compile(r"(?<=[\d¼-¾⅐-⅞])(\s?)t\b"), r"\1 tsp"),
+_AMOUNTS = ((re.compile(r"(?<![^\W\d_]|['’])T(?!\w)"), " tbsp"), (re.compile(r"(?<![^\W\d_]|['’])t(?!\w)"), " tsp"),
             (re.compile(r"(?<!\d)\.(?=\d)"), "0."), (re.compile(r"(?<=\d)\s*[/⁄]\s*(?=\d)"), "/"),
             (re.compile(r"(?<=[^\d\s])\s+[-−–](?=\d)|(?<=\()[-−–](?=\d)|(?:^|(?<=[^\d\s]))\s*[-−–](?=\d+\s*(?:°|º|deg))"), " minus "))
 _NUMBERED, _LABELLED = re.compile(r"^\d{1,2}\s+"), re.compile(r"^[^:]{1,80}:\s*")
-_COUNT = re.compile(r"^\d{1,3}[.)]\s+")
 _BESIDE = re.compile(r"\s*[|·•]\s*")  # "Total time: 35 minutes | Serves 4"
 # So that a hostile page cannot take minutes: places to start from, and lines to compare one line with.
 MOST_STARTS, MOST_ALIKE = 200, 10
@@ -45,8 +43,9 @@ def compare(view, text):
     texts = text.splitlines()
     answer = chat_answer.read(texts)
     recipe, original = view["original_document"], Texts(*_sources(view))
+    lines, empty = _lines(answer, recipe, original, view["evidence"])
     document = import_doubts.named({"version": 1, "title": _title(view, answer), **_facts(view, answer, original),
-                                    **_lines(answer, recipe, original)})
+                                    **lines})
     match = _Match(document, recipe, original)
     document = with_empty_fields(_grouped(document, recipe, match))
     unproven, nearest = _not_in_original(document, original, match)
@@ -57,7 +56,7 @@ def compare(view, text):
     kept = recipe_facts.stated(document)
     unused = {place for place, (field, value) in answer.fact_places.items() if kept.get(field) != value}
     return Compared(document, import_doubts.in_order(found + import_doubts.of_lines(document), document, document), left_out,
-                    [" ".join(texts[place].split()) for place in sorted({*answer.ignored, *unused})],
+                    [" ".join(texts[place].split()) for place in sorted({*answer.ignored, *unused, *empty})],
                     match.order())
 
 
@@ -85,7 +84,7 @@ def out_of_order(order, document):
 
 def _said(text):
     """The numbers and words of a text in their order, whatever its signs and the spelling of units and fractions."""
-    text = with_plain_notes(_COUNT.sub("", text.strip()))
+    text = with_plain_notes(chat_answer.COUNT.sub("", text.strip()))
     for sign, words in _AMOUNTS:
         text = sign.sub(words, text)
     return tuple(" ".join(found.split()) for found in _TOKEN.findall(card_lines.plain(unicodedata.normalize("NFC", text))))
@@ -102,6 +101,7 @@ class Texts:
         self.texts = [text for texts in sources for text in texts]
         self.said = [_said(text) for text in self.texts]
         self.at, self._starts = defaultdict(list), defaultdict(list)
+        self._source = [n for n, texts in enumerate(sources) for _ in texts]
         self.times: Counter = Counter()
         said = iter(self.said)
         for texts in sources:
@@ -112,19 +112,30 @@ class Texts:
                 self._starts[said[0]].append(place)
 
     def run(self, whole):
-        """The places of two or more texts in a row that say exactly `whole`, or none."""
+        """The places of the first two or more texts in a row that say exactly `whole`, or none."""
+        return next(self._runs(whole), range(0))
+
+    def how_often(self, whole):
+        """How often one text or some in a row say exactly `whole`."""
+        runs, end = Counter(), 0
+        for places in self._runs(whole):
+            if places.start >= end:
+                runs[self._source[places.start]] += 1
+                end = places.stop
+        return max(self.times[whole], *runs.values(), 0)
+
+    def _runs(self, whole):
         for start in self._starts.get(whole[0], ())[:MOST_STARTS] if whole else ():
             length = 0
             for end in range(start, min(start + card_lines.PARTS, len(self.said))):
                 part = self.said[end]
-                if not part or whole[length:length + len(part)] != part:
+                if not part or self._source[end] != self._source[start] or whole[length:length + len(part)] != part:
                     break
                 length += len(part)
                 if length == len(whole):
                     if end > start:
-                        return range(start, end + 1)
+                        yield range(start, end + 1)
                     break
-        return range(0)
 
 
 def _sources(view):
@@ -156,27 +167,32 @@ def _facts(view, answer, original):
 
 def _titles(recipe):
     """The names of the sections of a recipe, by their IDs."""
-    return {group["id"]: group["title"] for groups in GROUPS.values() for group in recipe.get(groups) or []}
+    return {group["id"]: group["title"] for groups in kept_lines.LINES.values() for group in recipe.get(groups) or []}
 
 
-def _lines(answer, recipe, original):
-    """The lines of an answer, each with the section that a line above it names. Only a name of the original is one."""
-    known = {_said(title) for title in _titles(recipe).values()}
-    # What the recipe has as a line is one, also in bold or with a colon. A page can have the name of a section among its
-    # ingredients.
+def _lines(answer, recipe, original, evidence):
+    """The lines of an answer, each with the section that a line above it names. Also gives the places of the names
+    without a line below them, which nothing in the recipe shows."""
+    titles = {_said(title) for title in _titles(recipe).values()}
+    headings = titles | {_said(span["text"]) for span in evidence.get("spans") or []
+                         if span["kind"] == "heading" or span["text"].endswith(":")}
+    # What the recipe has as a line is one, also with a colon. A page can have the name of a section among its ingredients.
     own = {_said(line["text"]) for field in FIELDS for line in recipe[field]
-           if field == "steps" or not line["text"].rstrip().endswith(":")}
-    known |= {said for said in original.at if said not in own and not any(char.isdigit() for word in said for char in word)}
-    lines = {}
+           if field == "steps" or not line["text"].rstrip().endswith(":")} - titles
+    lines, empty = {}, []
     for field in FIELDS:
-        section, lines[field] = None, []
+        section, used, lines[field] = None, False, []
         for row in getattr(answer, field):
             name = row.text.strip(" :")
-            if row.names_section and len(name) <= 300 and _said(name) in known:
-                section = name
+            said = _said(name)
+            if len(name) <= 300 and said not in own and (row.leads and said in original.at or row.in_bold and said in headings):
+                empty += [section.place] if section and not used else []
+                section, used = row._replace(text=name), False
             else:
-                lines[field].append({"text": row.text, "group": section})
-    return lines
+                lines[field].append({"text": row.text, "group": section and section.text})
+                used = True
+        empty += [section.place] if section and not used else []
+    return lines, empty
 
 
 def proven(document, original):
@@ -186,13 +202,12 @@ def proven(document, original):
     for field in FIELDS:
         lines = document[field]
         now = Texts([line["text"] for line in lines])
-        parts = {lines[place]["id"] for said in original.at for place in now.run(said)}
-        for line, said in zip(lines, now.said):
-            if line["id"] in parts or said not in original.at and original.run(said):
-                found.add(line["id"])
-            elif said in original.at and used[said] < original.times[said]:
+        parts = {place for said in original.at for place in now.run(said)}
+        for place in sorted(range(len(lines)), key=lambda place: place not in parts):
+            said = now.said[place]
+            if place in parts or used[said] < original.how_often(said):
                 used[said] += 1
-                found.add(line["id"])
+                found.add(lines[place]["id"])
     return found
 
 
@@ -282,7 +297,7 @@ def _grouped(document, recipe, match):
     before = {identity: titles[line["group"]] for field in FIELDS for line in recipe[field] if line.get("group") in titles
               for identity in match.became.get(line["id"], ())}
     result = dict(document)
-    for field, groups in GROUPS.items():
+    for field, groups in kept_lines.LINES.items():
         names = [before.get(line["id"]) or line["group"] for line in document[field]]
         ids = {name: "temp:" + hashlib.sha256(f"{groups}\n{name}".encode()).hexdigest()[:32] for name in names if name}
         result[groups] = [{"id": identity, "title": name} for name, identity in ids.items()]
@@ -299,11 +314,12 @@ def _not_in_original(document, original, match):
     before = {field: _Alike([(line["id"], line["text"]) for line in lines if line["id"] not in match.became])
               for field, lines in match.recipe.items()}
     found, nearest = [], {}
+    there = {_said(line["text"]) for field in FIELDS for line in document[field] if line["id"] in match.proven}
     for field in FIELDS:
         for line in document[field]:
             if line["id"] in match.proven:
                 continue
-            if _said(line["text"]) in original.at:  # One more than the original has.
+            if _said(line["text"]) in there:  # One more than the original has.
                 found.append(Doubt(NOT_IN_ORIGINAL, field, (line["id"],), None, None, (line["text"],), HELD, (line["text"],)))
                 continue
             others = (before[field], *(each for other, each in before.items() if other != field), unread)

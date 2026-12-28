@@ -233,7 +233,7 @@ def extract(raw: bytes, media_type: str, *, check=True, form=False):
         if len(lines) > MAX_SPANS:
             raise ValueError("Too many source lines")
         spans = [{"locator": i, "kind": "text", "text": line} for i, line in enumerate(lines)]
-        if chat_answer.bounds(lines):
+        if chat_answer.is_form(lines):
             return _written_by_chat(spans, lines)
     title = ""
     ingredients, steps = [], []

@@ -183,21 +183,43 @@ export function stillLeftOut(
     );
   });
 }
+/** One spelling for each unit, as in card_lines.py. */
+const UNITS: Array<[RegExp, string]> = [
+  [/teaspoons?|tsps?/, "tsp"],
+  [/tablespoons?|tbsps?/, "tbsp"],
+  [/ounces?/, "oz"],
+  [/pounds?|lbs/, "lb"],
+  [/grams?/, "g"],
+  [/kilograms?/, "kg"],
+  [/millilit(?:er|re)s?/, "ml"],
+  [/lit(?:er|re)s?/, "l"],
+];
+const inShort = (text: string) =>
+  UNITS.reduce(
+    (all, [long, short]) =>
+      all.replace(
+        new RegExp(`(?<!\\p{L})(?:${long.source})(?!\\p{L})`, "gu"),
+        short,
+      ),
+    text,
+  );
 /** Its words with the signs that change an amount, as `_said` in chat_comparison.py reads them. */
 const said = (text: string) =>
-  plain(
-    text
-      .replace(/(?<=[\d\p{No}]\s?)T\b/gu, " tbsp")
-      .replace(/(?<=[\d\p{No}]\s?)t\b/gu, " tsp")
-      .replace(/(?<=\d)(?=\p{No})/gu, " ")
-      .normalize("NFKC")
-      .replace(/(?<!\d)\.(?=\d)/g, "0.")
-      .replace(/(?<=\d)[.,](?=\d)/g, " point ")
-      .replace(/(?<=\d)\s*[/⁄]\s*(?=\d)/g, " over ")
-      .replace(/(?<=\d)\s*[-−–]\s*(?=\d)/g, " to ")
-      .replace(/(?<!\d\s*)[-−–](?=\d)/g, " minus ")
-      .replace(/%/g, " percent ")
-      .replace(/(?<=\d)["″”]/g, " inch "),
+  inShort(
+    plain(
+      text
+        .replace(/(?<![\p{L}'’])T(?![\p{L}\p{N}_])/gu, " tbsp")
+        .replace(/(?<![\p{L}'’])t(?![\p{L}\p{N}_])/gu, " tsp")
+        .replace(/(?<=\d)(?=\p{No})/gu, " ")
+        .normalize("NFKC")
+        .replace(/(?<!\d)\.(?=\d)/g, "0.")
+        .replace(/(?<=\d)[.,](?=\d)/g, " point ")
+        .replace(/(?<=\d)\s*[/⁄]\s*(?=\d)/g, " over ")
+        .replace(/(?<=\d)\s*[-−–]\s*(?=\d)/g, " to ")
+        .replace(/(?<!\d\s*)[-−–](?=\d)/g, " minus ")
+        .replace(/%/g, " percent ")
+        .replace(/(?<=\d)["″”]/g, " inch "),
+    ),
   );
 const madeFrom = (id: string) =>
   `temp:from:${sourceOf(id)}:${crypto.randomUUID()}`;

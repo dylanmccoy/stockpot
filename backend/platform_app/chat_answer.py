@@ -21,6 +21,7 @@ Ingredients
 Steps
 <one step on each line>
 End of recipe"""
+_BLANKS = tuple(line for line in FORM.splitlines() if line.startswith("<"))
 
 HEADINGS = {"ingredients": "ingredients", "ingredient": "ingredients", "directions": "steps", "instructions": "steps",
             "method": "steps", "steps": "steps", "preparation": "steps"}
@@ -31,7 +32,7 @@ _TITLE_MARK = re.compile(r"#{1,6}\s+")
 _BULLET = re.compile(r"^[-*•▪◦–]\s+(?:\[[ xX]?\]\s+)?")
 _ITALIC = re.compile(r"(?<![\w*])\*(?=[^\s*])([^*]*[^\s*])\*(?![\w*])")
 _BOLD = re.compile(r"(?<!_)__(?=[^\s_])([^_]*[^\s_])__(?!_)")
-_NUMBER = re.compile(r"^\d{1,3}[.)]\s+")
+COUNT = re.compile(r"^\d{1,3}[.)]\s+")
 # Cheaper than reading a page of 20 MB as an answer.
 _MAY_END = re.compile(r"\bend\W+of\W+recipe\b", re.I)
 # Characters that change the order in which others show.
@@ -61,7 +62,8 @@ class TooMany(ValueError):
 class Row(NamedTuple):
     place: int  # The line of the text it stands in.
     text: str
-    names_section: bool = False  # Whether its signs or its colon say so. Only the original proves it.
+    leads: bool = False  # Whether its colon says that it names the lines below it.
+    in_bold: bool = False  # Whether its signs may say so. A chat writes foods in bold too.
 
 
 class Answer(NamedTuple):
@@ -87,17 +89,16 @@ def heading(text):
     return HEADINGS.get(text.casefold().strip(" :"))
 
 
-def bounds(lines):
-    """Where a recipe in the whole form starts and ends in these lines, or None."""
+def is_form(lines):
+    """Whether these lines hold a recipe in the whole form."""
     if not any(_MAY_END.search(line) for line in lines):
-        return None
+        return False
     plain = [_unmarked(line)[0] for line in lines]
     first = next((n for n, text in enumerate(plain) if heading(text)), len(plain))
     start = next((n for n in range(first, -1, -1) if n < len(plain) and _START.fullmatch(plain[n])), None)
     if start is None or first == len(plain):
-        return None
-    end = next((n for n in range(first, len(plain)) if _is_end(plain[n])), None)
-    return None if end is None else (start, end)
+        return False
+    return any(_is_end(text) for text in plain[first:])
 
 
 def _is_end(text):
@@ -128,6 +129,8 @@ def read(lines):
             continue
         if _is_end(text):
             break
+        if text in _BLANKS:  # The request itself was pasted.
+            continue
         if not re.search(r"\w", text):
             if text:
                 ignored.append(place)
@@ -139,9 +142,9 @@ def read(lines):
         elif field is None:
             ignored.append(place)
         else:
-            text = _NUMBER.sub("", text) or text
-            names = marked or text.endswith(":")
-            rows[field] += [Row(place, part, names) for part in card_lines.fitting(text)]
+            text = COUNT.sub("", text) or text
+            leads = text.endswith(":") and not _BULLET.match(lines[place].strip())
+            rows[field] += [Row(place, part, leads, marked) for part in card_lines.fitting(text)]
     if not rows["ingredients"] and not rows["steps"]:
         raise NoRecipe
     if any(len(each) > MOST_LINES for each in rows.values()):

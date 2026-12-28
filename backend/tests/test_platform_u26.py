@@ -174,7 +174,7 @@ def test_words_inside_a_longer_text_prove_nothing(platform, line):
 
 
 @pytest.mark.parametrize("line,wrong", [
-    (".5 tsp salt", "5 tsp salt"), ("1 t pepper", "1 T pepper"), ("½ T pepper", "½ t pepper"), ("2% milk", "2 milk"),
+    (".5 tsp salt", "5 tsp salt"), ("1 t pepper", "1 T pepper"), ("½ T pepper", "½ t pepper"), ("1 heaping T sugar", "1 heaping t sugar"), ("2% milk", "2 milk"),
     ('2" ginger', "2 ginger"), ("1 1/2 cups sugar", "1 - 1/2 cups sugar"),
 ])
 def test_a_sign_that_changes_an_amount(platform, line, wrong):
@@ -227,6 +227,39 @@ def test_a_line_more_often_than_the_original_has_it(platform):
     done(approve(alice, draft, seen, answer, document=document))
 
 
+@pytest.mark.parametrize("body,line", [
+    (card(["1 cup", "cream"], ["Whip all."]), "1 cup cream"),
+    (page(["Bread", "Ingredients", "2 cups flour", "1 egg", "2 cups flour, 1 egg, 1 cup milk", "Steps", "Mix."],
+          data=(["2 cups flour", "1 egg"], ["Mix."])), "2 cups flour\n1 egg\n1 cup milk"),
+    (card(["2 cups flour, 1 egg"], ["Mix."]), "2 cups flour\n1 egg"),
+])
+def test_a_line_more_often_than_texts_in_a_row_say_it(platform, body, line):
+    alice = platform.register()
+    draft, step = opened(alice, body), "Whip all." if "Whip" in str(body) else "Mix."
+    first, answer = line.split("\n")[0], "Recipe: Bread\nIngredients\n{}\nSteps\n" + step + "\nEnd of recipe"
+    assert told(preview(alice, draft, answer.format(line)), "not_in_original") == []
+    for more in (1, 2):
+        seen = preview(alice, draft, answer.format("\n".join([line, *[first] * more])))
+        assert told(seen, "not_in_original") == [("not_in_original", first, None, ["keep", "remove"])] * more
+        assert approve(alice, draft, seen, answer.format("\n".join([line, *[first] * more])), key=str(more)).status_code == 422
+
+
+def test_foods_in_bold_that_the_first_reading_missed(platform):
+    alice = platform.register()
+    draft = opened(alice, page(["Bread", "Flour", "Salt", "3 apples", "Steps", "Mix.", "Let it rest."], data=([], ["Mix."])))
+    seen = preview(alice, draft, "Recipe: Bread\nIngredients\n- **Flour**\n- **Salt**\n- **3 apples**\nSteps\nMix.\n**Let it rest.**\nEnd of recipe")
+    assert (texts(seen["document"], "ingredients"), texts(seen["document"], "steps")) == (
+        ["Flour", "Salt", "3 apples"], ["Mix.", "Let it rest."])
+    assert told(seen, "not_in_original") == []
+
+
+def test_the_request_itself_is_no_answer(platform):
+    alice = platform.register()
+    draft = soup(alice)
+    refused = preview(alice, draft, request_of(alice, draft)["text"], 422)
+    assert refused["detail"]["code"] == "no_recipe"
+
+
 def test_steps_in_another_order(platform):
     alice = platform.register()
     draft, answer = soup(alice), GOOD.replace("\n".join(STEPS), "\n".join(reversed(STEPS)))
@@ -274,7 +307,7 @@ def test_an_answer_becomes_the_recipe_of_its_import(platform):
 
 def test_saving_an_answer_once(platform):
     alice = platform.register()
-    draft, seen = soup(alice), None
+    draft = soup(alice)
     seen = preview(alice, draft)
     old = approve(alice, {**draft, "draft_id": "older"}, seen, key="old")
     assert (old.status_code, old.json()["detail"]["code"], count(platform, "recipes")) == (409, "import_changed", 0)
@@ -353,6 +386,8 @@ def test_sections_and_the_name(platform):
     assert named["document"]["title"] == draft["document"]["title"]
     assert "For the glaze:" in [each[1] for each in told(named, "not_in_original")]
     assert "For the dough:" not in texts(named["document"], "ingredients")
+    empty = preview(alice, draft, f"Recipe: Cake\nIngredients\n2 cups flour\n3 apples\nFor the dough:\n{steps}")
+    assert empty["not_used"] == ["For the dough:"]  # Nothing in the recipe shows it.
     nameless = pasted(alice, ["Ingredients", "1 onion", "Steps", "Fry the onion."])
     assert preview(alice, nameless, "Recipe: Fried onion\nIngredients\n1 onion\nSteps\nFry the onion.\nEnd of recipe")["document"]["title"] == "Fried onion"
 

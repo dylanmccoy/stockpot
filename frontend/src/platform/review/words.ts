@@ -68,8 +68,8 @@ export function doubtText(
       if (data_text !== null)
         return "The answer has this line more often than the original.";
       return page_text === null
-        ? "This is not in the original."
-        : "The original does not say this. It says:";
+        ? "No line of the original says exactly this."
+        : "No line of the original says exactly this. The nearest one:";
     case "answer_lacks":
       return data_text === null
         ? "The answer lacks this line of the original."
@@ -316,7 +316,7 @@ export function openOnes({ doubts: all }: Pick<StillOpen, "doubts">) {
 }
 /** Why nothing is saved yet. */
 export const needAnswer = (count: number) =>
-  `${things(count, "line")} ${count === 1 ? "needs" : "need"} an answer first, because the original does not have ${count === 1 ? "it" : "them"}.`;
+  `${things(count, "line")} ${count === 1 ? "needs" : "need"} an answer first. Compare ${count === 1 ? "it" : "them"} with the original.`;
 
 type Why = NonNullable<Body<"platform_app__imports__Rejection">["reason"]>;
 export const WHY: Array<[Why, string]> = [

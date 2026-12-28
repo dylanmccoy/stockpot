@@ -2055,6 +2055,11 @@ async function useAnswer(text = "Recipe: Dal") {
   await userEvent.type(screen.getByLabelText("The answer of the chat"), text);
   await press("Use this answer");
 }
+const clipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+afterEach(() => {
+  if (clipboard) Object.defineProperty(navigator, "clipboard", clipboard);
+  else Reflect.deleteProperty(navigator, "clipboard");
+});
 const written = (writeText: unknown) =>
   Object.defineProperty(navigator, "clipboard", {
     configurable: true,
@@ -2144,7 +2149,7 @@ test("Save waits for the lines that the original lacks", async () => {
     "2 lines need an answer first",
   );
   await waitFor(() =>
-    expect(group(/^The original does not say this/)).toHaveFocus(),
+    expect(group(/^No line of the original.*nearest/)).toHaveFocus(),
   );
   expect(sent(calls, SAVE)).toEqual([]);
   // Another place does not settle it.
@@ -2247,7 +2252,7 @@ test("a check that ends later leaves the answer", async () => {
   await screen.findByRole("button", CREAM);
   await act(() => vi.advanceTimersByTimeAsync(60_000));
   expect(count("1 thing")).toBeVisible();
-  expect(group(/^The original does not say this/)).toBeVisible();
+  expect(group(/^No line of the original.*nearest/)).toBeVisible();
 });
 
 test("a newer version beside an answer", async () => {
@@ -2325,6 +2330,7 @@ test.each([
   ["1 T salt", "1 t salt", false],
   ["1 1/2 cups salt", "1 - 1/2 cups salt", false],
   ["5 cups salt", "5  Cups salt.", true],
+  ["5 tbsp salt", "5 tablespoons salt", true],
 ])("the line %s corrected to %s", async (old, corrected, open) => {
   const { document: read, ...rest } = reading([
     { ...NEW_SALT, line_id: "temp:a1" },
@@ -2332,7 +2338,7 @@ test.each([
   const ingredients = lines("temp:a", old);
   withChat(imported(), { ...rest, document: { ...read, ingredients } });
   await useAnswer();
-  await screen.findByRole("group", { name: /^This is not in the original/ });
+  await screen.findByRole("group", { name: /^No line of the original says/ });
   await edit(/^Edit\s*\d.*salt/, corrected);
   const asked = screen.queryByText(/an answer first/);
   if (open) expect(asked).toBeVisible();

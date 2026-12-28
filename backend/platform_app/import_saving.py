@@ -131,7 +131,7 @@ def _made_from_answer(view, payload, document):
                             lambda found: import_doubts.shown(found, read.document, read.document), known=view["state"] == "review")
     given = {each.id: each.answer for each in payload.doubts}
     if waiting := [doubt for doubt in chat_comparison.unanswered(read.doubts, read.document, document) if given.get(doubt.identity) is None]:
-        raise refuse(422, "answer_needed", "Some lines are not in the original. Say what to do with them first.",
+        raise refuse(422, "answer_needed", "Some lines differ from the original. Say what to do with them first.",
                      doubts=import_doubts.shown(waiting, read.document, read.document))
     return recipe
 

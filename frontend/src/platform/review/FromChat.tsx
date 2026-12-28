@@ -83,7 +83,7 @@ export function FromChat({ review }: { review: Review }) {
       </p>
       {unused.length > 0 && (
         <div>
-          <p>Not used, because the original does not say it:</p>
+          <p>These lines of the answer were not used:</p>
           <ul className="grid list-disc gap-1 pl-6">
             {unused.map((text, at) => (
               <li key={at} className="wrap-anywhere">
