@@ -6,18 +6,22 @@ import { Card, CardLink } from "./parts/Card";
 import { Chip, Chips } from "./parts/Chip";
 import { FOOD_LINE, useFoodLines } from "./recipes/useFoodLines";
 import {
+  CHECKING,
   historyText,
   minutesText,
+  NOT_CHECKED,
   plainLetters,
-  type ShownRecipe,
+  type CardRecipe,
 } from "./recipes/words";
 
 const QUICK_MINUTES = 30;
+/** The chip that needs to know what each recipe lacks. */
+const NOW = "now";
 const CHIPS: Array<
-  [id: string, name: string, fits: (recipe: ShownRecipe) => boolean]
+  [id: string, name: string, fits: (recipe: CardRecipe) => boolean]
 > = [
   ["", "All", () => true],
-  ["now", "Can make now", ({ status }) => status === "ready"],
+  [NOW, "Can make now", ({ status }) => status === "ready"],
   [
     "quick",
     `${QUICK_MINUTES} min or less`,
@@ -39,7 +43,9 @@ export function useSearch(search: string) {
 
 type Props = {
   /** In the order of their titles. Null while they are on their way. */
-  recipes: ShownRecipe[] | null;
+  recipes: CardRecipe[] | null;
+  /** Whether the answer for the recipes without one is on its way. Otherwise it could not be read. */
+  checking: boolean;
   search: string;
   /** The chosen chip. */
   show: string;
@@ -55,6 +61,7 @@ type Props = {
 /** The recipes that can be cooked, with their numbers by kind. */
 export function RecipeLibrary({
   recipes,
+  checking,
   search,
   show,
   onShow,
@@ -69,6 +76,10 @@ export function RecipeLibrary({
   );
   const fits = (CHIPS.find(([id]) => id === show) ?? CHIPS[0])[2];
   const shown = useMemo(() => new Set(found.filter(fits)), [found, fits]);
+  const unknown = !!recipes?.some(({ status }) => !status);
+  /** The number of a chip. Of one that nobody knows it is empty and not 0. */
+  const count = (id: string, fits: (recipe: CardRecipe) => boolean) =>
+    recipes && !(unknown && id === NOW) ? found.filter(fits).length : "";
   return (
     <>
       <div>
@@ -76,7 +87,20 @@ export function RecipeLibrary({
           <Chips label="Show" className="max-md:w-full md:grow">
             {CHIPS.map(([id, name, fits]) => (
               <Chip key={id} chosen={show === id} onClick={() => onShow(id)}>
-                {name} {recipes && found.filter(fits).length}
+                <span>
+                  {name}{" "}
+                  <span
+                    // Its number comes later than the others, and may move nothing then.
+                    className="inline-block tabular-nums"
+                    style={
+                      id === NOW
+                        ? { minWidth: `${recipes?.length ?? 0}`.length + "ch" }
+                        : undefined
+                    }
+                  >
+                    {count(id, fits)}
+                  </span>
+                </span>
               </Chip>
             ))}
           </Chips>
@@ -84,13 +108,27 @@ export function RecipeLibrary({
         </div>
         <div ref={room} />
       </div>
+      <p role="status" className="sr-only">
+        {unknown &&
+          (checking
+            ? "Checking your stock…"
+            : "Your stock could not be checked.")}
+      </p>
       {children}
       {!!recipes?.length && (
         <>
           <p role="status" className="empty:hidden">
-            {!shown.size && "No recipe matches. Try another word or filter."}
+            {unknown && show === NOW
+              ? checking
+                ? "Your stock is still being checked. What you can make now shows up here."
+                : "Your stock could not be checked, so nobody knows what you can make now."
+              : !shown.size && "No recipe matches. Try another word or filter."}
           </p>
-          <RecipeCards recipes={recipes} shown={shown} />
+          <RecipeCards
+            recipes={recipes}
+            shown={shown}
+            unknown={checking ? CHECKING : NOT_CHECKED}
+          />
         </>
       )}
     </>
@@ -105,12 +143,15 @@ const RecipeCards = memo(Cards);
 function Cards({
   recipes,
   shown,
+  unknown,
 }: {
-  recipes: ShownRecipe[];
-  shown: Set<ShownRecipe>;
+  recipes: CardRecipe[];
+  shown: Set<CardRecipe>;
+  /** What a card says while nobody knows what the recipe lacks. */
+  unknown: string;
 }) {
   const grid = useRef<HTMLUListElement>(null);
-  const lines = useFoodLines(recipes, grid);
+  const lines = useFoodLines(recipes, unknown, grid);
   return (
     // Fewer columns where more would leave no room for the words, as with large text. On a phone
     // the margins and paddings do not grow with the text, because it needs that room.
@@ -135,7 +176,7 @@ function Cards({
 }
 
 const RecipeCard = memo(OneCard);
-function OneCard({ recipe, food }: { recipe: ShownRecipe; food: string }) {
+function OneCard({ recipe, food }: { recipe: CardRecipe; food: string }) {
   const { id, title, drawing, status, total_minutes } = recipe;
   const link = useLinkTo("/recipes/" + id);
   const minutes = minutesText(total_minutes);

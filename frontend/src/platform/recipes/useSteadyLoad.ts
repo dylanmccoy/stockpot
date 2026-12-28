@@ -4,7 +4,12 @@ import { drawInPlace } from "../steadyPage";
 import { errorText, type usePanelRequest } from "../usePanelRequest";
 
 type Read = ReturnType<typeof usePanelRequest>["read"];
-type Shown<T> = { data: T | null; problem: string };
+type Shown<T> = {
+  data: T | null;
+  problem: string;
+  /** Whether the problem is that only some of it could be read. */
+  partly: boolean;
+};
 export type SteadyLoad<T> = Shown<T> & {
   /** Asks once more, without a press. */
   again: () => Promise<void>;
@@ -25,38 +30,54 @@ export class PartlyRead<T> extends Error {
 /**
  * `useLoad` for a page with hundreds of cards: what it says and why it failed are both drawn with
  * `drawInPlace`, so neither moves a card under a finger. What was there stays until the new is in.
- * `load` returns null when the page was left meanwhile, or when there is nothing to ask for.
+ * `load` returns null when the page was left meanwhile, or when there is nothing to ask for. It can
+ * `show` what it knows so far.
  */
 export function useSteadyLoad<T>(
-  load: (read: Read, shown: T | null) => Promise<T | null>,
+  load: (
+    read: Read,
+    shown: T | null,
+    show: (sofar: T) => void,
+  ) => Promise<T | null>,
   {
     key,
     room,
     initial = null,
   }: { key: string; room: RefObject<HTMLElement | null>; initial?: T | null },
 ): SteadyLoad<T> {
-  const [shown, setShown] = useState<Shown<T>>({ data: initial, problem: "" });
+  const [shown, setShown] = useState<Shown<T>>({
+    data: initial,
+    problem: "",
+    partly: false,
+  });
   const latest = useRef(shown);
   const turn = useRef(0);
   const { again } = useLoad(
     async (read) => {
       const mine = ++turn.current;
       const draw = (next: Shown<T>) => {
-        const { data, problem } = latest.current;
+        const { data, problem, partly } = latest.current;
         if (mine !== turn.current) return;
-        if (next.data === data && next.problem === problem) return;
+        if (
+          next.data === data &&
+          next.problem === problem &&
+          next.partly === partly
+        )
+          return;
         latest.current = next;
         drawInPlace(() => setShown(next), room.current);
       };
       try {
-        const data = await load(read, latest.current.data);
+        const data = await load(read, latest.current.data, (sofar) =>
+          draw({ ...latest.current, data: sofar }),
+        );
         if (data === null) return null;
-        draw({ data, problem: "" });
+        draw({ data, problem: "", partly: false });
         return true;
       } catch (e) {
         const partly = e instanceof PartlyRead;
         const data = partly ? (e.data as T) : latest.current.data;
-        draw({ data, problem: errorText(e) });
+        draw({ data, problem: errorText(e), partly });
         // The page has to know that the server did not answer.
         throw partly ? e.why : e;
       }
@@ -64,7 +85,7 @@ export function useSteadyLoad<T>(
     { key },
   );
   const retry = useCallback(() => {
-    latest.current = { ...latest.current, problem: "" };
+    latest.current = { ...latest.current, problem: "", partly: false };
     setShown(latest.current);
     return again();
   }, [again]);

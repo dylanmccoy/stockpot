@@ -1,11 +1,13 @@
 """Reads that judge recipes against stock take turns, and nothing else waits for them (U11A)."""
 from concurrent.futures import ThreadPoolExecutor
+from itertools import count
 from threading import Event, Lock
 
+import anyio
 import pytest
 from fastapi.testclient import TestClient
 
-from platform_app import recipe_list, recipe_summaries
+from platform_app import recipe_list, recipe_summaries, turns
 from platform_app.database import read_transaction
 from tests.test_platform_b07 import kitchen, noon, scope, step, timer
 from tests.test_platform_e05a import rows
@@ -93,6 +95,38 @@ def test_a_read_that_fails_ends_its_turn(alice, server, monkeypatch, owner, name
     assert [server.get(LIST).status_code for _ in range(3)] == [500] * 3
     monkeypatch.setattr(owner, name, real)
     assert len(ok(server.get(LIST))["recipes"]) == 1
+
+
+def test_cards_and_plans_go_before_a_read_of_every_recipe(kitchen, monkeypatch):
+    """Both reads step, and a plan comes in between. Only the read of every recipe waits for the others."""
+    engine, order = kitchen.app.state.engine, []
+
+    def steps(name, many):
+        def begin(_):
+            def work():
+                for _ in range(many):
+                    order.append(name)
+                    yield
+            return work()
+        return begin
+
+    async def together():
+        async with anyio.create_task_group() as group:
+            group.start_soon(turns.read_every_recipe, engine, steps("list", 200))
+            while order.count("list") < 3:
+                await anyio.sleep(0)
+            group.start_soon(turns.read_in_pieces, engine, steps("cards", 20))
+            while "cards" not in order:
+                await anyio.sleep(0)
+            await turns.read_in_turn(engine, lambda _: order.append("plan"))
+    # Every look at the clock takes a second, so a piece is one step.
+    monkeypatch.setattr(turns, "PIECE", 1.5)
+    monkeypatch.setattr(turns, "perf_counter", count().__next__)
+    anyio.run(together)
+    cards = [place for place, name in enumerate(order) if name == "cards"]
+    assert len(cards) == 20 and order.count("list") == 200
+    between = order[cards[0]:cards[-1]]
+    assert "list" not in between and "plan" in between
 
 
 def ended(work):

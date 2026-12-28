@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState, type RefObject } from "react";
-import { foodLine, shownNames, type Fits, type ShownRecipe } from "./words";
+import { foodLine, shownNames, type CardRecipe, type Fits } from "./words";
 
 /** How the names of foods look on a card. */
 export const FOOD_LINE = "text-sm font-semibold whitespace-nowrap";
@@ -31,10 +31,11 @@ function widths(texts: Iterable<string>, beside: Element) {
 
 /**
  * The line about food of each recipe, with as many names as its card has room for. It measures each
- * name once, and again only when the letters change size.
+ * name once, and again only when the letters change size. A recipe without an answer says `unknown`.
  */
 export function useFoodLines(
-  recipes: ShownRecipe[],
+  recipes: CardRecipe[],
+  unknown: string,
   grid: RefObject<HTMLElement | null>,
 ) {
   const [room, setRoom] = useState({ width: 0, rem: 0, font: 0 });
@@ -82,7 +83,8 @@ export function useFoodLines(
         known.current = { like: looks, widths: new Map() };
       const { widths: measured } = known.current;
       const texts = ["Missing ", ", ", " +", ..."0123456789"];
-      for (const recipe of recipes) texts.push(...shownNames(recipe));
+      for (const recipe of recipes)
+        if (recipe.status) texts.push(...shownNames(recipe));
       const missing = texts.filter((text) => !measured.has(text));
       for (const [text, width] of missing.length ? widths(missing, beside) : [])
         measured.set(text, width);
@@ -97,7 +99,11 @@ export function useFoodLines(
           ) <=
         inside - 1;
     }
-    setLines(new Map(recipes.map((r) => [r.id, foodLine(r, fits)])));
-  }, [recipes, room, grid]);
+    setLines(
+      new Map(
+        recipes.map((r) => [r.id, r.status ? foodLine(r, fits) : unknown]),
+      ),
+    );
+  }, [recipes, unknown, room, grid]);
   return lines;
 }

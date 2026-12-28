@@ -19,7 +19,7 @@ import {
   serve,
   type Call,
 } from "./fakeServer";
-import { listed, summarized } from "./recipes.fixture";
+import { cardOf, listed, summarized } from "./recipes.fixture";
 import {
   foodLine,
   historyText,
@@ -1214,6 +1214,234 @@ test("an equal reply draws nothing again", async () => {
   expect(changed).toEqual([]);
   watch.disconnect();
 });
+
+// The cards first, and what each recipe lacks after them
+
+const CARDS = "GET /recipe-cards";
+const STOCK = "GET /recipe-summaries";
+const cards = (...all: ShownRecipe[]) => ({ recipes: all.map(cardOf) });
+/** The line about food of each card that shows, by its title. */
+const foodLines = () =>
+  Object.fromEntries(
+    [...document.querySelectorAll("li:not([hidden]) [data-food]")].map(
+      (line) => [
+        line.parentElement!.querySelector("h2")!.textContent,
+        line.textContent,
+      ],
+    ),
+  );
+const statuses = () =>
+  screen
+    .getAllByRole("status")
+    .map(({ textContent }) => textContent)
+    .filter(Boolean);
+const DAL_AND_SOUP = [
+  recipe("Coconut dal", { total_minutes: 25, servings: 4 }),
+  recipe("Soup", missing(1, 4, "Leek")),
+];
+
+test("cards show before anyone knows what they lack", async () => {
+  const stock = held();
+  const { calls } = visit({
+    [CARDS]: cards(...DAL_AND_SOUP),
+    [STOCK]: stock.route,
+  });
+  await list();
+  expect(titles()).toEqual(["Coconut dal", "Soup"]);
+  expect(screen.getByText("25 min")).toBeVisible();
+  expect(foodLines()).toEqual({
+    "Coconut dal": "Checking stock…",
+    Soup: "Checking stock…",
+  });
+  expect(statuses()).toEqual(["Checking your stock…"]);
+  expect(button("Can make now")).toBeVisible();
+  expect(button("All 2")).toBeVisible();
+  expect(button("30 min or less 1")).toBeVisible();
+  const drawings = [...document.querySelectorAll("li svg > *")];
+  await stock.answer(recipes(...DAL_AND_SOUP));
+  expect(foodLines()).toEqual({
+    "Coconut dal": "You have everything",
+    Soup: "Missing leek",
+  });
+  expect(statuses()).toEqual([]);
+  expect(button("Can make now 1")).toBeVisible();
+  // The same nodes, so none was made again.
+  const now = [...document.querySelectorAll("li svg > *")];
+  expect(now).toHaveLength(drawings.length);
+  expect(now.every((node, i) => node === drawings[i])).toBe(true);
+  expect(sent(calls, CARDS)).toHaveLength(1);
+  expect(sent(calls, STOCK)).toHaveLength(1);
+});
+
+test("the later reply replaces the whole list", async () => {
+  const stock = held();
+  visit({
+    [CARDS]: cards(recipe("Coconut dal"), recipe("Old stew"), recipe("Soup")),
+    [STOCK]: stock.route,
+  });
+  await list();
+  await stock.answer(
+    recipes(
+      recipe("Bread", missing(1, 4, "Flour")),
+      recipe("Coconut dal"),
+      // Renamed since, so it is another revision.
+      recipe("Soup", { title: "Beet soup", revision_id: "rev2" }),
+    ),
+  );
+  expect(titles()).toEqual(["Beet soup", "Bread", "Coconut dal"]);
+  expect(foodLines()).toMatchObject({ Bread: "Missing flour" });
+});
+
+test("only one of the two reads fails", async () => {
+  const stock = held();
+  const { calls, user } = visit({
+    [CARDS]: inTurn(refuse(500, "No cards"), cards(...DAL_AND_SOUP)),
+    [STOCK]: inTurn(
+      recipes(...DAL_AND_SOUP),
+      refuse(500, "Not today"),
+      stock.route,
+    ),
+  });
+  await list();
+  expect(foodLines()).toMatchObject({ Soup: "Missing leek" });
+  expect(screen.queryByText("No cards")).toBeNull();
+  expect(screen.queryByRole("alert")).toBeNull();
+
+  // Each revision that has an answer keeps it, also when the check of it fails.
+  await user.click(screen.getByRole("link", { name: "Recipes" }));
+  expect(
+    await screen.findByText("Your stock could not be checked."),
+  ).toBeVisible();
+  expect(screen.getByText("Not today")).toBeVisible();
+  expect(foodLines()).toMatchObject({ Soup: "Missing leek" });
+  expect(sent(calls, CARDS)).toHaveLength(2);
+
+  await user.click(button("Try again"));
+  expect(screen.queryByText("Not today")).toBeNull();
+  await stock.answer(recipes(DAL_AND_SOUP[0]));
+  expect(titles()).toEqual(["Coconut dal"]);
+  expect(sent(calls, STOCK)).toHaveLength(3);
+  expect(sent(calls, CARDS)).toHaveLength(2);
+});
+
+test("cards without an answer say that the stock was not checked", async () => {
+  const stock = held();
+  const { calls, user } = visit({
+    [CARDS]: cards(...DAL_AND_SOUP),
+    [STOCK]: inTurn(refuse(500, "Not today"), stock.route),
+  });
+  await list();
+  await screen.findByText("Not today");
+  expect(foodLines()).toEqual({
+    "Coconut dal": "Stock not checked",
+    Soup: "Stock not checked",
+  });
+  expect(button("Can make now")).toBeVisible();
+  // Said once, and it interrupts nobody.
+  expect(statuses()).toEqual(["Your stock could not be checked."]);
+  expect(screen.queryByRole("alert")).toBeNull();
+  await user.click(button("Can make now"));
+  expect(titles()).toEqual([]);
+  expect(statuses()).toContain(
+    "Your stock could not be checked, so nobody knows what you can make now.",
+  );
+
+  await user.click(button("Try again"));
+  expect(sent(calls, CARDS)).toHaveLength(1);
+  expect(statuses()).toContain(
+    "Your stock is still being checked. What you can make now shows up here.",
+  );
+  expect(titles()).toEqual([]);
+  await stock.answer(recipes(...DAL_AND_SOUP));
+  expect(titles()).toEqual(["Coconut dal"]);
+  expect(button("Can make now 1")).toBeVisible();
+  expect(statuses()).toEqual([]);
+});
+
+test("both reads fail", async () => {
+  const { calls, user } = visit({
+    [CARDS]: inTurn(refuse(500, "No cards"), cards(...DAL_AND_SOUP)),
+    [STOCK]: inTurn(refuse(500, "Not today"), recipes(...DAL_AND_SOUP)),
+  });
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "Your recipes could not load.Not todayTry again",
+  );
+  expect(button("Can make now")).toBeVisible();
+  await user.click(button("Try again"));
+  await list();
+  expect(titles()).toEqual(["Coconut dal", "Soup"]);
+  expect(sent(calls, CARDS)).toHaveLength(2);
+});
+
+test("a card keeps its line for as long as its revision is the same", async () => {
+  const again = [held(), held()];
+  const changed = [
+    DAL_AND_SOUP[0],
+    recipe("Rice"),
+    { ...DAL_AND_SOUP[1], revision_id: "rev2" },
+  ];
+  const { user } = visit({
+    [CARDS]: inTurn(cards(...DAL_AND_SOUP), again[0].route),
+    [STOCK]: inTurn(recipes(...DAL_AND_SOUP), again[1].route),
+    "GET /recipes/new": {},
+  });
+  await list();
+  await waitFor(() => expect(button("Can make now 1")).toBeVisible());
+  await user.click(button("New recipe"));
+  await waitFor(() => expect(screen.queryByRole("search")).toBeNull());
+  act(() => window.history.back());
+  await list();
+  // The page as it was left, before either read has answered.
+  expect(foodLines()).toEqual({
+    "Coconut dal": "You have everything",
+    Soup: "Missing leek",
+  });
+  expect(button("Can make now 1")).toBeVisible();
+  await again[0].answer(cards(...changed));
+  expect(foodLines()).toEqual({
+    "Coconut dal": "You have everything",
+    Rice: "Checking stock…",
+    Soup: "Checking stock…",
+  });
+  expect(button("Can make now")).toBeVisible();
+  await again[1].answer(recipes(...changed));
+  expect(foodLines()).toEqual({
+    "Coconut dal": "You have everything",
+    Rice: "You have everything",
+    Soup: "Missing leek",
+  });
+  expect(button("Can make now 2")).toBeVisible();
+});
+
+test.each([
+  ["the cards", 0],
+  ["what they lack", 1],
+])(
+  "a late answer about %s says nothing to the next person",
+  async (_, which) => {
+    const late = [held(), held()];
+    const { user } = visit({
+      [CARDS]: inTurn(late[0].route, cards(recipe("Rice"))),
+      // The second read waits for the first, so nobody asked for it yet.
+      [STOCK]: which
+        ? inTurn(late[1].route, recipes(recipe("Rice")))
+        : recipes(recipe("Rice")),
+      "POST /logout": {},
+      "POST /login": { token: "bob" },
+    });
+    if (which) await late[0].answer(cards(recipe("Soup")));
+    await user.click(await screen.findByRole("link", { name: "Settings" }));
+    await user.click(await screen.findByRole("button", { name: "Sign out" }));
+    await user.type(await screen.findByLabelText("Username"), "bob");
+    await user.type(screen.getByLabelText("Password"), "password123");
+    await user.click(button("Sign in"));
+    await list();
+    await late[which].answer(recipes(recipe("Soup")));
+    await settle();
+    expect(titles()).toEqual(["Rice"]);
+    expect(foodLines()).toEqual({ Rice: "You have everything" });
+  },
+);
 
 // Everything else
 
