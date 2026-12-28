@@ -16,13 +16,15 @@ One report for all release slices. Each one adds its own section. Only [R01D](ti
 
 | | Commit | Location |
 | --- | --- | --- |
-| **Candidate** | `3154fb97ee49f358902fbbd620e7d8cbe84a06e7` | `~/.cache/stockpot/queue/candidate-6`, with the built page |
+| **Candidate** | `49c5323bc2083d484b5f85a8961527c4ec6862ec`, the seventh | `~/.cache/stockpot/queue/candidate-7`, with the built page |
+| **The one before** | `3154fb97ee49f358902fbbd620e7d8cbe84a06e7`, the sixth | `~/.cache/stockpot/queue/candidate-6`, with the built page |
 | **Prior build** | `33a31aa77bf01ad955f57bb8b1dbc5041012f13e`, the [fourth candidate](#earlier-candidates) | `~/.cache/stockpot/queue/candidate-4`, with the built page |
 
-- Both are detached worktrees. The candidate is [#495](https://github.com/dylanmccoy/stockpot/pull/495), which changed product code itself.
+- **Which one a section means** · R01D blocked `3154fb97`, and two fixes made a new candidate. [Repeated on `49c5323b`](#repeated-on-49c5323b) has what ran again and what carries over. Everything else in this report that says “the candidate” means `3154fb97`, also below here.
+- All are detached worktrees. `3154fb97` is [#495](https://github.com/dylanmccoy/stockpot/pull/495), which changed product code itself.
 - The prior build is an earlier candidate and not the commit before the last ticket, because that build has evidence of its own.
 - The gap sweep was done at `013cb976` on 2026-12-26. Since then U18, B17 and the fixes [below](#earlier-candidates) merged.
-- Both builds have database version 1, with the identity `fbf061440672fca93164161ed04cb3383f5e48945155bb7dba084a9fc958097f`. Each opened a file that the other had written to.
+- The builds have database version 1, with the identity `fbf061440672fca93164161ed04cb3383f5e48945155bb7dba084a9fc958097f`. Each opened a file that the other had written to.
 - The built page, all files together: `b1d3241cd8017ef5b4bd1c39001d2400a94b0f1087a2b8012a994bf21670af25`.
 - **CI of the candidate on main** · [CI](https://github.com/dylanmccoy/stockpot/actions/runs/52172103832) passed at the second attempt, [Checks](https://github.com/dylanmccoy/stockpot/actions/runs/52172103809) at the first.
   - Attempt 1 · 1 of 261 tests in `platform-browser (5/5)` failed: `u18.spec.ts` “the rebuilt panels”. It is a [fault of the test](#a-test-that-failed-once), R01C1-G12.
@@ -36,6 +38,83 @@ One report for all release slices. Each one adds its own section. Only [R01D](ti
 | Full platform browser suite | 1,211 passed, 2 skipped (they need the policy `uncertain`) |
 | Backend | 11,645 passed: 11,598 in five shards and 47 in `backend-checks` |
 | Integration, production smoke | 59 and 13 passed |
+
+### Repeated on `49c5323b`
+
+From `3154fb97` ten files of the product changed, all below `frontend/src/platform` (224 lines added, 81 removed). No file of the backend, CSS, lock file, deploy file or dataset changed, so database, routes and browser versions are the same.
+
+| Fault | Fixed in | Files |
+| --- | --- | --- |
+| A second tap on “Take back” in “Bought lately” took back another purchase (part of [R01C2-G6](followups.md#bugs-and-gaps)). A second tap on “Undo” in the history of a food took back another change (R01D-G1) | [#497](https://github.com/dylanmccoy/stockpot/pull/497) | `shopping/BoughtLately.tsx`, `shopping/ShoppingList.tsx`, `pages/Shopping.tsx`, `pages/Stock.tsx`, `stock/Fix.tsx`, `stock/FoodHistory.tsx`, `stock/OpenFood.tsx`, `stock/useCorrections.ts`, and `drawInPlace` in `steadyPage.ts` |
+| The tones of a timer sometimes started 10 s late ([R01D-G3](followups.md#bugs-and-gaps)) | [#498](https://github.com/dylanmccoy/stockpot/pull/498) | `cooking/alarm.ts` |
+
+- The built page, all files together: `0dd9ce1e136fcf3b00dec4174bdb10ee703f3adcf43181b77d0acaedc827f806`.
+- **CI on main**, both at the first attempt · [CI](https://github.com/dylanmccoy/stockpot/actions/runs/52216360797): Vitest 4,007 passed in 190 files, browser suite 1,261 passed and 2 skipped (they need the policy `uncertain`). [Checks](https://github.com/dylanmccoy/stockpot/actions/runs/52216360832) passed.
+- The tests are those of `49c5323b`, in Chromium 151.0.7922.34 and WebKit 26.5, on the built page and with invented data. WebKit ran with one worker.
+- **Main since then** · [#499](https://github.com/dylanmccoy/stockpot/pull/499) merged after the candidate. It is about CI and tests. One of its files is on the [list](tickets/R01.md#candidate-rules) that pins the candidate, `frontend/vite.platform.config.ts`: an option for builds that are not for production. The page built from `f5e436e6` is the same file for file, with the digest above. No result here comes from its test setup.
+
+**What ran again** on 2026-12-28 from 03:24 UTC, with the page of `candidate-7` and the tests of `49c5323b`. Raw output is in `~/.cache/stockpot/queue/R01C2/runs/c7`, and the last column is a path in it:
+
+| What | Command | Exit | Result | Output |
+| --- | --- | --- | --- | --- |
+| R01C1, all browser rows (A1 to A23) | `journeys.sh` of R01C1: AI off, `uncertain`, AI on (23 files), and `r01c2g4` with `r01c2g5` | 0 | 2, 2, 122 and 3 passed. 2 skipped, which ran with `uncertain` | `all/r01c1-journeys` |
+| R01C1, the walks | `walk.sh`: a dinner, `walk-fixes`, `walk-keep`, `walk-beside`, `walk-look` | 0 | 27, 9, 4, 5 and 7 steps, each on phone and laptop | `all/r01c1-walk*` |
+| R01C1, [two weeks](#a-households-first-two-weeks) | `short.sh`, 7 walks on the phone | 0 | 53 steps | `all/r01c1-short` |
+| R01C1 on a tablet, in WebKit and at the other size | `shop-sizes.sh` | 0 | 111 passed: tablet 35, WebKit 61, the rest 15 | `rest-2/shop` |
+| Shopping, Stock, Meals, cooking, timers, Finish and imports: 35 files | `journeys.sh`, Chromium | 0 | 555 passed | `all/touched` |
+| `r01c1g3`, `r01c2g3` to `r01c2g6`, `u14`, `u15` | `journeys.sh`, WebKit | 1 | 81 passed, 2 of `u15` failed, [below](#two-tests-of-u15-in-webkit) | `rest-2/webkit-touched` |
+| The whole pass in [WebKit](#webkit) | `webkit-pass.sh`, in nine parts | 1 in “by touch”, else 0 | 385 passed: 47, 42, 32, 24, 47, 65, 53, 30 and 45. 1 failed, `u02`, because the built page has no `parts.html`, as [before](#webkit). The browser never crashed | `rest-2/webkit` |
+| `u02` by touch in WebKit, on the development bundle | `u02-webkit.sh` | 0 | 1 passed | `rest-2/u02` |
+| A kill and a restart in the evening | `evening.mjs`, phone, tablet, laptop | 0 | 7 steps on each | `all/evening` |
+| “Take back” twice, 200, 400, 600 and 900 ms apart | `known.mjs`, three sizes in Chromium and the phone in WebKit | 0 | One purchase came back each time. The second tap found “Taken back” | `all/known-*`, `rest-2/known-webkit` |
+| Presses behind a question, double taps, quick presses, the iPhone steps | `c4-first.sh` | – | As [before](#fast-and-stray-taps): `behind`, `beside`, `second-tap`, `quick`, `term` and `conflict` ended with 0. “Remove term” twice still takes two. `greasy`, `greasy-more` and `quick-more` failed in what is below. The first eight iPhone steps passed on an emulated phone in both engines | `rest-2/c4-first` |
+| Served files | `assets.sh` | 1 | As [before](#served-files): the same two words, “Next layout” and `prototype` | `all/assets` |
+| Pictures | `scenes.mjs`, three sizes, and the phone in WebKit | 0, WebKit 1 | 57 of 63 pictures and the 12 papers are the same. Six differ in the time, the account and the bar of a slide show. Shopping, Stock and the timers of the walks were looked at too | `all/scenes-*`, `pairs` |
+
+**First failures**
+
+| What | Cause | Again |
+| --- | --- | --- |
+| `walk.sh`, a dinner, never ended | Ours: the new script `c7-all.sh` named the walk as its own part, so it loaded itself without end | Passed |
+| `short.sh`, exit 126 | Ours: the copy could not be executed | Passed |
+| `known.mjs` in WebKit, and `shop-sizes.sh` on a tablet | Another job had used up the memory, and then Linux restarted. The output is in `starved` | Passed after the restart |
+| `greasy.mjs`, 2 of 34 on the phone in Chromium: “a locked phone …” and “stopped on another device while locked …” | Most likely the script. It makes timers of 3 and 2 s behind the page, which looks every 3 s, and then waits for a timer that runs. The pictures show “Eggs is done, 4 s ago” and “Rice is done, 5 s ago”, which is right | Passed, 34 of 34: three times as written, three times with timers of 6 s (`greasy-again-2`) |
+| `greasy-more.mjs`, 1 of 30 on the phone in Chromium | Two taps exactly 0.7 s apart, as [before](#fast-and-stray-taps) | Not again |
+| `scenes`, `greasy`, `greasy-more` and `quick-more` in WebKit, exit 1 | “ResizeObserver loop …”, as [before](#fast-and-stray-taps) | Not again |
+
+#### Two tests of `u15` in WebKit
+
+They have no “by touch” in their names, so no run in WebKit had them before. As written **both fail in WebKit**, on `49c5323b` (`rest-2/webkit-touched`, `u15/7`) and on `3154fb97` (`u15/6`). In Chromium both pass (`all/touched`). They count as failed above. The tests in the repository are unchanged.
+
+| Test | Why it fails | With that allowed for |
+| --- | --- | --- |
+| “a correction moves nothing under a finger”, 49 px instead of at most 1. It failed 3 of 4 times, and 3 of 3 on `3154fb97` | The button “Full” lies below the screen. Playwright scrolls it into view before it presses, between the two measurements. A record of each frame shows no move after the press (`u15/probe`) | Passed, with “Full” scrolled into view before the first measurement (`u15/aligned-webkit`) |
+| “nothing hides behind what is cooking”, −13.5 px instead of at least 0 | The search field was cut by the top of the screen, not by the bar. WebKit does not scroll to a field that is half in view when it gets the focus, also on an empty page | Passed, starting at the top of the page (`u15/aligned-webkit`). Every control that the test reaches with Tab came into view above the bar |
+
+**What a cook can see** · With three cooks in the bar, a field can stay partly behind it. Tried with the three fields under “Exact change” of a food in Stock, on an emulated phone (`u15/half-webkit`, `u15/half-chromium`, `u15/half-typed-*`):
+
+| “Reason”, 48 px high | WebKit | Chromium |
+| --- | --- | --- |
+| Tapped while half behind the bar | 24 px stay covered | The same |
+| Reached with Tab, or given the focus by a script | 14 px stay covered | Free |
+| While typing after that | 14 px stay covered. The words can be read | The same after a tap |
+| Scrolled with a wheel | Free | Free |
+
+- “What happened” and “Level” came free by themselves. The end of the page can be scrolled above the bar.
+- Limitation · **A text field can stay half behind the cooking bar after a tap.** Scroll a little, and it is free. Nothing is lost.
+- That is WebKit and Chromium on Linux. A real iPhone, where the keyboard comes up, was not checked.
+
+**What carries over from `3154fb97`**, by the diff:
+
+| Rows | Why |
+| --- | --- |
+| AI off, conversion and the outside tool (R01C2-A28 to A33, A49 to A53) | No file of the editor, the conversion, the import text or the backend changed. Their tests by touch ran again in WebKit all the same |
+| Recovery, update, restart and full disk (R01B1, R01B2) | The backend, the deploy files and the database are the same files. `evening.mjs` killed and restarted the real app again |
+| Backend tests of both slices, evaluation, late answer after SIGKILL | They run no file of the frontend |
+| [Data saved by the version before](#data-saved-by-the-version-before) | The backend reads and writes it, and that did not change |
+| Paper, pictures of recipes and diagrams | No file of the recipe page, the diagram or print changed. The papers are the same, and the pictures as in the table above |
+| The whole suite with one worker (R01C2-A56) | Not repeated here. [R01D](tickets/R01D.md) ran it on this candidate |
+| The [iPhone](#iphone) | All steps but four on timers, which Dylan [repeated](#iphone) |
 
 ### What holds for R01B1 and R01B2
 
@@ -1056,6 +1135,8 @@ Each of the five files ran again on the built page of the candidate, at every si
 | [R01C2-G4](followups.md#bugs-and-gaps) · a tap beside a question over a sheet pressed what lay behind it. “Save photo” replaced the saved photo for good | `1079a0bc` | Change picture, choose another photo, ×, then tap “Save photo” behind “Close without saving?” | Fixed in [#493](https://github.com/dylanmccoy/stockpot/pull/493) |
 | [R01C2-G5](followups.md#bugs-and-gaps) · the focus ring went away after an arrow key on radio buttons, in WebKit | `1079a0bc` | Tab to an answer under Tools, then ArrowUp | Fixed in [#493](https://github.com/dylanmccoy/stockpot/pull/493) |
 | [R01C2-G11](followups.md#bugs-and-gaps) · a stray comma in the note of an ingredient hid its food | `33a31aa7` | Import a page whose data says `1 medium onion (, chopped)` | Fixed in [#494](https://github.com/dylanmccoy/stockpot/pull/494) |
+| Part of [R01C2-G6](followups.md#bugs-and-gaps) · a second tap on “Take back” took back another purchase, and one on “Undo” in the history of a food another change | `1079a0bc`, and “Undo” by R01D on `3154fb97` | Shopping, “Bought lately”, tap “Take back” twice, 0.45 s apart | Fixed in [#497](https://github.com/dylanmccoy/stockpot/pull/497), so in `49c5323b` |
+| [R01D-G3](followups.md#bugs-and-gaps) · the tones of a timer could start 10 s late. Found during R01D | `740b0f6f`, with the product of `3154fb97` | Let a timer end. It says so on time, and now and then no tone comes for 10 s | Fixed in [#498](https://github.com/dylanmccoy/stockpot/pull/498), so in `49c5323b` |
 
 ### Faults that stay open
 
@@ -1111,18 +1192,38 @@ Six of them, each on the phone: `phone-1-pancakes-diagram`, `phone-2-carbonara-s
 
 ### iPhone
 
-Dylan went through these steps on 2026-12-27, on the [phone above](#where-these-ran), over HTTPS in the private network, with a database of invented recipes. The build was `33a31aa7`. No answer had to be given again for this candidate:
+Dylan went through these steps on 2026-12-27, on the [phone above](#where-these-ran), over HTTPS in the private network, with a database of invented recipes. The build was `33a31aa7`. No answer had to be given again for `3154fb97`:
 
 - What changed since then on the page is words and boxes:
   - The words for the state of a food, two titles on Shopping, and “(optional)” once instead of twice on Finish.
   - Which two balances of stock count as one.
   - The box for the state of a food: in Stock, in the editor and under the measurements of a food. It keeps a state that it does not know.
-- No CSS changed, and nothing for gestures, history, saving and restoring drafts, photos, timers, sound, kitchen view or print.
+- Up to `3154fb97` no CSS changed, and nothing for gestures, history, saving and restoring drafts, photos, timers, sound, kitchen view or print. `49c5323b` did change timers and sound, so those steps were repeated, below.
 - “We eat at” did not change. Its file on the server did, for package sizes only.
 - The pasted link uses the changed reading, so scripts repeated that step on this candidate with an invented page. Pasted into Search, the link gives a card with “1 thing to check”, on the phone in Chromium and in WebKit (`link.mjs`). R01C1 went on from there: split, save, shopping and stock ([`walk-comma`](#a-households-first-two-weeks)).
 - The first eight steps also passed on this candidate, by script on an emulated phone in both engines (`iphone-list.mjs`)
 
-The answer to the first eight steps, word for word: “All good”.
+**For `49c5323b`** the four answers on timers did not carry over, because [#498](https://github.com/dylanmccoy/stockpot/pull/498) changed when the tones start (`cooking/alarm.ts`). So Dylan repeated all four on 2026-12-28, on the same phone with that build, and “Take back” as an extra:
+
+| Step | Expected | Answer |
+| --- | --- | --- |
+| 1 · Low Power Mode and music on, a timer of 1 minute | The screen stays on, it rings at the end, and the music comes back | “all 5 good” |
+| 2 · The phone on silent, a timer of 1 minute | It rings on silent too | “all 5 good” |
+| 3 · The phone locked while a timer of 1 minute runs | On return the page says that the timer ended | “both 3/4 worked” |
+| 4 · Another app open while a timer of 1 minute runs | No sound there. On return the page says that it ended | “both 3/4 worked” |
+| 5 · Shopping, “Bought lately”, “Take back” twice, quickly | One purchase comes back | “all 5 good”. The database of that copy also has only one taken back |
+
+- For 3 and 4 two minutes were asked for. The requests of the page show two absences of about one minute, 00:37:43 to 00:38:40 and 00:38:52 to 00:40:00 EST. A timer ended in each, at 00:38:11 and 00:39:50. Which one was the lock and which the other app is not recorded.
+- After each of the two Dylan heard the ring again on starting a new timer. That is R01D-G4, which [R01D](tickets/R01D.md) records.
+
+The other answers carry over from `33a31aa7`. Since `3154fb97` only the ten [files above](#repeated-on-49c5323b) changed:
+
+- `alarm.ts` decides when a tone comes. It draws nothing, and does not keep the screen on or pause a timer.
+- The rest is “Bought lately” on Shopping and the history of a food in Stock. No step but the extra one opens them.
+- `steadyPage.ts` serves every page. What is new in it works only in those two lists: the row of a button that has gone stays where it was. So swipes, sheets, drafts, photos, Ideas and “We eat at” go the same way as before.
+- The page on the phone that does not jump when the PC cancels a timer does not draw through it.
+
+**The answers on `33a31aa7`** · To the first eight steps, word for word: “All good”.
 
 | Step | What it asks | Step of [U18](tickets/U18.md#check-on-a-real-iphone) |
 | --- | --- | --- |
@@ -1209,6 +1310,7 @@ The first took 2 hours and the second 1 hour. Not both at once, because both use
 | `c4-one.sh`, `c4-backend.sh` | The whole browser suite with one worker, and the backend tests that the ticket names |
 | `conflict.mjs` | Two devices that change one recipe |
 | `assets.sh` | The served files |
+| `c7-all.sh`, `c7-rest.sh`, `greasy-again.sh`, `few.sh` | What ran again on [`49c5323b`](#repeated-on-49c5323b). `u15-in-view.spec.ts.txt` and `u15-half.spec.ts.txt` are the changed tests of `u15` |
 | `prepare.sh`, `read-lines.py`, `compare-lines.py`, `old-db.py` | What a new candidate reads differently, and databases of an older build |
 | `link.mjs` with `link_app.py`, `iphone-list.mjs` | A pasted link of an invented page, and the first eight steps of the iPhone check |
 | `same-pictures.py` | Which pictures differ from those looked at before |
