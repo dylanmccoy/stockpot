@@ -135,20 +135,33 @@ for (const way of ["keyboard", "touch"] as const)
       await page.keyboard.press("Enter");
     };
 
-    test("a cook makes a measurement count in every recipe", async ({
+    test("a cook saves a measurement, and makes it count in every recipe", async ({
       page,
     }) => {
       await register(page, { chef: true });
       await count(page, FLOUR, "2000");
-      await measure(page);
       const cake = await recipe(page, "Cake", "2 cups all-purpose flour");
       await openRecipe(page, cake.id);
       await openUnits(page);
       await deeper(page, "More settings").click();
       await deeper(page, "Food measurement evidence").click();
+      const form = page.getByRole("group", { name: "New evidence" });
+      await expect(form.getByLabel("Name in the plan")).toHaveCount(0);
+      await form.getByLabel("Food", { exact: true }).fill("All-purpose flour");
+      await form.getByLabel("Only in plans that name it").check();
+      await form.getByLabel("Name in the plan").fill("level");
+      await form.getByLabel("Source", { exact: true }).fill("Scale");
+      for (const [side, amount, unit] of [
+        ["From amount", "1", "cup"],
+        ["To amount", "130", "g"],
+      ]) {
+        const part = form.getByRole("group", { name: side });
+        await part.getByLabel("How much", { exact: true }).fill(amount);
+        await part.getByLabel("Unit", { exact: true }).fill(unit);
+      }
+      await press(page, form.getByRole("button", { name: "Save evidence" }));
       const entry = page.getByText("Only in plans that name “level”");
       await expect(entry).toBeVisible();
-      await expect(page.getByLabel("Name in the plan")).toHaveCount(0);
       await press(
         page,
         page.getByRole("button", { name: /^Use in every recipe/ }),

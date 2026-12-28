@@ -16,6 +16,7 @@ from tests.test_platform_e04c import count as recount, track
 from tests.test_platform_e05a import archive
 from tests.test_platform_e05b import plan
 from tests.test_platform_e09a import RECORDS, complete, lines, recorded, refused, review
+from tests.test_platform_h06 import plan as on_calendar
 from tests.test_platform_h07 import change, done, listed, tick
 from tests.test_platform_h08 import add
 from tests.test_platform_h09 import buy, history, on_hand, receive
@@ -190,7 +191,13 @@ def test_149_rows_convert():
 @pytest.mark.parametrize(("held", "says"), [("313", "ready"), ("312", "unsure"), ("250", "unsure"), ("200", "unsure"), ("199", "missing"), ("0", "missing")])
 def test_stock_near_a_typical_weight_is_not_sure(client, held, says):
     count(client, AP, held)
-    assert told(client, "2 cups all-purpose flour") == says
+    made = written(client, "2 cups all-purpose flour")
+    [idea] = done(client.get("/api/dinner-ideas", params={"time_zone": "UTC", "planned_on": "2026-12-28"}))["ideas"]
+    assert (idea["recipe"]["status"], idea["kind"] == "everything_here") == (says, says == "ready")
+    on_calendar(client, recipe_id=made["id"], planned_on="2026-12-28", slot="dinner")
+    [listing] = done(client.get("/api/recipe-summaries"))["recipes"]
+    [dinner] = done(client.get("/api/shopping-offers", params={"time_zone": "UTC", "today": "2026-12-28"}))["week"]
+    assert [status(client, made), listing["status"], dinner["status"]] == [says] * 3
 
 
 @pytest.mark.parametrize(("texts", "held", "says"), [
@@ -524,6 +531,8 @@ def test_an_accepted_estimate_and_raw_for_cooked_change_nothing(client):
     count(client, RICE, "2000")
     done(weighs(client, RICE, "190", state="raw"))
     assert told(client, "1 cup cooked long-grain rice") != "ready"
+    written(client, "1 cup all-purpose flour (120 g)")
+    assert taken(client, "1 cup all-purpose flour") == (125, "g", True)
 
 
 def test_a_page_shows_grams_for_cups(client):

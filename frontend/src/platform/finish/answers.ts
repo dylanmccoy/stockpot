@@ -109,7 +109,9 @@ export const takingWords = (
   answer?: LineAnswer,
 ) =>
   (upTo ? "up to " : "") +
-  (line?.amount_estimated && answer?.amount === undefined ? "about " : "") +
+  (line?.amount_estimated && answer?.amount === undefined && amount !== "0"
+    ? "about "
+    : "") +
   measured(amount, unit);
 /** Less than any amount, and more than any. It stays that, whatever is added. */
 const UNKNOWN: [Exact, Exact] = [

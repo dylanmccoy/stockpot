@@ -5,6 +5,7 @@ import {
   NOTHING,
   stockLine,
   takingOf,
+  takingWords,
   keyOf,
   movedAmounts,
   wrongIn,
@@ -268,6 +269,19 @@ test("the line above Done is as uncertain as the amounts", () => {
   expect(movedAmounts(none, review, { ...NOTHING, lines }, String)).toEqual([
     "Butter: up to 50 g, was 0 g",
     "Oil: 5 g, was 0 g",
+  ]);
+});
+
+test("an estimated amount says about until the cook types one", () => {
+  const flour = lineOf("Flour", "250", { amount_estimated: true });
+  const review = reviewOf(flour);
+  const taking = takingOf(review, NOTHING)[at("flour")];
+  expect(takingWords(taking, "g", flour)).toBe("about 250 g");
+  const typed = answer({ amount: "240" });
+  expect(takingWords({ amount: "240" }, "g", flour, typed)).toBe("240 g");
+  const before = reviewOf({ ...flour, ...left("0", "0"), requested: "473" });
+  expect(movedAmounts(before, review, NOTHING, String)).toEqual([
+    "Flour: about 250 g, was 0 g",
   ]);
 });
 
