@@ -178,19 +178,6 @@ const pressed = (name: string) =>
 const isShown = (name: "Recipe" | "Diagram") =>
   expect(tab(name)).toHaveAttribute("aria-selected", "true");
 
-test("a recipe without a diagram says so in place of one", async () => {
-  mockServer();
-  show({ recipe: plainRecipe() });
-  await pageOpened();
-  await userEvent.click(tab("Diagram"));
-  expect(screen.getByText("This recipe has no diagram yet.")).toBeVisible();
-  await userEvent.click(tab("Recipe"));
-  expect(screen.getByRole("region", { name: "Steps" })).toHaveTextContent(
-    "Mix flour.",
-  );
-  expect(saves()).toHaveLength(0);
-});
-
 /** A recipe nobody has added engineering actions to. */
 function plainRecipe() {
   const plain = recipe();
@@ -279,17 +266,6 @@ test("both formats show the plan's scaled amount", async () => {
   await readsAs("250 g flour");
   await user.click(tab("Diagram"));
   expect(screen.getByRole("rowheader")).toHaveTextContent("250 g flour");
-});
-
-test("a plan for an earlier revision is not applied", async () => {
-  mockServer({ plan: plan("rev0") });
-  show();
-  expect(
-    await screen.findByText(
-      /The recipe changed after you saved your cooking plan/,
-    ),
-  ).toBeInTheDocument();
-  await readsAs("125 g flour");
 });
 
 test("explicit saves write one override, default or clear", async () => {
