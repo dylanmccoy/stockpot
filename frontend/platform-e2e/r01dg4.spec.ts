@@ -23,25 +23,32 @@ function listen() {
   const earOf = (audio: AudioContext) => {
     const ear = audio.createGain();
     const meter = audio.createAnalyser();
-    meter.fftSize = 256;
+    // It keeps the last 0.7 s of sound, so a page that is busy for a while misses no tone.
+    meter.fftSize = 32768;
     connect.call(ear, meter);
     connect.call(ear, audio.destination);
     const wave = new Float32Array(meter.fftSize);
     let from = 0;
     let loud = -1;
     setInterval(() => {
+      const to = audio.currentTime;
+      const first = to - wave.length / audio.sampleRate;
+      meter.getFloatTimeDomainData(wave);
+      for (let i = 0; i < wave.length; i++) {
+        const at = first + i / audio.sampleRate;
+        if (at <= from || Math.abs(wave[i]) <= 0.02) continue;
+        if (loud < 0 || at - loud > 0.05)
+          heard.tones.push(Date.now() - (to - at) * 1000);
+        loud = at;
+      }
+      from = Math.max(from, to);
       if (audio.state !== "running") {
         // Just after a pause the meter still shows what came before it.
-        from = audio.currentTime + 0.03;
+        from = to + 0.03;
         // What comes after it is another tone, also when it was cut off in the middle of one.
         loud = -1;
       }
-      if (audio.currentTime < from) return;
-      meter.getFloatTimeDomainData(wave);
-      if (!wave.some((value) => Math.abs(value) > 0.02)) return;
-      if (audio.currentTime - loud > 0.05) heard.tones.push(Date.now());
-      loud = audio.currentTime;
-    }, 5);
+    }, 20);
     return ear;
   };
   AudioNode.prototype.connect = function (this: AudioNode, to: AudioNode) {
