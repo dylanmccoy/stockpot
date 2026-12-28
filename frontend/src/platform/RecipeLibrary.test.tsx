@@ -1292,7 +1292,7 @@ test("the later reply replaces the whole list", async () => {
   expect(foodLines()).toMatchObject({ Bread: "Missing flour" });
 });
 
-test("only one of the two reads fails", async () => {
+test("only one of the two reads answers", async () => {
   const stock = held();
   const { calls, user } = visit({
     [CARDS]: inTurn(refuse(500, "No cards"), cards(...DAL_AND_SOUP)),
@@ -1358,7 +1358,7 @@ test("cards without an answer say that the stock was not checked", async () => {
   expect(statuses()).toEqual([]);
 });
 
-test("a failed check is said also when every card has an answer", async () => {
+test("a check without an answer is told also when every card has an older one", async () => {
   const { user } = visit({
     [CARDS]: cards(...DAL_AND_SOUP),
     [STOCK]: inTurn(recipes(...DAL_AND_SOUP), refuse(500, "Not today")),
@@ -1370,7 +1370,7 @@ test("a failed check is said also when every card has an answer", async () => {
   expect(statuses()).toEqual(["Your stock could not be checked."]);
 });
 
-test("the next read after a failed check says that it is checking", async () => {
+test("the next read says again that it is checking", async () => {
   const later = held();
   const { user } = visit({
     [CARDS]: inTurn(
@@ -1394,7 +1394,7 @@ test("the next read after a failed check says that it is checking", async () => 
   expect(foodLines().Rice).toBe("Stock not checked");
 });
 
-test("both reads fail", async () => {
+test("neither read answers", async () => {
   const { calls, user } = visit({
     [CARDS]: inTurn(refuse(500, "No cards"), cards(...DAL_AND_SOUP)),
     [STOCK]: inTurn(refuse(500, "Not today"), recipes(...DAL_AND_SOUP)),

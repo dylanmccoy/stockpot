@@ -116,7 +116,7 @@ for (const [name, viewport, size] of [
   ["390-large", SCREENS.phone, 200],
   ["1280-large", SCREENS.desktop, 200],
 ] as const)
-  test(`the stock could not be checked · ${name}`, async ({ page }) => {
+  test(`nobody knows the stock · ${name}`, async ({ page }) => {
     await page.emulateMedia({ reducedMotion: "reduce" });
     // Every card is near the screen, so each is on the page.
     await page.setViewportSize({ width: viewport.width, height: 12_000 });
