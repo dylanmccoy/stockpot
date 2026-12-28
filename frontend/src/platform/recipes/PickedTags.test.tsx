@@ -685,6 +685,37 @@ test("a tag whose answer comes on another visit of the recipe", async () => {
   expect(tagsOnPage()).toEqual(["Late", "Weeknight"]);
 });
 
+test("a late answer shows nothing on another recipe", async () => {
+  const slow = held();
+  const { sheet } = await open({
+    "POST /recipes/soup/tags": slow.route,
+    "GET /recipes/pilaf": {
+      ...soup("Festive"),
+      id: "pilaf",
+      document: { ...soup().document, title: "Pilaf" },
+    },
+  });
+  await userEvent.type(sheet.getByRole("textbox"), "Late{Enter}");
+  await act(async () => window.history.pushState(null, "", "/recipes/pilaf"));
+  await act(async () => window.dispatchEvent(new PopStateEvent("popstate")));
+  await screen.findByRole("heading", { name: "Pilaf" });
+  await slow.answer({ tags: ["Late", "Weeknight"].map(tag) });
+  expect(tagsOnPage()).toEqual(["Festive"]);
+  expect(screen.queryByText(/Late/)).toBeNull();
+});
+
+test("signing out forgets what was typed, and a late answer shows nothing", async () => {
+  const slow = held();
+  const { sheet } = await open({ "POST /recipes/soup/tags": slow.route });
+  await userEvent.type(sheet.getByRole("textbox"), "Late{Enter}");
+  await userEvent.click(sheet.getByRole("button", { name: "Close" }));
+  await userEvent.click(screen.getByRole("link", { name: "Settings" }));
+  await signOut(userEvent.setup());
+  await slow.answer({ tags: ["Late", "Weeknight"].map(tag) });
+  expect(screen.queryByText(/Late|Weeknight/)).toBeNull();
+  expect(JSON.stringify({ ...sessionStorage })).not.toContain("Late");
+});
+
 test("a tag that was gone already", async () => {
   const { sheet } = await open({
     "GET /recipes/soup": inTurn(soup("Weeknight"), soup("Festive")),
