@@ -5,22 +5,21 @@ import weakref
 
 import pytest
 
-from app.main import create_app as create_v1
-from platform_app.main import create_app as create_platform
+from platform_app.main import create_app
 from tests import route_cache
 
 
 @pytest.fixture
-def build(request, tmp_path, test_settings, test_engine):
+def build(request, tmp_path):
     made = []
 
     def platform():
-        app = create_platform(tmp_path / f"{len(made)}.sqlite", "fixture-code")
+        app = create_app(tmp_path / f"{len(made)}.sqlite", "fixture-code")
         made.append(app)
         request.addfinalizer(app.state.engine.dispose)
         return app
 
-    return {"platform": platform, "v1": lambda: create_v1(test_settings, test_engine)}[request.param]
+    return platform
 
 
 def dependants(app):
@@ -36,7 +35,6 @@ def dependants(app):
             for route in app.routes if hasattr(route, "dependant")]
 
 
-@pytest.mark.parametrize("build", ["platform", "v1"], indirect=True)
 def test_a_cached_app_equals_an_uncached_one(build):
     build()  # Fill the cache, so the next app comes from it.
     cached = build()
@@ -49,7 +47,6 @@ def test_a_cached_app_equals_an_uncached_one(build):
     assert dependants(cached) == dependants(plain)
 
 
-@pytest.mark.parametrize("build", ["platform"], indirect=True)
 def test_a_cached_app_calls_its_own_functions(build):
     first, second = build(), build()
 
@@ -65,7 +62,6 @@ def test_a_cached_app_calls_its_own_functions(build):
     assert closures(first) and not closures(first) & closures(second)
 
 
-@pytest.mark.parametrize("build", ["platform", "v1"], indirect=True)
 def test_a_second_app_adds_nothing_to_the_cache(build):
     """What it adds holds the functions of that app, and with them the app. A worker once grew to 3 GB that way."""
     build()
@@ -76,7 +72,7 @@ def test_a_second_app_adds_nothing_to_the_cache(build):
 
 def test_an_app_that_is_done_leaves_memory(tmp_path):
     def app(name):
-        made = create_platform(tmp_path / name, "fixture-code")
+        made = create_app(tmp_path / name, "fixture-code")
         made.state.engine.dispose()
         return weakref.ref(made)
 

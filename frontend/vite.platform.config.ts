@@ -48,7 +48,7 @@ const pages: Plugin = {
 };
 
 export default defineConfig(({ mode }) => ({
-  // Vite would answer any other address with index.html, which is v1.
+  // Vite would answer any other address with index.html, which is not there.
   appType: "mpa",
   plugins: [pages, sharedSheets, tailwindcss(), react(), fontLicence],
   // The browser suite makes its bundle small. A page that hangs there still names its functions.
