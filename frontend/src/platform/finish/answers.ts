@@ -101,7 +101,8 @@ export const isChanged = (answer: LineAnswer) =>
 
 /**
  * What a line takes from stock with these answers, and whether other changes can make it less, or nothing.
- * It is `about` that when it takes all of an estimated amount, or all that is left of an estimated balance.
+ * It is `about` that when it takes all of an estimated amount, or all that is left of an estimated balance,
+ * or a volume that counts by what a cup weighs.
  */
 export type Taking = {
   amount: string;

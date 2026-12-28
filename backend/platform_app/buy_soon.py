@@ -197,9 +197,27 @@ class _Need:
             self.amounts[unit] = before + amount, roughly or estimated
 
 
-def _missing(worked_out):
-    """For each food that a plan has too little of, as it was worked out, every one that would do."""
-    return [need.accepts | {need.food_id} for need in needs(worked_out) if need.sort == MISSING and need.food_id and not need.optional]
+def _is_missing(need):
+    return need.sort == MISSING and bool(need.food_id) and not need.optional
+
+
+def _either_way(lacking, least):
+    """Which of the needs that a plan lacks it lacks too if typical weights are too high, as `least` has them then.
+
+    Another line can go without there, and its food can have another name. So after the same lines, each of the others in `least`
+    stands for one that shares a food with it.
+    """
+    found, rest = [], []
+    for need in lacking:
+        same = next((each for each in least if need.checked_as and each.checked_as == need.checked_as), None)
+        (found if same else rest).append(need)
+        least = [each for each in least if each is not same]
+    for need in rest:
+        other = next((each for each in least if (each.accepts | {each.food_id}) & (need.accepts | {need.food_id})), None)
+        if other:
+            found.append(need)
+            least = [each for each in least if each is not other]
+    return found
 
 
 class _Needed:
@@ -222,20 +240,20 @@ class _Needed:
 
     def _add(self, plan, step):
         worked_out = step(self.household.without(self.taken))
-        missing = _missing(worked_out)
-        if missing and self.least != self.taken:
-            # Which line goes without, and by what name its food goes, can be another one there. So any that would do counts.
-            missing = _missing(step(self.household.without(self.least)))
+        asked = needs(worked_out)
+        lacking = [*filter(_is_missing, asked)]
+        if lacking and self.least != self.taken:
+            lacking = _either_way(lacking, [*filter(_is_missing, needs(step(self.household.without(self.least))))])
         self._prepared(plan, worked_out)
         for row in sorted(worked_out["rows"], key=lambda row: row["deduction_priority"]):
             if row["included"] and not row["optional"] and row["food_id"]:
                 self._line(plan, row)
-        for need in needs(worked_out):
+        for need in asked:
             if need.food_id and not need.optional:
                 found = self._of(need.food_id)
                 if need.sort == MISSING:
                     found.ask(plan)
-                if need.sort == MISSING and any(not foods.isdisjoint(need.accepts | {need.food_id}) for foods in missing):
+                if any(need is each for each in lacking):
                     found.missed_by = found.missed_by or plan
                 elif need.sort in (UNSURE, MISSING):
                     found.unsure = True

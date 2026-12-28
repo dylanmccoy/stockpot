@@ -502,7 +502,16 @@ def test_a_plan_that_lacks_flour_either_way_says_so(client, home, monday, tuesda
     for day, texts in (("28", [monday]), ("29", tuesday)):
         on_calendar(client, "plan " + day, recipe_id=written(client, *texts)["id"], planned_on="2026-12-" + day, slot="dinner")
     found = done(client.get("/api/shopping-offers", params={"time_zone": "UTC", "today": "2026-12-28"}))["buy_soon"]
-    assert ["short", "Tuesday"] in [[each["status"], each["reason"].split()[-1]] for each in found]
+    assert [(each["food"]["name"], each["reason"].split()[-1]) for each in found if each["status"] == "short"] == [("Wheat flour", "Tuesday")]
+
+
+def test_a_kind_that_is_out_says_nothing_of_the_others(client):
+    """Jasmine rice is rice too. With light cups on Monday the other rice is enough for Tuesday."""
+    count(client, RICE, "640")
+    for day, texts in (("28", ["2 cups long-grain rice"]), ("29", ["300 g rice", "100 g jasmine rice"])):
+        on_calendar(client, "plan " + day, recipe_id=written(client, *texts)["id"], planned_on="2026-12-" + day, slot="dinner")
+    found = done(client.get("/api/shopping-offers", params={"time_zone": "UTC", "today": "2026-12-28"}))["buy_soon"]
+    assert [each["food"]["name"] for each in found] == ["Jasmine rice"]
 
 
 @pytest.mark.parametrize(("held_", "bought", "about"), [("0", "300", False), ("100", "300", False), ("200", "300", False), ("240", "300", True), ("400", "150", True)])
