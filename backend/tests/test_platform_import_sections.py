@@ -223,6 +223,6 @@ def test_a_caption_between_the_name_and_its_list():
     assert Import(page(f"<p>{SECOND}</p><figure><img><figcaption>Capers</figcaption></figure>")).sections() == in_parts(FIRST, SECOND)
 
 
-@pytest.mark.parametrize("text", ["For the " + "a " * 8000 + ":", "Cook time:", "Servings:", "Yield:", "Step 2:", "For 4 people:", "Photo by Sam:", ":", ""])
+@pytest.mark.parametrize("text", ["For the " + "a " * 8000 + ":", "Cook time:", "Servings:", "Yield:", "Step 2:", "For 4 people:", "Stand (10 minutes):", "Photo by Sam:", ":", ""])
 def test_what_names_no_part(text):
     assert not page_lines.names_section(text)

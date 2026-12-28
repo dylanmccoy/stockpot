@@ -281,6 +281,7 @@ FOR_PART = re.compile(
     r"(?:for|to (?:serve|garnish|decorate|finish|assemble|top|make|prepare|cook|bake|fry|roast|glaze|coat|dust|fill|dress|plate))\b", re.I)
 # Without a colon an item says so only like this. "For frying" or "To serve crusty bread" can be a line of its list.
 SURE_PART = re.compile(r"(?:for (?:the|your)\s.+|to \w+(?: (?:the|your)\s.+)?)", re.I)
+OF_A_PART = re.compile(r"for (?:the\s|.*:\s*$)", re.I)
 ARTICLES = {"the", "a", "an", "your", "some", "all"}
 # What stands before an article within a name, as in "Filling for the pie". In "Toast the nuts" it is a verb.
 JOINS = {"for", "of", "and", "with", "in", "on", "to"}
@@ -295,8 +296,8 @@ SENTENCE_WORDS = frozenset("""
 VERBS = frozenset("""
     assemble bake beat blend boil bring broil brush chill choose chop coat cook cool cover crush cut dice drain drizzle fold fry garnish
     gather grate grease grill heat knead leave line marinate measure melt microwave mince mix peel place pour preheat prep prepare press
-    pulse put reduce reserve rinse roast roll saute sauté scatter season serve set simmer slice soak sprinkle start stir strain toast toss
-    turn wash whip whisk""".split())
+    pulse put reduce reserve rinse roast roll saute sauté scatter season serve set simmer slice soak sprinkle start stir stand strain toast toss
+    turn wait wash whip whisk""".split())
 # A whole text that says something of the lines behind it and names no part.
 REMARK = re.compile(r"(?:optional|variations?|rest|serving)", re.I)
 # "Black pepper", "Salt to taste" and "Lemon wedges to serve" are ingredients, also with a colon.
@@ -317,7 +318,7 @@ def names_section(text, *, steps=False, parts: Collection[str] = (), item=False)
     name = said.rstrip(" :")
     if part_key(name) in parts:
         return True
-    name = re.sub(r"\s*\([^()]*\)$", "", name)  # "Green sauce (makes plenty):"
+    name = re.sub(r"\s*\([^()\d]*\)$", "", name)  # "Green sauce (makes plenty):"
     colon, explicit = said.endswith(":"), FOR_PART.match(name)
     words = re.findall(r"[^\W\d_]+(?:['-][^\W\d_]+)*", name.casefold().replace("’", "'"))
     if not words or numbers(name) or re.search(r"[,.!?:;|]|\s[-–—]\s", name) or not (colon or explicit and (not item or SURE_PART.fullmatch(name))):
