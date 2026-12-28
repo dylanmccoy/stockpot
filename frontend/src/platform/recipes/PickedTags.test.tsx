@@ -435,6 +435,68 @@ test("a new name stays when the tag changed meanwhile", async () => {
   expect(third).toEqual(second);
 });
 
+test("a refused join says that nothing was saved when the tags cannot load", async () => {
+  visit({
+    "GET /tags": inTurn(TAGS, lost),
+    "PATCH /tags/weeknight": refuse(409, {
+      code: "tag_name_taken",
+      message: "Another tag has this name.",
+      other: { ...tag("Quick"), version: 4 },
+    }),
+    "POST /tags/weeknight/join": CHANGED.clone(),
+  });
+  await shows("Dal", "Pilaf", "Soup");
+  const sheet = await editTags();
+  await userEvent.click(
+    sheet.getByRole("button", { name: "Rename Weeknight" }),
+  );
+  const box = sheet.getByRole("textbox");
+  await userEvent.clear(box);
+  await userEvent.type(box, "quick{Enter}");
+  await userEvent.click(
+    (await asks("Make them one tag?")).getByRole("button", {
+      name: "Make them one",
+    }),
+  );
+  await sheet.findByText(
+    "Someone changed this tag, so nothing was saved. What is there now could not load.",
+  );
+  expect(sheet.getByRole("textbox")).toHaveValue("quick");
+});
+
+test("a join without an answer that was done all the same", async () => {
+  visit({
+    "GET /tags": inTurn(TAGS, TAGS, known(["Festive", 1], ["Quick", 2])),
+    "PATCH /tags/weeknight": refuse(409, {
+      code: "tag_name_taken",
+      message: "Another tag has this name.",
+      other: { ...tag("Quick"), version: 4 },
+    }),
+    "POST /tags/weeknight/join": lost,
+    "GET /recipe-summaries": inTurn(
+      { recipes: ALL },
+      { recipes: [recipe("Dal", "Quick"), recipe("Pilaf", "Quick"), ALL[2]] },
+    ),
+  });
+  await shows("Dal", "Pilaf", "Soup");
+  await pick("Weeknight");
+  const sheet = await editTags();
+  await userEvent.click(
+    sheet.getByRole("button", { name: "Rename Weeknight" }),
+  );
+  const box = sheet.getByRole("textbox");
+  await userEvent.clear(box);
+  await userEvent.type(box, "quick{Enter}");
+  const asked = await asks("Make them one tag?");
+  await userEvent.click(asked.getByRole("button", { name: "Make them one" }));
+  await asked.findByText("The server gave no answer.");
+  await userEvent.click(asked.getByRole("button", { name: "Keep both" }));
+  await sheet.findByText("“Weeknight” is part of “Quick” now.");
+  await userEvent.click(sheet.getByRole("button", { name: "Close" }));
+  await waitFor(() => expect(picked()).toEqual(["Quick"]));
+  await shows("Dal", "Pilaf");
+});
+
 test("a tag that is gone needs no more change", async () => {
   visit({
     "GET /tags": inTurn(TAGS, known(["Quick", 1])),
@@ -578,6 +640,49 @@ test("a refused or lost tag stays in the box, also after a reload", async () => 
   unmount();
   const next = await open({});
   expect(next.sheet.getByRole("textbox")).toHaveValue("Late");
+});
+
+test("an offer uses up the letters that found it", async () => {
+  const { sheet } = await open({
+    "POST /recipes/soup/tags": { tags: ["Quick", "Weeknight"].map(tag) },
+  });
+  await sheet.findByRole("button", { name: "Add Quick" });
+  await userEvent.type(sheet.getByRole("textbox"), "qui");
+  await userEvent.click(sheet.getByRole("button", { name: "Add Quick" }));
+  await sheet.findByText("“Quick” was added.");
+  expect(sheet.getByRole("textbox")).toHaveValue("");
+  await userEvent.click(sheet.getByRole("button", { name: "Close" }));
+  expect(screen.queryByText(/is not added yet/)).toBeNull();
+});
+
+test("a tag that was taken off again before its answer came", async () => {
+  const { sheet } = await open({
+    "POST /recipes/soup/tags": inTurn(lost, { tags: [tag("Weeknight")] }),
+  });
+  const box = sheet.getByRole("textbox");
+  await userEvent.type(box, "Late{Enter}");
+  await sheet.findByText("The server gave no answer.");
+  await userEvent.type(box, "{Enter}");
+  await sheet.findByText(
+    "The recipe does not have this tag any more. Add it again.",
+  );
+  expect(box).toHaveValue("Late");
+});
+
+test("a tag whose answer comes on another visit of the recipe", async () => {
+  const slow = held();
+  const { sheet } = await open({ "POST /recipes/soup/tags": slow.route });
+  await userEvent.type(sheet.getByRole("textbox"), "Late{Enter}");
+  await userEvent.click(sheet.getByRole("button", { name: "Close" }));
+  await userEvent.click(screen.getByRole("link", { name: "Settings" }));
+  await waitFor(() =>
+    expect(screen.queryByRole("heading", { name: "Soup" })).toBeNull(),
+  );
+  await act(async () => window.history.back());
+  await screen.findByText("“Late” is not added yet.");
+  await slow.answer({ tags: ["Late", "Weeknight"].map(tag) });
+  expect(screen.queryByText(/is not added yet/)).toBeNull();
+  expect(tagsOnPage()).toEqual(["Late", "Weeknight"]);
 });
 
 test("a tag that was gone already", async () => {

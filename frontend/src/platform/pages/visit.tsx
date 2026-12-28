@@ -57,6 +57,9 @@ type StockPage = {
   look: (foods: string[]) => void;
 };
 
+/** The tags of the recipe on screen, for a change of them that ends after its own visit. */
+type TagsPage = { recipe: string; got: (tags: RecipeTag[]) => void };
+
 type Visit = Shown & {
   update: (change: Partial<Shown>) => void;
   /** Reads again what failed, and what the household cooks. */
@@ -65,6 +68,7 @@ type Visit = Shown & {
   saved: RefObject<Recipe | null>;
   library: RefObject<Library>;
   stockPage: RefObject<StockPage | null>;
+  tagsPage: RefObject<TagsPage | null>;
   /** The recipe that opens on its diagram next, because that was just accepted. */
   diagramOf: RefObject<string>;
   /** The address of the evaluation tool that was just closed, for the focus on its button. */
@@ -112,6 +116,7 @@ export function VisitProvider({
     look: null,
   });
   const stockPage = useRef<StockPage | null>(null);
+  const tagsPage = useRef<TagsPage | null>(null);
   const diagramOf = useRef("");
   const closedTool = useRef("");
   const unsettledImports = useRef<Unsettled[]>([]);
@@ -132,6 +137,7 @@ export function VisitProvider({
       saved,
       library,
       stockPage,
+      tagsPage,
       diagramOf,
       closedTool,
       unsettledImports,

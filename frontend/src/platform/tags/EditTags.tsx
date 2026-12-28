@@ -58,18 +58,38 @@ export function EditTags({
       (reply) => onChanged({ id, now: now(reply.tags) }),
     );
 
-  /** What is there now, after someone else changed it. It takes one more press. */
+  /** A join or delete that got no answer. The server may have done it. */
+  const lost = useRef<Asked | null>(null);
+  /**
+   * What is there now, after someone else changed it, for one more press. Null after it said why
+   * there is nothing to press for.
+   */
   async function changedMeanwhile(tag: HouseholdTag) {
     const fresh = await look();
-    const now = fresh?.find(({ id }) => id === tag.id);
-    if (fresh && !now) {
-      setAsked(null);
-      keep((draft) => (draft?.id === tag.id ? null : draft));
-      setProblem("");
-      setSaid(`“${tag.name}” is gone already, so nothing was changed.`);
+    if (!fresh) {
+      setAsked((asked) => (asked?.kind === "join" ? null : asked));
+      setProblem(
+        "Someone changed this tag, so nothing was saved. What is there now could not load.",
+      );
       return null;
     }
-    return now ?? null;
+    const now = fresh.find(({ id }) => id === tag.id);
+    if (now) return now;
+    const mine = lost.current?.tag.id === tag.id ? lost.current : null;
+    lost.current = null;
+    setAsked(null);
+    keep((draft) => (draft?.id === tag.id ? null : draft));
+    setProblem("");
+    const into = mine?.kind === "join" ? mine.into : null;
+    onChanged({ id: tag.id, now: into });
+    setSaid(
+      into
+        ? `“${tag.name}” is part of “${into.name}” now.`
+        : mine
+          ? `“${tag.name}” was deleted.`
+          : `“${tag.name}” is gone already, so nothing was changed.`,
+    );
+    return null;
   }
   const isOld = (e: unknown) =>
     ["tag_changed", "tag_gone"].includes(whyRefused(e)?.code ?? "");
@@ -113,8 +133,9 @@ export function EditTags({
       }
     });
 
-  const join = ({ tag, into }: Asked & { kind: "join" }) =>
+  const join = (asked: Asked & { kind: "join" }) =>
     act(async () => {
+      const { tag, into } = asked;
       try {
         const reply = await send<Body<"JoinTags">>(
           tag,
@@ -132,6 +153,7 @@ export function EditTags({
         keep(() => null);
         setSaid(`“${tag.name}” is part of “${into.name}” now.`);
       } catch (e) {
+        if (!whyRefused(e)) lost.current = asked;
         if (!isOld(e)) throw e;
         const now = await changedMeanwhile(tag);
         setAsked(null);
@@ -143,8 +165,9 @@ export function EditTags({
       }
     });
 
-  const remove = ({ tag }: Asked & { kind: "delete" }) =>
+  const remove = (asked: Asked & { kind: "delete" }) =>
     act(async () => {
+      const { tag } = asked;
       try {
         const reply = await send<Body<"DeleteTag">>(
           tag,
@@ -157,6 +180,7 @@ export function EditTags({
         setAsked(null);
         setSaid(`“${tag.name}” was deleted.`);
       } catch (e) {
+        if (!whyRefused(e)) lost.current = asked;
         if (!isOld(e)) throw e;
         const now = await changedMeanwhile(tag);
         if (!now) return;
@@ -171,6 +195,15 @@ export function EditTags({
     if (busy) return;
     setAsked(null);
     setProblem("");
+    const unsure = lost.current;
+    // It may be done all the same.
+    if (unsure)
+      act(async () => {
+        if (await changedMeanwhile(unsure.tag)) {
+          lost.current = null;
+          setSaid("Nothing was changed.");
+        }
+      });
   };
   // Its words stay while it fades.
   const last = useRef(asked);
@@ -224,6 +257,8 @@ export function EditTags({
                   <Button
                     disabled={busy}
                     onClick={() => {
+                      // Without an answer it may be saved.
+                      if (problem) void look();
                       setProblem("");
                       keep(() => null);
                       list.current?.focus({ preventScroll: true });
