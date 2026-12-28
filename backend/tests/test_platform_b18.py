@@ -1,6 +1,7 @@
 """What a cup of a common food typically weighs, and what a household measured for every recipe (B18)."""
 from fractions import Fraction as F
 import json
+import sqlite3
 from uuid import uuid4
 
 import pytest
@@ -9,7 +10,10 @@ from platform_app import typical_weights
 from platform_app.catalog_seed import FOODS
 from tests.platform_fixtures import cook_session, dish_of, platform, recipe
 from tests.test_platform_b10b import undone
+from tests.test_platform_e03b1 import purge
 from tests.test_platform_e04c import count as recount, track
+from tests.test_platform_e05a import archive
+from tests.test_platform_e05b import plan
 from tests.test_platform_e09a import complete, lines, recorded, refused, review
 from tests.test_platform_h07 import change, done, listed, tick
 from tests.test_platform_h08 import add
@@ -275,3 +279,176 @@ def test_what_nobody_changed_goes_in_stock_as_an_estimate(client):
     buy(client, ticked.get("item", ticked))
     [held] = [row for food in done(client.get("/api/stock", params={"view": "all"}))["foods"] if food["id"] == AP for row in food["balances"]]
     assert (held["value"], held["estimated"]) == ("250", True)
+
+
+def test_a_changed_amount_goes_in_stock_as_typed(client):
+    """On the list, and while it is put in stock."""
+    count(client, AP, "0")
+    recount(client, AP, "100", operation="100", version=1)
+    made = written(client, "2 cups all-purpose flour")
+    [item] = add(client, made)
+    typed = done(change(client, item, amount="160", unit="g"))
+    assert "estimated" not in typed
+    item = done(tick(client, typed))
+    purchase = buy(client, item)
+    assert held(client) == ("260", False)
+    done(client.post(f"/api/shopping-list/received-purchases/{purchase}/undo", json={"operation_id": "back"}))
+    [again] = listed(client)["items"]
+    done(receive(client, (again, {"amount": "150", "unit": "g"}), key="typed"))
+    assert held(client) == ("250", False)
+
+
+def held(client, food=AP):
+    [balance] = [row for each in done(client.get("/api/stock", params={"view": "all"}))["foods"] if each["id"] == food for row in each["balances"]]
+    return balance["value"], balance["estimated"]
+
+
+def test_a_gone_recipe_leaves_its_estimate(client):
+    count(client, AP, "100")
+    made = written(client, "2 cups all-purpose flour")
+    [item] = add(client, made)
+    assert item["estimated"]
+    archive(client, made)
+    done(purge(client, made["id"]))
+    [left] = listed(client)["items"]
+    assert (left["amount"], left["estimated"], left["added_from"], left["recipe"]) == ("150", True, "recipe", None)
+    buy(client, done(tick(client, left)))
+    assert held(client) == ("250", True)
+
+
+@pytest.fixture
+def before(monkeypatch):
+    """Do something as the app did it before it knew typical weights."""
+    def act(make):
+        with monkeypatch.context() as patched:
+            patched.setattr(typical_weights.TypicalWeights, "of", lambda self, food: None)
+            return make()
+    return act
+
+
+def test_an_item_from_before_becomes_one_line_in_grams(client, before):
+    count(client, AP, "100")
+    made = written(client, "2 cups all-purpose flour")
+    [old] = before(lambda: add(client, made))
+    assert old["unit"] == "ml"
+    assert [item["id"] for item in listed(client)["items"]] == [old["id"]]
+    add(client, made, key="again")
+    [item] = listed(client)["items"]
+    assert (item["amount"], item["unit"], item["estimated"]) == ("150", "g", True)
+    recount(client, AP, "50", operation="less", version=1)
+    [item] = add(client, made, key="more")
+    assert (item["amount"], item["earlier_amount"], item["earlier_estimated"]) == ("200", "150", True)
+
+
+def test_a_review_from_before_takes_nothing(client, before):
+    count(client, AP, "2000")
+    session = cook_session(client, [dish_of(written(client, "2 cups all-purpose flour"), id="dish")])
+    shown = before(lambda: review(client, session))
+    assert lines(shown)[0]["taken"] == "0"
+    refused(complete(client, session, shown), 409, "stock_changed")
+    assert held(client) == ("2000", False)
+    shown = review(client, session, "new")
+    assert [(line["taken"], line["unit"], line["estimated"]) for line in lines(shown)] == [("250", "g", True)]
+    recorded(client, session, shown, operation="now")
+    assert held(client) == ("1750", True)
+
+
+def test_a_cook_from_before_stays_as_it_was(client, before):
+    count(client, AP, "2000")
+    made = written(client, "2 cups all-purpose flour")
+    record = before(lambda: cooked(client, made))
+    count(client, AP, "1900", version=1, operation="recount")
+    undone(client, record)
+    assert held(client) == ("1900", False)
+
+
+STORED = "stock_balances stock_changes measurement_evidence shopping_items cook_records meal_cook_records observations".split()
+
+
+def stored(platform):
+    with sqlite3.connect(platform.path) as db:
+        return {table: sorted(map(repr, db.execute(f"SELECT * FROM {table}"))) for table in STORED}
+
+
+def test_looking_changes_nothing(platform, client, before):
+    count(client, AP, "100")
+    made = written(client, "2 cups all-purpose flour")
+    done(weighs(client, RICE, "180", context="level"))
+    before(lambda: add(client, made))
+    before(lambda: cooked(client, written(client, "50 g all-purpose flour")))
+    session = cook_session(client, [dish_of(made, id="dish")], operation="second")
+    rows = stored(platform)
+    review(client, session, "look")
+    for page in ("recipes", "recipe-summaries", f"recipe-summaries/{made['id']}", "stock", "shopping-list", "measurements/evidence", "shopping-offers",
+                 f"stock/history/{AP}", "dinner-ideas"):
+        done(client.get("/api/" + page, params={"time_zone": "UTC", "planned_on": "2026-12-28"} if page in ("shopping-offers", "dinner-ideas") else {}))
+    done(client.post(f"/api/recipes/{made['id']}/measurements", json={}))
+    assert stored(platform) == rows
+
+
+@pytest.mark.parametrize("trusted", [True, False])
+def test_finish_asks_before_it_takes_an_estimate(client, trusted):
+    done(client.post("/api/preferences/trusted-estimates", json={"operation_id": "trust", "enabled": trusted}))
+    count(client, AP, "2000")
+    session = cook_session(client, [dish_of(written(client, "2 cups all-purpose flour"), id="dish")])
+    shown = review(client, session)
+    [line] = lines(shown)
+    assert (line["requested"], line["taken"], line["estimated"], line["needs_approval"]) == ("250", "250", True, not trusted)
+    recorded(client, session, shown)
+    assert held(client) == ("1750", True)
+
+
+def test_a_purchase_keeps_about(client):
+    count(client, AP, "2000")
+    cooked(client, written(client, "2 cups all-purpose flour"))
+    [item] = add(client, written(client, "3 kg all-purpose flour"))
+    done(receive(client, (done(tick(client, item)), {"amount": "1", "unit": "kg"})))
+    assert held(client) == ("2750", True)
+
+
+# A dinner
+
+def readiness(client, *made):
+    return plan(client, [dish_of(each) for each in made])["required"]
+
+
+def test_a_dinner_is_ready_with_the_margin(client):
+    made = written(client, "2 cups all-purpose flour")
+    count(client, AP, "313", estimated=True)
+    first = readiness(client, made)
+    recount(client, AP, "312", operation="less", version=1)
+    assert (first, readiness(client, made)) == ("ready", "uncertain")
+
+
+# Others
+
+def test_another_household_measures_for_itself(platform):
+    alice, bob = platform.register("alice"), platform.register("bob")
+    count(bob, AP, "2000")
+    held = done(weighs(alice, AP, "130"))
+    assert taken(bob, "2 cups all-purpose flour") == (250, "g", True)
+    body = {name: held[name] for name in ("food", "food_id", "form", "convention", "source", "certainty", "provenance", "from_amount", "to_amount")}
+    refused(bob.post(EVIDENCE, json={**body, "operation_id": "mine", "supersedes": held["id"]}), 409, "evidence_changed")
+
+
+def test_a_typical_weight_is_no_evidence(client):
+    """It is in no list of measurements, and a recipe says nothing of it in an export."""
+    made = written(client, "2 cups all-purpose flour")
+    assert done(client.get(EVIDENCE))["evidence"] == [] and done(client.get("/api/measurements/candidates"))["candidates"] == []
+    assert "125" not in client.get(f"/api/recipes/{made['id']}/export", params={"format": "json"}).text
+
+
+def test_an_accepted_estimate_and_raw_for_cooked_change_nothing(client):
+    count(client, AP, "2000")
+    assert weighs(client, AP, "130", provenance="accepted_estimate").status_code == 422
+    count(client, RICE, "2000")
+    done(weighs(client, RICE, "190", state="raw"))
+    assert told(client, "1 cup cooked long-grain rice") != "ready"
+
+
+def test_a_page_shows_grams_for_cups(client):
+    made = written(client, "2 cups all-purpose flour", "1 cup long-grain rice, cooked")
+    shown = done(client.post(f"/api/recipes/{made['id']}/measurements", json={"mode": "weight_first"}))["lines"]
+    first, second = [shown[line["id"]][0] for line in made["document"]["ingredients"]]
+    assert (first["text"], first["estimated"]) == ("250 g", True) and "g" in first["units"]
+    assert "g" not in second["units"]

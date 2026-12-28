@@ -268,7 +268,7 @@ def a_merge_of_two_foods_with_other_weights(library):
     library.alice.merge(WHEAT, FLOUR)
 
 
-@change("food_split_routes stock_balances food_redirects", "Cake Pancakes", before=a_merged_flour)
+@change("stock_balances food_redirects", "Cake Pancakes", before=a_merged_flour)
 def a_split_of_a_food_with_a_typical_weight(library):
     library.alice.split(library.merged, library.alice.shares(library.merged, "0", "313"))
 
