@@ -3,6 +3,9 @@ import { apiUrl } from "./api-url";
 import { register, test } from "./fixtures";
 import { pressEnter } from "./keyboard";
 
+// A run starts a process of its own, which takes seconds on a busy machine.
+const RUN = { timeout: 15_000 };
+
 const panel = (page: Page) =>
   page.getByRole("region", { name: "Evaluation runs" });
 const opened = (page: Page) => page.getByRole("region", { name: "Opened run" });
@@ -13,7 +16,7 @@ async function startRun(page: Page, baseline: string) {
   await page.getByLabel("Baseline").selectOption(baseline);
   await page.getByRole("button", { name: "Start run" }).click();
   const name = opened(page).getByRole("heading", { level: 3 });
-  await expect(name).toContainText(baseline + " on p09");
+  await expect(name).toContainText(baseline + " on p09", RUN);
   return (await name.textContent()) ?? "";
 }
 
@@ -131,7 +134,7 @@ test("works on a phone by touch and by keyboard", async ({
   await page.getByLabel("Baseline").selectOption("platform_cards");
   await page.getByRole("button", { name: "Start run" }).tap();
   const heading = opened(page).getByRole("heading", { level: 3 });
-  await expect(heading).toContainText("platform_cards on p09");
+  await expect(heading).toContainText("platform_cards on p09", RUN);
   const first = (await heading.textContent()) ?? "";
   await expect(
     page.getByText("There is no other complete run to compare with."),
@@ -150,7 +153,7 @@ test("works on a phone by touch and by keyboard", async ({
     await start.evaluate((node) => getComputedStyle(node).outlineStyle),
   ).toBe("solid");
   await pressEnter(start);
-  await expect(heading).toContainText("library_recipe_scrapers on p09");
+  await expect(heading).toContainText("library_recipe_scrapers on p09", RUN);
   const second = (await heading.textContent()) ?? "";
   await pressEnter(page.getByRole("button", { name: "Open " + first }));
   await expect(heading).toHaveText(first);

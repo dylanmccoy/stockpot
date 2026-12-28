@@ -3,6 +3,9 @@ import { expect, type Page } from "@playwright/test";
 import { register, test } from "./fixtures";
 import { pressEnter } from "./keyboard";
 
+// A run starts a process of its own, which takes seconds on a busy machine.
+const RUN = { timeout: 15_000 };
+
 const FIXTURE = "../backend/tests/fixtures/bundle_v1.json";
 const NAME = /p09-synthetic-1, 2 cases, [0-9a-f]{8}/;
 
@@ -85,7 +88,7 @@ test("previews, imports and replays two cases by keyboard", async ({
   await page.keyboard.press("p");
   await expect(baseline).toHaveValue("platform_cards");
   await press("Start run");
-  await expect(opened(page).getByText("State: Complete")).toBeVisible();
+  await expect(opened(page).getByText("State: Complete")).toBeVisible(RUN);
   await expect(
     opened(page).getByText(/^Measured on imported cases/),
   ).toBeVisible();
@@ -147,6 +150,6 @@ test("works by touch at 390 px", async ({ browser }) => {
     .getByRole("combobox", { name: "Manifest", exact: true })
     .selectOption((await imported.getAttribute("value"))!);
   await button(page, "Start run").tap();
-  await expect(opened(page).getByText("State: Complete")).toBeVisible();
+  await expect(opened(page).getByText("State: Complete")).toBeVisible(RUN);
   await context.close();
 });
