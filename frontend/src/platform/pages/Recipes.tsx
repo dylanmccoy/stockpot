@@ -39,6 +39,7 @@ import { useSavedToast } from "../recipes/SavedToast";
 import { PartlyRead, useSteadyLoad } from "../recipes/useSteadyLoad";
 import { byTitle, type CardRecipe, type ImportLink } from "../recipes/words";
 import { useFocusLost } from "../useFocusLost";
+import { countAsUsed } from "../steadyPage";
 import { usePanelRequest } from "../usePanelRequest";
 import { useGo, usePageTitle } from "./address";
 import { useVisit } from "./visit";
@@ -67,6 +68,10 @@ function inOrder(before: CardRecipe[] | null, reply: CardRecipe[]) {
   return keepEqual(before, recipes.sort(byTitle), ({ id }) => id);
 }
 
+/** A check that failed says nothing of the food now, so no older line may stand for it. */
+const unchecked = (recipes: CardRecipe[]) =>
+  recipes.map((recipe): CardRecipe => ({ ...recipe, status: undefined }));
+
 /**
  * The recipes in the order of their titles. The ones from the last visit show until the new ones are in.
  * Their cards come first and what each lacks after that. That second reply has the cards as well, so
@@ -92,7 +97,9 @@ function useRecipes(at: string, room: RefObject<HTMLElement | null>) {
         const reply = await read<Reply<"SummaryList">>("/recipe-summaries");
         return reply && inOrder(cards ?? before, reply.recipes);
       } catch (e) {
-        throw cards ? new PartlyRead(cards, e) : e;
+        if (cards) throw new PartlyRead(unchecked(cards), e);
+        if (before) show(unchecked(before));
+        throw e;
       }
     },
     // Pressing Recipes again looks again.
@@ -151,6 +158,7 @@ function usePlace(at: string, ready: boolean) {
       const put = () => {
         const card = window.document.getElementById(first.id);
         if (!card) return;
+        countAsUsed(card);
         const { top } = card.getBoundingClientRect();
         window.scrollBy({ top: top - first.top, behavior: "instant" });
         if (left--) frame = requestAnimationFrame(put);

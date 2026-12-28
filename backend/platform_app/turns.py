@@ -1,4 +1,4 @@
-"""Reads that judge recipes against stock, one at a time.
+"""Reads that judge recipes against stock, and the cards of all recipes, one at a time.
 
 Such a read takes thousands of rows, and Python hands its one interpreter over at each of them. A few at
 once spend nearly all of their time on that: eight took twelve times as long as they take one after another.

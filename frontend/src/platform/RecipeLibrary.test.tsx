@@ -1307,13 +1307,16 @@ test("only one of the two reads answers", async () => {
   expect(screen.queryByText("No cards")).toBeNull();
   expect(screen.queryByRole("alert")).toBeNull();
 
-  // Each revision that has an answer keeps it, also when the check of it fails.
+  // Someone else may have used the leek since, so an older answer says nothing now.
   await user.click(screen.getByRole("link", { name: "Recipes" }));
   expect(await screen.findByText("Not today")).toBeVisible();
   expect(
     screen.getAllByText("Your stock could not be checked.")[1],
   ).toBeVisible();
-  expect(foodLines()).toMatchObject({ Soup: "Missing leek" });
+  expect(new Set(Object.values(foodLines()))).toEqual(
+    new Set(["Stock not checked"]),
+  );
+  expect(button("Can make now")).toBeVisible();
   expect(sent(calls, CARDS)).toHaveLength(2);
 
   await user.click(button("Try again"));
@@ -1407,6 +1410,24 @@ test("neither read answers", async () => {
   await list();
   expect(titles()).toEqual(["Coconut dal", "Soup"]);
   expect(sent(calls, CARDS)).toHaveLength(2);
+});
+
+test("an older list says nothing of the stock once neither read answers", async () => {
+  const { user } = visit({
+    [CARDS]: inTurn(cards(...DAL_AND_SOUP), refuse(500, "No cards")),
+    [STOCK]: inTurn(recipes(...DAL_AND_SOUP), refuse(500, "Not today")),
+  });
+  await list();
+  await waitFor(() => expect(button("Can make now 1")).toBeVisible());
+  await user.click(screen.getByRole("link", { name: "Recipes" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "Your recipes could not load.Not today",
+  );
+  expect(foodLines()).toEqual({
+    "Coconut dal": "Stock not checked",
+    Soup: "Stock not checked",
+  });
+  expect(button("Can make now")).toBeVisible();
 });
 
 test("a card keeps its line for as long as its revision is the same", async () => {

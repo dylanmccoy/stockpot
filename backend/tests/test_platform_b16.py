@@ -33,6 +33,7 @@ from tests.test_platform_h05 import done, draw, send as send_photo
 from tests.test_platform_p13a2a import teach
 from tests.test_platform_p13b2 import Kitchen as Splitting, kitchen, mia, pair
 from tests.test_platform_p25 import historical_choice
+from tests.test_platform_t01 import model_of
 from tests import platform_fixtures as fixtures, test_platform_b09 as b09
 
 LEMON, CREAM, HEAVY_CREAM, GARLIC = "food:lemon", "food:cream", "food:heavy-cream", "food:garlic"
@@ -140,6 +141,17 @@ def a_new_food_that_a_remark_names(library):
 @change("food_aliases", "Lemon")
 def an_alias_that_a_remark_names(library):
     library.alice.send(f"/catalog/foods/{GARLIC}/aliases", {"name": "Wedges"})
+
+
+def an_unsure_remark(library):
+    """Whether wedges are something else than the lemon."""
+    written(library.alice.client, "Tart", "1 lemon, plus more wedges for serving")
+    library.wedges = library.alice.food("Wedges")
+
+
+@change("food_relations", "Tart", before=an_unsure_remark)
+def a_relationship_that_a_remark_names(library):
+    library.alice.relate(LEMON, library.wedges)
 
 
 @change("food_relations", "Salad")
@@ -598,6 +610,15 @@ def test_a_drawing_follows_the_name_of_its_food(library):
     assert after == {each["title"]: each["drawing"] for each in fresh(client)}
 
 
+def test_real_replies_fit_the_model_of_the_cards(library):
+    client = library.alice.client
+    done(send_photo(client, library.made["Toast"]))
+    a_cook(library)
+    reply = ok(client.get("/api/recipe-cards"))
+    model_of(client.app, "GET", "/api/recipe-cards").validate_python(reply, strict=True, extra="forbid")
+    assert reply["recipes"]
+
+
 def test_an_empty_household_gets_empty_lists(platform):
     alice = platform.register()
     for _ in range(2):
@@ -663,6 +684,7 @@ def test_the_first_read_after_a_restart_is_right(library, restarted):
 FIRST_READS = {"list": URL, "ideas": "/api/dinner-ideas?planned_on=2026-12-28&time_zone=UTC", "offers": "/api/shopping-offers?today=2026-12-28&time_zone=UTC"}
 
 
+@pytest.mark.alone
 @pytest.mark.parametrize("url", FIRST_READS.values(), ids=[*FIRST_READS])
 def test_nobody_waits_for_the_first_read(library, restarted, monkeypatch, url):
     """B16-A4 and A18. Each recipe takes half a second here, so all of them take longer than the others may wait."""

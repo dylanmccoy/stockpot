@@ -97,6 +97,7 @@ for (const [name, viewport, size] of [
     await expectReadable(page);
     await page.emulateMedia({ colorScheme: "light" });
     await page.setViewportSize(viewport);
+    await list(page).evaluate((node) => node.scrollIntoView());
     await shot(page, "checking-" + name);
     await page.setViewportSize({ width: viewport.width, height: 12_000 });
 
@@ -137,6 +138,7 @@ for (const [name, viewport, size] of [
     await expectNoSideways(page);
     await expectTouchable(page);
     await expectReadable(page);
+    if (size > 100) await list(page).evaluate((node) => node.scrollIntoView());
     for (const colorScheme of ["light", "dark"] as const) {
       await page.emulateMedia({ colorScheme });
       await shot(page, `failed-${name}-${colorScheme}`);
@@ -219,6 +221,34 @@ test("a reload shows what the server has now", async ({ page }) => {
   await page.reload();
   await expect(card).toContainText("You have everything");
   await expect(button(page, "Can make now 1")).toBeVisible();
+});
+
+test("after Back a check that fails late moves no card", async ({ page }) => {
+  // A card under the pointer lifts, which is not what is measured.
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.setViewportSize(SCREENS.phone);
+  await register(page, { chef: true });
+  await lists(page, EVERY_LINE);
+  await openLibrary(page);
+  await expect(button(page, "Can make now 2")).toBeVisible();
+  await button(page, "New recipe").click();
+  await expect(list(page)).toHaveCount(0);
+  const failed = gate();
+  await page.route("**/api/recipe-summaries", async (route) => {
+    await failed.opened;
+    return route.fulfill({ status: 503, json: { detail: "Busy" } });
+  });
+  await page.goBack();
+  const card = list(page).getByRole("link", { name: "A none" });
+  await expect(card).toBeVisible();
+  // Longer than Back itself holds the page.
+  await page.waitForTimeout(500);
+  const before = (await card.boundingBox())!.y;
+  failed.open();
+  await expect(page.getByText(FAILED).last()).toBeVisible();
+  await expect
+    .poll(async () => Math.abs((await card.boundingBox())!.y - before))
+    .toBeLessThanOrEqual(1);
 });
 
 test.describe("2,500 recipes", () => {
