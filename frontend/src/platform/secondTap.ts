@@ -72,7 +72,8 @@ function around(x: number, y: number) {
 
 /**
  * The second tap of a double tap is for what the first one hit. When something else has come there
- * since, such as the next row or a page that opened, it does nothing. A press without a finger or
+ * since, such as the next row or a page that opened, it does nothing. Nor does the click of a tap
+ * whose control went away under the finger. A press without a finger or
  * mouse, as by keyboard, always counts. Call the result to end it.
  */
 export function ignoreSecondTaps() {
@@ -106,6 +107,16 @@ export function ignoreSecondTaps() {
     return !nextRow || at - last.at < NEXT_ROW_MS;
   };
 
+  /** What the finger came down on went away under it, so the click fell on what was behind. */
+  const isBehind = (node: Element, { hit }: Press) => {
+    const meant = controlOf(hit);
+    return (
+      !!meant &&
+      !meant.isConnected &&
+      (node.tagName !== meant.tagName || nameOf(node) !== nameOf(meant))
+    );
+  };
+
   const onDown = (event: PointerEvent) => {
     if (!event.isPrimary) return;
     const { clientX: x, clientY: y, timeStamp: at } = event;
@@ -115,17 +126,15 @@ export function ignoreSecondTaps() {
   const onPress = (event: MouseEvent) => {
     // One without a place is by keyboard, or what a label passes on.
     if (!down || !event.detail) return;
+    const isClick = event.type === "click";
     // A menu closes when the finger comes down beside it, and then the click hits nothing.
-    const closed =
-      event.type === "click" &&
-      event.target !== down.hit &&
-      !controlOf(down.hit);
+    const closed = isClick && event.target !== down.hit && !controlOf(down.hit);
     const node = controlOf(event.target) ?? (closed ? down.hit : null);
     if (!(node instanceof Element)) return;
-    if (isAstray(node, down)) {
+    if (isAstray(node, down) || (isClick && isBehind(node, down))) {
       event.preventDefault();
       event.stopImmediatePropagation();
-    } else if (event.type === "click") {
+    } else if (isClick) {
       const on = down.there.find((known) => known.node === node) ?? know(node);
       const list = node.closest(ROOMS) ? null : node.closest(LISTS);
       last = {

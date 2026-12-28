@@ -70,6 +70,25 @@ test("something else that came under the finger", () => {
   }
 });
 
+test("a button that goes away under the finger", () => {
+  /** A tap whose finger is still down when the page is drawn anew. */
+  const during = (first: string, then: string, at: number) => {
+    const place = { clientX: 100, clientY: 25 };
+    draw(first);
+    send("pointerdown", rows()[0], at, place);
+    draw(then);
+    send("click", rows()[0], at + 80, place);
+  };
+  const behind = '<a data-row href="#x">Finish together</a>';
+  during(button("Tap to turn on sound"), behind, 0);
+  expect(pressed).toEqual([]);
+  tap(0, 1000);
+  expect(pressed).toEqual(["Finish together"]);
+  // Drawn anew it is still the same.
+  during(button("+"), button("+"), 5000);
+  expect(pressed).toEqual(["Finish together", "+"]);
+});
+
 test("a third tap is no longer for the first one", () => {
   draw(button("Finish"));
   tap(0, 0);
