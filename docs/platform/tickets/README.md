@@ -2,7 +2,7 @@
 
 [Planning index](../README.md) · [Dependency graph](dependency-graph.html) · [Parallel plan](parallel-plan.md) · [Implementation](../implementation.md) · [Testing](../testing.md) · [Acceptance criteria](../acceptance.md) · [Decisions and gaps](../followups.md)
 
-At `origin/main` `afbb72a`, **157 of 167 tickets merged**. None is in progress, three tickets are planned and seven are deferred. **[H04](H04.md), [B18](B18.md) and [U27](U27.md) are ready.**
+At `origin/main` `afbb72a`, **157 of 169 tickets merged**. None is in progress, five tickets are planned and seven are deferred. **[H04](H04.md), [H10](H10.md), [B18](B18.md) and [U27](U27.md) are ready.**
 
 Merged records a landed PR or merge commit. Check the linked handoffs for unfinished acceptance, including [P07 limitations](P07.md#limitations). `E02A` merge `056b8b7` added legacy/v1 coverage only (`frontend/src/pages/` and `frontend/e2e/`); platform slices [E02A1](E02A1.md) to [E02A4](E02A4.md) have since merged. Ready means all direct prerequisites merged. Deferred rows require their individual triggers. On merge the [ticket sync](../testing.md#after-a-merge) updates the ticket header, its row, the snapshot SHA, the counts, the ready list and the [graph data](dependency-graph.html).
 
@@ -170,7 +170,7 @@ Original IDs remain acceptance indexes. [P22A1b](P22A1b.md) owns the worker exte
 
 ## Household use
 
-Dylan will use only the platform, as soon as it is ready. These tickets cover what the feature tickets leave out: a second person in the household, planning and shopping together, keeping real records, and a deployment. H01 to H03 and H05 to H09 change product code, so they land before [R01B1](R01B1.md) pins the candidate. After R01D an agent makes the switch once Dylan says go. Agents run every rehearsal. H04 waits for that, and started after the switch on 2026-12-28.
+Dylan will use only the platform, as soon as it is ready. These tickets cover what the feature tickets leave out: a second person in the household, planning and shopping together, keeping real records, and a deployment. H01 to H03 and H05 to H09 change product code, so they land before [R01B1](R01B1.md) pins the candidate. After R01D an agent makes the switch once Dylan says go. Agents run every rehearsal. H04 waits for that, and started after the switch on 2026-12-28. Dylan added [H10](H10.md) and [H11](H11.md) that day, so that updates of the household app need less of his time.
 
 | Ticket | Direct prerequisites | Status |
 | --- | --- | --- |
@@ -183,6 +183,8 @@ Dylan will use only the platform, as soon as it is ready. These tickets cover wh
 | [H08 — Add missing food from a recipe](H08.md) | H07 | Merged · #383 · `34664e4` |
 | [H09 — Put bought items in stock](H09.md) | H07 | Merged · #384 · `626d384` |
 | [H04 — Retire v1](H04.md) | R01D | Planned |
+| [H10 — Update the household app every night](H10.md) | R01D | Planned |
+| [H11 — See and start an update in Settings](H11.md) | H10 | Planned |
 
 ## Release design
 
