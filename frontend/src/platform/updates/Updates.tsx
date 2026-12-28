@@ -66,21 +66,23 @@ export function Updates({
           </Failed>
         )}
         {data && (
-          <>
+          <div>
             {/* One place for all that happens, so that a screen reader says each change. */}
-            <div role="status" className="grid gap-2 empty:-mb-4">
+            <div role="status" className="grid gap-2 not-empty:mb-4">
               <Now data={data} away={away} installed={installed} />
             </div>
-            {!data.running && data.update && (
-              <Install
-                offer={data.update}
-                look={look}
-                toHeading={() => heading.current}
-              />
-            )}
-            <About data={data} />
-            {error && <Problem>{error}</Problem>}
-          </>
+            <div className="grid justify-items-start gap-4">
+              {!data.running && data.update && (
+                <Install
+                  offer={data.update}
+                  look={look}
+                  toHeading={() => heading.current}
+                />
+              )}
+              <About data={data} />
+              {error && <Problem>{error}</Problem>}
+            </div>
+          </div>
         )}
       </Section>
       {data?.whats_new && (
