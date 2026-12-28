@@ -527,6 +527,17 @@ async function loseJoin(routes: Record<string, unknown>) {
   return { ...app, sheet, asked };
 }
 
+test("a lost join that was done, into a tag that is gone since", async () => {
+  const { sheet, asked } = await loseJoin({
+    "GET /tags": TAGS,
+    "POST /tags/weeknight/join": inTurn(lost, known(["Festive", 1])),
+  });
+  await userEvent.click(asked.getByRole("button", { name: "Make them one" }));
+  await sheet.findByText(
+    "“Weeknight” became part of “Quick”, which is gone now too.",
+  );
+});
+
 test("a lost join that was not done, while someone else deleted the tag", async () => {
   const { sheet, asked } = await loseJoin({
     "GET /tags": inTurn(TAGS, TAGS, known(["Festive", 1], ["Quick", 1])),
@@ -775,6 +786,22 @@ test("a tag that was added although its answer was lost", async () => {
   expect(screen.queryByText(/added yet/)).toBeNull();
 });
 
+test("a tag that nobody knows about stays in doubt after another change without an answer", async () => {
+  const { sheet } = await open({
+    "GET /recipes/soup": inTurn(soup("Weeknight"), lost),
+    "POST /recipes/soup/tags": lost,
+    "DELETE /recipes/soup/tags/weeknight": lost,
+  });
+  await userEvent.type(sheet.getByRole("textbox"), "Late{Enter}");
+  await sheet.findByText("The server gave no answer.");
+  await userEvent.click(
+    sheet.getByRole("button", { name: "Take off Weeknight" }),
+  );
+  await waitFor(() => expect(sheet.queryByText("Saving…")).toBeNull());
+  await userEvent.click(sheet.getByRole("button", { name: "Close" }));
+  expect(await screen.findByText("“Late” may not be added yet.")).toBeVisible();
+});
+
 test("the page does not call a tag missing that it cannot know or that it has", async () => {
   const { sheet, unmount } = await open({
     "GET /recipes/soup": inTurn(soup("Weeknight"), lost),
@@ -785,6 +812,11 @@ test("the page does not call a tag missing that it cannot know or that it has", 
   await userEvent.click(sheet.getByRole("button", { name: "Close" }));
   expect(await screen.findByText("“Late” may not be added yet.")).toBeVisible();
   unmount();
+  // The doubt lasts as long as the words, also on another visit.
+  const again = await open({ "GET /recipes/soup": soup("Weeknight") });
+  await userEvent.click(again.sheet.getByRole("button", { name: "Close" }));
+  expect(await screen.findByText("“Late” may not be added yet.")).toBeVisible();
+  again.unmount();
   const next = await open({ "GET /recipes/soup": soup("Late", "Weeknight") });
   expect(next.sheet.getByRole("textbox")).toHaveValue("");
   // One that it has already needs no press.
@@ -793,6 +825,11 @@ test("the page does not call a tag missing that it cannot know or that it has", 
   expect(screen.queryByText(/added yet/)).toBeNull();
 });
 
+const flag = (place: string) =>
+  "🏴" +
+  [...place, "\x7f"]
+    .map((sign) => String.fromCodePoint(0xe0000 + sign.charCodeAt(0)))
+    .join("");
 test.each([
   ["Mom’s  LUNCH ", "mom's lunch", true],
   ["Cre\u0300me", "Cr\u00e8me", true],
@@ -800,6 +837,9 @@ test.each([
   ["❤\ufe0f", "❤", true],
   ["a\u200bb", "ab", true],
   ["Crème", "Creme", false],
+  // The signs that join an emoji or spell a flag count.
+  ["👩‍🍳", "👩🍳", false],
+  [flag("gbeng"), flag("gbsct"), false],
   ["Quick", "Quic", false],
 ])("whether %s and %s are one tag", (one, other, same) => {
   expect(sameName(one, other)).toBe(same);
@@ -829,9 +869,9 @@ test("a tag whose answer comes on another visit of the recipe", async () => {
     expect(screen.queryByRole("heading", { name: "Soup" })).toBeNull(),
   );
   await act(async () => window.history.back());
-  await screen.findByText("“Late” is not added yet.");
+  await screen.findByText("“Late” may not be added yet.");
   await slow.answer({ tags: ["Late", "Weeknight"].map(tag) });
-  expect(screen.queryByText(/is not added yet/)).toBeNull();
+  expect(screen.queryByText(/added yet/)).toBeNull();
   expect(tagsOnPage()).toEqual(["Late", "Weeknight"]);
 });
 

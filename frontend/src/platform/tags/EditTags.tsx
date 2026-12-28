@@ -153,7 +153,11 @@ export function EditTags({
       show(reply.tags);
       setAsked(null);
       keep((draft) => (draft?.id === tag.id ? null : draft));
-      setSaid(`“${tag.name}” is part of “${into.name}” now.`);
+      setSaid(
+        reply.tags.some(({ id }) => id === into.id)
+          ? `“${tag.name}” is part of “${into.name}” now.`
+          : `“${tag.name}” became part of “${into.name}”, which is gone now too.`,
+      );
     } catch (e) {
       if (!whyRefused(e)) lost.current = asked;
       if (!isOld(e)) throw e;

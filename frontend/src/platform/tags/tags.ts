@@ -27,7 +27,7 @@ const plain = (name: string) =>
     .normalize("NFC")
     .replace(/\s+/g, " ")
     .replace(
-      /\p{Cc}|\p{Cf}|\p{Variation_Selector}|[\u115F\u1160\u3164\uFFA0]/gu,
+      /\p{Cc}|(?![\u200D\u{E0020}-\u{E007F}])\p{Cf}|\p{Variation_Selector}|[\u115F\u1160\u3164\uFFA0]/gu,
       "",
     )
     .replace(/[‘’ʼ]/g, "'")
