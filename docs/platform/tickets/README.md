@@ -2,7 +2,7 @@
 
 [Planning index](../README.md) · [Dependency graph](dependency-graph.html) · [Parallel plan](parallel-plan.md) · [Implementation](../implementation.md) · [Testing](../testing.md) · [Acceptance criteria](../acceptance.md) · [Decisions and gaps](../followups.md)
 
-At `origin/main` `4d232e4`, **155 of 167 tickets merged**. None is in progress, five tickets are planned and seven are deferred. **[H04](H04.md), [U24](U24.md), [B18](B18.md) and [U27](U27.md) are ready.**
+At `origin/main` `e60b849`, **156 of 167 tickets merged**. None is in progress, four tickets are planned and seven are deferred. **[H04](H04.md), [U25](U25.md), [B18](B18.md) and [U27](U27.md) are ready.**
 
 Merged records a landed PR or merge commit. Check the linked handoffs for unfinished acceptance, including [P07 limitations](P07.md#limitations). `E02A` merge `056b8b7` added legacy/v1 coverage only (`frontend/src/pages/` and `frontend/e2e/`); platform slices [E02A1](E02A1.md) to [E02A4](E02A4.md) have since merged. Ready means all direct prerequisites merged. Deferred rows require their individual triggers. On merge the [ticket sync](../testing.md#after-a-merge) updates the ticket header, its row, the snapshot SHA, the counts, the ready list and the [graph data](dependency-graph.html).
 
@@ -266,7 +266,7 @@ Dylan added these on 2026-12-26 from a review of how recipes are stored ([ADR 00
 | --- | --- | --- |
 | [B16 — A fast library at 2,500 recipes](B16.md) | R01D | Merged · #503 · `8a937f9` |
 | [U23 — Find recipes by food](U23.md) | B16 | Merged · #520 · `4d232e4` |
-| [U24 — Search the words of a recipe](U24.md) | U23 | Planned |
+| [U24 — Search the words of a recipe](U24.md) | U23 | Merged · #522 · `e60b849` |
 | [U25 — Tags on recipes](U25.md) | U24 | Planned |
 | [U26 — Let ChatGPT or Claude read a recipe](U26.md) | R01D | Merged · #508 · `a9e3e91` |
 | [B18 — Cups against grams](B18.md) | R01D | Planned |
