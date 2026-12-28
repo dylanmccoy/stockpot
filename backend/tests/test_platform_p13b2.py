@@ -1419,9 +1419,9 @@ def test_a_failure_at_any_write_keeps_the_merge(kitchen, mia, tmp_path):
     """Each statement that the split runs is made to fail once, from the first transfer to the saved reply."""
     _, _, merged, answers = everything_open(kitchen, mia)
     body = kitchen.split_body(merged, *answers)
-    with closing(sqlite3.connect(kitchen.path)) as db:
+    with closing(sqlite3.connect(kitchen.path)) as db:  # SQLite takes no trigger on a full-text table and can crash with one beside it.
         tables = [name for name, in db.execute(
-            "SELECT name FROM sqlite_schema WHERE type='table' AND name NOT GLOB 'sqlite_*' AND name<>'platform_version' AND sql NOT GLOB 'CREATE VIRTUAL *'")]
+            "SELECT name FROM pragma_table_list WHERE schema='main' AND type='table' AND name NOT GLOB 'sqlite_*' AND name<>'platform_version'")]
     shown = kitchen.asked(merged, *answers)
     before, saved = kitchen.dump(), tmp_path / "start.sqlite"
     with closing(sqlite3.connect(kitchen.path)) as live, closing(sqlite3.connect(saved)) as start:

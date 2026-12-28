@@ -38,6 +38,13 @@ def said_by(path):
                    for field in ("ingredients", "steps"))) for recipe, text in heads for document in [json.loads(text)])
 
 
+def helpers(path):
+    """What SQLite keeps beside the table, in its five helper tables."""
+    with closing(sqlite3.connect(path)) as db:
+        return {name: db.execute(f'SELECT * FROM "{name}"').fetchall()
+                for name, in db.execute("SELECT name FROM pragma_table_list WHERE type='shadow'").fetchall()}
+
+
 def held(path):
     """The rows of the table. A saved line of these tests has no sign that is stored otherwise."""
     with closing(sqlite3.connect(path)) as db:
@@ -239,7 +246,7 @@ def test_a_write_that_fails_leaves_the_table(platform, cook):
     soup, old = make(cook, "Soup", "cumin"), make(cook, "Old", "saffron")
     archive(cook, old)
     seen = purge_preview(cook, f"/api/recipes/{old['id']}")
-    before, helpers = held(platform.path), {name: dump(platform.path)[name] for name in HELPERS}
+    before, index = held(platform.path), helpers(platform.path)
     base = {"base_revision": soup["revision_id"]}
     with fail_after_write(platform.app.state.engine):
         for method, url, body in (
@@ -249,7 +256,7 @@ def test_a_write_that_fails_leaves_the_table(platform, cook):
             with pytest.raises(IntegrityError):
                 cook.request(method, url, json={**body, "operation_id": "fails"})
     assert held(platform.path) == before == said_by(platform.path)
-    assert {name: dump(platform.path)[name] for name in HELPERS} == helpers
+    assert helpers(platform.path) == index
 
 
 def traces(path, words):
@@ -325,7 +332,7 @@ def test_a_file_with_the_search_table_opens(platform, cook, tmp_path):
     altered(path, "UPDATE sqlite_schema SET sql = replace(sql, '(id INTEGER', '( id  INTEGER') WHERE name = 'recipe_words_data'")
     with installation(path) as other:
         assert found(other.login(), "cumin") == ["Soup"]
-    assert HELPERS <= dump(path).keys() and not [name for name in schema.definitions(VERSION_3.features) if name[6:] in HELPERS]
+    assert HELPERS == helpers(path).keys() and not [name for name in schema.definitions(VERSION_3.features) if name[6:] in HELPERS]
     assert schema.definitions(VERSION_3.features).keys() - schema.definitions(VERSION_2.features).keys() == {"table recipe_words"}
 
 
@@ -362,7 +369,7 @@ def test_helper_tables_are_not_counted(platform, cook, tmp_path):
     shutil.copy(platform.path, kept)
     make(cook, "Soup", "cumin")
     counts = backup.create_platform_backup(platform.path, tmp_path / "archives")["manifest"]["table_counts"]
-    assert counts["recipe_words"] == counts["recipes"] == 1 and counts.keys() == dump(platform.path).keys() - HELPERS
+    assert counts["recipe_words"] == counts["recipes"] == 1 and counts.keys() == dump(platform.path).keys()
     recorded = leftover.recorded_since(platform.path, kept)
     assert recorded["recipes"] == (1, 0, 0) and not [name for name in recorded if name.startswith("recipe_words")]
 
@@ -388,7 +395,7 @@ def test_the_migration_gives_the_words_of_the_app(full, tmp_path):
     with closing(sqlite3.connect(path, isolation_level=None)) as db:
         migrations.advance(db, VERSION_2, VERSION_3)
     assert held(path) == written == said_by(path)
-    after = {name: rows for name, rows in dump(path).items() if name not in {*HELPERS, "recipe_words"}}
+    after = {name: rows for name, rows in dump(path).items() if name != "recipe_words"}
     assert after.pop("platform_version") != before.pop("platform_version") and after == before
 
 
