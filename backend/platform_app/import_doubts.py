@@ -385,23 +385,24 @@ def left_out_lines(evidence, media_type):
 def _listed_beside(chosen, spans):
     """The lines that the page lists beside those of the recipe and that are in neither the recipe nor a doubt.
 
-    Text behind a list does not count: on all pages measured it was a note or a button.
+    Text behind the last list does not count: on all pages measured it was a note or a button.
     """
+    between = _between_lists(chosen, spans)
     if not chosen.get("structured_source"):
-        return []  # It waits for that.
+        return list(dict.fromkeys(text for _, text in between))  # It waits for that.
     group, visible = None, {field: [] for field in FIELDS}
     for place, entry in enumerate(chosen.get("locators") or []):
         span = spans.get(entry["locator"], {"kind": None, "text": ""})
-        if entry.get("role") == "around":
-            continue  # The reader knows that it is a button, a kitchen tool or the like.
+        if entry.get("role") in ("around", "beside"):
+            continue  # The reader knows that it is a button, a kitchen tool or the like, or it is in `between`.
         if entry.get("role") == "line":
             visible[entry["field"]].append((place, span["text"], group, span["kind"]))
         else:
-            group = span["text"] if entry.get("role") == "group" else None
+            group = span["text"] if entry.get("role") in ("group", "name") else None
     # A page can list its recipe twice.
     known = {(field, card_lines.key(line["text"])) for field in FIELDS for line in chosen["document"][field]}
     known |= {(conflict["field"], card_lines.key(text)) for conflict in chosen.get("conflicts") or [] for text in conflict["visible"]}
-    more = []
+    more = between
     for field, found in visible.items():
         steps = field == "steps"
         beside = card_lines.beside([line["text"] for line in chosen["document"][field]], [text for _, text, _, _ in found], steps=steps)
@@ -412,6 +413,18 @@ def _listed_beside(chosen, spans):
                 known.add(own)
                 more.append((place, words))
     return list(dict.fromkeys(words for _, words in sorted(more)))
+
+
+def _between_lists(chosen, spans):
+    """The texts before and between the lists of a field that the recipe does not have, each with its place among the locators."""
+    known = {(field, card_lines.key(text)) for field in FIELDS for line in chosen["document"][field] for text in (line["text"], line.get("group") or "")}
+    known |= {(conflict["field"], card_lines.key(text)) for conflict in chosen.get("conflicts") or [] for text in conflict["visible"]}
+    # Where the page has data, the reader looked whether a text between two lists can be a line. The name of a part
+    # that no line has as its section is always one that is lost. An import from before has neither role.
+    roles = ("name",) if chosen.get("structured_source") and not chosen.get("lines_missing") else ("name", "beside")
+    found = [(place, entry["field"], spans[entry["locator"]]["text"]) for place, entry in enumerate(chosen.get("locators") or [])
+             if entry.get("role") in roles and entry["locator"] in spans]
+    return [(place, text) for place, field, text in found if (field, card_lines.key(text)) not in known and not page_lines.surely_no_line(text)]
 
 
 def _only_an_amount(text):

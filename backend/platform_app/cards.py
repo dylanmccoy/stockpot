@@ -15,7 +15,7 @@ from platform_app import card_lines, page_lines, recipe_facts
 from platform_app.capture import BLOCKS, extract, part_fractions
 from platform_app.text_repair import repaired, without_half_emoji
 
-VERSION = "recipe-cards/7"
+VERSION = "recipe-cards/8"
 LINE_LIMIT = card_lines.LONGEST
 STEP_LIMIT = 500
 STEP_LABEL = re.compile(r"[\s#]*(?:(?:step|direction)[\s:.#]*)?\d+[\s:.]*", re.I)
@@ -27,6 +27,7 @@ BULLET = re.compile(r"\s*[*•]\s+")
 MEASURES = r"(?:(?:us|uk|imperial|metric)(?: customary)?|\d{1,2}x)"
 CHOICE = re.compile(rf"{MEASURES}(?:[\s/|]+{MEASURES})*", re.I)
 LINE_FIELDS = ("ingredients", "steps")
+NO_DATA = {field: () for field in LINE_FIELDS}
 SEARCHES = 6  # Fields to look for in the lists of one page.
 
 
@@ -398,6 +399,9 @@ def visible_cards(spans):
     group = None
     title_level = 6
     list_started = False
+    skipped = []  # The texts behind the last list of this field, which another list can follow.
+    unread = 0  # How many more texts belong to a part that is in no list.
+    names = set()  # Of the sections among the ingredients, for the steps.
     parts = {}
 
     def start(title):
@@ -405,7 +409,7 @@ def visible_cards(spans):
 
     # A list item that is more than the word itself, such as one with a button, is a part of the site's menu.
     parts_of = Counter(span["item"] for span in spans if "item" in span)
-    for span in spans:
+    for place, span in enumerate(spans):
         value = repaired(span["text"])
         # In a list, a word that has a hidden sign is more often a part of the site's menu.
         label = (span["text"] if span["kind"] == "item" else value).lower().strip(" :") if parts_of[span.get("item")] < 2 else ""
@@ -416,11 +420,14 @@ def visible_cards(spans):
                 current, title_level = start("Untitled import"), level
                 parts = current["parts"]
             field = LABELS[label]
+            names = {page_lines.part_key(line.group) for _, line in parts["ingredients"] if line.group} if field == "steps" else set()
             group = None
             list_started = False
+            skipped, unread = [], 0
             current["locators"].append({"field": field, "locator": span["locator"], "role": "heading"})
             continue
         if span["kind"] == "heading":
+            skipped, unread = [], 0
             if current and level <= title_level and any(parts.values()):
                 cards.append(current)
                 current = None
@@ -439,9 +446,24 @@ def visible_cards(spans):
                 title_level = level
             continue
         if current and field:
+            # "For the icing:" is often a text or an item before a list, and no heading.
+            leads, is_name = page_lines.leads_a_list(spans, place), page_lines.names_section(value, steps=field == "steps", parts=names)
+            if leads and is_name:
+                group = page_lines.section(value)
+                current["locators"].append({"field": field, "locator": span["locator"], "role": "name"})
+                continue
             if span["kind"] == "item":
                 list_started = list_started or not (span.get("button") or CHOICE.fullmatch(value))
+                # Far behind the last list another one is no part of the recipe.
+                current["locators"] += [entry for entry in skipped if len(skipped) <= page_lines.NEAR]
+                skipped, unread = [], 0
             elif list_started:
+                if is_name:
+                    unread = page_lines.NEAR
+                if leads and page_lines.may_name(value):
+                    group = None  # The list behind "Meanwhile, make the sauce:" or "Topping" can be of another part.
+                (current["locators"] if unread else skipped).append({"field": field, "locator": span["locator"], "role": "beside"})
+                unread = max(0, unread - 1)
                 continue
             if line := page_lines.line(span, group):
                 parts[field].append((span, line))
@@ -513,12 +535,19 @@ def fill_in(card, doc, spans, tried, taken):
             taken = taken | {locator for line in found.lines for locator in line.locators}
 
 
+def under_names(card, doc):
+    """The card with the names in the middle of its lists as sections. `doc` is its page data, or NO_DATA."""
+    return with_lines(dict(card), {field: page_lines.under_own_names(card["lines"][field], doc[field], steps=field == "steps")
+                                   for field in LINE_FIELDS}, role="name")
+
+
 def cleaned(entry, card, tools, said):
     """The page data of a recipe and its card without what is no line of it, once for each recipe that they hold.
 
     Returns the pairs, and whether they seem to hold two recipes that nothing tells apart.
     """
     doc, source, recipe = entry
+    card = under_names(card, doc)
     runs = {field: page_lines.in_runs(card["lines"][field], steps=field == "steps") for field in LINE_FIELDS}
     ingredients, shown = page_lines.ingredients(doc["ingredients"], runs["ingredients"], tools, said)
     names = set(names_in(recipe.get("recipeInstructions"))) | {card_lines.key(line["group"]) for line in doc["steps"] if line.get("group")}
@@ -687,7 +716,8 @@ def extract_cards(raw, media_type, origin=None, *, check=True):
         if place in matched:
             add_settled(data[matched[place]], card, place in sure)
         else:
-            add(doc, locators=locators_of(card))
+            card = under_names(card, NO_DATA)
+            add({**doc, **{field: lines_of(card, field) for field in LINE_FIELDS}}, locators=locators_of(card))
     # Keep unmatched standalone recipes; nested recommendation lists are excluded above.
     for index, entry in enumerate(data):
         if index in matched.values() or fingerprint(entry[0]) in fingerprints:
