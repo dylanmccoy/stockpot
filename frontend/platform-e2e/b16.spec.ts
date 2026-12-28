@@ -223,7 +223,7 @@ test("a reload shows what the server has now", async ({ page }) => {
   await expect(button(page, "Can make now 1")).toBeVisible();
 });
 
-test("after Back a check that fails late moves no card", async ({ page }) => {
+test("after Back a late refusal moves no card", async ({ page }) => {
   // A card under the pointer lifts, which is not what is measured.
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.setViewportSize(SCREENS.phone);
@@ -242,7 +242,9 @@ test("after Back a check that fails late moves no card", async ({ page }) => {
   const card = list(page).getByRole("link", { name: "A none" });
   await expect(card).toBeVisible();
   // Longer than Back itself holds the page.
-  await page.waitForTimeout(500);
+  await page.evaluate(async () => {
+    for (let i = 0; i < 10; i++) await new Promise(requestAnimationFrame);
+  });
   const before = (await card.boundingBox())!.y;
   failed.open();
   await expect(page.getByText(FAILED).last()).toBeVisible();
