@@ -4,6 +4,7 @@ The *original* is every text of the page and every line of its data. The *recipe
 before anyone asked a chat. An answer is a claim: a line counts as in the original only if whole texts of the original
 say exactly it, so words inside a longer text, such as a comment or a hidden instruction, prove nothing.
 """
+from bisect import bisect_right
 from collections import Counter, defaultdict
 import hashlib
 from itertools import accumulate
@@ -451,22 +452,42 @@ class _Alike:
 
 
 def _apart(lines, before, differing):
-    """The lines of an answer, where one that joins a line in conflict with another is as many lines again. An answer to
-    the doubt about that conflict changes a whole line, and would take the other with it."""
+    """The lines of an answer, where those that join a line in conflict with another are the lines of the original again.
+    An answer to the doubt about that conflict changes whole lines, and would take the other with them."""
     at = {line["id"]: place for place, line in enumerate(before)}
     found = [(sorted(at[line] for line in doubt.lines), doubt) for doubt in differing if doubt.lines and doubt.lines[0] in at]
-    kept, result = [line["text"] for line in before], []
-    others: list[tuple[str, bool]] = [(text, False) for text in kept]
-    for places, doubt in sorted(found, key=lambda each: each[0], reverse=True):
-        others[places[0]:places[-1] + 1] = [(text, True) for text in doubt.data or doubt.page or kept[places[0]:places[-1] + 1]]
+    if not found:
+        return lines
+    kept = [line["text"] for line in before]
     in_doubt = {place for places, _ in found for place in places}
-    sides = [(Texts(kept), [place in in_doubt for place in range(len(kept))]),
-             (Texts([text for text, _ in others]), [differs for _, differs in others])]
-    for line in lines:
-        rows = (([side.texts[place] for place in places], any(differs[place] for place in places))
-                for side, differs in sides for places in side.runs(_said(line["text"])))
-        parts = next((texts for texts, differs in rows if differs), [line["text"]])
-        result += [{**line, "text": text} for text in parts]
+    data = [(text, False) for text in kept]
+    for places, doubt in sorted(found, key=lambda each: each[0], reverse=True):
+        here = slice(places[0], places[-1] + 1)
+        data[here] = [(text, True) for text in doubt.data or doubt.page or kept[here]]
+    for side in ([(text, place in in_doubt) for place, text in enumerate(kept)], data):
+        lines = _with_breaks_of(side, lines)
+    return lines
+
+
+def _with_breaks_of(side, lines):
+    """The lines, where those that say a line in conflict and more have the line breaks of `side`, a list of texts and
+    whether each is in conflict. The same order comes first, and then a line that the answer moved."""
+    texts, now = Texts([text for text, _ in side]), [_said(line["text"]) for line in lines]
+    parts = {theirs.start: (places, theirs) for places, theirs in _aligned(texts.said, now)}
+    result, place = [], 0
+    while place < len(lines):
+        places, theirs = parts.get(place) or (
+            next((row for row in texts.runs(now[place]) if any(side[n][1] for n in row)), range(0)), range(place, place + 1))
+        if len(places) > 1 and any(side[n][1] for n in places):
+            # Each keeps the section of the line that its first word is in.
+            ends, start = [*accumulate(len(now[n]) for n in theirs)], 0
+            for n in places:
+                line = lines[theirs[bisect_right(ends, start)]]
+                result.append({**line, "text": texts.texts[n]})
+                start += len(texts.said[n])
+        else:
+            result += lines[theirs.start:theirs.stop]
+        place = theirs.stop
     return result
 
 

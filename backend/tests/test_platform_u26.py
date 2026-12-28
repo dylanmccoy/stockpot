@@ -286,12 +286,11 @@ def test_one_line_stands_for_one_of_the_original(platform, steps, answer, lost, 
     assert (told(seen, "not_in_original"), "steps_moved" in seen["review_reasons"]) == ([], moved)
 
 
-@pytest.mark.parametrize("label", ["Sauce", "Glaze", "Dough", "Soup", "Salad", "Topping"])
-def test_the_first_of_two_lines_that_a_labelled_step_may_be(label):
-    steps = ["Stir well.", f"1 {label}: stir well."]
-    recipe = {"ingredients": [], "steps": [{"id": "own", "text": f"{label}: stir well."}]}
+@pytest.mark.parametrize("steps", [["Stir well.", "1 Sauce: stir well."], ["1 Sauce: stir well.", "Stir well."]])
+def test_the_first_of_two_lines_that_a_labelled_step_may_be(steps):
+    recipe = {"ingredients": [], "steps": [{"id": "own", "text": "Sauce: stir well."}]}
     answer = {"ingredients": [], "steps": [{"id": text, "text": text, "group": None} for text in steps]}
-    assert chat_comparison._Match(answer, recipe, chat_comparison.Texts(steps)).became == {"own": ["Stir well."]}
+    assert chat_comparison._Match(answer, recipe, chat_comparison.Texts(steps)).became == {"own": steps[:1]}
 
 
 def test_foods_in_bold_that_the_first_reading_missed(platform):
@@ -347,6 +346,25 @@ def test_a_joined_step_with_a_conflict_loses_nothing(platform, degrees):
     assert (doubt["rule"], doubt["line_id"]) == ("texts_differ", seen["document"]["steps"][1]["id"])
     saved = recipe_of(alice, done(approve(alice, draft, seen, answer)))
     assert texts(saved["document"], "steps") == ["Toss squash with oil.", "Bake at 350 degrees for 25 minutes."]
+
+
+@pytest.mark.parametrize("degrees", ["350", "375"])
+@pytest.mark.parametrize("answered", [
+    ["Toss the egg. Heat the oven.", "Bake at {} degrees.", "Serve the flour."],
+    ["Toss the egg.", "Heat the oven.", "Bake at {} degrees. Serve the flour."],
+    ["Toss the egg. Heat the oven.", "Bake at {} degrees. Serve the flour."],
+])
+def test_sentences_in_other_steps_around_a_conflict_lose_nothing(platform, answered, degrees):
+    alice = platform.register()
+
+    def steps(number):
+        return ["Toss the egg.", f"Heat the oven. Bake at {number} degrees.", "Serve the flour."]
+    draft = opened(alice, page(["Bread", "Ingredients", "1 egg", "Steps", *steps(350)], title="Bread", data=(["1 egg"], steps(375))))
+    answer = "\n".join(["Recipe: Bread", "Ingredients", "1 egg", "Steps", *answered, "End of recipe"]).format(degrees)
+    seen = preview(alice, draft, answer)
+    assert texts(seen["document"], "steps") == steps(degrees)
+    assert [each["rule"] for each in seen["doubts"]] == ["texts_differ"]
+    assert texts(recipe_of(alice, done(approve(alice, draft, seen, answer)))["document"], "steps") == steps(350)
 
 
 def test_a_list_that_the_page_has_again_as_a_paragraph(platform):
