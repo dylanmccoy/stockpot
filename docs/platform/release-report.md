@@ -1363,7 +1363,7 @@ Scripts are in `~/.cache/stockpot/queue/R01D/scripts`, output in `~/.cache/stock
 | What `greasy.mjs` failed once | `latepoll.mjs`, on this candidate and on `3154fb97` | When the page hears of a timer only after its end, the button of a running timer that the script waits for never comes. The page says “Eggs is done”, rings, and stays silent on return when it was stopped elsewhere. The same on both. So the script is at fault, for sure | `logs/latepoll-chromium.txt`, `six/` |
 | Other pages that use `drawInPlace` | `pages.mjs` on this candidate and on `3154fb97` | The same on both. “Done” does not move, and asks again when the stock changed meanwhile | `logs/pages-chromium.txt`, `six/` |
 | My own walk | `walk.mjs` | 14 of 14 steps on phone and laptop in Chromium, and on the phone in WebKit | `logs/walk-*.txt` |
-| Places of the same kind | `sweep2.mjs`, `sweep3.mjs`, `rebuy.mjs` | As on `3154fb97`, see [there](#more-places-of-the-same-kind). Ticked things that were taken back were not bought again by a second tap, on either | `logs/sweep*.txt`, `logs/rebuy-chromium.txt` |
+| Places of the same kind | `sweep2.mjs`, `sweep3.mjs`, `rebuy.mjs` | As on `3154fb97`, see [there](#more-places-of-the-same-kind). Ticked things that were taken back were not bought again by a second tap, on either | `logs/sweep*.txt`, `logs/rebuy-chromium.txt`, `six/rebuy-chromium.txt` |
 | The whole browser suite | `npx playwright test --config playwright.platform.config.ts --workers=1`, in five parts | 1,261 passed, 2 skipped (they need the policy `uncertain`), none failed. Parts 3 to 5 ran a second time: at the first, on 2026-12-27 from about 23:00, the machine was out of memory, and the servers of parts 3 and 4 did not start within 60 s. Part 5 wrote nothing before Linux restarted | `logs/suite-*.txt` |
 
 #### First failures of these runs
@@ -1516,7 +1516,7 @@ For whoever uses this release.
 - **The shopping list moves down once after it opens** · “Buy this too” comes a moment later and pushes the lines down by about 120 px, until you have pressed a line. Wait for it, or look at what you ticked. (R01D-G2)
 - **A text field can stay half behind the cooking bar** · With several cooks going, a tap on a field at the lower edge, such as “Reason” in Stock, can leave half of it covered. Scroll a little, and it is free. Nothing is lost. With the keyboard of a real iPhone it was not checked. (R01D-G5)
 - **No ring while the phone is locked or another app is open** · The page of the cook keeps the screen on, if the phone lets it. Other pages do not. Leave that page open when you count on the sound. When you come back, the page says that the timer ended.
-- **“Stop” does nothing in the first second of a ring** · The timer then rings again 10 s later. Press “Stop” once more.
+- **“Stop” does nothing in the first second after a timer ends** · The timer then rings again 10 s later. Press “Stop” once more.
 - **An old ring can play when you start a timer** · When you press “Stop” during the second ring or a later one, or as the first thing after you come back to the page, the rest of the tones waits and plays with the next timer. Look at the countdown: the new timer runs as it should. (R01D-G4)
 - **A very quick tap can do nothing** · Within 0.7 s, on something that has just appeared at the same place. Tap again.
 - **“+” of a recipe without servings** · On a phone it moves after the first tap. Look where it is before you tap again ([R01C2-G7](followups.md#bugs-and-gaps)).
