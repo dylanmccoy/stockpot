@@ -154,6 +154,13 @@ def between(connection, actor, start_on, end_on):
     return _shown(connection, actor, "p.planned_on BETWEEN :start AND :end", start=start_on, end=end_on)
 
 
+def days_with_plans(connection, household_id):
+    """Each day that has a planned meal, the first one first."""
+    found = execute(connection, "SELECT DISTINCT planned_on FROM planned_meals WHERE household_id = :household ORDER BY 1",
+                    household=household_id).scalars()
+    return [date.fromisoformat(day) for day in found]
+
+
 def read(connection, actor, identity):
     found = _shown(connection, actor, "p.id = :id", id=identity)
     if not found:

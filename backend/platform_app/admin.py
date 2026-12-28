@@ -5,12 +5,14 @@ database. Results are `name: value` lines on stdout and problems are on stderr. 
 codes below, so docs/platform/install.md lists them and a test compares it with this file.
 """
 import argparse
-from datetime import datetime, timezone
+from contextlib import closing
+from datetime import datetime, timedelta, timezone
 import getpass
 import math
 from pathlib import Path
 import sqlite3
 import sys
+import traceback
 from typing import Annotated
 import warnings
 
@@ -18,7 +20,7 @@ from pydantic import TypeAdapter, ValidationError
 from sqlalchemy.exc import DBAPIError
 
 from platform_app import accounts, backup, migrations, upgrade
-from platform_app.database import IncompatibleDatabase, is_busy, is_other_version, open_database
+from platform_app.database import IncompatibleDatabase, is_busy, is_other_version, open_database, open_known
 from platform_app.schema import SchemaError
 
 DONE, FAILED, UNUSABLE, IN_USE, OTHER_VERSION, TOO_OLD = range(6)
@@ -160,6 +162,20 @@ def _new_password():
         raise Refused("a password has 8 to 128 characters of ordinary text") from None
 
 
+# These two import the features of the app, which would double the time of each other command.
+
+def _cooking(options):
+    from platform_app import cook_sessions
+    with closing(open_known(_existing(options.database))[0]) as connection:
+        found = cook_sessions.somebody_cooks(connection, datetime.now(timezone.utc), timedelta(hours=options.hours))
+    return [("cooking", found or "no")]
+
+
+def _readings(options):
+    from platform_app import readings
+    return readings.read(_existing(options.database))
+
+
 COMMANDS = {
     "backup": (_backup, "save a checked copy, also while the app runs", ("database", "archives")),
     "verify": (_verify, "check an archive completely", ("archive",)),
@@ -167,6 +183,8 @@ COMMANDS = {
     "restore": (_restore, "write an archive to an unused path", ("archive", "to")),
     "reset-password": (_reset_password, "set a password and sign that person out", ("database", "username")),
     "migrate": (_migrate, "move a database to this build's version", ("database", "archives")),
+    "cooking": (_cooking, "say whether somebody cooks, before an update at night", ("database", "hours")),
+    "readings": (_readings, "sum up what each household reads, to compare two builds. Only for a copy", ("database",)),
 }
 ARGUMENTS = {
     "database": (_path, "the database file"),
@@ -174,6 +192,7 @@ ARGUMENTS = {
     "archive": (_path, "the .manifest.json file of a backup"),
     "to": (_path, "the unused path to restore to"),
     "username": (str, "whose password to set"),
+    "hours": (_hours, "how long after its last use a cook still counts"),
     "max-age-hours": (_hours, "the greatest age of a good backup"),
 }
 
@@ -221,6 +240,10 @@ def main(argv=None):
             upgrade.UpgradeError) as exc:
         _complain(str(exc))
         return _code(exc)
+    except Exception as exc:  # Its text can quote a record, and what reads this keeps it in a log.
+        last = traceback.extract_tb(exc.__traceback__)[-1]
+        _complain(f"{options.command} failed: {type(exc).__name__} in {Path(last.filename).name}:{last.lineno}")
+        return FAILED
     lines, code = result if isinstance(result, tuple) else (result, DONE)
     for name, value in lines:
         print(f"{name}: {value}")

@@ -17,8 +17,12 @@ DEFAULTS = {
     "STOCKPOT_BACKUP_MAX_AGE_HOURS": "26",
     "STOCKPOT_TAILSCALE": "tailscale.exe",
     "STOCKPOT_HTTPS_PORT": "443",
+    "STOCKPOT_NIGHTLY": "off",
+    "STOCKPOT_NIGHTLY_TIME": "04:00",
+    "STOCKPOT_NIGHTLY_SOURCE": "https://github.com/dylanmccoy/stockpot",
 }
-NAMES = ("STOCKPOT_HOME", *DEFAULTS, *APP)
+NIGHTLY, NIGHTLY_PATH, COPIES = "STOCKPOT_NIGHTLY", "STOCKPOT_NIGHTLY_PATH", "STOCKPOT_BACKUP_COPIES"
+NAMES = ("STOCKPOT_HOME", *DEFAULTS, NIGHTLY_PATH, COPIES, *APP)
 V1_FOLDERS = (".local/share/recipe-app", ".local/share/stockpot-releases")
 
 
@@ -32,6 +36,11 @@ class Settings:
     tailscale: str
     https_port: int
     app: dict
+    nightly: bool = False
+    nightly_minute: int = 240  # Of the day, in local time.
+    nightly_source: str = DEFAULTS["STOCKPOT_NIGHTLY_SOURCE"]
+    nightly_path: tuple[str, ...] = ()  # Folders with `uv`, `node` and `npm`.
+    copies: Path | None = None  # The second folder of the backups.
 
     @property
     def sends(self):
@@ -59,11 +68,16 @@ def load(text):
     return Settings(
         file=path, home=_home(values.get("STOCKPOT_HOME")),
         port=_number(values, "STOCKPOT_PORT", 1024, 65535),
-        backup_minute=_time(values["STOCKPOT_BACKUP_TIME"]),
+        backup_minute=_time(values, "STOCKPOT_BACKUP_TIME"),
         max_age_hours=_number(values, "STOCKPOT_BACKUP_MAX_AGE_HOURS", 1, 24 * 365),
         tailscale=values["STOCKPOT_TAILSCALE"],
         https_port=_number(values, "STOCKPOT_HTTPS_PORT", 1, 65535),
-        app={name: values[name] for name in APP if values.get(name)})
+        app={name: values[name] for name in APP if values.get(name)},
+        nightly=_switch(values, NIGHTLY),
+        nightly_minute=_time(values, "STOCKPOT_NIGHTLY_TIME"),
+        nightly_source=_source(values["STOCKPOT_NIGHTLY_SOURCE"]),
+        nightly_path=_folders(values.get(NIGHTLY_PATH)),
+        copies=_copies(values.get(COPIES), values.get("STOCKPOT_HOME")))
 
 
 def _parse(path, content):
@@ -92,11 +106,42 @@ def _number(values, name, least, most):
     return int(text)
 
 
-def _time(text):
-    found = re.fullmatch(r"([01][0-9]|2[0-3]):([0-5][0-9])", text)
+def _time(values, name):
+    found = re.fullmatch(r"([01][0-9]|2[0-3]):([0-5][0-9])", values[name])
     if not found:
-        raise refuse("STOCKPOT_BACKUP_TIME must be a time such as 03:30")
+        raise refuse(f"{name} must be a time such as {DEFAULTS[name]}")
     return int(found[1]) * 60 + int(found[2])
+
+
+def _switch(values, name):
+    if values[name] not in ("on", "off"):
+        raise refuse(f"{name} must be on or off")
+    return values[name] == "on"
+
+
+def _source(text):
+    """A repository on GitHub. The other form is for a stand-in on this PC."""
+    if not re.fullmatch(r"(https://github\.com|http://127\.0\.0\.1:[0-9]{1,5})(/[A-Za-z0-9_.-]+){2}", text):
+        raise refuse("STOCKPOT_NIGHTLY_SOURCE must be a repository such as https://github.com/owner/name")
+    return text
+
+
+def _folders(text):
+    folders = tuple(text.split(":")) if text else ()
+    if not all(Path(folder).is_absolute() for folder in folders):
+        raise refuse(f"{NIGHTLY_PATH} must be absolute paths with a colon between them")
+    return folders
+
+
+def _copies(text, home):
+    """Whether it is there is no matter of this file: a drive that is away must not stop the app."""
+    if not text:
+        return None
+    if not Path(text).is_absolute():
+        raise refuse(f"{COPIES} must be an absolute path")
+    if home and Path(os.path.normpath(text)).is_relative_to(os.path.normpath(home)):
+        raise refuse(f"{COPIES} must be outside of STOCKPOT_HOME, on another disk")
+    return Path(text)
 
 
 def _home(text):

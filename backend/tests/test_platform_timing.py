@@ -16,6 +16,7 @@ ENOUGH = 10  # Seconds. A longer limit only notices a test that hangs, so it can
 OTHER_TIMES = {
     "evaluation_queue": "`now`, which tests replace",
     "evaluation_runs": "`now`, for the deadline of a replay",
+    "readings": "the session on a throwaway copy that a nightly update reads",
     "worker": "the heartbeat of a real process",
 }
 

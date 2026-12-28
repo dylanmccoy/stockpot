@@ -12,11 +12,12 @@ import sqlite3
 import tempfile
 import time
 
-from platform_deploy import app, processes
+from platform_deploy import app, compare, nights, processes
 from platform_deploy.installation import Installation, holder, new_name, now, prepare, read_json, sync_folder
 from platform_deploy.keeper import BACKUP_SECONDS
 from platform_deploy.leftover import describe, recorded_since
-from platform_deploy.problems import DONE, FAILED, IN_USE, NO_WAY_BACK, OTHER_VERSION, UNUSABLE, Problem
+from platform_deploy.problems import (
+    DONE, FAILED, IN_USE, NO_WAY_BACK, OTHER_VERSION, UNUSABLE, NotNow, Problem, Unfit)
 from platform_deploy.releases import BACKUPS, admin, build, commit_of, ignore_signals, python, say, task
 
 ANSWER_SECONDS = 120
@@ -47,7 +48,9 @@ def install(settings, checkout, commit):
     return _shown(installation, pair)
 
 
-def update(installation, checkout, commit):
+def update(installation, checkout, commit, night=None):
+    """A `night` is asked before the build and before the stop. Its release must read the same as the one before, and
+    must not change the version of the database."""
     record, commit = installation.record(), commit_of(checkout, commit)
     current = record["pairs"][-1]
     if current["release"] == commit:
@@ -56,14 +59,20 @@ def update(installation, checkout, commit):
     with installation.lock() as hold, _way_back(installation, hold):
         record = installation.record()  # Read again, now that nobody else changes it.
         current = record["pairs"][-1]
+        if night:
+            night.before_build()
         build(installation, hold, checkout, commit)
         _let_backup_finish(installation)
+        if night:
+            night.before_stop()
         stop_programs(installation)
         say("backing up")
         archive = _back_up(installation, hold, current["release"], installation.database(current))["archive"]
         with _workspace(installation) as folder:
-            pair = _prepare_pair(installation, hold, commit, current, archive, folder)
-        _switch(installation, hold, record, {"pairs": [*record["pairs"], pair]})
+            pair = _prepare_pair(installation, hold, commit, current, archive, folder, compared=bool(night))
+        if "before" not in record:  # It was confirmed, so no rollback from it stands.
+            nights.allow(installation, current["release"])
+        _switch(installation, hold, record, {"pairs": [*record["pairs"], pair], **({"compared": True} if night else {})})
     return [*_shown(installation, pair), ("archive", archive)]
 
 
@@ -96,6 +105,8 @@ def rollback(installation, leave_records, ask):
                 copy = folder / "copy.sqlite"
                 shutil.copyfile(installation.database(pair), copy)
                 app.try_out(installation, hold, {**pair, "database": _within(installation, copy)})
+            # Before the switch, so that nothing after it can lose this. While the release stays in use it does no harm.
+            nights.refuse(installation, current["release"], nights.LEFT)
             _switch(installation, hold, record, {"pairs": [*earlier, pair]})
     lines = _shown(installation, pair)
     return [*lines, ("left_behind", installation.database(current))] if loses else lines
@@ -121,7 +132,7 @@ def restore(installation, archive):
         say("putting it in use")
         installation.set_stopped(True)
         # A release that never answered stays unconfirmed, so the next start can still go back from it.
-        unconfirmed = {"before": record["before"]} if "before" in record else {}
+        unconfirmed = {name: record[name] for name in ("before", "compared") if name in record}
         installation.save({"pairs": [*record["pairs"][:-1], pair], **unconfirmed})
     kept = installation.database(current)
     return [*_shown(installation, pair), ("kept", kept if kept.exists() else "nothing, the file was missing")]
@@ -224,17 +235,29 @@ def _snapshot(archive):
     return manifest.with_name(json.loads(manifest.read_text(encoding="utf-8"))["snapshot_file"])
 
 
-def _prepare_pair(installation, hold, release, current, archive, folder):
+def _prepare_pair(installation, hold, release, current, archive, folder, compared=False):
     """A pair for the new release that has shown its page. A database of the same version stays the one it is."""
     copy = folder / "copy.sqlite"
     shutil.copyfile(_snapshot(archive), copy)
     copy.chmod(0o600)
+    read = compare.known(installation, hold, current["release"], copy) if compared else {}
     say("migrating a copy")
     moved = _migrate(installation, hold, release, copy)
+    if compared and "from" in moved:
+        raise Unfit("it changes the version of the database, although its files did not say so")
     pair = {"release": release, "database": current["database"], "version": moved["version"], "since": now(),
             "baseline": None}
     say("trying the new release")
-    app.try_out(installation, hold, {**pair, "database": _within(installation, copy)})
+    trial = _within(installation, copy)
+    try:
+        app.try_out(installation, hold, {**pair, "database": trial})
+    except Problem as exc:
+        if not compared:
+            raise
+        app.try_out(installation, hold, {**current, "database": trial})  # If this fails too, the PC is at fault.
+        raise Unfit(str(exc)) from exc
+    if compared and (wrong := compare.difference(read, compare.readings(installation, hold, release, copy))):
+        raise Unfit(wrong)
     if "from" in moved:
         pair["database"] = new_name()
         pair["baseline"] = _back_up(installation, hold, release, copy)["archive"]
@@ -309,7 +332,7 @@ def _way_back(installation, hold):
     before = installation.record()
     try:
         yield
-    except _Settled:
+    except (_Settled, NotNow):
         raise
     except BaseException as exc:
         ignore_signals()
@@ -340,10 +363,14 @@ def _switch(installation, hold, before, record):
         say("the installation is stopped. The next start confirms this change or goes back")
 
 
+class _NobodysFault(str):
+    """Why a change is undone that says nothing about the new release."""
+
+
 def _settle(installation, hold, problem=None):
     """Confirm the pair in use once it answers. Go back while it does not, or at once from a known problem."""
     ignore_signals()
-    undone = []
+    undone, blamed = [], False
     try:
         while "before" in (record := installation.record()):
             pair = record["pairs"][-1]
@@ -359,6 +386,11 @@ def _settle(installation, hold, problem=None):
             hold.take()
             stop_programs(installation)
             before = record["before"]
+            # Noted first, or a kill could leave a commit that the next night takes again.
+            if "compared" in record and not isinstance(problem, _NobodysFault) and nights.has_room(installation):
+                blamed = True
+                with suppress(OSError, Problem):  # The way back matters more than this note.
+                    nights.refuse(installation, pair["release"], problem, open=True)
             undone.append(f"release {pair['release']} did not work: {problem}{_left(installation, pair, before)}")
             say("going back")
             installation.save({**before, "note": f"{now()} went back, because {'; '.join(undone)}"})
@@ -367,6 +399,9 @@ def _settle(installation, hold, problem=None):
         if undone and installation.should_run():
             hold.lend()
             problem = wait_for(installation, installation.pair())
+            if blamed and installation.should_run():  # If neither answers, the new one is not at fault.
+                with suppress(OSError, Problem):  # The next night judges it then.
+                    nights.judge(installation, answers=not problem)
     except (OSError, RuntimeError) as exc:
         problem = str(exc)
     if problem:
@@ -384,10 +419,12 @@ def _confirm(installation, hold, record):
         hold.lend()
         if problem := wait_for(installation, pair):
             return problem
+        if "compared" in record and (problem := _reads_wrongly(installation, hold, record)):
+            return problem
         say("confirming")
         _launch_from(installation, pair["release"])
         installation.save({"pairs": record["pairs"]})
-    except (OSError, RuntimeError) as exc:
+    except (OSError, RuntimeError, sqlite3.Error) as exc:
         if isinstance(exc, OSError) and exc.errno in NO_ROOM:  # Going back needs room too, and stops an app that answers.
             raise _Settled(f"release {pair['release']} answers, but the disk has no room to confirm it: {exc}. It stays "
                            "in use, and `run` tries again each minute", NO_WAY_BACK) from exc
@@ -395,12 +432,30 @@ def _confirm(installation, hold, record):
     return None
 
 
+def _reads_wrongly(installation, hold, record):
+    """What the pair in use reads wrongly, or None. Both releases read one copy, so what is saved meanwhile is no difference."""
+    say("comparing what it reads with the release before")
+    pair = record["pairs"][-1]
+    try:
+        with _workspace(installation) as folder:
+            copy = folder / "read.sqlite"
+            compare.snapshot(installation.database(pair), copy)
+            read = compare.readings(installation, hold, record["before"]["pairs"][-1]["release"], copy)
+            if not read:
+                return "the release before cannot read what is recorded since"
+            return compare.difference(read, compare.readings(installation, hold, pair["release"], copy))
+    except (OSError, RuntimeError, sqlite3.Error) as exc:
+        return _NobodysFault(f"what it reads could not be compared: {exc}")
+
+
 def _left(installation, pair, before):
     """What was recorded in the newer database that is no longer in use."""
-    kept = installation.database(pair)
-    if pair["database"] == before["pairs"][-1]["database"] or not pair["baseline"]:
+    if pair["database"] == before["pairs"][-1]["database"]:
         return ""
-    return f". Its database {kept} is kept. Recorded in it: {_recorded(installation, pair, ', ')}"
+    kept = f". Its database {installation.database(pair)} is kept"
+    if not pair["baseline"]:  # It was restored from a backup.
+        return kept
+    return f"{kept}. Recorded in it: {_recorded(installation, pair, ', ')}"
 
 
 def wait_for(installation, pair):

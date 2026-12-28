@@ -803,6 +803,20 @@ def active(connection, actor):
         household=actor["household_id"]).mappings()]
 
 
+def somebody_cooks(connection, now, within):
+    """What shows that a cook is under way in any household, or None. An update of the app would interrupt it."""
+    active = "FROM cook_sessions s {} WHERE s.state = 'active'"
+    if any(now - datetime.fromisoformat(touched) < within
+           for touched, in connection.execute("SELECT s.touched_at " + active.format(""))):
+        return "a cook was used a short while ago"
+    # A timer stays `running` until somebody stops the ring, so one that a cook forgot goes by its time.
+    if any(now - datetime.fromisoformat(deadline) < within for deadline, in connection.execute(
+            "SELECT t.deadline_at " + active.format("JOIN cook_session_timers t ON t.cook_session_id = s.id") +
+            " AND t.state = 'running'")):
+        return "a timer runs, or rang a short while ago"
+    return None
+
+
 def forgotten(row, now):
     return row["state"] == "active" and now - datetime.fromisoformat(row["touched_at"]) >= FORGOTTEN_AFTER
 

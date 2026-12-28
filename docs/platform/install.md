@@ -42,6 +42,8 @@ Run them from `backend` of the build in use, as `uv run python -m platform_app.a
 | `restore` | `--archive <manifest> --to <unused path>` | `database`, `version`, `build`, `sessions_ended` | Writes the archive to a new file |
 | `reset-password` | `--database <file> --username <name>` | `username`, `sessions_ended` | Sets a new password and signs that person out everywhere |
 | `migrate` | `--database <file> --archives <folder>` | `version`. After a move also `from`, `archive`, `kept` | [Moves a file to this build's version](#move-to-a-newer-version) |
+| `cooking` | `--database <file> --hours <hours>` | `cooking`, which is `no` or what shows it | Says whether somebody cooked in that time or a timer runs. A [nightly update](operations.md#update-each-night) then waits |
+| `readings` | `--database <copy>` | One line for each part and household, such as `stock/1/1`, with a count and a digest | Sums up what each household reads, so that two builds can be compared. It signs in, so give it a copy |
 
 - Every argument is required, and every path is absolute. Nothing is read from the environment.
 - Results are one `name: value` line each on stdout. Problems are on stderr.
@@ -55,10 +57,10 @@ Run them from `backend` of the build in use, as `uv run python -m platform_app.a
 | Exit | Meaning | Commands |
 | --- | --- | --- |
 | 0 | Done. For `migrate` also: the file is current already | all |
-| 1 | It failed or the archive is damaged. The database is unchanged | `backup`, `verify`, `restore`, `reset-password`, `migrate` |
+| 1 | It failed or the archive is damaged. The database is unchanged | `backup`, `verify`, `restore`, `reset-password`, `migrate`, `cooking`, `readings` |
 | 2 | An argument, a path or the password cannot be used | all |
-| 3 | The file is in use or stayed locked, or another backup or restore is writing to the folder | `backup`, `restore`, `reset-password`, `migrate` |
-| 4 | The file is no platform database, or of a version this command does not take | `backup`, `verify`, `restore`, `reset-password`, `migrate` |
+| 3 | The file is in use or stayed locked, or another backup or restore is writing to the folder | `backup`, `restore`, `reset-password`, `migrate`, `cooking` |
+| 4 | The file is no platform database, or of a version this command does not take | `backup`, `verify`, `restore`, `reset-password`, `migrate`, `cooking`, `readings` |
 | 5 | No good archive is as young as the limit | `status` |
 
 ### Try them

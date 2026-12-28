@@ -8,3 +8,11 @@ class Problem(Exception):
     def __init__(self, message, code=FAILED):
         super().__init__(message)
         self.code = code
+
+
+class NotNow(Problem):
+    """An update of a night does not begin after all. Nothing was stopped."""
+
+
+class Unfit(Problem):
+    """The commit itself does not work here. No night tries it again."""

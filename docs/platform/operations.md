@@ -5,7 +5,7 @@ One script installs, updates, backs up and rolls back the platform on the househ
 | You want to | Go to |
 | --- | --- |
 | Set it up | [First install](#first-install), [Start it with Windows](#start-it-with-windows), [Private address](#private-address), [Two accounts](#two-accounts) |
-| Change the version | [Update](#update), [Roll back](#roll-back) |
+| Change the version | [Update](#update), [Roll back](#roll-back), [Update each night](#update-each-night) |
 | Repair something | [Read the status](#read-the-status), [Restore a backup](#restore-a-backup), [Reset a password](#reset-a-password) |
 | Prepare the PC and the phones | [Keep the PC awake](#keep-the-pc-awake), [Phones](#phones) |
 | Find or start v1, the first app | [Switch from v1](#switch-from-v1) |
@@ -35,6 +35,11 @@ The only place that settings come from. `.env` files and exported variables chan
 | `STOCKPOT_BACKUP_MAX_AGE_HOURS` | `26` | `status` reports a newest good backup that is older |
 | `STOCKPOT_TAILSCALE` | `tailscale.exe` | The Tailscale program |
 | `STOCKPOT_HTTPS_PORT` | `443` | The HTTPS port of the private address |
+| `STOCKPOT_BACKUP_COPIES` | None: no copies | A folder on another disk that gets [a copy of each backup](#keep-the-backups-on-another-disk) |
+| `STOCKPOT_NIGHTLY` | `off` | `on` [updates each night](#update-each-night) by itself |
+| `STOCKPOT_NIGHTLY_TIME` | `04:00` | When the night begins, in local time. It lasts three hours |
+| `STOCKPOT_NIGHTLY_PATH` | None | The folders of `uv` and of `node` and `npm`, with `:` between them. Windows starts `run` without them |
+| `STOCKPOT_NIGHTLY_SOURCE` | `https://github.com/dylanmccoy/stockpot` | The public repository whose main is installed |
 
 ## Commands
 
@@ -43,10 +48,10 @@ The only place that settings come from. `.env` files and exported variables chan
 | Command | Does |
 | --- | --- |
 | `install --checkout <folder> --commit <commit>` | Builds a release and creates an empty database |
-| `run` | Keeps the app, worker and daily backup running. Windows starts this one |
+| `run` | Keeps the app, worker and daily backup running, and starts the [copies and nights](#update-each-night) that are set. Windows starts this one |
 | `status` | Shows what runs and whether it is well |
 | `start` | Lets the app and worker run, and waits until the app answers |
-| `stop` | Stops both until `start` or the next boot. `--all` also ends `run`. If WSL then shuts down, the Windows task starts it within five minutes, which counts as a boot |
+| `stop` | Stops both until `start` or the next boot. `--all` also ends `run` and a night. If WSL then shuts down, the Windows task starts it within five minutes, which counts as a boot |
 | `update --checkout <folder> --commit <commit>` | Moves to that commit, or stays where it is |
 | `rollback` | Goes back to the release before. `--leave-records` answers its question with yes |
 | `backup` | Saves a checked copy now |
@@ -215,6 +220,90 @@ If a step fails, it goes back to the release and database from before, and exits
 
 A rollback to a release with the same database version first lets a running backup finish, as an update does. Several rollbacks in a row go back further.
 
+## Update each night
+
+Off until you turn it on. Then the household has a green commit of main the next morning, and nobody runs a command. The PC has to be on and [awake](#keep-the-pc-awake) for it. If it sleeps, `status` says that the night did not take place.
+
+> **Whoever can push to main can run any program as Dylan’s Linux user on this PC within a day, and read and change every record and backup.** That includes anyone who gets into the GitHub account, or an agent that merges. The tests and checks do not stop somebody who means harm. Main has no protection today.
+
+**Once, before you turn it on**
+
+1. [Update](#update) by hand to a release that has this section.
+2. Install WebKit and the system libraries that it needs. This asks for the root password.
+
+   ```sh
+   cd "$CHECKOUT/frontend" && npm ci && npx playwright install --with-deps webkit
+   ```
+
+3. Check that its tests pass with as little around them as at night. It takes about 8 minutes.
+
+   ```sh
+   env -i HOME="$HOME" PATH="$PATH" GST_PLUGIN_PATH_1_0=/usr/lib/x86_64-linux-gnu/gstreamer-1.0 npm run test:e2e:webkit
+   ```
+
+4. Choose [the second folder](#keep-the-backups-on-another-disk) and make it.
+5. Find the folders of the tools: `dirname "$(command -v uv)" "$(command -v node)"`.
+
+**Turn it on** · Add these lines to the operator file. They count at once, without `stop` and `start`.
+
+```sh
+STOCKPOT_BACKUP_COPIES=<the second folder>
+STOCKPOT_NIGHTLY_PATH=<the folder of uv>:<the folder of node>
+STOCKPOT_NIGHTLY=on
+```
+
+**Turn it off** · Set `STOCKPOT_NIGHTLY=off`. A night that runs then stops before it touches the app. If it has stopped the app already, it finishes, as a rule within a minute.
+
+**Before a rollback to a release without this section**, take out every line that starts with `STOCKPOT_NIGHTLY` or `STOCKPOT_BACKUP_COPIES`. An older release refuses an operator file with settings that it does not know.
+
+**What a night does**
+
+1. It asks GitHub, without a login, for the newest commit of main whose checks passed and whose code CI tested.
+2. It waits while somebody cooks, the app is down or stopped, or the newest copy of a backup is too old. It looks again every 30 minutes.
+3. It runs the tests in WebKit on a checkout of its own, `$HOUSEHOLD/nightly`.
+4. It updates as [`update`](#update) does. The old and the new release also read one copy of the database, before and after the switch. If they read something else, the old release comes back.
+
+| Compared | Not compared |
+| --- | --- |
+| Recipes: title, tags, revision, archived or not | What is in a recipe, such as its ingredients and steps |
+| What is in stock | The history of the stock |
+| What is still on the shopping list | What was bought |
+| Planned meals | Saved meals |
+| Cooks that run, with their timers | Finished cooks |
+
+A fault in the right column shows only when somebody uses the app. Then use [`rollback`](#roll-back). A backup is made before each update.
+
+**What stays with you**
+
+- An update that changes the version of the database. `update_waits` names it. Its tests in WebKit have not run, so run them first, then install it by hand.
+- A commit that failed is never tried again, nor is one that `rollback` left. The next one with other code is. To install it all the same, use `update`. Any `update` from it by hand, also to an older one, takes back that a `rollback` left it.
+- After a `rollback`, the next night still installs a newer commit. To stay on the old release, turn nights off.
+- After an update of Playwright, or of Node with `nvm`, repeat steps 2 and 5. `last_night` names what is missing.
+- Old releases stay on the disk, one more for each night with news. Below 5 GB of free room nothing is built.
+
+**What `status` adds**
+
+| Line | Meaning |
+| --- | --- |
+| `nightly` | It is on, and when the night begins |
+| `nightly_problem` | Why no night can install anything |
+| `last_night` | The day it began and how it ended, or what it does now |
+| `update_waits` | The commit that waits for you |
+| `copies` | The second folder and its newest good copy |
+| `copies_problem` | It is missing, full or read-only, or does not answer |
+| `copies_note` | It is on the same file system as the installation |
+
+These lines never change the exit code. The logs are `night.log`, `night-tests.log` and `copies.log` in `$HOUSEHOLD/run`.
+
+### Keep the backups on another disk
+
+Set `STOCKPOT_BACKUP_COPIES` to a folder that exists. Each backup is copied there and read back, also with nights off.
+
+- **Which folder fits** · One on a second drive or a USB drive of the PC, such as `/mnt/d/stockpot-backups`. `/mnt/c` is as a rule the same disk, because Linux is stored there. `status` cannot see that, so check it in the Disk Management of Windows.
+- **Who can read it** · On a Windows drive, everybody who uses this PC. The copies hold every record of the household.
+- Nothing ever makes that folder, because a drive that is away would look like an empty one. Nothing in it is deleted either.
+- To restore from it, give `restore` the manifest there: `--archive <the second folder>/<name>.manifest.json`.
+
 ## Back up
 
 A backup is made each day at `STOCKPOT_BACKUP_TIME`, and before each update and rollback. If the PC was off, it is made at the next start. Make one now with
@@ -223,7 +312,7 @@ A backup is made each day at `STOCKPOT_BACKUP_TIME`, and before each update and 
 "$HOUSEHOLD/platform.sh" "$FILE" backup
 ```
 
-The backups are on the same disk as the data. A copy on another machine is not included.
+The backups are on the same disk as the data, unless you [name a second folder](#keep-the-backups-on-another-disk).
 
 ## Restore a backup
 

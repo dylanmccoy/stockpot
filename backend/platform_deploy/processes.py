@@ -35,6 +35,12 @@ def start(home, role, command, *, folder, environment, log=None, capture=False, 
         stdout=subprocess.PIPE if capture else log or sys.stderr, stderr=log, pass_fds=locks)
 
 
+def start_alone(home, role, command, *, environment, log):
+    """Start a program that goes on when this one ends. `end` finds it by its role."""
+    return subprocess.Popen([*map(str, command)], cwd="/", env={**environment, PLACE: str(home), ROLE: role},
+                            stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True)
+
+
 def _environment(pid):
     try:
         entries = Path(f"/proc/{pid}/environ").read_bytes().split(b"\0")
@@ -51,6 +57,18 @@ def is_ours(pid, home, roles):
 def running(home, *roles):
     """The processes with one of these roles, guards included."""
     return [int(entry) for entry in os.listdir("/proc") if entry.isdigit() and is_ours(entry, home, roles)]
+
+
+def memory(home, role):
+    """The bytes that the processes with this role use, with what they share counted once."""
+    total = 0
+    for pid in running(home, role):
+        try:
+            lines = Path(f"/proc/{pid}/smaps_rollup").read_text(encoding="utf-8").splitlines()
+        except OSError:  # It ended.
+            continue
+        total += sum(int(line.split()[1]) * 1024 for line in lines if line.startswith("Pss:"))
+    return total
 
 
 def _send(pid, signum, home, roles):

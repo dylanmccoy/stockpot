@@ -52,12 +52,12 @@ def port_is_free(port):
     return True
 
 
-def _trial_port(taken):
+def free_port(*taken):
     """Below the range that outgoing connections use, since one of those could take it before the trial does."""
     for port in random.sample(range(20000, 32000), 100):
-        if port != taken and port_is_free(port):
+        if port not in taken and port_is_free(port):
             return port
-    raise Problem("found no free port for the trial")
+    raise Problem("found no free port")
 
 
 def ask(port, path="/api/health", seconds=5):
@@ -107,7 +107,7 @@ def try_out(installation, hold, pair):
     if problem := obstacle(installation, pair):
         raise Problem(problem)
     # Never the port that the household uses, even while its own app is stopped.
-    port = _trial_port(installation.settings.port)
+    port = free_port(installation.settings.port)
     log_path = installation.run / "trial.log"
     with open(log_path, "wb") as log:
         process = processes.start(installation.home, "task", app_command(installation, pair, port), log=log,
