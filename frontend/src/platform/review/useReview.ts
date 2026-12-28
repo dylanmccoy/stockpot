@@ -21,10 +21,13 @@ import { useRecoverableDraft } from "../useRecoverableDraft";
 import { asksFor } from "./requests";
 import {
   answersToSend,
+  asRead,
   canTakeBack,
   carried,
   closeBox,
+  hasWork,
   inStep,
+  madeByChat,
   marked,
   movedOnto,
   stillOpen,
@@ -35,6 +38,7 @@ import {
   type Draft,
   type Import,
   type Now,
+  type Reading,
   type ReasonsNow,
 } from "./draft";
 
@@ -73,23 +77,37 @@ export function useReview(first: Import) {
     },
     adopt: (draft, sent, saved) =>
       carried(
-        { ...draft, asked: saved.asked },
+        { ...draft, asked: saved.asked, chat: undefined },
         adoptIdentities(draft.document, sent.document, saved.document),
       ),
-    merge: (draft, latest, base) =>
-      movedOnto(
-        draft,
-        latest,
-        reconcileDraftWithLatest(
-          draft.document,
-          latest.document,
-          base.document,
-        ),
-        base.document,
-      ),
+    merge: (draft, latest, base) => {
+      const moved = (own: Draft): Draft =>
+        own.chat
+          ? // The answer was compared with the original, which no version changes.
+            {
+              ...own,
+              sent: null,
+              chat: { ...own.chat, before: moved(own.chat.before) },
+            }
+          : movedOnto(
+              own,
+              latest,
+              reconcileDraftWithLatest(
+                own.document,
+                latest.document,
+                base.document,
+              ),
+              base.document,
+            );
+      return moved(draft);
+    },
     send: (save, item) => asks.save(write, save, item),
     // What was opened or called fine is no edit.
-    kept: ({ document, answers }) => ({ document, answers }),
+    kept: ({ document, answers, chat }) => ({
+      document,
+      answers,
+      chat: chat?.text,
+    }),
     // The answers have to fit the document that they go with.
     completes: true,
   });
@@ -130,7 +148,9 @@ export function useReview(first: Import) {
   const record = edit.record ?? first;
   const newest = edit.latest ?? record;
   const closed = newest.state !== "review";
-  const served = fresh?.draft_id === edit.revision ? fresh : record;
+  const kept = fresh?.draft_id === edit.revision ? fresh : record;
+  const chat = edit.value?.chat;
+  const served = useMemo(() => asRead(kept, chat), [kept, chat]);
   const view = useMemo(
     () => (edit.value ? withCarried(served, edit.value) : served),
     [served, edit.value],
@@ -141,12 +161,17 @@ export function useReview(first: Import) {
   latest.current = edit.value;
   /** The messages that offer Undo, with what each would take back. */
   const messages = useRef<
-    Array<{ before: Draft; after: Draft; away: () => void }>
+    Array<{ before: Draft; after: Draft; away: () => void; whole?: true }>
   >([]);
   const closeUndos = useCallback((now?: Draft) => {
     const all = messages.current;
     messages.current = all.filter(
-      ({ before, after }) => now && canTakeBack(now, before, after),
+      ({ before, after, whole }) =>
+        now &&
+        (whole
+          ? sameValue(now.document, after.document) &&
+            sameValue(now.answers, after.answers)
+          : canTakeBack(now, before, after)),
     );
     for (const each of all) if (!messages.current.includes(each)) each.away();
   }, []);
@@ -192,6 +217,17 @@ export function useReview(first: Import) {
     [change, unread],
   );
 
+  /** Puts another recipe in the place of this one. Undo brings all of it back, as long as nothing was done since. */
+  const replaceWhole = (words: string, next: Change) => {
+    if (unread()) return;
+    // What they would take back is gone.
+    closeUndos();
+    const made = change(next);
+    if (!made) return;
+    const away = say(words, () => change(() => made.before));
+    messages.current.push({ ...made, away, whole: true });
+  };
+
   /** The same for what a reason offers. What stands in the open box is an edit of its own, which Undo keeps. */
   const changeClosed = useCallback(
     (words: Parameters<typeof changeWithUndo>[0], next: Change) => {
@@ -213,16 +249,17 @@ export function useReview(first: Import) {
   const ask = useCallback(
     async (item: Import, document: Draft["document"]) => {
       const knew = item.doubts.map(({ id }) => id);
-      const about = JSON.stringify([item.draft_id, knew, document]);
+      const about = JSON.stringify([item.draft_id, knew, document, chat?.text]);
       if (said.current?.about === about) return said.current.now;
       const reply = await read<ReasonsNow>(path + "/reasons", {
         document: prepareDraft(document),
+        ...(chat && { chat_answer: chat.text }),
       });
       if (!reply) return null;
       said.current = { about, now: { ...reply, knew } };
       return said.current.now;
     },
-    [read, path],
+    [read, path, chat],
   );
   const asking = !closed && !edit.latest && changed;
   useEffect(() => {
@@ -293,6 +330,20 @@ export function useReview(first: Import) {
     else review(item);
     return item;
   }, [read, asks, edit.revision, review]);
+
+  /** What a chat's answer makes of this import. Null when the page was left meanwhile. */
+  const readAnswer = (text: string) =>
+    read<Reading>(path + "/chat-answer/preview", { chat_answer: text });
+  /** The doubts can be other ones than before. */
+  async function lookAgain() {
+    const text = latest.current?.chat?.text;
+    if (!text) return void (await look());
+    const reading = await readAnswer(text);
+    if (reading)
+      change((now) =>
+        now.chat ? { ...now, chat: { ...now.chat, reading } } : now,
+      );
+  }
 
   /** Shows what the server has now, if that is why it refused. */
   async function showedWhy(e: unknown) {
@@ -383,7 +434,7 @@ export function useReview(first: Import) {
       } catch (e) {
         if (isFinal(e)) change((mine) => mine);
         if (whyRefused(e)?.code === "doubts_changed") {
-          await look();
+          await lookAgain();
           throw new Error(NEW_DOUBTS);
         }
         if (!asks.moved(e)) throw asks.explained(e);
@@ -400,6 +451,7 @@ export function useReview(first: Import) {
   const saveCorrections = (onSaved: (saved: Import) => void) =>
     run(async () => {
       if (unread()) throw new Error(UNREAD);
+      if (latest.current?.chat) return;
       await dropUnsent();
       const made = change((mine) => mine);
       if (!made) return;
@@ -476,6 +528,34 @@ export function useReview(first: Import) {
       setLate(false);
       setError("");
     },
+    /** Takes the newer version in place of the edits. Undo shows both again. */
+    takeNewer: () => {
+      closeUndos();
+      const before = latest.current!;
+      const putBack = edit.aside();
+      start(newest);
+      setError("");
+      const after = untouched(newest);
+      latest.current = after;
+      const away = say("The newer version is here now.", () => {
+        latest.current = before;
+        putBack();
+      });
+      messages.current.push({ before, after, away, whole: true });
+    },
+    readAnswer,
+    /** Whether edits or answers would go if another recipe took the place of this one. */
+    hasWork: () => !!latest.current && hasWork(latest.current, kept),
+    takeAnswer: (text: string, reading: Reading) =>
+      replaceWhole("This is the recipe of the answer now.", (now) =>
+        madeByChat(now, kept, text, reading),
+      ),
+    /** Back to what stood there before the answer. */
+    leaveAnswer: () =>
+      replaceWhole(
+        "The recipe from before the answer is back.",
+        (now) => now.chat?.before ?? now,
+      ),
     busy,
     /** The recipe is on its way. `busy` is any request that ends or changes the import. */
     saving,

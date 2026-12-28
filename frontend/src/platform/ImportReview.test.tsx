@@ -1994,3 +1994,324 @@ test("a new text stands beside an answer", async () => {
   ).toHaveTextContent("Red curry");
   expect(screen.getByRole("region", { name: "Your edits" })).toBeVisible();
 });
+
+const ASK_PAGE = "GET /imports/i/chat-request";
+const READ_ANSWER = "POST /imports/i/chat-answer/preview";
+const REQUEST = { text: "Write down the recipe", cut: false, removed_count: 0 };
+const NEW_CREAM = doubt({
+  id: "cream",
+  rule: "not_in_original",
+  line_id: "temp:a1",
+  page_text: "½ cup cream",
+  answers: ["page", "keep"],
+});
+const NEW_SALT = doubt({
+  id: "salted",
+  rule: "not_in_original",
+  line_id: "temp:a2",
+  answers: ["keep", "remove"],
+});
+const LACKED = ["Rinse the lentils.", "Bake at 375 degrees."].map((text, at) =>
+  doubt({
+    id: "lacks" + at,
+    rule: "answer_lacks",
+    field: "steps",
+    after_line_id: "temp:s1",
+    page_text: text,
+    answers: ["add", "leave_out"],
+  }),
+);
+/** What the server makes of the answer. */
+const reading = (doubts: Doubt[] = [], changes = {}) => ({
+  document: {
+    ...dal,
+    ingredients: lines("temp:a", "3 cups cream", "5 cups salt"),
+    steps: lines("temp:s", "Whip the cream."),
+  },
+  doubts,
+  split_lines: {},
+  review_reasons: [],
+  reason_lines: {},
+  left_out_lines: [],
+  not_used: [],
+  ...changes,
+});
+const withChat = (
+  item: Import,
+  made: unknown = reading(),
+  routes = {},
+  mode = "chef",
+) => visit(item, { [ASK_PAGE]: REQUEST, [READ_ANSWER]: made, ...routes }, mode);
+const HELP = "Let ChatGPT or Claude read it";
+const openHelp = async () => {
+  await ready();
+  await showOriginal();
+  await userEvent.click(screen.getByText(HELP));
+};
+async function useAnswer(text = "Recipe: Dal") {
+  await openHelp();
+  await userEvent.type(screen.getByLabelText("The answer of the chat"), text);
+  await press("Use this answer");
+}
+const written = (writeText: unknown) =>
+  Object.defineProperty(navigator, "clipboard", {
+    configurable: true,
+    value: writeText && { writeText },
+  });
+
+test("the request while loading, failed and offline", async () => {
+  const load = held();
+  withChat(imported(), undefined, { [ASK_PAGE]: load.route });
+  await openHelp();
+  const copy = button("Copy the request");
+  expect(copy).toHaveAttribute("aria-disabled", "true");
+  expect(copy).toHaveAccessibleDescription("Loading the request…");
+  await load.answer(refuse(503, "The database is busy."));
+  expect(copy).toHaveAccessibleDescription(/busy.*Try again/);
+  const online = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+  act(() => void window.dispatchEvent(new Event("offline")));
+  expect(copy).toHaveAccessibleDescription(/^You are offline/);
+  online.mockRestore();
+  act(() => void window.dispatchEvent(new Event("online")));
+  await press("Try again");
+  await load.answer({ ...REQUEST, cut: true, removed_count: 2 });
+  expect(copy).not.toHaveAttribute("aria-disabled", "true");
+  expect(screen.getByText(/its end is not in the request/)).toBeVisible();
+  expect(screen.getByText(/^2 private things/)).toBeVisible();
+});
+
+test("told in words", async () => {
+  const writeText = vi.fn(() => Promise.resolve());
+  withChat(
+    imported(),
+    refuse(422, { code: "no_recipe", message: "This answer has no recipe." }),
+  );
+  await openHelp();
+  expect(screen.getByText(/^Stockpot sends nothing itself/)).toHaveTextContent(
+    "the chat you paste it into gets them",
+  );
+  written(writeText);
+  await waitFor(() =>
+    expect(button("Copy the request")).not.toHaveAttribute(
+      "aria-disabled",
+      "true",
+    ),
+  );
+  fireEvent.click(button("Copy the request"));
+  // Inside the press.
+  expect(writeText).toHaveBeenCalledWith(REQUEST.text);
+  expect(await screen.findByText(/^Copied\./)).toBeVisible();
+  for (const refused of [() => Promise.reject(new Error("no")), null]) {
+    written(refused);
+    fireEvent.click(button("Copy the request"));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "copy them by hand",
+    );
+    const words = screen.getByLabelText<HTMLTextAreaElement>("The request");
+    expect(words).toHaveFocus();
+    expect([words.value, words.selectionEnd]).toEqual([
+      REQUEST.text,
+      REQUEST.text.length,
+    ]);
+  }
+  await userEvent.type(screen.getByLabelText("The answer of the chat"), "No.");
+  await press("Use this answer");
+  expect(await screen.findByText("This answer has no recipe.")).toBeVisible();
+  expect(screen.getByLabelText("The answer of the chat")).toHaveValue("No.");
+  expect(button(/^Edit 2 cups flour/)).toBeVisible();
+});
+
+test("a closed import has no request", async () => {
+  withChat(saved(imported()));
+  await screen.findByText(/^This was saved before/);
+  await showOriginal();
+  expect(screen.queryByText(HELP)).toBeNull();
+});
+
+test("Save waits for the lines that the original lacks", async () => {
+  const { calls } = withChat(imported(), reading([NEW_CREAM, NEW_SALT]));
+  await useAnswer();
+  expect(await screen.findByText("3 cups cream")).toBeVisible();
+  expect(
+    screen.getByRole("list", { name: "If you save now" }),
+  ).toHaveTextContent("2 lines need an answer first");
+  await press("Save recipe");
+  expect(screen.getByRole("alert")).toHaveTextContent(
+    "2 lines need an answer first",
+  );
+  await waitFor(() =>
+    expect(group(/^The original does not say this/)).toHaveFocus(),
+  );
+  expect(sent(calls, SAVE)).toEqual([]);
+  // Another place does not settle it.
+  await press(/^Edit\s*5 cups salt/);
+  await press("Move to steps");
+  await press("Save recipe");
+  expect(screen.getByRole("alert")).toHaveTextContent("2 lines need");
+  await press("Use this: ½ cup cream");
+  await press(/^Remove it: 5 cups salt/);
+  await press("Save recipe");
+  await waitFor(() => expect(sent(calls, SAVE)).toHaveLength(1));
+  expect(sent(calls, SAVE)[0].body).toMatchObject({
+    chat_answer: "Recipe: Dal",
+    document: {
+      ingredients: [{ text: "½ cup cream" }],
+      steps: [{ text: "Whip the cream." }],
+    },
+    doubts: [
+      { id: "cream", answer: "page" },
+      { id: "salted", answer: "remove" },
+    ],
+  });
+});
+
+test("one press leaves out all", async () => {
+  const { calls } = withChat(imported(), reading(LACKED));
+  await useAnswer();
+  await userEvent.click(
+    await screen.findByRole("button", { name: "Leave out all 2" }),
+  );
+  expect(screen.queryByText("Not in the recipe yet")).toBeNull();
+  await press("Undo");
+  expect(screen.getAllByText("Not in the recipe yet")).toHaveLength(2);
+  await press("Leave out all 2");
+  await press("Save recipe");
+  await waitFor(() => expect(sent(calls, SAVE)).toHaveLength(1));
+  expect(sent(calls, SAVE)[0].body.doubts).toEqual(
+    LACKED.map(({ id }) => ({ id, answer: "leave_out" })),
+  );
+});
+
+test("edits stay until the cook agrees, and come back", async () => {
+  withChat(
+    imported({ doubts: [FLOUR] }),
+    reading([], { not_used: ["Servings: 6"] }),
+  );
+  await ready();
+  await press("Keep it: 2 cups flour");
+  await edit(/^Edit step 1/, "Rinse them.");
+  await showOriginal();
+  await userEvent.click(screen.getByText(HELP));
+  await userEvent.type(
+    screen.getByLabelText("The answer of the chat"),
+    "Recipe: Dal",
+  );
+  await press("Use this answer");
+  const question = await screen.findByRole("dialog", {
+    name: "Replace your edits?",
+  });
+  await userEvent.click(
+    within(question).getByRole("button", { name: "Keep it" }),
+  );
+  expect(button(/^Edit step 1\s*Rinse them\./)).toBeVisible();
+  await press("Use this answer");
+  await userEvent.click(
+    await screen.findByRole("button", { name: "Replace them" }),
+  );
+  expect(await screen.findByText("Servings: 6")).toBeVisible();
+  expect(screen.queryByText("Rinse them.")).toBeNull();
+  await press("Undo");
+  expect(await screen.findByText("Rinse them.")).toBeVisible();
+  expect(screen.getByText("Nothing left to check")).toBeVisible();
+  await press("Use this answer");
+  await userEvent.click(
+    await screen.findByRole("button", { name: "Replace them" }),
+  );
+  await press("Go back to the recipe before the answer");
+  expect(await screen.findByText("Rinse them.")).toBeVisible();
+});
+
+test("a check that ends later leaves the answer", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const running = { check: { done: false }, notes: null, configured: true };
+  const item = imported();
+  withChat(item, reading([NEW_CREAM]), {
+    [CHECK]: inTurn(running, { ...running, check: { done: true } }),
+    [ONE]: inTurn(item, {
+      ...item,
+      doubts: [FLOUR, HEAT],
+      review_reasons: ["no_amounts"],
+    }),
+  });
+  await ready();
+  fireEvent.click(screen.getAllByRole("button", { name: "Show original" })[0]);
+  fireEvent.click(screen.getByText(HELP));
+  fireEvent.change(await screen.findByLabelText("The answer of the chat"), {
+    target: { value: "Recipe: Dal" },
+  });
+  fireEvent.click(button("Use this answer"));
+  await screen.findByText("3 cups cream");
+  await act(() => vi.advanceTimersByTimeAsync(60_000));
+  expect(count("1 thing")).toBeVisible();
+  expect(group(/^The original does not say this/)).toBeVisible();
+});
+
+test("a newer version beside an answer", async () => {
+  const item = imported();
+  const newer = {
+    ...item,
+    draft_id: "two",
+    document: { ...dal, title: "Red dal" },
+  };
+  const { calls } = withChat(item, reading([NEW_CREAM]), {
+    [ONE]: inTurn(item, newer),
+    [SAVE]: inTurn(
+      refuse(409, { code: "import_changed", message: "Import changed" }),
+      saved(newer),
+    ),
+  });
+  await useAnswer();
+  await userEvent.click(
+    await screen.findByRole("button", { name: /^Keep it: 3 cups cream/ }),
+  );
+  await press("Save recipe");
+  await userEvent.click(
+    await screen.findByRole("button", { name: "Use the newer version" }),
+  );
+  expect(
+    await screen.findByRole("heading", { name: "Red dal", level: 1 }),
+  ).toBeVisible();
+  await press("Undo");
+  await userEvent.click(
+    await screen.findByRole("button", { name: "Keep my edits" }),
+  );
+  expect(screen.getByText("3 cups cream")).toBeVisible();
+  await press("Save recipe");
+  await waitFor(() => expect(sent(calls, SAVE)).toHaveLength(2));
+  const [first, second] = sent(calls, SAVE).map(({ body }) => body);
+  expect(second).toMatchObject({
+    draft_id: "two",
+    chat_answer: "Recipe: Dal",
+    doubts: first.doubts,
+    document: first.document,
+  });
+});
+
+test("corrections wait while an answer is in use", async () => {
+  withChat(imported(), reading(), { "GET /imports/i/check": QUIET }, "dev");
+  await useAnswer();
+  await screen.findByText("3 cups cream");
+  await userEvent.click(screen.getByText("Tools"));
+  expect(button("Save corrections")).toHaveAttribute("aria-disabled", "true");
+  expect(button("Save corrections")).toHaveAccessibleDescription(
+    /^Not while a chat’s answer is in use/,
+  );
+});
+
+test("late replies are dropped", async () => {
+  const load = held();
+  const answer = held();
+  const { unmount } = withChat(imported(), answer.route, {
+    [ASK_PAGE]: load.route,
+  });
+  await useAnswer();
+  unmount();
+  await load.answer(REQUEST);
+  await answer.answer(reading([NEW_CREAM]));
+  expect(
+    readPrivateDraft("import-review:i", "one", sessionStorage.getItem("token")),
+  ).toBeNull();
+  withChat(imported());
+  await ready();
+  expect(screen.queryByText("3 cups cream")).toBeNull();
+});

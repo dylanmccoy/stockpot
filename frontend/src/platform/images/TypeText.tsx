@@ -1,4 +1,6 @@
 import type { ReactNode, Ref } from "react";
+import { useAnswerText } from "../chat/ChatHelp";
+import { ChatText } from "../chat/ChatText";
 import { DishDrawing } from "../dish/DishDrawing";
 import { Band } from "../parts/Band";
 import { Button } from "../parts/Button";
@@ -53,6 +55,7 @@ export function TypeText({
   end: ReactNode;
 }) {
   const { source } = saved;
+  const answer = useAnswerText("image:" + source.id);
   const text = draft.value ?? "";
   const length = lengthOf(text);
   const elsewhere = draft.latest?.transcript;
@@ -185,6 +188,22 @@ export function TypeText({
             </div>
             {error && <Problem>{error}</Problem>}
             {local && progress}
+            <ChatText
+              answer={answer}
+              photo
+              why={
+                elsewhere
+                  ? "Choose which text to keep first."
+                  : doing
+                    ? "Wait until the text is saved."
+                    : ""
+              }
+              current={() => text}
+              put={(next) => {
+                draft.change(next);
+                return () => draft.change(text);
+              }}
+            />
           </div>
         </div>
         {end}
