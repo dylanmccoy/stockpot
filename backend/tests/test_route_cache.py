@@ -91,16 +91,19 @@ def test_annotations_that_differ_only_in_a_limit_stay_apart():
 
     from fastapi import FastAPI, Query
 
-    def limit(most):
+    def app(most):
         app = FastAPI()
 
         @app.get("/")
         def read(count: Annotated[int, Query(le=most)] = 1):
             return count
 
+        return app
+
+    def limit(app):
         return app.routes[-1].dependant.query_params[0].field_info.metadata
 
-    assert limit(5) == limit(5) != limit(9)
+    assert limit(app(5)) == limit(app(5)) != limit(app(9))
 
 
 def test_functions_that_differ_only_in_a_default_stay_apart():
