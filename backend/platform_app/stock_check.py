@@ -5,17 +5,19 @@ from fractions import Fraction as F
 import math
 from itertools import permutations
 import re
-from typing import Any
+from types import SimpleNamespace
+from typing import Any, cast
 
 from fastapi import HTTPException
 
 from platform_app.catalog_values import key
 from platform_app.catalog import live_relations
 from platform_app.ingredient_models import every_requirement
-from platform_app.measurement_evidence import choice_conversion, usable_evidence
+from platform_app.measurement_evidence import EvidenceByFood, choice_conversion, usable_evidence
 from platform_app.measurements import unit_info
 from platform_app.persistence import execute
 from platform_app.plan_lines import scale_choice
+from platform_app.questions import Asked
 from platform_app.stocked_food import basis_in_stock, beside_name, CONTAINERS, in_stock, is_packed, state_of
 from platform_app import draw_down, food_redirects, preferences, stock
 
@@ -205,7 +207,7 @@ class Stocked:
     # The foods this cook prefers, the package sizes to shop by and the measurements to convert with.
     favourites: dict
     purchase_sizes: dict
-    evidence: list
+    evidence: EvidenceByFood
     _modes: dict = field(default_factory=dict)
 
     def mode(self, food_id):
@@ -225,6 +227,27 @@ class Stocked:
             balances[food_id] = [{**row, "value": str(F(row["value"]) - taken[balance_key(row)])}
                                  if balance_key(row) in taken else row for row in self.balances_of(food_id)]
         return replace(self, balances=balances)
+
+    def answers(self):
+        """What this stock says to each kind of question that `asking` leads to."""
+        return {"food": self._about, "size": self.purchase_sizes.get, "measured": self.evidence.found.get}
+
+    def _about(self, food_id):
+        """All that is known of one food: itself, the foods that satisfy it, its balances, its tracking and what this cook prefers."""
+        food = self.foods.get(food_id)
+        found = (food, self.relations.get(food_id), self.balances.get(food_id), self.mode(food_id) if food and food["id"] == food_id else None,
+                 self.favourites.get(food_id))
+        return None if found == (None,) * 5 else found
+
+    def asking(self, ask):
+        """This stock for who judges one recipe. It gets every answer from `ask` and nothing else, so nothing goes unnoticed."""
+        def part(position):
+            return Asked(lambda food_id: (ask("food", food_id) or (None,) * 5)[position])
+        return Stocked(foods=part(0), relations=part(1), balances=part(2), favourites=part(4),
+                       tracking=cast(Any, SimpleNamespace(redirects=Asked(lambda food_id: ask("live", food_id)))),
+                       purchase_sizes=Asked(lambda place: ask("size", place)),
+                       evidence=EvidenceByFood(Asked(lambda food: ask("measured", food))), _modes=part(3))
+
 
 
 def balance_key(row):

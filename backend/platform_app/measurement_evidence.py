@@ -205,14 +205,33 @@ def list_evidence(connection, actor, food=None):
             if not e["superseded"] and (food is None or key(e["food"]) == key(food))]
 
 
+class EvidenceByFood:
+    """Measurements to convert with, found by the food they are about. `found` has them by `food_scope`."""
+
+    def __init__(self, found):
+        self.found = found
+
+    def about(self, choice):
+        return self.found.get(food_scope(choice), ())
+
+
+def _about(records, choice):
+    """The measurements that can be about a choice, from a list or `EvidenceByFood`."""
+    return records.about(choice) if isinstance(records, EvidenceByFood) else records
+
+
 def usable_evidence(connection, actor):
     """The measurements to convert with, each for the food that its own food stands for now.
 
     The choice to convert needs that food too. `food_redirects.live_document` gives it.
     """
     redirects = food_redirects.saved(connection, actor["household_id"])
-    return [food_redirects.live_choice(redirects, entry) for entry in list_evidence(connection, actor)
-            if not entry.get("unassigned")]
+    found = {}
+    for entry in list_evidence(connection, actor):
+        if not entry.get("unassigned"):
+            entry = food_redirects.live_choice(redirects, entry)
+            found.setdefault(food_scope(entry), []).append(entry)
+    return EvidenceByFood(found)
 
 
 def _check_food(connection, household, payload):
@@ -518,7 +537,7 @@ def choice_conversion(choice, target, convention, records, basis="consumption", 
     choice = {**choice, "amount": amount}
     state = choice.get("state") or ""
     facts = choice_evidence(choice)
-    for record in records:
+    for record in _about(records, choice):
         if not matches_food(record, choice) or record["provenance"] == "accepted_estimate":
             continue
         # Older interpretations may record preparation without its measurement stage.
@@ -591,7 +610,7 @@ def available_units(choice, records):
             units.append(eq["amount"]["unit"])
     if choice.get("yield") and choice["yield"]["amount"].get("unit"):
         units.append(choice["yield"]["amount"]["unit"])
-    for r in records:
+    for r in _about(records, choice):
         if matches_food(r, choice) and r["provenance"] != "accepted_estimate":
             units.extend([r["from_amount"]["unit"], r["to_amount"]["unit"]])
     return list(dict.fromkeys(units))

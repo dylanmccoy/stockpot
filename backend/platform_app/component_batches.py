@@ -21,6 +21,7 @@ from platform_app.ingredient_models import requirements
 from platform_app.measurement_evidence import choice_conversion, usable_evidence
 from platform_app.measurements import unit_info
 from platform_app.persistence import encode, execute
+from platform_app.questions import Asked
 from platform_app.plan_lines import Selection, factor, held_by_steps, held_scale, recipe_inputs, resolve_plan
 from platform_app.stale import stale_edit
 
@@ -165,6 +166,33 @@ class Household:
         self.counted_in  # Read before the first plan, like the rest.
         for food in self.stocked.foods.values():
             self.stocked.mode(food["id"])
+
+    def current(self):
+        """Each recipe that is not archived with its current revision, in the order of the recipe list. After `read_all`."""
+        for identity in sorted(self._recipes):
+            recipe = self._recipes[identity]
+            if not recipe["archived"]:
+                yield {"id": identity, "revision_id": recipe["head_id"],
+                       "document": self._revisions[identity, recipe["head_id"]]["document"]}
+
+    def answers(self):
+        """What this household says to each kind of question that `asking` leads to. After `read_all`."""
+        def recipe(identity):
+            found = self._recipes.get(identity)
+            return found and (found["head_id"], found["archived"])
+        return {**self.stocked.answers(), "recipe": recipe, "live": self.redirects.get, "counted": self.counted_in.get,
+                # A revision never changes, so all there is to know is whether it is there.
+                "revision": lambda place: True if place in self._revisions else None}
+
+    def asking(self, ask):
+        """This household for who judges one recipe. It gets every answer from `ask` and has no database."""
+        other, stocked = copy(self), self.stocked.asking(ask)
+        vars(other).update(
+            connection=None, _documents={}, _states={}, stocked=stocked, records=stocked.evidence,
+            redirects=Asked(lambda food_id: ask("live", food_id)), counted_in=Asked(lambda place: ask("counted", place)),
+            _recipes=Asked(lambda identity: ask("recipe", identity) and self._recipes[identity]),
+            _revisions=Asked(lambda place: ask("revision", place) and self._revisions[place]))
+        return other
 
     def recipe(self, recipe_id):
         """The current revision of a recipe and whether it is archived, or None."""

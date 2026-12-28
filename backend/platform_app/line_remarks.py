@@ -15,6 +15,7 @@ wording that nobody thought of is unclear and never harmless. When a harmless on
 
 An amount that is added ("plus 2 tbsp for dusting") is a further one. Anything else may be another food.
 """
+from collections import deque
 from fractions import Fraction as F
 from functools import cached_property, lru_cache
 import re
@@ -87,6 +88,7 @@ ADDS = re.compile(rf"(?:(?:plus|and|with|then|or) )?(?:(?:another|an extra|an ad
 FIGURE = r"\d+(?:[.,/]\d+)?(?: \d+/\d+)?"
 NUMBERS = re.compile(rf"(?<![\w.])(?:{FIGURE}\s*(?:-|to)\s*)?(?P<last>{FIGURE})(?![\d/])"
                      rf"|(?<!\w)(?:a )?(?P<word>{'|'.join(WORDS)}|half an?|couple|several|few|dozen|quarter|third)(?: of)?(?: an?)?(?!\w)")
+SIZE_OF_A_NAME = 3000  # bytes, in every form and with its food
 LIMIT = 200  # Characters. A longer remark is no note about one food.
 
 
@@ -121,37 +123,73 @@ def _value(written):
     return F(1, 2) if written.startswith("half") else F(10**9)  # "A few" fits in no amount.
 
 
-class Remarks:
-    """Reads remarks with the names of one household's foods. `foods` is a `food_matching.Foods`."""
+class Names:
+    """What a remark can name: the names and relations of one household's foods. `foods` is a `food_matching.Foods`.
 
-    def __init__(self, foods):
-        self._foods = foods
-        self._named = {}
+    With 10,000 foods the index takes long, so `prepare` makes it in pieces. `before` is an earlier one that lends the
+    wording of each name it knows.
+    """
+
+    def __init__(self, foods, before=None):
+        self.of = foods.names
+        self.satisfying = {(row["source_id"], row["target_id"]) for row in foods.relations if row["kind"] == "satisfies"}
+        self._lent, self.forms = before.forms if before else {}, {}
+
+    def same_as(self, other):
+        """Whether both read every remark alike."""
+        return self.of == other.of and self.satisfying == other.satisfying
+
+    def size(self):
+        """About how many bytes this takes, with its index."""
+        return SIZE_OF_A_NAME * sum(map(len, self.of.values()))
+
+    def satisfies(self, food, foods):
+        return any((food, each) in self.satisfying for each in foods)
 
     @cached_property
-    def _exact(self):
+    def exact(self):
         """The foods of each name as it is written."""
         found = {}
-        for food, names in self._foods.names.items():
+        for food, names in self.of.items():
             for name in names:
                 found.setdefault(name, set()).add(food)
         return found
 
     @cached_property
-    def _names(self):
+    def by_first_word(self):
         """The foods of each name, by its first word and then by all its words, in the singular and the plural."""
+        return deque(self.prepare(), 1).pop()
+
+    def prepare(self):
+        """Make `by_first_word`, with a step for each food. The last step gives it."""
         found = {}
-        for food, names in self._foods.names.items():
+        for food, names in self.of.items():
             for name in names:
-                # "Pepper" by itself is no food's name, because it means two. Either one is still a food.
-                for known in (name, *(["pepper"] if name in ("black pepper", "white pepper") else [])):
-                    for form in {known, *plurals(known)}:
-                        words = tuple(_plain(form)[0].split())
-                        if not words:
-                            continue  # A food that is called "-".
-                        found.setdefault(words[0], {}).setdefault(words, set()).add(food)
+                if name not in self.forms:
+                    self.forms[name] = self._lent.get(name) or _forms(name)
+                for words in self.forms[name]:
+                    found.setdefault(words[0], {}).setdefault(words, set()).add(food)
+            yield None
         # The longest first, so "chicken broth" is not read as "chicken".
-        return {first: sorted(named.items(), key=lambda pair: -len(pair[0])) for first, named in found.items()}
+        self._lent = {}
+        self.by_first_word = {first: sorted(named.items(), key=lambda pair: -len(pair[0])) for first, named in found.items()}
+        yield self.by_first_word
+
+
+def _forms(name):
+    """The words of a name in each form that a remark can have it in."""
+    # "Pepper" by itself is no food's name, because it means two. Either one is still a food.
+    known = (name, *(["pepper"] if name in ("black pepper", "white pepper") else []))
+    # A food that is called "-" has none.
+    return tuple({words for each in known for form in (each, *plurals(each)) if (words := tuple(_plain(form)[0].split()))})
+
+
+class Remarks:
+    """Reads remarks with the names of one household's foods, which are `Names` or a `food_matching.Foods`."""
+
+    def __init__(self, foods):
+        self._names = foods if isinstance(foods, Names) else Names(foods)
+        self._named = {}
 
     def _tokens(self, remark):
         """The words of a remark, with a set of foods in the place of each name, and its numbers."""
@@ -159,7 +197,7 @@ class Remarks:
             words, figures = _plain(remark)
             words, figures, tokens, at, gone = words.split(), [*figures], [], 0, 0
             while at < len(words):
-                name, foods = next(((name, foods) for name, foods in self._names.get(words[at], ())
+                name, foods = next(((name, foods) for name, foods in self._names.by_first_word.get(words[at], ())
                                     if tuple(words[at:at + len(name)]) == name), ((words[at],), None))
                 tokens.append(foods or words[at])
                 if foods:
@@ -185,10 +223,10 @@ class Remarks:
             return UNKNOWN
 
         def mine(foods):
-            return not foods.isdisjoint(own) or any(self._foods.relation("satisfies", food, foods) for food in own)
+            return not foods.isdisjoint(own) or any(self._names.satisfies(food, foods) for food in own)
         tokens, figures = self._tokens(remark)
-        if any((other := self._exact.get(f"{word} {name}")) and not mine(other)
-               for word in tokens if isinstance(word, str) for food in own for name in self._foods.names.get(food, ())):
+        if any((other := self._names.exact.get(f"{word} {name}")) and not mine(other)
+               for word in tokens if isinstance(word, str) for food in own for name in self._names.of.get(food, ())):
             return UNKNOWN  # "1 onion, red" is a red onion, if the food list has one.
         if "food:garlic" not in own and not {"clove", "cloves"}.isdisjoint(word for word in tokens if isinstance(word, str)):
             return UNKNOWN
