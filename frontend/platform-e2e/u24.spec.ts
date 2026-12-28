@@ -200,6 +200,8 @@ test("archived recipes by title", async ({ page }) => {
 });
 
 test("every size, light and dark", async ({ page }) => {
+  // No picture of a color on its way to another.
+  await page.emulateMedia({ reducedMotion: "reduce" });
   await kitchen(page);
   await search(page).fill("cumin");
   await expect(cards(others(page))).toHaveCount(2);

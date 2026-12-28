@@ -67,7 +67,9 @@ test("foods, search and chips together", async ({ page }) => {
   const asked: string[] = [];
   page.on("request", (request) => {
     const { pathname } = new URL(request.url());
-    if (pathname.startsWith("/api/recipe")) asked.push(pathname);
+    // The words that are typed are asked too. See u24.spec.ts.
+    if (pathname.startsWith("/api/recipe") && pathname !== "/api/recipe-words")
+      asked.push(pathname);
     expect(request.method()).toBe("GET");
   });
   await pick(page, "Butter");
