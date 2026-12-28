@@ -157,14 +157,15 @@ export function useAlarm({
       .filter(({ at }) => now() - at < TIMES * EVERY_MS)
       .map(({ id, at }) => id + at);
     takeBack(({ timers }) => !timers.some((each) => ringing.includes(each)));
-  }, [key, wakes, takeBack]);
+  }, [key, sound, wakes, takeBack]);
 
   // Opened with the first timer, because a browser warns about one that nobody needs.
   useEffect(() => {
     if (!waiting) {
       // Chromium says “running” but makes no sound any more when both are under way at once.
       const rest = async () => {
-        await resuming.current;
+        // A resume can stay without an answer when the sound comes back by itself.
+        if (audio.current?.state !== "running") await resuming.current;
         if (!latest.current.due.length) await audio.current?.suspend();
       };
       void rest().catch(() => undefined);

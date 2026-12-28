@@ -65,14 +65,19 @@ export function fakeAudio() {
       // eslint-disable-next-line @typescript-eslint/no-this-alias
       own = this;
     }
+    asleep = false;
     get currentTime() {
-      const runs = this.state === "running";
+      const runs = this.state === "running" && !this.asleep;
       return this.from + (runs ? (Date.now() - this.since) / 1000 : 0);
     }
-    set(state: string) {
+    sleep(asleep: boolean) {
       play();
       this.from = this.currentTime;
       this.since = Date.now();
+      this.asleep = asleep;
+    }
+    set(state: string) {
+      this.sleep(false);
       this.state = state;
       this.dispatchEvent(new Event("statechange"));
     }
@@ -101,6 +106,11 @@ export function fakeAudio() {
     closed: () => count.closed,
     /** The phone is locked or another app is open, so the browser stops the sound by itself. */
     cutOff: () => own!.set("suspended"),
+    /** And it gives the sound back by itself, which leaves an earlier `resume` without an answer. */
+    giveBack: () => own!.set("running"),
+    /** The device sleeps or wakes. The sound says “running” all the time, but its clock stands. */
+    sleep: (yes: boolean) => own!.sleep(yes),
+    state: () => own!.state,
     /** From now on it waits for a press, until `allow`. */
     block: () => void (allowed = false),
     allow: () => void (allowed = true),

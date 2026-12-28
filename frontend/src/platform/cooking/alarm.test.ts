@@ -226,6 +226,53 @@ test("cut off until its minute is over, it stays quiet", async () => {
   expect(audio.heard()).toBe(1);
 });
 
+test("the rest of a ring whose minute is over does not play when the sound returns by itself", async () => {
+  alarm([ended(0)]);
+  await pass(0.1);
+  act(() => audio.cutOff());
+  await pass(70);
+  act(() => audio.giveBack());
+  await pass(5);
+  expect(audio.heard()).toBe(1);
+});
+
+test("nor when the device wakes", async () => {
+  const { rerender } = alarm([ended(0)]);
+  await pass(0.1);
+  audio.sleep(true);
+  vi.setSystemTime(NOON + 70_000);
+  audio.sleep(false);
+  rerender({ due: [ended(0)], wakes: 1 });
+  await pass(5);
+  expect(audio.heard()).toBe(1);
+});
+
+test("a clock that moves back cuts no ring", async () => {
+  let offset = 0;
+  const props = { ask: async () => null, now: () => Date.now() + offset };
+  const { rerender } = renderHook(
+    ({ due }: { due: Due[] }) => useAlarm({ ...props, due, wakes: 0 }),
+    { initialProps: { due: [ended(0)] } },
+  );
+  await pass(0);
+  offset = -300;
+  rerender({ due: [ended(0), ended(-600, "far")] });
+  await pass(5);
+  expect(audio.heard()).toBe(3);
+});
+
+test("the sound is off once no timer is left, also when a press never got its answer", async () => {
+  const { rerender } = alarm([ended(0)]);
+  await pass(0.1);
+  audio.block();
+  act(() => audio.cutOff());
+  await press();
+  act(() => audio.giveBack());
+  rerender({ due: [] });
+  await pass(1);
+  expect(audio.state()).toBe("suspended");
+});
+
 test("a device that slept rings for the minute it wakes in", async () => {
   const { rerender } = alarm([ended(-480)]);
   // Its waits stood still, and only its clock went on.
