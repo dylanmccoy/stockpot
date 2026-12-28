@@ -46,12 +46,14 @@ def compare(view, text):
     answer = chat_answer.read(texts)
     recipe, original = view["original_document"], Texts(*_sources(view))
     lines, empty = _lines(answer, recipe, original, view["evidence"])
+    differing = import_doubts.differing(recipe, import_decisions.chosen(view["evidence"]))
+    lines = {field: _apart(lines[field], recipe[field], differing) for field in FIELDS}
     document = import_doubts.named({"version": 1, "title": _title(view, answer), **_facts(view, answer, original),
                                     **lines})
     match = _Match(document, recipe, original)
     document = with_empty_fields(_grouped(document, recipe, match))
     unproven, nearest = _not_in_original(document, original, match)
-    apart, others = _differing(recipe, view["evidence"], match, nearest)
+    apart, others = _differing(recipe, differing, match, nearest)
     found = unproven + apart + _lacking(match, others, {identity for identity, _ in nearest.values()})
     left_out = [each for each in import_doubts.left_out_lines(view["evidence"], view["source"]["media_type"])
                 if not match.document_says(_said(each))]
@@ -215,14 +217,20 @@ def proven(document, original, matched=(), used=()):
 
     def left(field):
         return ((line["id"], said) for line, said in zip(document[field], lines[field].said) if line["id"] not in found)
+    # Some lines can say one text. A paragraph can also say once more what the lines above it say, so it proves no copies.
     for field, now in lines.items():
         for whole, often in original.times.items():
             for places in now.runs(whole):
-                parts = {document[field][place]["id"]: now.said[place] for place in places}
-                if used[whole] < often and not parts.keys() <= found:
-                    used[whole] += 1
-                    used.update(said for identity, said in parts.items() if identity not in found)
-                    found.update(parts)
+                here = Counter(now.said[place] for place in places)
+                fresh = [(identity, said) for identity, said in ((document[field][place]["id"], now.said[place]) for place in places)
+                         if identity not in found]
+                if not fresh or used[whole] >= often:
+                    continue
+                used[whole] += 1
+                for identity, said in fresh:
+                    if used[said] < max(original.how_often(said), here[said]):
+                        used[said] += 1
+                        found.add(identity)
     for field in FIELDS:
         for identity, said in left(field):
             if used[said] < original.times[said]:
@@ -442,14 +450,34 @@ class _Alike:
         return self._lines[place]
 
 
-def _differing(recipe, evidence, match, nearest):
+def _apart(lines, before, differing):
+    """The lines of an answer, where one that joins a line in conflict with another is as many lines again. An answer to
+    the doubt about that conflict changes a whole line, and would take the other with it."""
+    at = {line["id"]: place for place, line in enumerate(before)}
+    found = [(sorted(at[line] for line in doubt.lines), doubt) for doubt in differing if doubt.lines and doubt.lines[0] in at]
+    kept, result = [line["text"] for line in before], []
+    others: list[tuple[str, bool]] = [(text, False) for text in kept]
+    for places, doubt in sorted(found, key=lambda each: each[0], reverse=True):
+        others[places[0]:places[-1] + 1] = [(text, True) for text in doubt.data or doubt.page or kept[places[0]:places[-1] + 1]]
+    in_doubt = {place for places, _ in found for place in places}
+    sides = [(Texts(kept), [place in in_doubt for place in range(len(kept))]),
+             (Texts([text for text, _ in others]), [differs for _, differs in others])]
+    for line in lines:
+        rows = (([side.texts[place] for place in places], any(differs[place] for place in places))
+                for side, differs in sides for places in side.runs(_said(line["text"])))
+        parts = next((texts for texts, differs in rows if differs), [line["text"]])
+        result += [{**line, "text": text} for text in parts]
+    return result
+
+
+def _differing(recipe, differing, match, nearest):
     """The doubts about places where the page and its data disagree, moved to the lines of the answer. An answer settles
     none of them, whichever text it has. Also gives the other text of each line of the recipe that the answer lacks."""
     meant = defaultdict(list)
     for identity, (before, _) in nearest.items():
         meant[before].append(identity)
     found, others = [], {}
-    for doubt in import_doubts.differing(recipe, import_decisions.chosen(evidence)):
+    for doubt in differing:
         ids = [identity for line in doubt.lines for identity in match.became.get(line) or meant.get(line, ())]
         for texts in (doubt.page, doubt.data) if not ids else ():
             ids = ids or match.lines_that_say(_said(" ".join(texts or ())), doubt.field)

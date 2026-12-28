@@ -335,6 +335,29 @@ def test_an_answer_settles_no_conflict_of_the_page(platform):
     assert {each[0] for each in told(seen)} == {"texts_differ", "not_in_original"}
 
 
+@pytest.mark.parametrize("degrees", ["350", "375"])
+def test_a_joined_step_with_a_conflict_loses_nothing(platform, degrees):
+    alice = platform.register()
+    draft = opened(alice, (FIXTURES / "chal_temp_conflict.html").read_bytes())
+    answer = ("Recipe: Roast Squash\nIngredients\n1 tbsp olive oil\n2 cups squash cubes\nSteps\n"
+              f"Toss squash with oil. Bake at {degrees} degrees for 25 minutes.\nEnd of recipe")
+    seen = preview(alice, draft, answer)
+    assert texts(seen["document"], "steps") == ["Toss squash with oil.", f"Bake at {degrees} degrees for 25 minutes."]
+    [doubt] = [each for each in seen["doubts"] if each["rule"] in ("texts_differ", "answer_lacks", "not_in_original")]
+    assert (doubt["rule"], doubt["line_id"]) == ("texts_differ", seen["document"]["steps"][1]["id"])
+    saved = recipe_of(alice, done(approve(alice, draft, seen, answer)))
+    assert texts(saved["document"], "steps") == ["Toss squash with oil.", "Bake at 350 degrees for 25 minutes."]
+
+
+def test_a_list_that_the_page_has_again_as_a_paragraph(platform):
+    alice = platform.register()
+    foods = ["2 cups flour", "1 egg", "1 cup milk"]
+    draft = opened(alice, page(["Bread", "Ingredients", *foods, "Steps", "Mix.", "Comments", ", ".join(foods), "1 egg, 1 cup milk", "2 cups flour, 1 cup milk"], title="Bread", data=(foods, ["Mix."])))
+    for more in (1, 2):
+        answer = "\n".join(["Recipe: Bread", "Ingredients", *foods * more, "Steps", "Mix.", "End of recipe"])
+        assert [each[1] for each in told(preview(alice, draft, answer), "not_in_original")] == foods * (more - 1)
+
+
 def test_an_answer_becomes_the_recipe_of_its_import(platform):
     alice = platform.register()
     draft = soup(alice)
