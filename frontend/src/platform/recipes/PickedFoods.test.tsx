@@ -525,6 +525,57 @@ test("ten foods are as many as fit", async () => {
   expect(button("Uses…")).toHaveAttribute("aria-disabled", "true");
 });
 
+test.each([
+  ["uses the food", true],
+  ["does not use it", false],
+])("a recipe that an import saves · %s", async (_, uses) => {
+  const saved = {
+    link_id: "one",
+    job_id: "j",
+    stage: "saved",
+    site: "example.com",
+    title: "Stew",
+    started_at: "2026-12-28T10:00:00Z",
+    state: "succeeded",
+    done: true,
+    retries_left: 3,
+    import_id: "i1",
+    recipe_id: "stew",
+    doubt_count: 0,
+    review_reasons: [],
+    matches: [],
+  };
+  const after = [...ALL, recipe("Stew")];
+  let there = false;
+  const { calls } = visit({
+    "GET /recipe-cards": () => ({
+      recipes: (there ? after : ALL).map(cardOf),
+    }),
+    "GET /recipe-summaries": () => ({ recipes: there ? after : ALL }),
+    ["GET " + BUTTER]: () =>
+      answer(["Butter"], "dal", ...(there && uses ? ["stew"] : [])),
+    "POST /imports/links": () => {
+      there = true;
+      return saved;
+    },
+  });
+  await shows("Dal", "Pilaf", "Soup");
+  await pick("Butter");
+  await shows("Dal");
+  await userEvent.type(
+    screen.getByRole("searchbox"),
+    "https://example.com/stew{Enter}",
+  );
+  const card = await screen.findByRole("group", { name: "Stew is saved" });
+  expect(within(card).getByRole("link", { name: /^Open it/ })).toHaveAttribute(
+    "href",
+    "/recipes/stew",
+  );
+  await waitFor(() => expect(asked(calls, "/recipe-foods")).toHaveLength(2));
+  await shows("Dal", ...(uses ? ["Stew"] : []));
+  expect(foods()).toEqual(["Butter"]);
+});
+
 test("archived recipes are found by foods too", async () => {
   const slow = held();
   visit({
