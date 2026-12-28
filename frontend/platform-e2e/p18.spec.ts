@@ -176,7 +176,7 @@ test("two cups read as 473 ml from plan to receipt and settle exactly", async ({
   await pressEnter(button(page, "Add to shopping list"));
   await expect(said(page, "Added 1 thing for Two cups")).toBeVisible();
   await openShopping(page, pressEnter);
-  await tick(page, "473 ml wheat flour").check();
+  await tick(page, "2 cups wheat flour").check();
   await expect(page.locator("body")).not.toContainText("/1000000");
   await page.locator("main").screenshot({ path: info.outputPath("list.png") });
   await pressEnter(inStock(page));

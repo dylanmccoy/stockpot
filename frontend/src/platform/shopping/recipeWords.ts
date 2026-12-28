@@ -1,0 +1,142 @@
+import { CUTS } from "../foodState";
+import { exact, plus, same, times } from "../recipe/exact";
+import {
+  inFigures,
+  isNumber,
+  linesFrom,
+  nameOf,
+  reasonOf,
+  titleOf,
+  wordsIn,
+  type Item,
+  type RecipeLine,
+} from "./lines";
+
+/** How many recipes of one line show their words, and how many lines of each. */
+const SHOWN = 2;
+
+/** Whether an item asks for exactly what its lines say together, so that they can stand as they are. */
+function asksForAll(item: Item) {
+  const amounts = linesFrom(item).map(
+    ({ measure }) =>
+      measure?.amount && times(exact(measure.amount), exact(measure.one)),
+  );
+  return (
+    !!item.amount &&
+    amounts.length > 0 &&
+    amounts.every((each) => !!each) &&
+    same(amounts.reduce(plus), exact(item.amount))
+  );
+}
+
+/**
+ * The words of these items of one recipe, such as “400 g chopped tomatoes”. Where an item asks for
+ * another amount they say whose they are: “the recipe has 1 can (15 oz) black beans”.
+ */
+function wordsOf(items: Item[], most = Infinity) {
+  const lines = new Map<string, { text: string; whose: string }>();
+  for (const item of items) {
+    const all = asksForAll(item);
+    const seen = new Map<string, number>();
+    for (const { text, recipe } of linesFrom(item)) {
+      const whose = recipe === null ? "the recipe has" : `“${recipe}” has`;
+      // Two items can be for one line, and one item for two lines that say the same.
+      const line = whose + " " + text;
+      const time = (seen.get(line) ?? 0) + 1;
+      seen.set(line, time);
+      const known = lines.get(line + time);
+      if (!known || !all)
+        lines.set(line + time, { text, whose: all ? "" : whose });
+    }
+  }
+  const told = [...lines.values()];
+  const words = told
+    .slice(0, most)
+    .map(({ text, whose }, i) =>
+      whose && whose !== told[i - 1]?.whose ? `${whose} ${text}` : text,
+    );
+  const more = told.length - words.length;
+  return [...words, ...(more > 0 ? [`${more} more`] : [])].join(" + ");
+}
+
+const AT_HOME = new Set([...CUTS, "melted", "softened"]);
+const SAID_ANYWAY = wordsIn("and about");
+const ABOUT = SAID_ANYWAY[1];
+/** Nobody needs both to see that one is the other. */
+const ONE_WORD: Record<string, string> = { kg: "g", ml: "l" };
+const compared = (text: string) =>
+  wordsIn(text).map((word) => ONE_WORD[word] ?? word);
+/** “2-3” or “2 to 3”, with a fraction on either side. */
+const RANGE = /^\D{0,8}[\d\s/.½¼¾⅓⅔⅛⅜⅝⅞]+(?:-|–|—|to|or)\s*[\d½¼¾⅓⅔⅛⅜⅝⅞]/;
+
+/** What is left of a line without what is done to the food at home. */
+function bare(text: string) {
+  const [first, ...parts] = inFigures(text).split(/,(?!\d)/);
+  const isCut = (part: string) =>
+    (part.toLowerCase().match(/[\p{L}\d]+/gu) ?? []).every((word) =>
+      AT_HOME.has(word),
+    );
+  return [first, ...parts.filter((part) => !isCut(part))]
+    .join(" ")
+    .replace(/\b(?:to taste|as needed)\b/gi, "");
+}
+
+/** How many of these words are the number that the line begins with. */
+function numberFirst(words: string[], text: string) {
+  const isPart = (word?: string) => !!word && /^\d+\/\d+$/.test(word);
+  const start = words[0] === ABOUT ? 1 : 0;
+  const number = (at: number) => {
+    if (!words[at] || !isNumber(words[at])) return at;
+    return !isPart(words[at]) && isPart(words[at + 1]) ? at + 2 : at + 1;
+  };
+  const end = number(start);
+  if (end === start || !RANGE.test(text)) return end;
+  return number(["to", "or"].includes(words[end]) ? end + 1 : end);
+}
+
+/** Whether a line of a recipe says something that decides what one buys and the title does not say. */
+function saysMore(item: Item, line: RecipeLine, title: string[]) {
+  const { food } = item;
+  const known = new Set([
+    ...title.filter((word) => !food || !isNumber(word)),
+    // A number of the title is an amount, and “2% milk” is none.
+    ...compared(nameOf(food, item)),
+    ...compared(line.beside.join(" ")),
+    ...SAID_ANYWAY,
+    ...(item.amount ? compared(line.measure?.size ?? "") : []),
+  ]);
+  const text = bare(line.text);
+  const words = compared(text);
+  return words
+    .slice(item.amount ? numberFirst(words, text) : 0)
+    .some((word) => !known.has(word));
+}
+
+/** The reasons of a line, each once. A recipe is named with its words where they say more than the title. */
+export function reasonsOf(items: Item[], me: string): string[] {
+  const groups = new Map<string, { reason: string; items: Item[] }>();
+  for (const item of items) {
+    const reason = reasonOf(item, me);
+    const about = item.recipe?.id ?? reason;
+    const group = groups.get(about);
+    if (!group) groups.set(about, { reason, items: [item] });
+    else {
+      group.items.push(item);
+      // A recipe that needs it for sure in one place is named without a doubt.
+      if (reason === item.recipe?.title) group.reason = reason;
+    }
+  }
+  const title = compared(titleOf(items));
+  let told = 0;
+  return [...groups.values()].map(({ reason, items }) => {
+    const says = items.some((item) =>
+      linesFrom(item).some((line) => saysMore(item, line, title)),
+    );
+    if (!says) return reason;
+    return `${reason}: ${told++ < SHOWN ? wordsOf(items, SHOWN) : "see details"}`;
+  });
+}
+
+/** Why one item is there, with all that its recipe says of it. */
+export const allOf = (item: Item, me: string) =>
+  [reasonOf(item, me), wordsOf([item])].filter(Boolean).join(": ");

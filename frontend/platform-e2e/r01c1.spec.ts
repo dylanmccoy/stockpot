@@ -92,9 +92,9 @@ for (const [screen, viewport] of Object.entries(SCREENS))
       await openShopping(page, pressEnter);
       const butter = tick(page, "160 g butter");
       await expect(butter).toBeVisible();
-      const list = page.locator("main");
-      await expect(list).not.toContainText(/olive oil/i);
-      await expect(list).not.toContainText(/wheat flour/i);
+      // The words under the butter still name the oil that the recipe allows.
+      await expect(page.getByRole("checkbox")).toHaveCount(1);
+      await expect(page.locator("main")).not.toContainText(/wheat flour/i);
 
       await butter.check();
       // The purchase is saved, but its reply is lost.

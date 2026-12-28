@@ -642,3 +642,56 @@ describe("removing an item with an unsaved edit", () => {
     );
   });
 });
+
+describe("an item in the package of its recipe", () => {
+  const CAN = "136077711/320000";
+  const measure = {
+    ...{ amount: "1", unit: "can", size: "15", size_unit: "oz", one: CAN },
+  };
+  const text = "1 can (15 oz) flour";
+  const can: Item = {
+    ...{ ...flour, amount: CAN, added_from: "recipe" as const },
+    recipe: { id: "chili", revision_id: "r", title: "Chili" },
+    recipe_lines: [{ text, recipe: null, beside: [], measure }],
+  };
+  const now = (version: number, changes: Partial<Item>): Item => ({
+    ...{ ...can, version, ...changes },
+  });
+  const edited = {
+    amount: "850",
+    amount_edited: true,
+    recipe_lines: [{ text, recipe: null, beside: [], measure: null }],
+  };
+
+  test("the box has a short amount, and leaves the exact one alone", async () => {
+    const s = await start(now(2, { name: "Bread flour" }), can);
+    expect(screen.getByText("Chili: " + text)).toBeInTheDocument();
+    expect(await field("Amount")).toHaveValue("425");
+    await type(s.user, "Amount", "42");
+    await type(s.user, "Amount", "425");
+    expect(await field("Amount")).toHaveValue("425");
+    await type(s.user, "Name", "Bread flour");
+    await s.press();
+    await waitFor(() => expect(s.patches()).toHaveLength(1));
+    expect(s.patches()).toEqual([{ version: 1, name: "Bread flour" }]);
+    await says("Saved " + text);
+  });
+  test("yours and theirs: an amount that was typed is no can", async () => {
+    const s = await start(now(3, edited), can);
+    await type(s.user, "Amount", "850");
+    await s.show([now(2, { name: "Bread flour" })]);
+    // Only the name is theirs, so what was typed goes on.
+    if (card())
+      expect(card()).toHaveTextContent(
+        /Theirs: 1 can \(15 oz\) flour.*Yours: 850 g flour/,
+      );
+    await s.show([now(3, { ...edited, amount: "900" })]);
+    expect(card()).toHaveTextContent(/Theirs: 900 g.*Yours: 850 g flour/);
+  });
+  test("saved, and said so", async () => {
+    const s = await start(now(2, edited), can);
+    await type(s.user, "Amount", "850");
+    await s.press();
+    await says("Saved 850 g flour");
+  });
+});

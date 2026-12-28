@@ -344,7 +344,11 @@ test("a meal is added at its amounts", async ({ page }) => {
   // Neither the choice nor the meal was saved.
   await expect(page.getByText(/unsaved changes/)).toBeVisible();
   await openShopping(page);
-  await under(page, "300 g olive oil", "Pie");
+  await under(
+    page,
+    "300 g olive oil",
+    "Pie: the recipe has 100 g butter or olive oil",
+  );
   await under(page, "30 g butter", "Mash");
   await undo(page, "Added 2 things").click();
   await expect(page.getByText("Nothing to buy")).toBeVisible();
