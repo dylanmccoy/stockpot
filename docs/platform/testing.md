@@ -325,7 +325,7 @@ Mark a test `long` if it takes over 15 s in CI. Long tests then start first, and
 Each backend job lists its slowest tests.
 
 Mark a test `docs` if it reads a file in `docs/` or an `AGENTS.md`. A pull request that changes only docs and Markdown runs
-[`checks.yml`](../../.github/workflows/checks.yml) and skips the rest of CI, so without the mark the test first fails on main.
+[`checks.yml`](../../.github/workflows/checks.yml) and skips the rest of CI, so without the mark the test first fails in the next pull request that changes code.
 
 Include the [roadmap and evidence checks](#check-the-roadmap-and-evidence).
 In the assigned ticket, fill in one `## Verification` section with the tested
