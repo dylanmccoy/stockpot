@@ -1258,7 +1258,7 @@ Scripts are in `~/.cache/stockpot/queue/R01D/scripts`, output in `~/.cache/stock
 | Other pages that use `drawInPlace` | `pages.mjs` on this candidate and on `3154fb97` | The same on both. “Done” does not move, and asks again when the stock changed meanwhile | `logs/pages-chromium.txt`, `six/` |
 | My own walk | `walk.mjs` | 14 of 14 steps on phone and laptop in Chromium, and on the phone in WebKit | `logs/walk-*.txt` |
 | Places of the same kind | `sweep2.mjs`, `sweep3.mjs`, `rebuy.mjs` | As on `3154fb97`, see [there](#more-places-of-the-same-kind) | `logs/sweep*.txt`, `logs/rebuy-chromium.txt` |
-| The whole browser suite | `npx playwright test --config playwright.platform.config.ts --workers=1`, in five parts | @@SUITE@@ | `logs/suite-*.txt` |
+| The whole browser suite | `npx playwright test --config playwright.platform.config.ts --workers=1`, in five parts | 1,261 passed, 2 skipped (they need the policy `uncertain`), none failed. Parts 3 to 5 ran a second time: at the first, on 2026-12-27 from about 23:00, the machine was out of memory, and the servers of parts 3 and 4 did not start within 60 s. Part 5 wrote nothing before Linux restarted | `logs/suite-*.txt` |
 
 ### The iPhone on this candidate
 
