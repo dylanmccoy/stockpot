@@ -125,5 +125,5 @@ git history: `git show 647fc5a:<path>`.
   `.scratch/<feature-slug>/`. See `docs/agents/issue-tracker.md`.
 - **Triage labels** — five canonical roles, each label string equal to its name.
   See `docs/agents/triage-labels.md`.
-- **Domain docs** — single-context: `CONTEXT.md` + `docs/adr/` at the repo
-  root. See `docs/agents/domain.md`.
+- **Domain docs** — single-context: `GLOSSARY.md` (a symlink to
+  `CONTEXT.md`) + `docs/adr/` at the repo root. See `docs/agents/domain.md`.
