@@ -640,7 +640,7 @@ def test_removal_takes_plans_and_nothing_else(platform):
     after = everything(platform)
     # The abandoned cook session already went with the recipe. The bread plan only loses its link to it.
     assert changed(before, after) == {
-        "recipes", "revisions", "cook_sessions", "cook_session_pins", *WRITTEN}
+        "recipes", "revisions", "recipe_words", "cook_sessions", "cook_session_pins", *WRITTEN}
     assert seen["abandoned_cook_session_count"] == 1
     assert listed(client, DAY, NEXT_DAY) == [
         {**each, "cook_session_id": None} if each["id"] == kept["id"] else each for each in others]

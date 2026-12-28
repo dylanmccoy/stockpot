@@ -325,6 +325,34 @@ describe("words and units", () => {
     ]);
   });
 
+  test("cups that the list counts in grams, by an estimate", () => {
+    const text = "1 1/2 cups all-purpose flour";
+    const cups = {
+      ...wordsOnly(text),
+      measure: {
+        ...{ amount: "3/2", unit: "cup", one: "125" },
+        ...{ size: null, size_unit: null },
+      },
+    };
+    const flour = (title: string, amount: string, estimated?: true) =>
+      from(title, "All-purpose flour", amount, "g", [cups], { estimated });
+    const guess = flour("Chili", "125", true);
+    expect(said(guess)).toEqual(["about 1 cup all-purpose flour", "Chili"]);
+    expect(said(flour("Chili", "175/2", true))).toEqual([
+      "about 87.5 g all-purpose flour",
+      "Chili: the recipe has " + text,
+    ]);
+    // One estimate makes the sum one, whichever comes first.
+    const sure = flour("Dip", "125");
+    for (const both of [
+      [guess, sure],
+      [sure, guess],
+    ])
+      expect(titleOf(both)).toBe("about 2 cups all-purpose flour");
+    const [line] = linesOf([guess, { ...sure, ticked: true }]);
+    expect(openText(line)).toBe("about 1 cup not ticked yet");
+  });
+
   test("a cup of another country is another cup", () => {
     const metric = {
       ...cups,

@@ -53,6 +53,8 @@ type Part = {
   basis: string;
   /** What one package holds, where the unit is the recipe's package. */
   size?: string;
+  /** The app worked it out from an estimate, such as what a cup typically weighs. */
+  estimated: boolean;
 };
 /** Items whose amounts add up, and what they come to. */
 type Sum = { part: Part; of: Item[] };
@@ -112,6 +114,8 @@ function measureOf(items: Item[]): Measure | null {
 const PARTS = ["1/8", "1/4", "1/3", "3/8", "1/2", "5/8", "2/3", "3/4", "7/8"];
 const CLOSE: Exact = [1n, 100n];
 const isMoreThan = (a: Exact, b: Exact) => a[0] * b[1] > b[0] * a[1];
+/** A sum with an estimate in it is one. */
+const isEstimated = (parts: Part[]) => parts.some((part) => part.estimated);
 /** The number of units that this is, within a hundredth of one: stock says 425 g for a can of 425.24 g. */
 function asCounted(value: Exact, whole: boolean): Exact | null {
   const full = value[0] / value[1];
@@ -139,6 +143,7 @@ function asWritten(
   const holds = size && amountText(exact(size), unitOf(size_unit));
   return {
     ...{ ...parts[0], value, unit: unitOf(unit) },
+    estimated: isEstimated(parts),
     ...(holds && { size: holds }),
   };
 }
@@ -153,7 +158,8 @@ function sumsOf(items: Item[]): { sums: Sum[]; some: Item[] } {
       some.push(item);
       continue;
     }
-    const part = { ...found, state: item.state, basis: item.basis };
+    const { state, basis } = item;
+    const part = { ...found, state, basis, estimated: !!item.estimated };
     const kind = kindOf(part.unit);
     const group = groups.find(
       ({ parts: [first] }) =>
@@ -182,7 +188,7 @@ function sumsOf(items: Item[]): { sums: Sum[]; some: Item[] } {
 
 /** One amount for parts that add up, in the largest of their units, or in metric ones if they mix. */
 function together(parts: Part[]): Part {
-  const [first] = parts;
+  const first = { ...parts[0], estimated: isEstimated(parts) };
   const alike = parts.every(({ unit }) => unit === first.unit);
   const family = alike
     ? FAMILIES.find((each) => first.unit in each)
@@ -241,16 +247,22 @@ export function amountText(value: Exact, unit: string) {
   return unit === "unit" ? number : number + " " + unitWord(unit, value);
 }
 
-/** The same for a part of a line, such as “2 cans (15 oz)”. */
-const partText = ({ value, unit, size }: Part) =>
-  amountText(value, unit) + (size ? ` (${size})` : "");
+/** An amount that is no more than an estimate says so. */
+const roughly = (words: string, estimated?: boolean) =>
+  estimated ? "about " + words : words;
 
-/** How much an item wants, such as “2 × 500 g” or “3 cups”. Empty when nobody said. */
+/** The same for a part of a line, such as “2 cans (15 oz)” or “about 1 cup”. */
+const partText = ({ value, unit, size, estimated }: Part) =>
+  roughly(amountText(value, unit) + (size ? ` (${size})` : ""), estimated);
+
+/** How much an item wants, such as “2 × 500 g” or “about 250 g”. Empty when nobody said. */
 export function itemAmount(item: Item) {
-  const { package_size: size, packages, unit } = item;
+  const { package_size: size, packages, unit, estimated } = item;
   if (size && packages)
     return `${packages} × ${amountText(exact(size), unitOf(unit))}`;
-  return item.amount ? amountText(exact(item.amount), unitOf(unit)) : "";
+  return item.amount
+    ? roughly(amountText(exact(item.amount), unitOf(unit)), estimated)
+    : "";
 }
 
 export const capital = (words: string) =>

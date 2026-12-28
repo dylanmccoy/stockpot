@@ -264,7 +264,7 @@ test("leftovers say when earlier plans could not load", async () => {
 test("opening the sheet says nothing about the connection", async () => {
   const { world } = kitchen({ recipes: RECIPES });
   await open();
-  for (const path of ["dinner-ideas", "recipe-summaries", "shopping-offers"])
+  for (const path of ["dinner-ideas", "recipe-cards", "shopping-offers"])
     world.routes["GET /" + path] = unreachable;
   await visibility("hidden");
   await visibility("visible");
@@ -317,7 +317,7 @@ async function early() {
     plans: [planOf({ recipe_id: "soup", scale: "2" })],
     recipes: [recipeOf("Soup", { servings: 4 })],
   });
-  const go = hold("GET /recipe-summaries");
+  const go = hold("GET /recipe-cards");
   await open();
   await choose(/^More for Soup/, "Change day, meal or amount");
   expect(screen.getByLabelText(TIMES)).toHaveValue("2");

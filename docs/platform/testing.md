@@ -207,10 +207,14 @@ Of the lines that differ, 2,484 only keep more words in the food than the labels
 
 ### Reference weights
 
-[reference_weights.json](../../backend/tests/fixtures/reference_weights.json) says what a cup, a spoon or a piece of a common food weighs. The figures come from USDA. [Its test](../../backend/tests/test_platform_t06.py) uses them to check conversions with real numbers.
+[reference_weights.json](../../backend/platform_app/reference_weights.json) says what a cup, a spoon or a piece of a common food weighs. The figures come from USDA. The app and the tests read this one file.
+
+- **In the app** · [typical_weights](../../backend/platform_app/typical_weights.py) owns it and reads the rows by cup, spoon and fl oz. They are its [last choice, as an estimate](measurements.md#typical-weights).
+- **In the tests** · [T06](../../backend/tests/test_platform_t06.py) checks every row and conversions with real numbers. [B18](../../backend/tests/test_platform_b18.py) checks what the app does with them.
 
 - The weights are typical, not exact. A cup of flour is 120 g in many recipes, and here 125 g. Save one as `estimated`, never as `exact`.
-- Only tests read the table. The app never uses it, and a weight in the recipe always wins. A test that converts with the table's own `context` gets a `conflict` when the two differ.
+- A changed row changes what a cook takes from stock. A weight in the recipe or one that the household measured always wins.
+- A test that converts with the table's own `context` gets a `conflict` when a recipe states another weight.
 - Each weight is of the part that people eat, so a banana counts without its peel.
 
 To add a food, run these from `backend/`:

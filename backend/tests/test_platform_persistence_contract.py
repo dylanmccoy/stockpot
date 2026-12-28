@@ -27,10 +27,10 @@ UNFILLED = {
 
 
 def dump(path):
-    """Every row of every table."""
+    """Every row of every table, without the helper tables of a full-text table, which it fills by itself."""
     with closing(sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True)) as db:
         names = [name for name, in db.execute(
-            "SELECT name FROM sqlite_schema WHERE type='table' AND name NOT GLOB 'sqlite_*'")]
+            "SELECT name FROM pragma_table_list WHERE schema='main' AND type<>'shadow' AND name NOT GLOB 'sqlite_*'")]
         return {name: sorted(map(repr, db.execute(f'SELECT * FROM "{name}"'))) for name in names}
 
 
@@ -38,9 +38,9 @@ def columns(path):
     """Every `table.column`, with its type and the table it references, if any."""
     with closing(sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True)) as db:
         return {f"{table}.{name}": (kind, target) for table, name, kind, target in db.execute("""
-            SELECT t.name, c.name, c.type, k."table" FROM sqlite_schema t JOIN pragma_table_info(t.name) c
+            SELECT t.name, c.name, c.type, k."table" FROM pragma_table_list t JOIN pragma_table_info(t.name) c
             LEFT JOIN pragma_foreign_key_list(t.name) k ON k."from" = c.name
-            WHERE t.type = 'table' AND t.name NOT GLOB 'sqlite_*'""")}
+            WHERE t.schema = 'main' AND t.type <> 'shadow' AND t.name NOT GLOB 'sqlite_*'""")}
 
 
 def holders(path, table):

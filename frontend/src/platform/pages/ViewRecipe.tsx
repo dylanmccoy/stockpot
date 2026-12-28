@@ -15,7 +15,7 @@ export function ViewRecipe() {
   usePageTitle("Recipe");
   const go = useGo();
   const { enter } = useInside();
-  const { recipe, show, reload, error, setRequest } = useRecipe();
+  const { recipe, show, setTags, reload, error, setRequest } = useRecipe();
   const { diagramOf } = useVisit();
   const [onDiagram] = useState(() => diagramOf.current === recipe.id);
   useEffect(() => {
@@ -39,6 +39,7 @@ export function ViewRecipe() {
         kitchenLater={!reading.isOffered}
         onFinish={(id) => enter(finishOf({ id }))}
         onChange={show}
+        onTags={setTags}
         onReload={() => void reload()}
         onOpen={(id) => go("/recipes/" + id)}
         onEdit={(request) => {

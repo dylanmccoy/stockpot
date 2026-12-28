@@ -59,6 +59,7 @@ const CHILI = [
   "400 g chopped tomatoes",
   "1 1/2 cups all-purpose flour",
 ];
+const IPHONE = { width: 402, height: 874 };
 /** What stands under the title of a line. */
 const under = (page: Page, title: string, words: string) =>
   expect(tick(page, title)).toHaveAccessibleDescription(words);
@@ -357,11 +358,40 @@ test.describe("readable, reachable and not sideways", () => {
     });
 });
 
+for (const colorScheme of ["light", "dark"] as const)
+  test.describe("cups against grams, " + colorScheme, () => {
+    test.use({ viewport: IPHONE, hasTouch: true, isMobile: true });
+    test("a cup that the list counts in grams says about", async ({ page }) => {
+      await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+      await register(page, { chef: true });
+      const FLOUR = "food:all-purpose-flour";
+      await count(page, FLOUR, "62.5");
+      await add(page, await recipe(page, "Chili", CHILI[0], CHILI[3]));
+      await add(page, await recipe(page, "Salad", "1 cup 2% milk"));
+      await openShopping(page, (link) => link.tap());
+      const cup = "about 1 cup all-purpose flour";
+      await under(page, cup, "Chili");
+      await expect(
+        page.getByText("About 1 cup all-purpose flour"),
+      ).toBeVisible();
+      await expectReadable(page);
+      mkdirSync("shots/u27/after", { recursive: true });
+      await page.screenshot({
+        path: `shots/u27/after/about-402-${colorScheme}.png`,
+      });
+      await tick(page, cup).tap();
+      await inStock(page).tap();
+      await expect(said(page, "Bought 1 thing")).toBeVisible();
+      // What a cup weighs, and not a cup.
+      await expect.poll(() => inStockNow(page, FLOUR)).toBe("375/2");
+    });
+  });
+
 // The iPhone of the household is 402 px wide. `U27_SHOTS=before` takes the same pictures of an older build.
 const WHEN = process.env.U27_SHOTS ?? "after";
 for (const [width, height] of [
   [390, 844],
-  [402, 874],
+  [IPHONE.width, IPHONE.height],
   [1280, 720],
 ])
   for (const colorScheme of ["light", "dark"] as const)

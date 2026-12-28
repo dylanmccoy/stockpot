@@ -31,7 +31,7 @@ TABLES = {
     "cook_review": "cook_reviews", "cook_session": "cook_sessions", "meal_cook_review": "meal_cook_reviews",
     "cook_record": "cook_records", "meal_cook_record": "meal_cook_records", "leftover_credit": "meal_cook_scopes",
     "stock_change": "stock_changes"}
-COPIES = {"operations", "observations", "learning_runs", "owned_jobs"}
+COPIES = {"operations", "observations", "learning_runs", "owned_jobs", "revision_foods"}
 # Which food stands for which, and how that came about, is not a record of either. The preview follows it.
 IDENTITY = {"food_redirects", "food_merges", "food_merge_undos", "food_split_routes"}
 

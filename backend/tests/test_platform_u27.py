@@ -16,7 +16,9 @@ from tests.test_platform_h07 import URL, change, done, listed, put, remove, tick
 from tests.test_platform_h08 import add, asked, edit, undo
 from tests.test_platform_h09 import buy, on_hand, receive
 from tests.test_platform_h09 import undo as take_back
+from tests.test_platform_b18 import weighs
 from tests.test_platform_p13b2 import Kitchen
+from tests.test_platform_stocked_food import written
 from tests.test_platform_t01 import model_of
 
 BEANS, TOMATO, FLOUR = "food:black-beans", "food:tomato", "food:all-purpose-flour"
@@ -274,3 +276,75 @@ def test_words_take_one_read(platform, beans):
     for number in range(40):
         put(platform, f"Beans {number}", **link)
     assert reads() == few and len(listed(alice)["items"]) == 41
+
+
+@pytest.mark.parametrize("held, asked_for", [
+    ("62.5", ("125", True, False)), ("100", ("175/2", True, False)), ("200", (None, False, True)), ("500", None)])
+def test_a_cup_that_the_list_counts_in_grams_says_what_one_weighs(platform, held, asked_for):
+    alice = platform.register()
+    count(alice, FLOUR, held)
+    add(alice, asked(written(alice, "1 1/2 cups all-purpose flour")))
+    items = listed(alice)["items"]
+    if not asked_for:
+        assert items == []
+        return
+    [item] = items
+    assert (item["amount"], item.get("estimated", False), item["uncertain"]) == asked_for
+    assert item["recipe_lines"][0]["measure"] == measure("3/2", "cup", "125")
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("2 cups (260 g) all-purpose flour", ("2", "cup", "130")), ("8 tbsp all-purpose flour", ("8", "tbsp", "125/16"))])
+def test_one_is_a_part_of_all_that_a_line_weighs(platform, text, expected):
+    alice = platform.register()
+    count(alice, FLOUR, "10")
+    add(alice, asked(written(alice, text)))
+    assert only_line(alice)["measure"] == measure(*expected)
+
+
+def test_a_cup_weighs_what_the_household_measured(platform):
+    alice = platform.register()
+    done(weighs(alice, FLOUR, "140"))
+    count(alice, FLOUR, "70")
+    add(alice, asked(written(alice, "1 1/2 cups all-purpose flour")))
+    assert only_line(alice)["measure"] == measure("3/2", "cup", "140")
+
+
+def test_a_cup_without_a_known_weight_has_no_measure(platform):
+    """Bread flour has no typical weight. The list then asks for cups with a doubt, and an item in grams stays in grams."""
+    alice = platform.register()
+    made = written(alice, "1 1/2 cups bread flour")
+    [need] = [need for each in made["document"]["ingredients"] for need in each["interpretation"]["requirements"]]
+    food = need["choices"][0]["food_id"]
+    count(alice, food, "500")
+    add(alice, asked(made))
+    [item] = listed(alice)["items"]
+    assert (item["unit"], item["uncertain"], only_line(alice)["measure"]) == ("ml", True, measure("3/2", "cup", CUP))
+    put(platform, "Bread flour", food_id=food, amount="100", unit="g", recipe_id=made["id"], revision_id=made["revision_id"],
+        requirement_ids=json.dumps([{"path": [], "requirement_id": need["id"]}]))
+    assert [each["recipe_lines"][0]["measure"] for each in listed(alice)["items"] if each["unit"] == "g"] == [None]
+
+
+def test_the_weights_are_read_once_and_only_for_a_cup_in_grams(platform, beans):
+    alice, _ = beans
+    asked_of = []
+    event.listen(platform.app.state.engine, "before_cursor_execute", lambda c, cursor, sql, *_: asked_of.append(sql))
+
+    def reads():
+        asked_of.clear()
+        listed(alice)
+        return len(asked_of)
+
+    def listed_in_grams(text):
+        made = written(alice, text)
+        [need] = made["document"]["ingredients"][0]["interpretation"]["requirements"]
+        put(platform, text, food_id=FLOUR, amount="125", unit="g", recipe_id=made["id"], revision_id=made["revision_id"],
+            requirement_ids=json.dumps([{"path": [], "requirement_id": need["id"]}]))
+
+    listed_in_grams("300 g all-purpose flour")
+    without = reads()
+    listed_in_grams("1 cup all-purpose flour")
+    one = reads()
+    assert one > without
+    listed_in_grams("2 cups all-purpose flour")
+    assert reads() == one

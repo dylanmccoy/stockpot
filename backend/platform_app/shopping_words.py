@@ -6,16 +6,22 @@ says how much to buy, only how much one can or cup of the recipe is in the unit 
 """
 from collections.abc import Iterable
 from fractions import Fraction as F
+from functools import cached_property, lru_cache
 import json
 from typing import Annotated, NamedTuple, TypedDict
 
 from pydantic import Field
 
-from platform_app import food_redirects
+from platform_app import food_redirects, typical_weights
 from platform_app.catalog_values import key
 from platform_app.ingredient_models import needs_in
+from platform_app.measurement_evidence import usable_evidence
 from platform_app.persistence import encode, execute
+from platform_app.stock_check import bounds, shown_conversion
 from platform_app.units import unit_info
+
+# A long list names the same few units again and again.
+_unit = lru_cache(maxsize=1024)(unit_info)
 
 
 class LineMeasure(TypedDict):
@@ -52,8 +58,9 @@ class _Revision:
 class Recipes:
     """The recipes that these stored items came from. One read, however many items there are."""
 
-    def __init__(self, c, rows: Iterable, redirects):
-        self._redirects = redirects
+    def __init__(self, c, household, rows: Iterable, redirects):
+        self._connection, self._household, self._redirects = c, household, redirects
+        self._weighed: dict[str, F | None] = {}
         self._covers = {row["id"]: [each for each in json.loads(row["requirement_ids"] or "[]") if not each["path"] or each.get("revision_id")]
                         for row in rows}
         wanted = {row["revision_id"] for row in rows if row["revision_id"]} | {
@@ -86,9 +93,9 @@ class Recipes:
         mine = [need for need in needs if need.get("id") in named]
         return {"text": line["text"], "recipe": revision.title if linked else None,
                 "beside": [choice["food"] for need in needs if mine and need not in mine for choice in need["choices"]],
-                "measure": self._measure(row, revision.convention, mine, covers)}
+                "measure": self._measure(row, revision.convention, line, mine, covers)}
 
-    def _measure(self, row, convention, needs, covers) -> LineMeasure | None:
+    def _measure(self, row, convention, line, needs, covers) -> LineMeasure | None:
         if len(needs) != 1 or row["amount_edited"] or row["food_edited"] or any(cover.get("substitute") for cover in covers):
             return None
         choices = needs[0]["choices"]
@@ -98,11 +105,36 @@ class Recipes:
         amount = fitting[0]["amount"]
         if amount.get("kind", "measured") != "measured" or amount.get("sum"):
             return None
-        found = _one(amount.get("unit") or "unit", fitting[0], row["unit"], convention)
+        found = _one(amount.get("unit") or "unit", fitting[0], row["unit"], convention) or self._weight_of_one(
+            line, fitting[0], row["unit"], convention)
         if found is None:
             return None
         found["amount"] = amount.get("value") if len(choices) == 1 else None
         return found
+
+    def _weight_of_one(self, line, choice, listed, convention) -> LineMeasure | None:
+        """One cup or spoon of a food that the list counts in grams, as stock weighs it, or None where nobody knows its weight."""
+        amount = choice["amount"]
+        known, value = _unit(amount.get("unit"), convention), amount.get("value")
+        inside = _unit(listed, convention)
+        if (choice.get("package") or choice.get("per_item") or choice.get("basis") not in (None, "", "consumption") or not F(value or 0)
+                or not (known and inside and (known[1], inside[1]) == ("volume", "mass"))):
+            return None
+        choice = food_redirects.live_choice(self._redirects, choice)
+        # Many recipes have the same cup of flour, and working one out takes longer than all else about an item.
+        asked = encode([convention, listed, {**typical_weights.asked(line, choice), "id": None}])
+        if asked not in self._weighed:
+            shown = shown_conversion(line, choice, listed, convention, self._evidence, "consumption", "")
+            total = bounds(shown.get("amount")) if shown["status"] in ("exact", "estimated") else None
+            # “2 cups (260 g)” weighs all of its cups, and not one.
+            self._weighed[asked] = total[0] / F(value) if total and total[0] == total[1] else None
+        one = self._weighed[asked]
+        return {"amount": None, "unit": known[0], "size": None, "size_unit": None, "one": str(one)} if one else None
+
+    @cached_property
+    def _evidence(self):
+        """What the household measured. A list asks for it only if one of its lines needs it, and then once."""
+        return usable_evidence(self._connection, {"household_id": self._household})
 
     def _in_use(self, food):
         return food and food_redirects.resolve(self._redirects, food)
@@ -117,7 +149,7 @@ class _Covered(NamedTuple):
 
 def _one(unit, choice, listed, convention) -> LineMeasure | None:
     """One of a recipe's units or packages in the unit that the list counts in, or None where that needs a conversion."""
-    package, known = choice.get("package"), unit_info(unit, convention)
+    package, known = choice.get("package"), _unit(unit, convention)
     if choice.get("per_item"):
         return None
     if not package:
@@ -125,7 +157,7 @@ def _one(unit, choice, listed, convention) -> LineMeasure | None:
         return {"amount": None, "unit": known[0] if known else key(unit), "size": None, "size_unit": None, "one": str(one)} if one else None
     if known or not package.get("value") or package.get("package") or package.get("sum") or package.get("approximate"):
         return None
-    size, inside = package["value"], unit_info(package["unit"], convention)
+    size, inside = package["value"], _unit(package["unit"], convention)
     one = _in(package["unit"], listed, convention)
     full = F(size) * one if one else None
     return {"amount": None, "unit": key(unit), "size": size, "size_unit": inside[0] if inside else key(package["unit"]),
@@ -133,7 +165,7 @@ def _one(unit, choice, listed, convention) -> LineMeasure | None:
 
 
 def _in(unit, listed, convention) -> F | None:
-    ours, theirs = unit_info(unit, convention), unit_info(listed, convention)
+    ours, theirs = _unit(unit, convention), _unit(listed, convention)
     if ours and theirs:
         return ours[2] / theirs[2] if ours[1] == theirs[1] else None
     return F(1) if not ours and not theirs and key(unit) == key(listed) else None

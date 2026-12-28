@@ -14,6 +14,7 @@ export const summaryOf = (over: Partial<Summary> = {}): Summary => ({
   ...{ clean_plates_count: 0, cooked_count: 0 },
   ...{ last_cooked_at: null, last_rating: null, drawing: null },
   plan_version: null,
+  tags: [],
   picture: {
     ...{ kind: null, version: 0, drawing: null, photo: null },
     updated_at: null,
@@ -72,6 +73,7 @@ export function recipePage(
       onKitchen={does}
       onFinish={does}
       onChange={does}
+      onTags={does}
       onReload={does}
       onOpen={does}
       onEdit={does}

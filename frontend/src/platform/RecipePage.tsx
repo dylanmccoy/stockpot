@@ -35,6 +35,8 @@ import { useShopping } from "./recipe/useShopping";
 import { useRecipeView } from "./recipe/useRecipeView";
 import { FORMAT_LABEL } from "./RecipeProse";
 import { OpeningContext, useOpening, usePastLimit } from "./steadyPage";
+import { TagsOfRecipe } from "./tags/TagsOfRecipe";
+import type { RecipeTag } from "./tags/tags";
 import { useDiagramLayout } from "./useDiagramLayout";
 
 export type EditRequest = {
@@ -55,6 +57,8 @@ type Props = {
   /** Opens the form that records a cook. */
   onFinish: (id: string) => void;
   onChange: (recipe: Recipe) => void;
+  /** What the recipe has now. Its document stays the same. */
+  onTags: (tags: RecipeTag[]) => void;
   onReload: () => void;
   onOpen: (recipeId: string) => void;
   onEdit: (request?: EditRequest) => void;
@@ -102,6 +106,7 @@ function Page({
   kitchenLater = false,
   onFinish,
   onChange,
+  onTags,
   onReload,
   onOpen,
   onEdit,
@@ -238,6 +243,12 @@ function Page({
           onFinish={() => here.cook && onFinish(here.cook.id)}
         />
         <div className="mx-auto grid max-w-page gap-6 px-4 py-5 md:px-6">
+          <TagsOfRecipe
+            recipe={recipe}
+            hidden={kitchen}
+            onTags={onTags}
+            onReload={onReload}
+          />
           {opening && (
             <p role="status" className="text-quiet">
               Loading your saved view, cooking plan and linked recipes. The
@@ -263,8 +274,8 @@ function Page({
               <div className="flex-1">
                 <p className="font-bold">This recipe is archived</p>
                 <p className="text-sm text-quiet">
-                  Unarchive the recipe first to cook it, change it or add to
-                  Shopping.
+                  Unarchive the recipe first to cook it, change it or its tags,
+                  or add to Shopping.
                 </p>
                 {unarchive.error && <Problem>{unarchive.error}</Problem>}
               </div>
