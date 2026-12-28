@@ -36,6 +36,7 @@ import {
 import { without } from "../recipes/pastes";
 import { keepEqual, useImports } from "../recipes/useImports";
 import { useSavedToast } from "../recipes/SavedToast";
+import { useUses } from "../recipes/useUses";
 import { PartlyRead, useSteadyLoad } from "../recipes/useSteadyLoad";
 import { byTitle, type CardRecipe, type ImportLink } from "../recipes/words";
 import { useFocusLost } from "../useFocusLost";
@@ -72,12 +73,25 @@ function inOrder(before: CardRecipe[] | null, reply: CardRecipe[]) {
 const unchecked = (recipes: CardRecipe[]) =>
   recipes.map((recipe): CardRecipe => ({ ...recipe, status: undefined }));
 
+/** Whether a later reply has a recipe, or a newer one, that the cards did not have. */
+function hasNew(cards: CardRecipe[] | null, reply: CardRecipe[]) {
+  const known = new Map(cards?.map((card) => [card.id, card.revision_id]));
+  return (
+    !cards || reply.some((each) => known.get(each.id) !== each.revision_id)
+  );
+}
+
 /**
  * The recipes in the order of their titles. The ones from the last visit show until the new ones are in.
  * Their cards come first and what each lacks after that. That second reply has the cards as well, so
- * the page never joins two states of the household.
+ * the page never joins two states of the household. `onRead` is told once the cards are in, and
+ * again if the second reply has more.
  */
-function useRecipes(at: string, room: RefObject<HTMLElement | null>) {
+function useRecipes(
+  at: string,
+  room: RefObject<HTMLElement | null>,
+  onRead: () => void,
+) {
   const { library } = useVisit();
   const stockOnly = useRef(false);
   const loaded = useSteadyLoad<CardRecipe[]>(
@@ -90,13 +104,16 @@ function useRecipes(at: string, room: RefObject<HTMLElement | null>) {
           if (!reply) return null;
           cards = inOrder(before, reply.recipes);
           show(cards);
+          onRead();
         } catch {
           // The next reply has all of it, and says why if it fails too.
         }
       try {
         const reply = await read<Reply<"SummaryList">>("/recipe-summaries");
+        if (reply && hasNew(cards, reply.recipes)) onRead();
         return reply && inOrder(cards ?? before, reply.recipes);
       } catch (e) {
+        if (!cards) onRead();
         if (cards) throw new PartlyRead(unchecked(cards), e);
         if (before) show(unchecked(before));
         throw e;
@@ -195,7 +212,15 @@ export function Recipes() {
   library.current.search = search;
   library.current.show = show;
 
-  const { recipes, problem, partly, again, retry } = useRecipes(at, room);
+  const uses = useUses(room, () => {
+    setSearch("");
+    setShow("");
+  });
+  const { recipes, problem, partly, again, retry } = useRecipes(
+    at,
+    room,
+    uses.again,
+  );
   const first = usePlace(at, !!recipes);
   const imports = useImports({ at, room, onRecipes: again });
   const { put, keep, showPastes, look } = imports;
@@ -328,6 +353,7 @@ export function Recipes() {
           checking={!problem}
           failed={partly}
           search={words}
+          uses={uses}
           show={show}
           onShow={setShow}
           first={first}
@@ -354,7 +380,9 @@ export function Recipes() {
             onPasteText={pasteText}
             onCorrect={correct}
           />
-          {!recipes && !problem && <Loading words="Loading your recipes…" />}
+          {!recipes && !problem && !uses.picked.length && (
+            <Loading words="Loading your recipes…" />
+          )}
           {problem && (
             <Failed
               title={
@@ -380,7 +408,17 @@ export function Recipes() {
             />
           )}
         </RecipeLibrary>
-        {archived && <ArchivedRecipes all={others} matches={matches} />}
+        {archived && (
+          <ArchivedRecipes
+            all={others}
+            matches={
+              uses.picked.length && !uses.recipes
+                ? null
+                : ({ id, title }) =>
+                    matches(title) && (uses.recipes?.has(id) ?? true)
+            }
+          />
+        )}
         {dev && <Tools />}
       </div>
       <PasteRecipe

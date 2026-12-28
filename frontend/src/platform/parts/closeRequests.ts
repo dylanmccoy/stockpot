@@ -15,6 +15,7 @@ export const {
   router: windowOfPages,
   /** Also for a popup that stays open while the page below it changes. */
   settle: followPage,
+  rename: renamePage,
 } = backEntry(() => opened[opened.length - 1]);
 /** Later, so that one popup can close and another open in one go. */
 const settleSoon = () => queueMicrotask(followPage);

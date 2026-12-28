@@ -111,6 +111,12 @@ function OneFood({ id }: { id: string }) {
             </Section>
             <FoodNames key={"names " + data.id} food={data} onSaved={again} />
             <Section title="Recipes with this food">
+              <Link
+                to={"/recipes?food=" + encodeURIComponent(data.id)}
+                className={buttonLook()}
+              >
+                Find recipes with {foodTitle(data)}
+              </Link>
               {data.recipes.length ? (
                 <ul className="grid w-full gap-2">
                   {data.recipes.map((recipe) => (

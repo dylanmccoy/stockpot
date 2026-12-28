@@ -153,5 +153,15 @@ export function backEntry(newest: () => { close: () => void } | undefined) {
       window.removeEventListener("popstate", onPop);
     },
   };
-  return { settle, router: router as unknown as Window };
+  return {
+    settle,
+    router: router as unknown as Window,
+    /** Gives the page another address. It stays the same visit, and neither it nor the router is told. */
+    rename(address: string) {
+      const { pathname, search } = router.location;
+      if (pathname + search === address) return;
+      const { [MARK]: _over, ...own } = router.history.state ?? {};
+      router.history.replaceState(own, "", address);
+    },
+  };
 }

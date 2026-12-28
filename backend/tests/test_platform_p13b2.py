@@ -1450,7 +1450,7 @@ def test_a_failure_at_any_write_keeps_the_merge(kitchen, mia, tmp_path):
     assert {table for table, _ in failed} == {
         "stock_balances", "stock_changes", "purchase_defaults", "measurement_preferences", "learning_overrides", "stock_settings",
         "retired_relations", "food_redirects", "food_merge_undos", "food_split_routes", "cook_reviews", "grocery_lists", "cook_plans", "meals", "meal_dishes", "foods",
-        "revisions", "recipes", "operations", "observations", "learning_observation_order"}
+        "revisions", "revision_foods", "recipes", "operations", "observations", "learning_observation_order"}
     assert kitchen.ask_split(merged, body).status_code == 200
 
 
