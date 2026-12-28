@@ -970,7 +970,8 @@ def test_stopping_everything_ends_an_update_of_the_night(household, github, chec
     sleeper = household.home / "releases" / slow / "frontend/sleeper"
     asleep = int(until(lambda: sleeper.exists() and sleeper.read_text()))
     household.do("stop", "--all")
-    assert night.wait(10) and not alive(asleep) and not processes.running(household.home, "night", "task", "app")
+    assert night.wait(10) and not household.state()["begun"]["nights"]
+    assert not alive(asleep) and not processes.running(household.home, "night", "task", "app")
     assert "was cut off" in household.told()["last_night"]
     (household.home / "run/stopped").unlink()
     household.run()

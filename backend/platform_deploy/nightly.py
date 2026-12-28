@@ -19,7 +19,7 @@ from platform_deploy.upstream import NoAnswer, Upstream
 TOOLS = ("git", "uv", "node", "npm")
 ROOM = 5 * 1024**3
 MOST_NIGHTS = 3  # That a commit is begun on without an end.
-COUNTED = {"not_done", "over_limit"}  # What can be the commit's fault. A cut-off night counts too, as nothing uncounts it.
+COUNTED = {"not_done", "over_limit"}  # What can be the commit's fault. So can a kill, as nothing uncounts that night.
 MOST_STARTS = 20  # Of one night. It is started again when it is cut off.
 SETTLE_SECONDS = 300
 START_SECONDS = 60  # A night can begin right after the PC started, before the app answers.
@@ -190,7 +190,10 @@ class Night:
             self._translate(step)
         except (Later, Ended) as exc:
             if exc.outcome not in COUNTED:
-                self.state["begun"]["nights"].remove(self.day)
+                self._uncount_this_night()
+            raise
+        except KeyboardInterrupt:  # By `stop --all` or a shutdown.
+            self._uncount_this_night()
             raise
 
     def _translate(self, step):
@@ -210,6 +213,8 @@ class Night:
         except NoAnswer as exc:
             raise Later("no_answer", str(exc)) from exc
         except Problem as exc:
+            if isinstance(exc.__context__, KeyboardInterrupt):  # `update` went back first. It stays a night that was cut off.
+                raise exc.__context__ from None
             if exc.code == NO_WAY_BACK:
                 raise Ended("broken", f"commit {self.commit}: {exc}") from exc
             if self.commit in nights.refused(self.installation):
@@ -273,4 +278,8 @@ class Night:
         begun = self.state.get("begun") or {}
         before = begun.get("nights", []) if begun.get("key") == key else []
         self.state["begun"] = {"commit": self.commit, "key": key, "nights": [*(day for day in before if day != self.day), self.day]}
+        nights.save(self.installation, self.state)
+
+    def _uncount_this_night(self):
+        self.state["begun"]["nights"].remove(self.day)
         nights.save(self.installation, self.state)
