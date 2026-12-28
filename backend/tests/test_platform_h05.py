@@ -118,17 +118,17 @@ def test_a_shrunk_png_blends_its_shades(platform, mode):
     assert image.size == (1600, 20) and image.getpixel((800, 4)) < 10 and 90 < image.getpixel((800, 15)) < 165
 
 
-@pytest.mark.parametrize("name", [*REFUSED, "over 10 MiB"])
-def test_a_refused_file_keeps_the_old_picture(platform, name):
+def test_a_refused_file_keeps_the_old_picture(platform, subtests):
     alice = platform.register()
     soup = recipe(alice)
     saved = done(send(alice, soup))
-    data, media, status = REFUSED.get(name) or (padded(SMALL, LIMIT + 1, "PNG"), "image/png", 413)
     before = rows(platform)
-    reply = send(alice, soup, data, saved["version"], "bad", media)
-    refused(reply, status, {413: "too_large", 415: "unsupported_type", 422: "invalid_request"}[status])
-    assert reply.json()["detail"]["message"]
-    assert rows(platform) == before and shown(alice, soup) == saved
+    for name, (data, media, status) in {**REFUSED, "over 10 MiB": (padded(SMALL, LIMIT + 1, "PNG"), "image/png", 413)}.items():
+        with subtests.test(name):
+            reply = send(alice, soup, data, saved["version"], "bad", media)
+            refused(reply, status, {413: "too_large", 415: "unsupported_type", 422: "invalid_request"}[status])
+            assert reply.json()["detail"]["message"]
+            assert rows(platform) == before and shown(alice, soup) == saved
 
 
 def test_a_file_of_exactly_the_limit_is_kept(platform):
