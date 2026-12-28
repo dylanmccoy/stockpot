@@ -250,12 +250,12 @@ class Stocked:
 
         `about` gives a `KnownFood`, and `measured_as` the measurements of something without a food.
         """
-        def part(name):
+        def part(name) -> Any:
             return Asked(lambda food_id: getattr(about(food_id), name))
         return Stocked(
             foods=part("food"), relations=part("satisfied_by"), balances=part("balances"), favourites=part("favourite"), _modes=part("mode"),
             tracking=cast(Any, SimpleNamespace(redirects=redirects)), evidence=EvidenceByFood(part("measured"), Asked(measured_as)),
-            purchase_sizes=Asked(lambda place: (about(place[0]).sizes or {}).get(place[1:])))
+            purchase_sizes=cast(Any, Asked(lambda place: (about(place[0]).sizes or {}).get(place[1:]))))
 
 
 class KnownFood(NamedTuple):

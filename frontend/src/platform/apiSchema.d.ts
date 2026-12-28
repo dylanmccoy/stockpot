@@ -2758,6 +2758,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/recipe-cards": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Cards
+         * @description What `/api/recipe-summaries` says of each recipe apart from its stock. It never waits for all of them to be judged.
+         */
+        get: operations["list_cards_api_recipe_cards_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/recipe-summaries": {
         parameters: {
             query?: never;
@@ -4593,6 +4613,11 @@ export interface components {
             state: "review" | "approved" | "rejected";
             /** Unmatched Food Count */
             unmatched_food_count?: number;
+        };
+        /** CardList */
+        CardList: {
+            /** Recipes */
+            recipes: components["schemas"]["RecipeCard"][];
         };
         /** CarriedPart */
         CarriedPart: {
@@ -10077,6 +10102,29 @@ export interface components {
             selections?: {
                 [key: string]: components["schemas"]["platform_app__plan_lines__Selection"];
             };
+        };
+        /** RecipeCard */
+        RecipeCard: {
+            /** Clean Plates Count */
+            clean_plates_count: number;
+            /** Cooked Count */
+            cooked_count: number;
+            drawing: components["schemas"]["DrawnDish"] | null;
+            /** Id */
+            id: string;
+            /** Last Cooked At */
+            last_cooked_at: string | null;
+            /** Last Rating */
+            last_rating: number | null;
+            picture: components["schemas"]["RecipePicture"];
+            /** Revision Id */
+            revision_id: string;
+            /** Servings */
+            servings: number | null;
+            /** Title */
+            title: string;
+            /** Total Minutes */
+            total_minutes: number | null;
         };
         /** RecipeChange */
         RecipeChange: {
@@ -21228,6 +21276,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_cards_api_recipe_cards_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CardList"];
                 };
             };
             /** @description Validation Error */

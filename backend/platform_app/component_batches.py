@@ -11,6 +11,7 @@ from fractions import Fraction
 from functools import cached_property
 import hashlib
 import json
+from typing import Any
 
 from fastapi import HTTPException
 
@@ -127,7 +128,8 @@ class Household:
         self.redirects = food_redirects.saved(connection, actor["household_id"])
         self._documents, self._states = {}, {}
         # Every recipe and the revisions that a link can reach, once `read_all` has loaded them.
-        self._recipes, self._revisions = None, {}
+        self._recipes: Any = None
+        self._revisions: Any = {}
 
     @cached_property
     def stocked(self):

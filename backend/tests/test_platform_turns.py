@@ -5,7 +5,7 @@ from threading import Event, Lock
 import pytest
 from fastapi.testclient import TestClient
 
-from platform_app import recipe_summaries
+from platform_app import recipe_list, recipe_summaries
 from platform_app.database import read_transaction
 from tests.test_platform_b07 import kitchen, noon, scope, step, timer
 from tests.test_platform_e05a import rows
@@ -19,13 +19,13 @@ LIST = "/api/recipe-summaries"
 
 
 class Held:
-    """The recipe list, which waits for `go` before it reads anything."""
+    """The recipe list, which has the turn and waits for `go` before it reads anything."""
 
     def __init__(self, monkeypatch):
         self.began, self.go, self.lock = Event(), Event(), Lock()
         self.now = self.most = 0
-        self.read = recipe_summaries.read_all
-        monkeypatch.setattr(recipe_summaries, "read_all", self)
+        self.read = recipe_list.Library
+        monkeypatch.setattr(recipe_list, "Library", self)
 
     def __call__(self, *args):
         with self.lock:
@@ -80,25 +80,37 @@ def test_others_do_not_wait_for_a_pile_of_reads(kitchen, alice, server, pool, mo
     assert ok(saving.result(60))["summary"]["status"] == "missing"
 
 
-def test_a_read_that_fails_ends_its_turn(server, monkeypatch):
-    real = recipe_summaries.read_all
+@pytest.mark.parametrize("owner,name", [(recipe_list, "Library"), (recipe_summaries, "check")])
+def test_a_read_that_fails_ends_its_turn(alice, server, monkeypatch, owner, name):
+    """In its snapshot, or later while it works out a recipe."""
+    pasta(alice, either("100"))
+    real = getattr(owner, name)
 
     def broken(*_):
         raise RuntimeError("No list")
 
-    monkeypatch.setattr(recipe_summaries, "read_all", broken)
+    monkeypatch.setattr(owner, name, broken)
     assert [server.get(LIST).status_code for _ in range(3)] == [500] * 3
-    monkeypatch.setattr(recipe_summaries, "read_all", real)
-    assert server.get(LIST).status_code == 200
+    monkeypatch.setattr(owner, name, real)
+    assert len(ok(server.get(LIST))["recipes"]) == 1
+
+
+def ended(work):
+    """What a generator returns."""
+    while True:
+        try:
+            next(work)
+        except StopIteration as done:
+            return done.value
 
 
 def test_a_read_within_a_read_does_not_wait_for_itself(kitchen, server, monkeypatch):
-    real = recipe_summaries.read_all
+    real = recipe_list.Library
 
-    def twice(connection, actor):
+    def twice(connection, actor, kept):
         with read_transaction(kitchen.app.state.engine) as another:
-            assert real(another, actor) == real(connection, actor)
-        return real(connection, actor)
+            assert ended(real(another, actor, kept).judged()) == ended(real(connection, actor, kept).judged())
+        return real(connection, actor, kept)
 
-    monkeypatch.setattr(recipe_summaries, "read_all", twice)
+    monkeypatch.setattr(recipe_list, "Library", twice)
     assert server.get(LIST).status_code == 200

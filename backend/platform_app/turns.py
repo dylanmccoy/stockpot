@@ -48,7 +48,7 @@ async def read_in_pieces(engine, begin):
         return False, None
 
     try:
-        finished = False
+        finished, value = False, None
         while not finished:
             finished, value = await to_thread.run_sync(piece, limiter=_only_one(_turn))
         return value

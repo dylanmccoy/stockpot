@@ -17,7 +17,7 @@ An amount that is added ("plus 2 tbsp for dusting") is a further one. Anything e
 """
 from collections import deque
 from fractions import Fraction as F
-from functools import cached_property, lru_cache
+from functools import lru_cache
 import re
 import sys
 
@@ -127,8 +127,8 @@ def _value(written):
 class Names:
     """What a remark can name: the names and relations of one household's foods. `foods` is a `food_matching.Foods`.
 
-    With 10,000 foods the index takes long, so `prepare` makes it in pieces. `before` is an earlier one that lends the
-    forms of each name it knows.
+    With 10,000 foods the index takes long, so `prepare` makes it in pieces, or `Remarks.read` at once when it needs it.
+    `before` is an earlier one that lends the forms of each name it knows.
     """
 
     def __init__(self, foods, before=None):
@@ -136,6 +136,10 @@ class Names:
         self.satisfying = {(row["source_id"], row["target_id"]) for row in foods.relations if row["kind"] == "satisfies"}
         self.mark = object()  # Equal only to itself, for who keeps what was read with these names and not the names.
         self._lent, self.forms = before.forms if before else {}, {}
+        self.exact: dict = {}  # The foods of each name as it is written.
+        # The foods of each name, by its first word and then by all its words, in the singular and the plural.
+        self.by_first_word: dict = {}
+        self._prepared = False
 
     def same_as(self, other):
         """Whether both read every remark alike."""
@@ -148,21 +152,9 @@ class Names:
     def satisfies(self, food, foods):
         return any((food, each) in self.satisfying for each in foods)
 
-    @cached_property
-    def exact(self):
-        """The foods of each name as it is written."""
-        deque(self.prepare(), 0)
-        return self.exact
-
-    @cached_property
-    def by_first_word(self):
-        """The foods of each name, by its first word and then by all its words, in the singular and the plural."""
-        deque(self.prepare(), 0)
-        return self.by_first_word
-
     def prepare(self):
         """Make `exact` and `by_first_word`, with a step for each food."""
-        if "by_first_word" in vars(self):
+        if self._prepared:
             return
         exact, by_words, by_first_word = {}, {}, {}
         for food, names in self.of.items():
@@ -179,7 +171,7 @@ class Names:
         # The longest first, so "chicken broth" is not read as "chicken".
         for words in sorted(by_words, key=len, reverse=True):
             by_first_word.setdefault(words[0], []).append((words, by_words[words]))
-        self._lent, self.exact, self.by_first_word = {}, exact, by_first_word
+        self._lent, self.exact, self.by_first_word, self._prepared = {}, exact, by_first_word, True
 
 
 def _forms(name):
@@ -227,6 +219,7 @@ class Remarks:
         remark = " , ".join(fragment for fragment in fragments if fragment not in lengths)
         if len(remark) > LIMIT:
             return UNKNOWN
+        deque(self._names.prepare(), 0)
 
         def mine(foods):
             return not foods.isdisjoint(own) or any(self._names.satisfies(food, foods) for food in own)
