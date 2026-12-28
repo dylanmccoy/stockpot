@@ -1,5 +1,5 @@
 import { expect, type Page } from "@playwright/test";
-import { test, openLibrary, openMore, devMode } from "./fixtures";
+import { test, openLibrary, openMore, register } from "./fixtures";
 import {
   deeper,
   expectRevision,
@@ -13,12 +13,7 @@ test("a committed recipe with a lost response is recovered after reload", async 
   page,
   request,
 }) => {
-  await page.goto("/platform.html");
-  await page.getByLabel("Username").fill("p29r_" + Date.now());
-  await page.getByLabel("Password").fill("password123");
-  await page.getByLabel("Registration code").fill("p01-fixture");
-  await page.getByRole("button", { name: "Register" }).click();
-  await devMode(page);
+  await register(page);
   await page.getByRole("button", { name: "New recipe" }).click();
   await page.getByLabel("Title").fill("Recovered soup");
   const operations: string[] = [];

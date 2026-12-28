@@ -1,18 +1,13 @@
 import { expect } from "@playwright/test";
 import { pressEnter } from "./keyboard";
-import { devMode, openLibrary, place, test } from "./fixtures";
+import { openLibrary, place, test, register } from "./fixtures";
 import { correctLine, saveImport } from "./imports";
 
 test("public URL review, duplicate choices and reload without AI", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto("/platform.html");
-  await page.getByLabel("Username").fill("url_" + Date.now());
-  await page.getByLabel("Password").fill("password123");
-  await page.getByLabel("Registration code").fill("p01-fixture");
-  await pressEnter(page.getByRole("button", { name: "Register" }));
-  await devMode(page);
+  await register(page);
   await page.getByRole("button", { name: "Import recipe" }).click();
   await page
     .getByLabel("Public recipe URL")

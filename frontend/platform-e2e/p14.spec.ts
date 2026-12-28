@@ -1,5 +1,5 @@
 import { expect, type Locator } from "@playwright/test";
-import { devMode, test, openLibrary } from "./fixtures";
+import { test, openLibrary, register } from "./fixtures";
 import { apiUrl } from "./api-url";
 import { pressEnter } from "./keyboard";
 import { deeper, expectRevision, fromMenu, openUnits } from "./loaded";
@@ -9,13 +9,7 @@ test("scoped evidence, package conversion and usable yield survive reload", asyn
   request,
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto("/platform.html");
-  await page.getByLabel("Username").fill("p14_" + Date.now());
-  await page.getByLabel("Password").fill("password123");
-  await page.getByLabel("Registration code").fill("p01-fixture");
-  await pressEnter(page.getByRole("button", { name: "Register" }));
-  await devMode(page);
-  await expect(page.getByRole("button", { name: "New recipe" })).toBeVisible();
+  await register(page);
   const token = await page.evaluate(() =>
     sessionStorage.getItem("platform-token"),
   );
@@ -102,13 +96,7 @@ test("edit an equivalent, save and reopen the converted amount", async ({
   page,
   request,
 }) => {
-  await page.goto("/platform.html");
-  await page.getByLabel("Username").fill("p14edit_" + Date.now());
-  await page.getByLabel("Password").fill("password123");
-  await page.getByLabel("Registration code").fill("p01-fixture");
-  await pressEnter(page.getByRole("button", { name: "Register" }));
-  await devMode(page);
-  await expect(page.getByRole("button", { name: "New recipe" })).toBeVisible();
+  await register(page);
   const token = await page.evaluate(() =>
     sessionStorage.getItem("platform-token"),
   );
