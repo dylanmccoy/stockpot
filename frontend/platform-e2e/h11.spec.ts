@@ -96,7 +96,8 @@ async function installation(page: Page, state: State) {
     if (route.request().isNavigationRequest()) return route.fallback();
     if (pc.away) return route.abort();
     await pc.files;
-    const response = await route.fetch();
+    // The server may close an idle connection just as this one is sent on it.
+    const response = await route.fetch({ maxRetries: 2 });
     const text = await response.text();
     return route.fulfill({
       response,
