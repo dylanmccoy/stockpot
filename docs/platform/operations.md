@@ -78,7 +78,7 @@ The only place that settings come from. `.env` files and exported variables chan
 | 3 | In use: another command runs, `run` runs already, or `restore` and `migrate` need `stop` first |
 | 4 | The database belongs to another version |
 | 5 | `status` only: the app and worker run, but the newest good backup is too old |
-| 6 | The change failed and so did the way back, or a full disk left the change unconfirmed. See [Read the status](#read-the-status). For `address`: the port leads nowhere now, and the message has the command to run |
+| 6 | The change failed and so did the way back, or a full disk left the change unconfirmed. See [Read the status](#read-the-status). For `address`: the port is not seen to lead anywhere now, and the message has the command to run |
 
 ## First install
 
