@@ -537,7 +537,8 @@ export function stepTaps(needs: Needs) {
     ) {
       const { scope_id, step_id } = step;
       const last = tapOn(cookId, scope_id);
-      const { seen: since } = baseOf(cookId, scope_id, last);
+      const cook = needs.cooks().find(({ id }) => id === cookId);
+      const old = new Set(cook?.timers.map(({ id }) => id));
       const request = others(
         cookId,
         scope_id,
@@ -545,15 +546,14 @@ export function stepTaps(needs: Needs) {
         (done) =>
           before &&
           new Set([...done, ...before].filter((id) => id !== step_id)),
-        ({ version, parts }) => {
-          const part = parts.find((each) => each.scope_id === scope_id);
-          const done = new Set(part?.done_step_ids);
-          return (
-            version > since &&
-            !done.has(step_id) &&
-            !!before?.every((id) => done.has(id))
-          );
-        },
+        // Only the timer itself says so. An own move to this step looks the same otherwise.
+        ({ timers }) =>
+          timers.some(
+            ({ id, step: at }) =>
+              !old.has(id) &&
+              at?.scope_id === scope_id &&
+              at.step_id === step_id,
+          ),
         true,
       );
       const isTapped =

@@ -118,7 +118,10 @@ export function stove({
     if (timer)
       at.timers = [
         ...at.timers,
-        timerOf({ id: "t" + (at.timers.length + 1), label: body.label }),
+        timerOf({
+          ...{ id: "t" + (at.timers.length + 1), label: body.label },
+          step: body.step,
+        }),
       ];
     if (body.step) go(numberOf(body.step.step_id), body.step.scope_id, timer);
     const reply = {

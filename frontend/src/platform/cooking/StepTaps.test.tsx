@@ -916,6 +916,28 @@ test("a tap before the list shows the one that was answered", async () => {
   expect(line.sent[1].body.version).toBe(11);
 });
 
+test("a step, a slow time in it and the next step", async () => {
+  const { at, line, asked } = stove();
+  line.holds = true;
+  await openPage();
+  await tap(4);
+  await time("8 minutes");
+  await line.sent[0].answer();
+  await pass(4);
+  await tap(5);
+  await pass(3);
+  expect(asked()).toEqual([4, 4]);
+  isAt(5);
+  line.holds = false;
+  await line.sent[1].answer();
+  await pass(4);
+  expect(asked()).toEqual([4, 4, 5]);
+  isAt(5);
+  expect(at.pots[0].step).toBe(5);
+  expect(at.timers).toHaveLength(1);
+  expect(page()).not.toHaveTextContent(ELSEWHERE);
+});
+
 test("a time of an earlier step keeps what was done after it", async () => {
   const { at, line, asked } = stove({
     pots: [{ scope_id: "curry", step: 7 }],
