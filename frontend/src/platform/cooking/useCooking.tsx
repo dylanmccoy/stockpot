@@ -38,6 +38,13 @@ import {
   type Press,
   type Step,
 } from "./presses";
+import {
+  HAS_ENDED,
+  sentence,
+  stepTaps,
+  type StepTaps,
+  type Tap,
+} from "./stepTaps";
 
 /** With nothing on the stove nobody waits for a change, so the browser suite need not hurry either. */
 const IDLE_MS = Math.max(POLL_MS, 3000);
@@ -54,7 +61,6 @@ const SECOND_TAP_MS = 500;
 const SLEPT_MS = 5000;
 
 export type TimerAction = "pause" | "resume" | "cancel" | "acknowledge";
-type Known = { version: number; checks_version: number };
 
 const NOBODY = {
   /** What the household cooks, newest first. Null until the first answer. */
@@ -71,7 +77,11 @@ const NOBODY = {
   presses: [] as Press[],
   /** What the last press on the page of a recipe came to, if that is worth saying, by its ID. */
   said: {} as Record<string, string>,
+  /** The step that this is about, by the ID of the recipe. The words then stand beside it. */
+  saidAt: {} as Record<string, string | undefined>,
   say: (() => undefined) as (recipeId: string, words: string) => void,
+  /** The steps that were tapped and are not saved yet. */
+  taps: [] as Tap[],
   /** The names of the presses on their way. */
   sending: [] as string[],
   /** The cooks that this device dropped. */
@@ -81,8 +91,10 @@ const NOBODY = {
   setKeepAwake: (() => undefined) as (keep: boolean) => void,
   /** Asks the server now. Null when it gave no answer. */
   look: async () => null as Cook[] | null,
-  /** The newest progress that a reply told of a cook. */
-  learn: (() => undefined) as (cookId: string, known: Known) => void,
+  /** Hands over how far a cook is, as its page read it. */
+  heard: (() => undefined) as StepTaps["heard"],
+  /** The page of a recipe was left. A step that is on its way goes on. */
+  left: (() => undefined) as (recipeId: string) => void,
   /** Cooks a recipe, or goes on with the cook of it that someone has started. */
   start: (async () => null) as (
     recipeId: string,
@@ -123,19 +135,23 @@ const NOBODY = {
     /** Names the dish that was refused. */
     dishTitle: (dishId: string) => string | undefined,
   ) => Promise<string | null>,
-  /** Starts a timer. `step` is null for one that the cook does not have. */
+  /**
+   * Starts a timer. `step` is null for one that the cook does not have. `before` is as for `move`.
+   * A refusal stands beside the step if the time was pressed there, `inList`.
+   */
   startTimer: (async () => undefined) as (
     recipeId: string,
     cookId: string,
     timer: NewTimer,
     step: Step | null,
+    before?: string[] | null,
+    inList?: boolean,
   ) => Promise<void>,
-  /** Makes a step the current one, unless someone else has moved meanwhile. */
-  move: (async () => undefined) as (
-    recipeId: string,
-    cookId: string,
-    step: Step,
-  ) => Promise<void>,
+  /**
+   * Makes a step the current one, unless someone else has moved meanwhile. `before` are the steps
+   * before it in the recipe that is cooked, or null while that is not known.
+   */
+  move: (() => undefined) as StepTaps["go"],
   /** Rings no more for this timer on this device. */
   silence: (() => undefined) as (timerId: string) => void,
   /** False when nobody knows whether it arrived. A refusal says that somebody else was first. */
@@ -155,8 +171,6 @@ export const CookingContext = createContext<Cooking>(NOBODY);
 /** What the household cooks, on every page. A page without the provider has nobody cooking. */
 export const useCooking = () => useContext(CookingContext);
 
-/** How the words of a press begin that found its cook gone. */
-export const HAS_ENDED = "This cook has ended";
 /** The refusals of a Start for what the page showed. */
 const OLD: Record<string, "plan" | "recipe" | undefined> = {
   cooking_plan_changed: "plan",
@@ -174,8 +188,6 @@ const WITHOUT_WEEK: Array<string | undefined> = [
   "wrong_state",
   "invalid_request",
 ];
-const sentence = (words: string) =>
-  /[.!?]$/.test(words) ? words : words + ".";
 const dueOf = (cooks: Cook[], silenced: ReadonlySet<string>): Due[] =>
   cooks.flatMap(({ timers }) =>
     timers.flatMap(({ id, deadline_at }) =>
@@ -218,6 +230,15 @@ export function CookingProvider({ children }: { children: ReactNode }) {
   const [cooks, setCooks] = useState<Cook[] | null>(null);
   const [old, setOld] = useState(false);
   const [said, setSaid] = useState<Record<string, string>>({});
+  const [saidAt, setSaidAt] = useState<Record<string, string | undefined>>({});
+  const say = useCallback((recipeId: string, words: string, step?: string) => {
+    setSaid((all) =>
+      (all[recipeId] ?? "") === words ? all : { ...all, [recipeId]: words },
+    );
+    setSaidAt((all) =>
+      all[recipeId] === step ? all : { ...all, [recipeId]: step },
+    );
+  }, []);
   const [sending, setSending] = useState<string[]>([]);
   const [silenced, setSilenced] = useState<ReadonlySet<string>>(new Set());
   const [dropped, setDropped] = useState<ReadonlySet<string>>(new Set());
@@ -230,6 +251,27 @@ export function CookingProvider({ children }: { children: ReactNode }) {
   const clock = useRef({ offset: 0, known: false, readAt: -Infinity });
   const now = useCallback(() => Date.now() + clock.current.offset, []);
   const sinceRead = useCallback(() => Date.now() - clock.current.readAt, []);
+
+  const [taps, setTaps] = useState<Tap[]>([]);
+  const lastLook = useRef<Promise<Cook[] | null>>(undefined);
+  const lookNow = useRef<() => Promise<Cook[] | null>>(async () => null);
+  const droppedHere = useRef(dropped);
+  droppedHere.current = dropped;
+  const writeNow = useRef(write);
+  writeNow.current = write;
+  const [steps] = useState(() =>
+    stepTaps({
+      write: (path, body) =>
+        writeNow.current<Reply<"SavedCook">>(path, "POST", body),
+      look: () => lookNow.current(),
+      cooks: () => latestCooks.current,
+      presses: latest,
+      dropped: (id) => droppedHere.current.has(id),
+      show: setTaps,
+      ...{ change, say },
+    }),
+  );
+  useEffect(() => () => steps.close(), [steps]);
 
   // Each request has a number. A reply to one from before the last change here is dropped.
   const turns = useRef({ asked: 0, least: 0, shown: 0 });
@@ -263,17 +305,20 @@ export function CookingProvider({ children }: { children: ReactNode }) {
       setCooks((before) =>
         before && sameValue(before, found) ? before : found,
       );
+      // Drawn together, so that no older place shows in between.
+      steps.read(found);
+      const isSending = ({ name }: Press) =>
+        inFlight.current.has(name) || steps.isSending(name);
       const planned = new Map<string, string>();
       for (const press of latest()) {
         const plan = planOfPress(press);
-        if (!plan || press.arrived || inFlight.current.has(press.name))
-          continue;
+        if (!plan || press.arrived || isSending(press)) continue;
         const cook = await cookOfPlan(by, plan);
         if (cook !== undefined) planned.set(press.name, cook);
       }
       // This was asked after the answer to a press that arrived, so what became of it shows now.
       const answers = latest()
-        .filter(({ name, arrived }) => arrived || !inFlight.current.has(name))
+        .filter((press) => press.arrived || !isSending(press))
         .map(
           (press) =>
             [
@@ -297,9 +342,8 @@ export function CookingProvider({ children }: { children: ReactNode }) {
       }
       return found;
     },
-    [latest, change],
+    [latest, change, steps],
   );
-  const lastLook = useRef<Promise<Cook[] | null>>(undefined);
   /** What the household cooks after a change here. Null when it could not be read. */
   const look = useCallback((): Promise<Cook[] | null> => {
     const turn = turns.current.asked + 1;
@@ -315,6 +359,7 @@ export function CookingProvider({ children }: { children: ReactNode }) {
     lastLook.current = looking;
     return looking;
   }, [ask, read]);
+  lookNow.current = look;
 
   // "Retry connection" and each page change ask as the page itself does.
   useLoad(ask, { key: key + " " + looks });
@@ -367,22 +412,9 @@ export function CookingProvider({ children }: { children: ReactNode }) {
     [latest, change],
   );
 
-  const versions = useRef(new Map<string, Known>());
-  const learn = useCallback((cookId: string, known: Known) => {
-    const { version, checks_version } = known;
-    if (version >= (versions.current.get(cookId)?.version ?? 0))
-      versions.current.set(cookId, { version, checks_version });
-  }, []);
-
   const actions = useMemo(() => {
-    const say = (recipeId: string, words: string) =>
-      setSaid((all) =>
-        (all[recipeId] ?? "") === words ? all : { ...all, [recipeId]: words },
-      );
     /** When each press was made last. */
     const pressed = new Map<string, number>();
-    /** One move after the other, so that this device never overtakes itself. */
-    let moving = Promise.resolve();
 
     /**
      * Sends a press and keeps it until it is settled. Null when it was not made, which it then
@@ -393,6 +425,13 @@ export function CookingProvider({ children }: { children: ReactNode }) {
         fields: object;
         /** Two quick taps on this are one, whatever the first one has changed by then. */
         tap?: string;
+        /** The step that it makes the current one, with those before it. */
+        at?: {
+          cookId: string;
+          step: Step;
+          before: string[] | null;
+          inList: boolean;
+        };
       },
       refused: (
         code: string | undefined,
@@ -402,9 +441,9 @@ export function CookingProvider({ children }: { children: ReactNode }) {
       /** What to send instead after a refusal of `body`, if anything. */
       again?: (e: unknown, body: Press["body"]) => object | null,
     ): Promise<{ reply: T; cooks: Cook[] | null; repeated: boolean } | null> {
-      const { name, recipe, kind, fields, tap = name } = press;
+      const { name, recipe, kind, fields, tap = name, at } = press;
       const since = Date.now() - (pressed.get(tap) ?? -Infinity);
-      const twice = kind !== "move" && since >= 0 && since < DOUBLE_MS;
+      const twice = since >= 0 && since < DOUBLE_MS;
       if (inFlight.current.has(name) || twice) return null;
       pressed.set(tap, Date.now());
       const showSending = () => setSending([...inFlight.current]);
@@ -419,6 +458,9 @@ export function CookingProvider({ children }: { children: ReactNode }) {
       inFlight.current.add(name);
       showSending();
       say(recipe, "");
+      const step =
+        at &&
+        steps.time(recipe, at.cookId, at.step, at.before, name, at.inList);
       const waiting = latest().find((each) => each.name === name);
       let made: Press = {
         ...(waiting ?? {
@@ -435,33 +477,28 @@ export function CookingProvider({ children }: { children: ReactNode }) {
           try {
             // Before it goes, because the page can close while it is on its way.
             change((all) => [
-              // Of two moves on a page only the later one is still wanted.
-              ...all.filter(
-                (each) =>
-                  each.name !== name &&
-                  !(
-                    kind === "move" &&
-                    each.kind === kind &&
-                    each.recipe === recipe
-                  ),
-              ),
+              ...all.filter((each) => each.name !== name),
               made,
             ]);
             const reply = await write<T>(made.path, "POST", made.body);
             if (!reply) return null;
-            learn(reply.id, reply);
+            if (step) step.saved(reply);
+            else steps.heard(reply.id, reply);
             // It stays until the next read, so that a second press before that sends the same again.
             change((all) =>
               all.map((each) =>
                 each.name === name ? { ...each, arrived: true } : each,
               ),
             );
-            return { reply, cooks: await look(), repeated: !!waiting };
+            const cooks = await look();
+            if (!cooks) step?.unread();
+            return { reply, cooks, repeated: !!waiting };
           } catch (e) {
             pressed.delete(tap);
             if (!isFinal(e)) {
               // It asks its question now. A read may settle it at once.
               ended();
+              step?.lost();
               void look();
               return null;
             }
@@ -476,7 +513,9 @@ export function CookingProvider({ children }: { children: ReactNode }) {
         }
       } catch (e) {
         const why = whyRefused(e);
-        say(recipe, refused(why?.code, sentence(why?.message ?? ""), why));
+        const words = refused(why?.code, sentence(why?.message ?? ""), why);
+        say(recipe, words, at?.inList ? at.step.step_id : undefined);
+        step?.refused();
         // It has its answer, so the next press counts while the cooks are read again.
         ended();
         await look();
@@ -636,6 +675,8 @@ export function CookingProvider({ children }: { children: ReactNode }) {
       cookId,
       timer,
       step,
+      before = null,
+      inList = false,
     ) => {
       const fields = {
         ...toldOf(timer),
@@ -655,6 +696,7 @@ export function CookingProvider({ children }: { children: ReactNode }) {
           ...{ name: nameOf("timer", cookId, fields), recipe: recipeId },
           ...{ kind: "timer", path: urlOf(cookId) + "/timers" },
           ...{ timer: timer.label, tap },
+          at: step ? { cookId, step, before, inList } : undefined,
           // Its own state decides about a timer, so any version will do.
           fields: { ...fields, version: 1 },
         },
@@ -668,62 +710,26 @@ export function CookingProvider({ children }: { children: ReactNode }) {
         say(recipeId, goneSince(timer.label));
     };
 
-    const moveNow: Cooking["move"] = async (recipeId, cookId, step) => {
-      let known = versions.current.get(cookId) ?? {
-        version:
-          latestCooks.current.find(({ id }) => id === cookId)?.version ?? 1,
-        checks_version: 0,
-      };
-      const made = await send<Reply<"SavedCook">>(
-        {
-          ...{ name: nameOf("move", cookId, step), recipe: recipeId },
-          ...{ kind: "move", path: urlOf(cookId) + "/move" },
-          fields: { step, version: known.version },
-        },
-        (code, message) =>
-          code === "cook_session_changed"
-            ? "The place changed on another device"
-            : code === "already_closed"
-              ? HAS_ENDED + "."
-              : message,
-        (e, body) => {
-          const why = whyRefused(e);
-          if (why?.code !== "cook_session_changed") return null;
-          const { version, checks_version } = why as Known;
-          // Only a timer or something else that is not the place has changed.
-          const same = checks_version === known.checks_version;
-          if (!same || version <= Number(body.version)) return null;
-          known = { version, checks_version };
-          return { step, version };
-        },
-      );
-      if (!made?.repeated || !made.cooks) return;
-      const cook = made.cooks.find(({ id }) => id === cookId);
-      const part = cook?.parts.find((each) => each.scope_id === step.scope_id);
-      if (!cook) say(recipeId, HAS_ENDED + ".");
-      else if (part?.current_step?.step_id !== step.step_id)
-        say(
-          recipeId,
-          "Your earlier press had arrived, and the place has changed since.",
-        );
-    };
-
-    const move: Cooking["move"] = (...asked) =>
-      (moving = moving.then(() => moveNow(...asked)));
-
     const silence = (timerId: string) =>
       setSilenced((all) => new Set(all).add(timerId));
 
     const changeTimer: Cooking["changeTimer"] = async (cook, timer, action) => {
       if (action === "acknowledge") silence(timer.id);
+      const stopped =
+        action === "acknowledge" && timer.step
+          ? steps.stop(cook.id, timer.id, timer.step)
+          : undefined;
       try {
         const reply = await write<Reply<"SavedCook">>(
           `${urlOf(cook.id)}/timers/${encodeURIComponent(timer.id)}/${action}`,
           "POST",
           { version: cook.version },
         );
-        if (reply) learn(cook.id, reply);
+        if (reply && stopped) stopped.saved(reply);
+        else if (reply) steps.heard(cook.id, reply);
       } catch (e) {
+        if (isFinal(e)) stopped?.refused();
+        else stopped?.lost();
         void look();
         // Somebody else was first, or the cook has ended.
         return isFinal(e);
@@ -745,7 +751,7 @@ export function CookingProvider({ children }: { children: ReactNode }) {
         startPlan,
         startMeal,
         startTimer,
-        move,
+        ...{ move: steps.go, heard: steps.heard, left: steps.left },
         changeTimer,
         silence,
       },
@@ -765,12 +771,16 @@ export function CookingProvider({ children }: { children: ReactNode }) {
         }
       },
     };
-  }, [write, look, learn, latest, change]);
+  }, [write, look, latest, change, say, steps]);
 
   const value = useMemo<Cooking>(
     () => ({
-      ...{ cooks, old, now, sinceRead, look, learn, said, sending, dropped },
-      ...{ settlePlans, opened },
+      ...{ cooks, old, now, sinceRead, look, said, saidAt, dropped },
+      ...{ settlePlans, opened, taps },
+      sending: [
+        ...sending,
+        ...taps.flatMap(({ name, phase }) => (phase === "asks" ? [] : [name])),
+      ],
       ...{ presses, sound: due.length ? sound : null, keepAwake },
       setKeepAwake: (keep) => update({ keepAwake: keep }),
       ...actions,
@@ -781,9 +791,10 @@ export function CookingProvider({ children }: { children: ReactNode }) {
       now,
       sinceRead,
       look,
-      learn,
       said,
+      saidAt,
       sending,
+      taps,
       dropped,
       settlePlans,
       opened,

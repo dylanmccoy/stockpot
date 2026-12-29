@@ -192,6 +192,8 @@ test("the menu of the same plan was pressed last", async ({ page }) => {
   await tap(entry(page, "One place earlier"));
   await expect(titles(page, 3)).toHaveText(["Soup", "Curry", "Rice"]);
   await reads(page);
+  // A tap on a control that still moves can scroll the page, by Playwright.
+  await scrollTo(page, 3, 300);
   const go = await hold(page);
   await watchPlaces(page, "week");
   await tap(undo(page, /^Moved Curry/));

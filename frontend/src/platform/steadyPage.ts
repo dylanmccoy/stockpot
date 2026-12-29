@@ -129,6 +129,14 @@ if (typeof window !== "undefined") {
 }
 
 /**
+ * For a press that changes what stands above its own control, as one on a step does with the card.
+ * The control stays in place, also where the page is too close to its top to scroll back.
+ */
+export const keepPressed = () => {
+  acting = false;
+};
+
+/**
  * Gives the focus to `to`, for example because what had it has gone. Only a press may scroll there.
  * After a poll or a late reply the page stays where the cook reads.
  */
@@ -192,7 +200,9 @@ export function useSteadyPage(reading: string | null, first?: string) {
       );
     };
     const place = (node: Element) => restingTop(node) + window.scrollY;
-    let kept: { node: Element; place: number } | null = null;
+    type Kept = { node: Element; place: number };
+    /** `row` stands in for a control that goes while its row stays, such as a step once its cook ended. */
+    let kept: (Kept & { row: Kept | null }) | null = null;
     let scroll = 0;
     let room = 0;
     /** How high the page is by itself, and how much is added at its end. */
@@ -216,7 +226,13 @@ export function useSteadyPage(reading: string | null, first?: string) {
         used?.isConnected && inView(used)
           ? used
           : (first && topmost(first)) || (topmost(CONTROLS) ?? topmost(WORDS));
-      kept = node ? { node, place: place(node) } : null;
+      const row = node?.closest("li");
+      kept = node
+        ? {
+            ...{ node, place: place(node) },
+            row: row && row !== node ? { node: row, place: place(row) } : null,
+          }
+        : null;
       scroll = window.scrollY;
       tall = root.scrollHeight - spare;
     };
@@ -238,11 +254,13 @@ export function useSteadyPage(reading: string | null, first?: string) {
     };
     const steady = () => {
       const node = kept?.node;
+      const still =
+        kept?.row && !kept.node.isConnected ? kept.row : (kept as Kept | null);
       /** What a scroll in whole pixels leaves out. It goes with the next correction. */
       let rest = 0;
       // One that was scrolled since is where the reader or a panel wants it.
-      if (kept?.node.getClientRects().length && window.scrollY === scroll) {
-        let moved = place(kept.node) - kept.place;
+      if (still?.node.getClientRects().length && window.scrollY === scroll) {
+        let moved = place(still.node) - still.place;
         if (moved > 0 && room) {
           const back = Math.min(moved, room);
           leave(room - back);

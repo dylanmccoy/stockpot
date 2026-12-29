@@ -93,7 +93,12 @@ export function settled(
   // Its page can only press again for the part that it follows, and that can be another one by now.
   const { scope_id, step_id } = body.step as Step;
   const part = cookOf(cooks, recipe) === cook ? partOf(cook, recipe) : null;
-  return part?.scope_id !== scope_id || part.current_step?.step_id === step_id;
+  return (
+    part?.scope_id !== scope_id ||
+    // At the same version nothing was saved yet, and an earlier tap can still move it.
+    (part.current_step?.step_id === step_id &&
+      cook.version > Number(body.version))
+  );
 }
 
 /** Whether the timer of a press would have ended by now, so that nobody needs it any more. */

@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import type { Line, Recipe } from "../api";
 import type { CookPart } from "../cooking/cooks";
+import type { StepNote } from "../cooking/tappedStep";
 import { Grouped } from "./Grouped";
 import { stepsAt, type StepAmounts } from "./stepsAt";
 import type { StepTime } from "./stepWords";
@@ -27,6 +28,7 @@ export function Steps({
   amounts,
   time,
   place,
+  note,
 }: {
   recipe: Recipe;
   amounts: StepAmounts;
@@ -34,6 +36,8 @@ export function Steps({
   time?: (step: Line) => (time: StepTime, words: string) => ReactNode;
   /** Without it nothing cooks, and a step is no control. */
   place?: Place;
+  /** What to say beside a step that was tapped. */
+  note?: StepNote | null;
 }) {
   const at = stepsAt(document, amounts);
   const row = (step: Line) => {
@@ -55,7 +59,7 @@ export function Steps({
           <button
             type="button"
             aria-label={"Go to step " + number}
-            onClick={() => now || place.onGo(step)}
+            onClick={() => place.onGo(step)}
             className={"flex-none self-start rounded-round " + WHOLE}
           >
             <span
@@ -73,6 +77,16 @@ export function Steps({
             (goes ? "pointer-events-none [&_button]:pointer-events-auto" : "")
           }
         >
+          {/* Beside the button that was pressed, so it is in sight. It is there before its words
+              are, so that a screen reader hears them. */}
+          {note?.step === step.id && (
+            <span
+              role="status"
+              className="block pb-1 text-base font-semibold empty:hidden"
+            >
+              {note?.words}
+            </span>
+          )}
           {now && <span className="sr-only">Current step. </span>}
           <StepText step={step} at={at(step)} time={time?.(step)} />
           {done && (

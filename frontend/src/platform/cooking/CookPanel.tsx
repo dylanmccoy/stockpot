@@ -81,7 +81,11 @@ function PartNow({
       className="grid gap-3"
     >
       {name && <p className="font-bold text-bar-accent">{name}</p>}
-      {now && at ? (
+      {now && !now.text ? (
+        <p role="status" className="text-xl font-semibold">
+          Loading the words of this step…
+        </p>
+      ) : now && at ? (
         <div className="flex gap-3 md:gap-4">
           <span className="grid size-9 flex-none place-items-center rounded-round bg-bar-accent font-bold text-bar">
             <span className="sr-only">Step </span>

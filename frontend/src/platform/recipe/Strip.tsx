@@ -1,3 +1,4 @@
+import { useLayoutEffect, useRef, type RefObject } from "react";
 import type { Recipe } from "../api";
 import { Button } from "../parts/Button";
 import { Card } from "../parts/Card";
@@ -17,11 +18,23 @@ export function Strip({
   recipe,
   amounts: { shown, loading, retry },
   shopping,
+  focus,
 }: {
   recipe: Recipe;
   amounts: Pick<AmountsOnPage, "shown" | "loading" | "retry">;
   shopping: ReturnType<typeof useShopping>;
+  /** Set as the strip leaves with the focus in it. The one at its new place takes it. */
+  focus: RefObject<boolean>;
 }) {
+  const box = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const within = () => box.current;
+    if (focus.current)
+      within()?.querySelector("button")?.focus({ preventScroll: true });
+    return () => {
+      focus.current = !!within()?.contains(document.activeElement);
+    };
+  }, [focus]);
   const { summary, summaryError } = shown;
   // Its room is kept from the start, because the answer comes after the page.
   const place =
@@ -58,6 +71,7 @@ export function Strip({
   ].filter((line) => typeof line === "string");
   return (
     <Card
+      ref={box}
       tone={summary.status === "ready" ? "good" : "notice"}
       role="region"
       aria-label="What is missing"
