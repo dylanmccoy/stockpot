@@ -907,7 +907,7 @@ test("a reload after a tap back to the step that the server has", async () => {
   expect(page()).not.toHaveTextContent(QUESTION);
 });
 
-test("one read of the cook fails after someone else has moved", async () => {
+test("one read of the cook is lost after someone else has moved", async () => {
   let fails = false;
   const made = stove({
     routes: {
