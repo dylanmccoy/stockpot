@@ -345,10 +345,10 @@ def test_docs_prove_no_code(github, pick, then, docs):
 def test_code_that_comes_back_needs_its_own_run(github, pick, checkout, then):
     """A57: the run of the same code from before another change is not its proof."""
     old = github.push(checkout.commit({"frontend/page": "old\n"}, base=checkout.first))
-    between = github.push(then())
+    github.push(then())
     github.push(checkout.commit({"frontend/page": "old\n"}), ci=None)
-    assert pick(installed=old).commit == between
-    assert pick().commit == between
+    assert pick().commit == old  # Its own run is the proof. Main took back what came after it (H11).
+    assert pick(installed=old).commit is None
 
 
 def test_the_newest_green_one_can_be_some_commits_back(github, pick, then):

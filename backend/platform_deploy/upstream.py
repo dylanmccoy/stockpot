@@ -173,6 +173,17 @@ class Upstream:
         # A merge also brings commits from before it, which lack the one in use.
         return [each for each in self._git("rev-list", "--first-parent", f"{commit}..{OURS}").split() if each in with_it]
 
+    def went_back(self, commit, installed):
+        """Whether main took back this commit, which came after the installed one: it was reverted or removed."""
+        commits = self._newer_than(installed) or []
+        return commit not in commits or self._was_undone(commits, commits.index(commit), installed)
+
+    def _was_undone(self, commits, place, installed):
+        """Whether main later went back to other code from before this commit. It cannot see a revert that brings more."""
+        own = self.key(commits[place])
+        before = {self.key(each) for each in [*commits[place + 1:], installed]} - {own}
+        return any(self.key(each) in before for each in commits[:place])
+
     def key(self, commit):
         if commit not in self.keys:
             self.keys[commit] = code_key(self._git("ls-tree", "-r", "--full-tree", commit))
@@ -238,18 +249,20 @@ class Upstream:
         ours = self.key(installed)
         if not any(self.key(commit) != ours for commit in commits):
             return Choice(outcome="nothing_new", reason="main has no newer code")
-        bad = {self.key(commit): commit for commit in refused if commit in self.keys or self._has(commit)}
+        bad = self._failed(refused)
         runs = self._runs(set(commits))
         first_problem, waits = None, None
         before, asked = self.version(installed), 0
         for place, commit in enumerate(commits):
+            if self.key(commit) == ours:  # What came between was taken back, whatever CI says by now.
+                break
+            if self._was_undone(commits, place, installed):
+                continue
             number, identity = self.version(commit)
             if waits and identity != before[1]:
                 continue  # One that waits is enough to name, and each question counts.
             try:
                 self._check_runs(commit, commits[place:], runs, installed)
-                if self.key(commit) == ours:  # What came between was taken back.
-                    break
                 if (same := bad.get(self.key(commit))) is not None:
                     return Choice(outcome="failed", waits=waits, reason=f"commit {commit} is not tried again: {refused[same]}")
                 asked += 1
@@ -261,13 +274,20 @@ class Upstream:
                 continue
             if identity == before[1]:
                 return Choice(commit=commit, waits=waits)
-            waits = {"commit": commit, "version": number, "from": before[0]}
+            waits = {"commit": commit, "version": number, "from": before[0], "changes_database": True}
         if waits:
             return Choice(outcome="waits", waits=waits, reason=f"commit {waits['commit']} changes the database version")
         if first_problem:
             commit, problem = first_problem
             return Choice(outcome=problem.outcome, reason=f"commit {commit}: {problem}")
         return Choice(outcome="nothing_new", reason="main has no newer code")
+
+    def _failed(self, refused):
+        """Each code that no night tries again, with its commit."""
+        return {self.key(commit): commit for commit in refused if commit in self.keys or self._has(commit)}
+
+    def failed_code(self, refused, commit):
+        return self.key(commit) in self._failed(refused)
 
     def _check_runs(self, commit, older, runs, installed):
         """Whether this commit can be green, by what is known already. Raises why not."""

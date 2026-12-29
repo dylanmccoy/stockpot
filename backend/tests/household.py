@@ -32,7 +32,7 @@ NO_ROOM = ("prlimit", "--fsize=0:")  # Every write to a file fails, as on a full
 PRELOAD = "    ingredient_backup.load()  # Now, so that no cook waits for it.\n"
 
 # The last one starts the threads that a stop has to end.
-BASICS = ("refusals", "account_routes", "health", "recipe_routes", "import_routes")
+BASICS = ("refusals", "account_routes", "health", "recipe_routes", "import_routes", "updates")
 PACKAGES = ("platform_app", "platform_deploy", "scripts")
 
 FAKES = {
@@ -293,7 +293,11 @@ class Household:
             return exc.code, exc.read().decode()
 
     def ask(self, method, path, body=None, token=None, headers=None):
-        status, text = self.call(method, path, body, token, headers)
+        """Sent again while an update to another database is not confirmed yet, as a page does."""
+        def answer():
+            status, text = self.call(method, path, body, token, headers)
+            return None if status == 503 and "updated a moment ago" in text else (status, text)
+        status, text = until(answer, 20, "the app to save")
         assert status < 300, (status, text)
         return json.loads(text)
 
@@ -364,6 +368,7 @@ class Household:
 def rows(path, table="recipes"):
     db = sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True)
     try:
-        return sorted(map(repr, db.execute(f'SELECT * FROM "{table}"')))
+        columns = "token_hash, user_id" if table == "sessions" else "*"  # A session gets another day at midnight UTC.
+        return sorted(map(repr, db.execute(f'SELECT {columns} FROM "{table}"')))
     finally:
         db.close()

@@ -168,6 +168,10 @@ An [update at night](operations.md#update-each-night) lets the old and the new r
 If your change reads recipes, stock, the shopping list, plans or running cooks differently on purpose, raise the version of that part in
 [readings.py](../../backend/platform_app/readings.py). Otherwise no night installs it, nor anything after it.
 
+### What’s new
+
+If a cook notices your change, add one line at the end of [`whats_new.txt`](../../backend/platform_app/whats_new.txt) in the same pull request, in plain words and without a ticket ID. Settings shows the lines that the last update brought, so never reword or remove an old one.
+
 ### Ask the owner
 
 - **Another module** · Use only its public names. If you need a private one, give it a public

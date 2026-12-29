@@ -165,12 +165,14 @@ test("the countdown follows the server and sends nothing", async ({ page }) => {
   await open(page);
   expect(Math.abs((await left(page)) - 600)).toBeLessThan(5);
   // The bar asks for the cooks every few seconds. Without an answer it waits, and what is counted
-  // here is this page alone.
+  // here is this page alone. The frame also asks every few minutes whether the app was updated.
   const LIST = /\/api\/cook-sessions$/;
+  const APP = new URL("/", page.url()).href;
   await page.route(LIST, () => undefined);
   const sent: string[] = [];
   page.on("request", (request) => {
-    if (!LIST.test(request.url())) sent.push(request.url());
+    if (!LIST.test(request.url()) && request.url() !== APP)
+      sent.push(request.url());
   });
   await page.clock.runFor(60_000);
   expect(Math.abs((await left(page)) - 540)).toBeLessThan(8);

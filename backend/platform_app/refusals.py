@@ -32,10 +32,13 @@ Code = Literal[
     "purchase_protected",
     "recipe_archived",
     "review_required",
+    "somebody_cooks",
     "tag_gone",
     "tag_name_taken",
     "too_many_tags",
     "undo_refused",
+    "update_not_set_up",
+    "update_running",
     "wrong_password",
     "wrong_state",
 ]

@@ -7,7 +7,8 @@ import sqlite3
 import subprocess
 import sys
 
-from platform_deploy import certificates, change, copies, keeper, nightly, processes, proxy, settings as operator, webkit
+from platform_deploy import (
+    asked, certificates, change, copies, keeper, nightly, processes, proxy, settings as operator, webkit)
 from platform_deploy.address import address
 from platform_deploy.installation import Installation
 from platform_deploy.problems import DONE, FAILED, Problem
@@ -133,6 +134,7 @@ COMMANDS = {
 INTERNAL = {"supervise": lambda options: ([], keeper.supervise(options.installation)),
             "settle": lambda options: change.settle(options.installation),
             "night": lambda options: nightly.run(options.installation),
+            "asked": lambda options: asked.run(options.installation),
             "copy": lambda options: copies.run(options.installation),
             "certificates": lambda options: certificates.run(options.installation),
             "proxy": lambda options: proxy.run(options.installation)}

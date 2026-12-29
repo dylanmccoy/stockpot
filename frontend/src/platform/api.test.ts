@@ -232,6 +232,49 @@ test("a late reply leaves the current sign-in alone", async () => {
   }
 });
 
+test("a write to an app that is still starting goes out again until it is taken", async () => {
+  vi.useFakeTimers();
+  const starting = reply(503, {
+    detail: { code: "busy", message: "Still starting.", starting: true },
+  });
+  const sent = vi.mocked(fetch);
+  try {
+    const saved = request("/recipes", "POST", { operation_id: "one" });
+    answer(starting);
+    await vi.advanceTimersByTimeAsync(1000);
+    answer(starting);
+    await vi.advanceTimersByTimeAsync(1000);
+    answer(reply(201, { id: "soup" }));
+    await expect(saved).resolves.toEqual({ id: "soup" });
+    expect(sent).toHaveBeenCalledTimes(3);
+    expect(new Set(sent.mock.calls.map(([, init]) => init!.body))).toEqual(
+      new Set(['{"operation_id":"one"}']),
+    );
+
+    // Another person signs in meanwhile. Nothing more is sent.
+    sent.mockClear();
+    const lost = expect(
+      request("/recipes", "POST", { operation_id: "two" }),
+    ).rejects.toBeInstanceOf(SessionChangedError);
+    answer(starting);
+    await vi.advanceTimersByTimeAsync(500);
+    sessionStorage.setItem("platform-token", "bob");
+    await vi.advanceTimersByTimeAsync(1000);
+    await lost;
+    expect(sent).toHaveBeenCalledTimes(1);
+
+    // It gives up in the end, and says that trying again is safe.
+    sent.mockImplementation(async () => starting as Response);
+    const refused = expect(
+      request("/recipes", "POST", { operation_id: "three" }),
+    ).rejects.toMatchObject({ status: 503, message: "Still starting." });
+    await vi.advanceTimersByTimeAsync(4 * 60_000);
+    await refused;
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 test("a tab that is out of date sends nothing", async () => {
   const follow = vi.fn(() => void followSignIn());
   const stop = watchSignIn(follow);

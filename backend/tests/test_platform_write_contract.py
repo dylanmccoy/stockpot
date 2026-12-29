@@ -205,6 +205,7 @@ NOT_STALE = {
     **{(f"POST /api/cook-sessions/{{cook_session_id}}/timers{path}", "version"): "the timer's own state decides, covered by B07"
        for path in ("", *(f"/{{timer_id}}/{action}" for action in ("pause", "resume", "cancel", "acknowledge")))},
 }
+OFFER = "0f" * 16  # The update that waits.
 # Imports queue a check only with a provider. The worker calls it, so nothing listens here.
 PROVIDER = Provider("http://127.0.0.1:9", images=True)
 
@@ -221,6 +222,12 @@ def sample(route, kind=None):
         found[name] = build
         return build
     return register
+
+
+# First, because a cook of another sample would have to be named.
+@sample("POST /api/updates")
+def _(k):
+    return {}, {"offer": OFFER, "cooks_digest": None}, {}
 
 
 class Kitchen:
@@ -1576,6 +1583,16 @@ def commits(engine):
         event.remove(engine, "commit", count)
 
 
+def waiting_update(base):
+    """What an installation tells the app while an update waits."""
+    folder = base / "updates"
+    folder.mkdir()
+    (folder / "shown.json").write_text(json.dumps({
+        **dict.fromkeys(("updated_at", "looked_at", "running", "problem", "whats_new")), "holds_writes": False, "looks": True,
+        "update": {"offer": OFFER, "changes_database": True, "can_install": True}}))
+    return folder
+
+
 @pytest.fixture
 def installed(tmp_path, signed_up, monkeypatch):
     template, alice, bob = signed_up
@@ -1583,7 +1600,7 @@ def installed(tmp_path, signed_up, monkeypatch):
     monkeypatch.setattr("platform_app.import_routes.fetch_public", remote.fetch)
     path = tmp_path / "platform.sqlite"
     shutil.copy(template, path)
-    app = create_app(path, "fixture-code", inference=PROVIDER)
+    app = create_app(path, "fixture-code", inference=PROVIDER, updates_folder=waiting_update(tmp_path))
     app.state.import_links.threads.size = 0  # A page read meanwhile would look like an effect of a retry.
     with TestClient(app) as first, TestClient(app) as second, TestClient(app) as guest:
         first.headers["Authorization"], second.headers["Authorization"] = alice["authorization"], bob["authorization"]

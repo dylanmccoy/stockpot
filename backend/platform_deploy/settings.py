@@ -39,6 +39,7 @@ class Settings:
     https_port: int
     app: dict
     nightly: bool = False
+    looks_only: bool = False  # A night then installs nothing, and Settings offers what it found.
     nightly_minute: int = 240  # Of the day, in local time.
     nightly_source: str = DEFAULTS["STOCKPOT_NIGHTLY_SOURCE"]
     nightly_path: tuple[str, ...] = ()  # Folders with `uv`, `node` and `npm`.
@@ -80,7 +81,7 @@ def load(text):
         tailscale=values["STOCKPOT_TAILSCALE"],
         https_port=_number(values, "STOCKPOT_HTTPS_PORT", 1, 65535),
         app={name: values[name] for name in APP if values.get(name)},
-        nightly=_switch(values, NIGHTLY),
+        nightly=_nightly(values) != "off", looks_only=_nightly(values) == "look",
         nightly_minute=_time(values, "STOCKPOT_NIGHTLY_TIME"),
         nightly_source=_source(values["STOCKPOT_NIGHTLY_SOURCE"]),
         nightly_path=_folders(values.get(NIGHTLY_PATH)),
@@ -127,10 +128,10 @@ def _time(values, name):
     return int(found[1]) * 60 + int(found[2])
 
 
-def _switch(values, name):
-    if values[name] not in ("on", "off"):
-        raise refuse(f"{name} must be on or off")
-    return values[name] == "on"
+def _nightly(values):
+    if values[NIGHTLY] not in ("on", "look", "off"):
+        raise refuse(f"{NIGHTLY} must be look, on or off")
+    return values[NIGHTLY]
 
 
 def _source(text):

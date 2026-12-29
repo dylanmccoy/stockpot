@@ -167,8 +167,10 @@ def _new_password():
 def _cooking(options):
     from platform_app import cook_sessions
     with closing(open_known(_existing(options.database))[0]) as connection:
-        found = cook_sessions.somebody_cooks(connection, datetime.now(timezone.utc), timedelta(hours=options.hours))
-    return [("cooking", found or "no")]
+        now, within = datetime.now(timezone.utc), timedelta(hours=options.hours)
+        found = cook_sessions.somebody_cooks(connection, now, within)
+        names = sorted(map(cook_sessions.name_for_update, cook_sessions.under_way_anywhere(connection, now, within)))
+    return [("cooking", found or "no"), ("cooks", " ".join(names) or "none")]
 
 
 def _readings(options):

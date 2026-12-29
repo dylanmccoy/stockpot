@@ -51,12 +51,13 @@ from platform_app import (
     shopping_recipes,
     stock_routes,
     training_export,
+    updates,
 )
 from platform_app.database import open_database
 from platform_app.worker import worker_status
 
 def create_app(path: Path, registration_code: str | None = None, frontend_dist: Path | None = None, *,
-               inference: queue_client.Provider | None = None, clock=time.time):
+               inference: queue_client.Provider | None = None, clock=time.time, updates_folder: Path | None = None):
     path = path.resolve()
     engine = open_database(path)
     ingredient_backup.load()  # Now, so that no cook waits for it.
@@ -103,6 +104,7 @@ def create_app(path: Path, registration_code: str | None = None, frontend_dist: 
     qualification.install(app, authenticate, engine)
     training_export.install(app, authenticate, engine)
     challenges.install(app, authenticate, engine)
+    updates.install(app, authenticate, engine, updates_folder, clock)
 
     if frontend_dist is not None:
         if not (frontend_dist / "platform.html").is_file():
@@ -131,6 +133,6 @@ def from_environment():
     path = os.environ.get("STOCKPOT_PLATFORM_DB")
     if not path:
         raise RuntimeError("Set STOCKPOT_PLATFORM_DB to a separate platform database path")
-    dist = os.environ.get("STOCKPOT_PLATFORM_FRONTEND")
+    dist, folder = os.environ.get("STOCKPOT_PLATFORM_FRONTEND"), os.environ.get("STOCKPOT_PLATFORM_UPDATES")
     return create_app(Path(path), os.environ.get("STOCKPOT_PLATFORM_REGISTRATION_CODE"), Path(dist) if dist else None,
-                      inference=queue_client.from_environment())
+                      inference=queue_client.from_environment(), updates_folder=Path(folder) if folder else None)

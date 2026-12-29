@@ -1,6 +1,6 @@
 """H12: a domain of the household. Tailscale, `lego` and the certificate authority are pretended. Linux only."""
 import asyncio
-from contextlib import closing
+from contextlib import closing, suppress
 import hashlib
 import http.client
 import http.server
@@ -24,8 +24,11 @@ import pytest
 from platform_deploy import address, certificates, domain, processes, proxy, settings as operator
 from platform_deploy.installation import Installation
 from platform_deploy.problems import DONE, FAILED, IN_USE, NO_WAY_BACK, UNUSABLE
+from tests.fake_github import FakeGitHub
 from tests.fake_names import DOMAIN, LEGO, MINE, OLD, TAILSCALE, TOKEN, Authority, fill, write_wish
 from tests.household import BACKEND, ROOT, Checkout, Household, built_once, free_port, until
+from tests.test_platform_h10 import READ, is_now
+from tests.test_platform_h11 import Kitchen
 
 SETTINGS = ("STOCKPOT_DOMAIN", "STOCKPOT_DNS_TOKEN_FILE", "STOCKPOT_PROXY_PORT")
 DEPLOY = "backend/platform_deploy"
@@ -1029,7 +1032,8 @@ def test_a_name_that_leads_elsewhere_is_told(alone, monkeypatch, found, says):
     until(lambda: not alone.pids("certificates"), message="the look to end")
     (alone.home / "proxy/certificates.json").write_text(json.dumps(told))
     status, down = domain.status(alone.installation, alone.installation.pair())
-    assert not down and (says in str(status)) == bool(says)
+    assert not down and [text for _, text in status if "Tailscale address" in text or "router" in text] == [
+        f"domain: {text}" for text in told["leads"].values()]
 
 
 # --- The operator file and other releases ------------------------------------------------------------------------
@@ -1105,6 +1109,58 @@ def test_every_change_leaves_the_address_alone(household, releases):
     assert files == {path: path.read_bytes() for path in files}
     changes = [words[0] for words in household.called("tailscale") if words[0][0] == "serve" and words[0][1] != "status"]
     assert len(changes) == 2  # Those of `map`: off and on.
+
+
+@pytest.mark.long
+def test_an_update_from_settings_leaves_the_address_alone(authority, tmp_path):
+    """A7: with a new version of the database, asked for at the new address. Until it is confirmed nothing can be saved,
+    and the phone hears so from the app itself."""
+    checkout = Checkout(tmp_path / "checkout", also=READ, files={
+        ".github/code-key.sh": (ROOT / ".github/code-key.sh").read_text(),
+        f"{DEPLOY}/proxy.py": lambda text: _once(text, "AUTHORITIES = None", f"AUTHORITIES = {str(authority.file)!r}")})
+    migrated = checkout.next_version(checkout.first)
+    github, household = FakeGitHub(tmp_path / "github", checkout), Named(tmp_path / "place", checkout, authority)
+    try:
+        github.push(checkout.first)
+        github.push(migrated)
+        household.install()
+        (tmp_path / "second disk").mkdir()
+        household.set(STOCKPOT_NIGHTLY="look", STOCKPOT_NIGHTLY_TIME=is_now(), STOCKPOT_NIGHTLY_SOURCE=github.url,
+                      STOCKPOT_NIGHTLY_PATH=household.base / "bin", STOCKPOT_BACKUP_COPIES=tmp_path / "second disk")
+        household.mapped()
+        household.token = household.register()
+        household.save_recipe(household.token, "Soup")
+        household.do("backup")
+        session = {"Authorization": f"Bearer {household.token}", "Content-Type": "application/json"}
+        serves, kept = household.serves(), household.certificate(DOMAIN).read_bytes()
+        kitchen = Kitchen(household)
+        offer = kitchen.offered()["update"]["offer"]
+        status, _ = household.phone(DOMAIN, method="POST", path="/api/updates", headers=session, body=json.dumps(
+            {"operation_id": "press", "offer": offer, "cooks_digest": None}))
+        assert status == 202
+        refused, done = [], Event()
+
+        def save():  # An empty recipe is refused in any case, so this leaves nothing behind.
+            while not done.wait(0.05):
+                with suppress(OSError, http.client.HTTPException):
+                    found = household.phone(DOMAIN, method="POST", path="/api/recipes", headers=session, body="{}")
+                    if "busy" in found[1]:
+                        refused.append(found)
+
+        saving = Thread(target=save)
+        saving.start()
+        try:
+            assert kitchen.ended()["problem"] is None
+        finally:
+            done.set()
+            saving.join()
+        household.both_answer(migrated)
+        assert household.serves() == serves and household.certificate(DOMAIN).read_bytes() == kept
+        assert household.phone(OLD, path="/api/recipes", headers=session)[0] == 200
+        assert refused and all(status == 503 and json.loads(text)["detail"]["starting"] is True for status, text in refused)
+    finally:
+        household.close()
+        github.close()
 
 
 def test_no_release_that_would_lose_the_address(household, releases):
