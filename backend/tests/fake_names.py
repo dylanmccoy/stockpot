@@ -4,6 +4,7 @@ The two programs read what they should do from files in the folder of the househ
 the app runs.
 """
 import json
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 import subprocess
 import sys
@@ -28,9 +29,15 @@ class Authority:
         key, wish, names, made = (place / part for part in ("made.key", "wish.csr", "names", "made.crt"))
         _openssl("req", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256", "-nodes", "-subj", "/CN=invented",
                  "-keyout", key, "-out", wish)
-        names.write_text(f"subjectAltName=DNS:{name}\nauthorityKeyIdentifier=keyid\nsubjectKeyIdentifier=hash\n")
-        _openssl("x509", "-req", "-in", wish, "-CA", self.file, "-CAkey", self.folder / "authority.key", "-days", days,
-                 "-set_serial", int.from_bytes(key.read_bytes()[60:68], "big"), "-extfile", names, "-out", made)
+        # With dates of its own, because newer versions of openssl refuse a number of days below 0.
+        (place / "index").write_text("")
+        names.write_text(f"[ca]\ndefault_ca=it\n[it]\ndatabase={place / 'index'}\nnew_certs_dir={place}\nrand_serial=yes\n"
+                         "default_md=sha256\npolicy=any\nx509_extensions=names\n[any]\ncommonName=supplied\n"
+                         f"[names]\nsubjectAltName=DNS:{name}\nauthorityKeyIdentifier=keyid\nsubjectKeyIdentifier=hash\n")
+        now = datetime.now(UTC)
+        begin, end = (f"{moment:%Y%m%d%H%M%SZ}" for moment in (now - timedelta(days=100), now + timedelta(days=days)))
+        _openssl("ca", "-batch", "-notext", "-config", names, "-cert", self.file, "-keyfile", self.folder / "authority.key",
+                 "-startdate", begin, "-enddate", end, "-in", wish, "-out", made)
         return made.read_text(), key.read_text()
 
 

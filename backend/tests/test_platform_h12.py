@@ -854,7 +854,7 @@ def test_a_bad_certificate_replaces_nothing(alone, wish, says):
     certificates.renew(alone.installation)
     before = alone.certificate(DOMAIN).read_bytes()
     alone.wish(**wish)
-    assert says in certificates.renew(alone.installation)["problems"]["domain"]
+    assert says in certificates.renew(alone.installation)["problems"][DOMAIN]
     assert alone.certificate(DOMAIN).read_bytes() == before
     assert not list((alone.home / "proxy").glob("*.new"))
 
@@ -863,7 +863,7 @@ def test_an_authority_that_nobody_trusts_replaces_nothing(alone, tmp_path, monke
     """A27."""
     monkeypatch.setattr(proxy, "AUTHORITIES", str(Authority(tmp_path / "another").file))
     found = certificates.renew(alone.installation)["problems"]
-    assert "not trusted" in found["domain"] and "not trusted" in found["old"]
+    assert "not trusted" in found[DOMAIN] and "not trusted" in found[OLD]
     assert not list((alone.home / "proxy").glob("*.pem"))
 
 
@@ -934,7 +934,7 @@ def test_a_download_that_is_cut_short_is_told(alone, download, monkeypatch):
             raise http.client.IncompleteRead(b"")
 
     monkeypatch.setattr(certificates.urllib.request, "urlopen", lambda *_, **__: Cut())
-    assert certificates.renew(alone.installation)["problems"] == {"domain": "IncompleteRead"}
+    assert certificates.renew(alone.installation)["problems"] == {DOMAIN: "IncompleteRead"}
     assert certificates.noted(alone.installation)["problems"] and alone.certificate(OLD).exists()
 
 
@@ -943,7 +943,7 @@ def test_another_checksum_is_never_run(alone, download, monkeypatch):
     content, asked = download
     alone.certificate(DOMAIN).write_text("".join(alone.authority.issue(alone.base / "made", DOMAIN, 10)))
     before = alone.certificate(DOMAIN).read_bytes()
-    assert "another checksum" in certificates.renew(alone.installation)["problems"]["domain"]
+    assert "another checksum" in certificates.renew(alone.installation)["problems"][DOMAIN]
     assert not alone.called("lego") and not list((alone.home / "proxy").glob("lego*"))
     assert alone.certificate(DOMAIN).read_bytes() == before
     monkeypatch.setattr(certificates, "LEGO_SHA256", hashlib.sha256(content).hexdigest())
@@ -1020,16 +1020,16 @@ def test_a_name_that_leads_elsewhere_is_told(alone, monkeypatch, found, says):
 
     monkeypatch.setattr(certificates, "_addresses_of", resolve)
     told = certificates.renew(alone.installation)
-    assert told["problems"] == {} and (says in told["leads"] if says else told["leads"] is None)
+    assert told["problems"] == {} and (says in told["leads"][DOMAIN] if says else told["leads"] == {})
     alone.run()
     monkeypatch.setattr(address.certificates, "renew", lambda *_, **__: told)
     lines, code = address.address(alone.installation, "map")
     assert code == DONE and alone.serves()["TCP"]["443"] == alone.through_proxy
-    assert [text for name, text in lines if name == "domain_problem"] == ([told["leads"]] if says else [])
+    assert [text for name, text in lines if name == "domain_problem"] == list(told["leads"].values())
     until(lambda: not alone.pids("certificates"), message="the look to end")
     (alone.home / "proxy/certificates.json").write_text(json.dumps(told))
     status, down = domain.status(alone.installation, alone.installation.pair())
-    assert not down and (("domain_problem", told["leads"]) in status) == bool(says)
+    assert not down and (says in str(status)) == bool(says)
 
 
 # --- The operator file and other releases ------------------------------------------------------------------------

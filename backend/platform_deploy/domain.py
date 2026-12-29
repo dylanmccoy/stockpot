@@ -32,16 +32,12 @@ def status(installation, pair):
             if until - time.time() < certificates.NEAR:
                 problems.append(f"the certificate of the {label.replace('_', ' ')} ends in "
                                 f"{max(0, int((until - time.time()) // 86400))} days and was not renewed")
-    problems += [f"{LABELS[kind].replace('_', ' ')}: {text}" for kind, text in noted.get("problems", {}).items()]
+    problems += seen.of_certificates(settings.domain, noted)
     if not noted:
         problems.append("nothing has looked after the certificates yet")
     elif datetime.now().astimezone() - datetime.fromisoformat(noted["at"]) > SILENT:
         problems.append("nothing has looked after the certificates for a day")
-    if noted.get("leads"):
-        problems.append(noted["leads"])
-    usual = settings.https_port
-    if found.ports and (set(found.every("domain")) - {settings.domain}
-                        or usual in found.ports and found.ports[usual] != settings.proxy_port):
+    if seen.differs(settings):
         problems.append("the operator file says something else than the address in use. The address goes on as it is. "
                         "To change it, run address map")
     return [*lines, *(("domain_problem", problem) for problem in problems)], down
@@ -76,9 +72,37 @@ class _Tailscale:
             found = {}
             for port in sorted(self.ports):
                 found.setdefault(self.now.names.get(port, planned)[kind], []).append(port)
-            for name, ports in (found or dict.fromkeys(self.now.every(kind) or [planned[kind]], ())).items():
+            unused = dict.fromkeys(names[kind] for _, names in sorted(self.now.names.items())) or [planned[kind]]
+            for name, ports in (found or dict.fromkeys(unused, ())).items():
                 if name:
                     yield kind, name, ports
+
+    def differs(self, settings):
+        """Whether an address in use is another one than the operator file says."""
+        known = [port for port in self.ports if not (self.untold and port in self.now.owed)]
+        return any(self.now.names[port]["domain"] != settings.domain for port in known if port in self.now.names) or (
+            self.usual in known and self.ports[self.usual] != settings.proxy_port)
+
+    def of_certificates(self, planned, noted):
+        """What the last look at the certificates found wrong with a name in use, or with the one of the operator file.
+        Of a name that was left behind it says nothing."""
+        if noted.get("untold"):
+            yield f"old address: {noted['untold']}"
+        used = {}
+        for port, names in sorted(self.now.names.items()):
+            for kind, name in names.items():
+                used.setdefault(kind, {}).setdefault(name, []).append(port)
+        for kind, other in (("domain", planned), ("old", noted.get("old"))):
+            names = used.get(kind, {})
+            for name in dict.fromkeys((*names, *([other] if other and (kind == "domain" or not names) else []))):
+                label = LABELS[kind].replace("_", " ")
+                if names and name == planned and (len(names) > 1 or name not in names):
+                    label = "the domain in the operator file"
+                elif len(names) > 1:
+                    label += f" on port {', '.join(map(str, names[name]))}"
+                for text in (noted.get("problems", {}).get(name), noted.get("leads", {}).get(name)):
+                    if text:
+                        yield f"{label}: {text}"
 
     def told_of(self, kind, problem, ports):
         """What to say of a name: whether it leads to the app. `problem` is what the proxy lacks for it."""
@@ -98,7 +122,7 @@ class _Tailscale:
     def problems(self):
         if self.untold:
             yield "Tailscale does not tell where its ports lead"
-        for port, (had, _) in sorted(self.now.owed.items()):
+        for port, (had, *_) in sorted(self.now.owed.items()):
             its = "" if port == self.usual else f" --port {port}"
             again = f"address map{its}, or " if self.by_port or not its else ""  # Without a domain there is no `--port`.
             if self.untold:

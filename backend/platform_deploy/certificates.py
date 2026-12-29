@@ -56,7 +56,7 @@ def start(installation, launcher, log):
 
 def run(installation):
     found = renew(installation)
-    return [], FAILED if found["problems"] else DONE
+    return [], FAILED if found["problems"] or found["untold"] else DONE
 
 
 def renew(installation, wait=0):
@@ -65,28 +65,26 @@ def renew(installation, wait=0):
     folder = proxy.folder(installation)
     with open(folder / "certificates.lock", "a", encoding="utf-8") as lock:
         _take(lock, wait)
-        problems, leads = {}, None
+        problems, untold = {}, None
         old, addresses = None, ()
         try:
             old, addresses = _known_to_tailscale(settings)
         except Problem as exc:
-            problems["old"] = str(exc)
-        for kind, name, get in [
-                *(("domain", name, _from_lego) for name in dict.fromkeys((settings.domain, *mapped.every("domain")))),
-                *(("old", name, _from_tailscale) for name in dict.fromkeys((old, *mapped.every("old"))))]:
+            untold = str(exc)
+        domains = [name for name in dict.fromkeys((settings.domain, *mapped.every("domain"))) if name]
+        for name, get in [*((name, _from_lego) for name in domains),
+                          *((name, _from_tailscale) for name in dict.fromkeys((old, *mapped.every("old"))))]:
             if not name:
                 continue
             try:
                 get(installation, name)
             except Problem as exc:
-                problems[kind] = str(exc)
+                problems[name] = str(exc)
             except Exception as exc:  # Such as a full disk or a download that was cut short. The other one goes on.
-                problems[kind] = f"{getattr(exc, 'strerror', None) or type(exc).__name__}"
-        if addresses:
-            leads = next(filter(None, (_leads_elsewhere(name, addresses)
-                                       for name in dict.fromkeys((settings.domain, *mapped.every("domain"))) if name)), None)
+                problems[name] = f"{getattr(exc, 'strerror', None) or type(exc).__name__}"
+        leads = {name: text for name in domains if addresses and (text := _leads_elsewhere(name, addresses))}
         found = {"at": now(), "old": old or next(iter(mapped.every("old")), None) or noted(installation).get("old"),
-                 "problems": problems, "leads": leads}
+                 "untold": untold, "problems": problems, "leads": leads}  # Both by name, because more than one can be in use.
         write(folder / "certificates.json", json.dumps(found))
     return found
 

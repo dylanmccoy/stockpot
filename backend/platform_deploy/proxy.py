@@ -8,7 +8,7 @@ certificate of a name from its file at each new connection.
 """
 import asyncio
 from contextlib import suppress
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 import hashlib
 import http.client
 import json
@@ -54,7 +54,8 @@ APP = 0  # In place of a port of the proxy: Tailscale leads to the app itself.
 class Owed(NamedTuple):
     """A port of Tailscale that is not known to have its address: a change of it began, or it lost the address."""
     had: int | None  # Where its last address led: a port of the proxy or APP. None if it never had one of ours.
-    to: int | None = None  # The port of the proxy that a change may still have led it to.
+    to: int | None = None  # The port of the proxy that a change may still have led it to,
+    names: dict | None = None  # and the names it would lead for then.
 
 
 @dataclass(frozen=True)
@@ -70,18 +71,33 @@ class Layout:
         A port that had one stays owed it until a look finds one there. Only `unmap` ends that otherwise.
         """
         owed = {port: Owed(to) for port, to in self.ports.items() if port not in ways} | self.owed
-        for port, (had, to) in list(owed.items()):
+        names = dict(self.names)
+        for port, (had, to, others) in list(owed.items()):
+            if to is not None and to == ways.get(port):
+                if others and (to != had or port not in names):  # Else nothing tells whether that change got there.
+                    names[port] = others
+                to = others = None
             had = ways.get(port, had)
-            to = None if to == ways.get(port) else to
-            owed[port] = Owed(had, to)
+            owed[port] = Owed(had, to, others)
             if to is None and (had is None or port in ways):
                 del owed[port]
         ports = {port: to for port, to in ways.items() if to != APP}
-        return Layout(ports, {port: names for port, names in self.names.items() if port in ports or port in owed}, owed)
+        # A port has names while it leads to the proxy, or did when it last had an address.
+        return Layout(ports, {port: found for port, found in names.items()
+                              if port in ports or port in owed and owed[port].had}, owed)
+
+    def put(self, port, owed, names):
+        """The same with only this owed to the port, and with these names of it."""
+        def one(all_of_them, its):
+            rest = {other: value for other, value in all_of_them.items() if other != port}
+            return {**rest, port: its} if its else rest
+        return replace(self, owed=one(self.owed, owed), names=one(self.names, names))
 
     def every(self, kind):
-        """The names of this kind that a port was switched to. After a change of the domain a trial can have another one."""
-        return dict.fromkeys(names[kind] for _, names in sorted(self.names.items()))
+        """The names of this kind that a port leads for or may lead for. After a change of the domain a trial can have
+        another one."""
+        return dict.fromkeys(names[kind] for names in (*(names for _, names in sorted(self.names.items())),
+                                                       *(owed.names for owed in self.owed.values() if owed.names)))
 
     @property
     def served(self):
@@ -91,12 +107,12 @@ class Layout:
     @property
     def listening(self):
         """Every port of the proxy that Tailscale may lead to."""
-        return {to for to in (*self.ports.values(), *(to for owed in self.owed.values() for to in owed)) if to}
+        return {to for to in (*self.ports.values(), *(to for owed in self.owed.values() for to in (owed.had, owed.to))) if to}
 
     @property
     def leading_here(self):
         """Every port of Tailscale that may lead to the proxy, or did when it last had an address."""
-        return {*self.ports, *(port for port, owed in self.owed.items() if any(owed))}
+        return {*self.ports, *(port for port, owed in self.owed.items() if owed.had or owed.to)}
 
 
 def layout(installation):

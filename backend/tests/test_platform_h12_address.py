@@ -27,7 +27,7 @@ COMMANDS = {
 FAULTS = {
     "well": {}, "no new one": {"refuse": {(WEB, "on"), (TCP, "on")}}, "no off": {"refuse": {(WEB, "off"), (TCP, "off")}},
     "silent": {"silent": True}, "silent, no new one": {"silent": True, "refuse": {(WEB, "on"), (TCP, "on")}},
-    "killed after 1": {"kill": 1}, "killed after 2": {"kill": 2}}
+    "killed after 1": {"kill": 1}, "killed after 2": {"kill": 2}, "look 3 fails": {"blind": 3}, "look 4 fails": {"blind": 4}}
 STEPS = [(command, fault) for command in COMMANDS for fault in FAULTS if command != "show" or fault == "well"]
 
 
@@ -42,12 +42,14 @@ class Tailscale:
         self.serves = dict(serves)
         self.goes_wrong()
 
-    def goes_wrong(self, refuse=(), silent=False, kill=None):
-        self.refuse, self.silent, self.kill, self.changes = refuse, silent, kill, 0
+    def goes_wrong(self, refuse=(), silent=False, kill=None, blind=None):
+        self.refuse, self.silent, self.kill, self.blind = refuse, silent, kill, blind
+        self.changes = self.looks = 0
 
     def __call__(self, _, *words, **__):
         if words == ("serve", "status", "--json"):
-            silent = self.silent and self.changes
+            self.looks += 1
+            silent = self.silent and self.changes or self.looks == self.blind
             return self._answer("not running" if silent else None, json.dumps({
                 "TCP": {str(port): {"HTTPS": True} if kind == WEB else {"TCPForward": to}
                         for port, (kind, to) in self.serves.items()},
@@ -121,7 +123,7 @@ def make(monkeypatch, tmp_path):
     monkeypatch.setattr(address, "say", lambda _: None)
     monkeypatch.setattr(address.app, "health", lambda *_: ({}, None))
     monkeypatch.setattr(address.Address, "_wait_for_proxy", lambda *_: None)
-    monkeypatch.setattr(certificates, "renew", lambda *_, **__: {"old": "pc.example.ts.net", "problems": {}, "leads": None})
+    monkeypatch.setattr(certificates, "renew", lambda *_, **__: {"old": "pc.example.ts.net", "problems": {}, "leads": {}, "untold": None})
     monkeypatch.setattr(certificates, "noted", lambda _: {"old": "pc.example.ts.net", "at": "2999-01-01T00:00:00+00:00"})
     monkeypatch.setattr(proxy, "look", lambda *_, **__: proxy.Seen())
     monkeypatch.setattr(proxy, "write", lambda path, text: path.write_text(text))
@@ -196,21 +198,48 @@ NAME, OTHER_NAME = "stockpot.example.com", "kitchen.example.com"
 
 
 def test_a_port_keeps_its_name_until_it_is_switched(make):
-    """A4, A20, A34: another domain in the operator file, a trial of it and a refusal leave the name of 443 alone."""
+    """A4, A16, A20, A34: with another domain in the operator file, only a switch that ended well changes the name of 443."""
     for steps in itertools.product(STEPS, repeat=2):
         home = make({443: APP})
         home.command("map")
-        home.settings.domain = OTHER_NAME
+        home.settings.domain, its, trial = OTHER_NAME, NAME, False
         for number, (command, fault) in enumerate(steps):
-            code, _ = home.command(command, fault)
-            if COMMANDS[command]["action"] == "map" and "port" not in COMMANDS[command] and code in (DONE, None):
-                break  # It is switched, or cut off, and then `status` or the next command settles it.
-            if fault.startswith("silent") or home.tailscale.serves.get(443) != PROXY:
+            code, says = home.command(command, fault)
+            told = steps[:number + 1], says
+            if code is None:  # Nothing tells whether a change that was killed got there. `status` says what to run.
                 break
-            told = steps[:number + 1]
-            assert proxy.layout(home).names[443]["domain"] == NAME, told
-            assert NAME in proxy.layout(home).every("domain") and (8011, NAME) in proxy.layout(home).served, told
-            assert "the operator file says something else" in home.status()[0], told
+            if command == "trial":
+                trial = True
+            elif command == "end trial" and code == DONE:
+                trial = False
+            elif code == DONE and command != "show":
+                its = {"map": OTHER_NAME, "replace": OTHER_NAME}.get(command)
+            noted, serves = proxy.layout(home), home.tailscale.serves
+            if serves.get(443) == PROXY and its:
+                assert noted.names[443]["domain"] == its, told
+                assert its in noted.every("domain"), told
+            home.command("show")
+            if not trial and serves.get(443) == PROXY and its:
+                assert ("the operator file says something else" in home.status()[0]) == (its == NAME), told
+                assert list(proxy.layout(home).every("domain")) == [its], told
+
+
+def test_trouble_of_a_name_that_was_left_is_not_told_of_the_new_one(make, monkeypatch):
+    """A24, A33."""
+    home = make({443: APP})
+    home.command("map")
+    home.settings.domain = OTHER_NAME
+    found = {"old": "pc.example.ts.net", "problems": {NAME: "no certificate"}, "leads": {NAME: "no address"}, "untold": None,
+             "at": "2999-01-01T00:00:00+00:00"}
+    monkeypatch.setattr(certificates, "renew", lambda *_, **__: found)
+    monkeypatch.setattr(certificates, "noted", lambda _: found)
+    assert "domain: no certificate" in home.status()[0] and "domain: no address" in home.status()[0]
+    lines, code = address.address(home, "map")
+    assert code == DONE and "domain_problem" not in dict(lines) and home.status() == ("", False)
+    home.settings.domain = NAME
+    problems, _ = home.status()
+    assert "the domain in the operator file: no certificate" in problems and "domain: no certificate" not in problems.replace(
+        "the domain in the operator file: no certificate", "")
 
 
 def test_a_trial_of_another_domain_has_lines_of_its_own(make, monkeypatch):
