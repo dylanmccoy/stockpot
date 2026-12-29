@@ -61,7 +61,7 @@ class Owed(NamedTuple):
 class Layout:
     """What `address` last did or saw: which ports of Tailscale lead to which port of the proxy, and for which names."""
     ports: dict
-    names: dict  # `domain` and `old`.
+    names: dict  # For each of those ports, the name that is the `domain` and the one that is the `old` address.
     owed: dict = field(default_factory=dict)  # Each port that is `Owed` an address.
 
     def seen(self, ways):
@@ -77,7 +77,16 @@ class Layout:
             if to is None and (had is None or port in ways):
                 del owed[port]
         ports = {port: to for port, to in ways.items() if to != APP}
-        return Layout(ports, self.names if ports or owed else {}, owed)
+        return Layout(ports, {port: names for port, names in self.names.items() if port in ports or port in owed}, owed)
+
+    def every(self, kind):
+        """The names of this kind that a port was switched to. After a change of the domain a trial can have another one."""
+        return dict.fromkeys(names[kind] for _, names in sorted(self.names.items()))
+
+    @property
+    def served(self):
+        """Each port of the proxy that Tailscale leads to, with a name that has to answer there."""
+        return {(to, name) for port, to in self.ports.items() for name in self.names.get(port, {}).values()}
 
     @property
     def listening(self):
@@ -92,7 +101,8 @@ class Layout:
 
 def layout(installation):
     found = read_json(installation.home / "proxy" / "layout.json") or {}
-    return Layout({int(port): to for port, to in found.get("ports", {}).items()}, found.get("names", {}),
+    return Layout({int(port): to for port, to in found.get("ports", {}).items()},
+                  {int(port): names for port, names in found.get("names", {}).items()},
                   {int(port): Owed(*owed) for port, owed in found.get("owed", {}).items()})
 
 
@@ -326,7 +336,7 @@ def has_certificates(installation):
     depends on the network or on how long a certificate holds."""
     found = layout(installation)
     return bool(found.ports) and all(not look(installation, name, port, trusted=False).problem
-                                     for port in set(found.ports.values()) for name in found.names.values())
+                                     for port, name in found.served)
 
 
 def wait_for(problem, seconds=30):
@@ -340,8 +350,6 @@ def wait_for(problem, seconds=30):
 def wait_until_it_answers(installation, release):
     """Whether every mapped name leads to this release. Returns the problem, or None."""
     def problem():
-        found = layout(installation)
-        return next((f"the proxy of the domain: {seen.problem}"
-                     for port in set(found.ports.values()) for name in found.names.values()
+        return next((f"the proxy of the domain: {seen.problem}" for port, name in layout(installation).served
                      if (seen := look(installation, name, port, release, trusted=False)).problem), None)
     return wait_for(problem)

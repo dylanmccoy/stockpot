@@ -269,7 +269,7 @@ tailscale.exe serve --tcp=443 off
 tailscale.exe serve --bg --https=443 http://127.0.0.1:8010
 ```
 
-Once the commands of the app work again, run `address show`. It notes what you changed, for `status` and `rollback`.
+Once the commands of the app work again, run `address map --without-domain`. It changes nothing more, and tells `status` and `rollback` that you went back.
 
 **To leave the domain for good** · Go back as above. Then take the `STOCKPOT_DOMAIN` line out, delete `dns-token`, delete the token and the record at Cloudflare.
 
@@ -280,8 +280,9 @@ Once the commands of the app work again, run `address show`. It notes what you c
 | Line | Meaning |
 | --- | --- |
 | `domain_mapped` | Which port of Tailscale leads to the proxy now |
-| `domain`, `old_address` | `answers` or `does not answer`, when Tailscale leads to the proxy. `not in use` when it does not, with what is missing. `unchecked` when Tailscale does not tell |
+| `domain`, `old_address` | `answers` or `does not answer`, when Tailscale leads to the proxy. `not in use` when it does not, with what is missing. `unchecked` when Tailscale does not tell. A trial names its port |
 | `old_address: leads to the app without the proxy` | As before the domain |
+| `old_address: port 443 leads to something else than this app` | Another program has the port |
 | `domain_certificate`, `old_address_certificate` | Until when the certificate holds that the proxy hands out |
 | `domain_problem` | What needs you. A renewal that fails shows here from the first time, about 30 days before the end |
 

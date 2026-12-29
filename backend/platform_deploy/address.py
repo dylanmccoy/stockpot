@@ -5,7 +5,8 @@ certificate for the domain. Tailscale serves a port in one of these ways, never 
 old one off first. Tailscale can serve other ports for other programs, so nothing here resets it.
 """
 from contextlib import contextmanager, nullcontext, suppress
-from dataclasses import dataclass, field, replace as but
+import dataclasses
+from dataclasses import dataclass, field
 import fcntl
 import json
 
@@ -129,10 +130,15 @@ class Address:
             with nullcontext() if needed else suppress(OSError):  # A full disk must not stand in the way of the way back.
                 proxy.note_layout(self.installation, found)
 
+    def _name(self, names):
+        """The names that the port leads for. The next note keeps them. Those of other ports stay."""
+        rest = {port: others for port, others in self.noted.names.items() if port != self.port}
+        self.noted = dataclasses.replace(self.noted, names={**rest, self.port: names} if names else rest)
+
     def _owe(self, owed, needed=False):
         """Note what the port is owed, or with None that it is owed nothing."""
         rest = {port: other for port, other in self.noted.owed.items() if port != self.port}
-        self._note(but(self.noted, owed={**rest, self.port: owed} if owed else rest), needed)
+        self._note(dataclasses.replace(self.noted, owed={**rest, self.port: owed} if owed else rest), needed)
 
     def shown(self):
         port, targets, public = self.settings.https_port, {}, self.view.public
@@ -141,7 +147,7 @@ class Address:
             if place in ours:
                 suffix = "" if place == 443 else f":{place}"
                 targets |= {f"https://{name}{suffix}/": f"{self.app} through the proxy"
-                            for name in self.noted.names.values()} or {f"port {place}": "the proxy"}
+                            for name in self.noted.names.get(place, {}).values()} or {f"port {place}": "the proxy"}
             else:
                 targets |= self.view.at(place).targets
         lines = [("https_port", port)]
@@ -198,15 +204,17 @@ class Address:
         """Serve the port in another way. It ends with that one, or with the last one that it had."""
         self.look_again()  # The certificates can have taken minutes.
         self._refuse_taken(replace)
-        old, others, before = self.last_way(), self.others(), self.noted.names
+        old, others, before = self.last_way(), self.others(), self.noted.names.get(self.port)
         ignore_signals()
         if new.proxy_port or self.port in self.noted.leading_here:
             # Before anything changes, so that a kill at any moment leaves the proxy up and the lost address known.
-            self.noted = but(self.noted, names=names or before)
+            self._name(names or before)
             self._owe(proxy.Owed((old.proxy_port or proxy.APP) if old else None, new.proxy_port), bool(new.proxy_port))
         there = self.way()
         problem = self._serve(new)
         if there == new and self.refused:  # It goes on as it was, and the person still hears of it.
+            self._name(before)
+            self._note(self.noted)
             raise Problem(f"Tailscale refused: {self.said}")
         if not problem:
             return
@@ -232,7 +240,7 @@ class Address:
             return False
         owed = self.noted.owed.get(self.port)
         if owed:
-            self.noted = but(self.noted, names=names or self.noted.names)
+            self._name(names)
             self._owe(owed._replace(to=None))
             self.look_again()
         return True

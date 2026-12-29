@@ -192,6 +192,42 @@ def _outcome(home, command, port, owned, code, says, told):
         assert not owned or port in serves, (told, says)
 
 
+NAME, OTHER_NAME = "stockpot.example.com", "kitchen.example.com"
+
+
+def test_a_port_keeps_its_name_until_it_is_switched(make):
+    """A4, A20, A34: another domain in the operator file, a trial of it and a refusal leave the name of 443 alone."""
+    for steps in itertools.product(STEPS, repeat=2):
+        home = make({443: APP})
+        home.command("map")
+        home.settings.domain = OTHER_NAME
+        for number, (command, fault) in enumerate(steps):
+            code, _ = home.command(command, fault)
+            if COMMANDS[command]["action"] == "map" and "port" not in COMMANDS[command] and code in (DONE, None):
+                break  # It is switched, or cut off, and then `status` or the next command settles it.
+            if fault.startswith("silent") or home.tailscale.serves.get(443) != PROXY:
+                break
+            told = steps[:number + 1]
+            assert proxy.layout(home).names[443]["domain"] == NAME, told
+            assert NAME in proxy.layout(home).every("domain") and (8011, NAME) in proxy.layout(home).served, told
+            assert "the operator file says something else" in home.status()[0], told
+
+
+def test_a_trial_of_another_domain_has_lines_of_its_own(make, monkeypatch):
+    """A25, A32: what is wrong with one name is not told of the other."""
+    home = make({443: APP})
+    home.command("map")
+    home.settings.domain = OTHER_NAME
+    home.command("trial")
+    monkeypatch.setattr(proxy, "look", lambda _, name, *__: proxy.Seen(problem="it is gone" if name == NAME else None))
+    lines, down = domain.status(home, home.pair())
+    assert [text for name, text in lines if name == "domain"] == ["does not answer: it is gone", "on port 8444 it answers"]
+    assert [text for name, text in lines if name == "old_address"] == ["answers"] and down
+    shown = dict.fromkeys(text for name, text in address.address(home, "show")[0] if name == "address")
+    through = "leads to http://127.0.0.1:8010 through the proxy"
+    assert f"https://{NAME}/ {through}" in shown and f"https://{OTHER_NAME}:8444/ {through}" in shown
+
+
 @pytest.mark.parametrize("command", ["map", "without"])
 @pytest.mark.parametrize("first", ["killed after 1", "no new one"])
 def test_a_second_refusal_still_says_how_to_get_the_address_back(make, first, command):

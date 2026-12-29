@@ -61,7 +61,7 @@ def run(installation):
 
 def renew(installation, wait=0):
     """Renew what is due. Returns what was noted. `wait` is for how long another look may go on."""
-    settings, mapped = installation.settings, proxy.layout(installation).names
+    settings, mapped = installation.settings, proxy.layout(installation)
     folder = proxy.folder(installation)
     with open(folder / "certificates.lock", "a", encoding="utf-8") as lock:
         _take(lock, wait)
@@ -72,8 +72,8 @@ def renew(installation, wait=0):
         except Problem as exc:
             problems["old"] = str(exc)
         for kind, name, get in [
-                *(("domain", name, _from_lego) for name in dict.fromkeys((settings.domain, mapped.get("domain")))),
-                *(("old", name, _from_tailscale) for name in dict.fromkeys((old, mapped.get("old"))))]:
+                *(("domain", name, _from_lego) for name in dict.fromkeys((settings.domain, *mapped.every("domain")))),
+                *(("old", name, _from_tailscale) for name in dict.fromkeys((old, *mapped.every("old"))))]:
             if not name:
                 continue
             try:
@@ -82,9 +82,10 @@ def renew(installation, wait=0):
                 problems[kind] = str(exc)
             except Exception as exc:  # Such as a full disk or a download that was cut short. The other one goes on.
                 problems[kind] = f"{getattr(exc, 'strerror', None) or type(exc).__name__}"
-        if addresses and (domain := settings.domain or mapped.get("domain")):
-            leads = _leads_elsewhere(domain, addresses)
-        found = {"at": now(), "old": old or mapped.get("old") or noted(installation).get("old"),
+        if addresses:
+            leads = next(filter(None, (_leads_elsewhere(name, addresses)
+                                       for name in dict.fromkeys((settings.domain, *mapped.every("domain"))) if name)), None)
+        found = {"at": now(), "old": old or next(iter(mapped.every("old")), None) or noted(installation).get("old"),
                  "problems": problems, "leads": leads}
         write(folder / "certificates.json", json.dumps(found))
     return found

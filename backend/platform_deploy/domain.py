@@ -16,19 +16,16 @@ def status(installation, pair):
     if not settings.domain and not found.listening and not found.owed:
         return [("domain_problem", problem) for problem in problems], False
     seen = _Tailscale(settings, found)
-    names = found.names or {"domain": settings.domain, "old": noted.get("old")}
-    asked = set(seen.ports.values()) or found.listening or {settings.proxy_port}
     lines.append(("domain_mapped", seen.mapped()))
     down = seen.lost
     problems += seen.problems()
-    for kind, name in names.items():
-        if not name:
-            continue
+    for kind, name, ports in seen.names({"domain": settings.domain, "old": noted.get("old")}):
         label = LABELS[kind]
+        asked = {seen.ports[port] for port in ports} or found.listening or {settings.proxy_port}
         looks = [proxy.look(installation, name, port, pair["release"]) for port in sorted(asked)]
         problem = next((look.problem for look in looks if look.problem), None)
-        lines.append((label, seen.told_of(kind, problem)))
-        down = down or bool(problem and seen.ports)
+        lines.append((label, seen.told_of(kind, problem, ports)))
+        down = down or bool(problem and ports)
         until = min((look.until for look in looks if look.until), default=None)
         if until:
             lines.append((f"{label}_certificate", f"until {datetime.fromtimestamp(until).astimezone():%Y-%m-%d}"))
@@ -43,7 +40,7 @@ def status(installation, pair):
     if noted.get("leads"):
         problems.append(noted["leads"])
     usual = settings.https_port
-    if found.ports and (settings.domain != found.names.get("domain")
+    if found.ports and (set(found.every("domain")) - {settings.domain}
                         or usual in found.ports and found.ports[usual] != settings.proxy_port):
         problems.append("the operator file says something else than the address in use. The address goes on as it is. "
                         "To change it, run address map")
@@ -55,13 +52,14 @@ class _Tailscale:
 
     def __init__(self, settings, found):
         self.noted, self.usual = found, settings.https_port
-        usual, self.by_port = {settings.proxy_port} if settings.domain else set(), bool(settings.domain)
+        self.by_port = bool(settings.domain)
+        own = {settings.proxy_port} if settings.domain else set()
         try:
             view = address.look(settings)
         except Problem:  # Then the note has to do, and nothing is said to answer.
             self.untold, self.now, self.view, self.ways = True, found, address.View({}, []), dict(found.ports)
         else:
-            ways = view.ways(f"http://127.0.0.1:{settings.port}", found.listening | usual)
+            ways = view.ways(f"http://127.0.0.1:{settings.port}", found.listening | own)
             self.untold, self.now, self.view, self.ways = False, found.seen(ways), view, ways
         self.ports, self.to_app = self.now.ports, self.ways.get(self.usual) == proxy.APP
         self.lost = any(owed.had is not None and (self.untold or port not in self.ways) for port, owed in self.now.owed.items())
@@ -72,16 +70,26 @@ class _Tailscale:
             return f"unchecked, last seen on {where}" if self.untold else where
         return "unchecked" if self.untold else "no port yet, so run address map"
 
-    def told_of(self, kind, problem):
+    def names(self, planned):
+        """Each kind of name with a name and the ports of Tailscale that lead for it. `planned` are those of no port yet."""
+        for kind in planned:
+            found = {}
+            for port in sorted(self.ports):
+                found.setdefault(self.now.names.get(port, planned)[kind], []).append(port)
+            for name, ports in (found or dict.fromkeys(self.now.every(kind) or [planned[kind]], ())).items():
+                if name:
+                    yield kind, name, ports
+
+    def told_of(self, kind, problem, ports):
         """What to say of a name: whether it leads to the app. `problem` is what the proxy lacks for it."""
         if self.untold:
             return f"unchecked: {problem or 'the proxy is ready, but Tailscale does not tell whether it leads there'}"
         through = f"does not answer: {problem}" if problem else "answers"
-        if self.ports and self.usual not in self.ports:  # A trial.
-            through = f"on port {', '.join(map(str, sorted(self.ports)))} it {through}"
+        if ports and self.usual not in ports:  # A trial.
+            through = f"on port {', '.join(map(str, ports))} it {through}"
         if kind == "old" and self.to_app:
-            return f"leads to the app without the proxy{f'. {through.capitalize()}' if self.ports else ''}"
-        if self.ports:
+            return f"leads to the app without the proxy{f'. {through.capitalize()}' if ports else ''}"
+        if ports:
             return through
         if kind == "old" and self.view.at(self.usual).targets:
             return f"port {self.usual} leads to something else than this app"

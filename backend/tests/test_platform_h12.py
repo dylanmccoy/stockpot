@@ -1058,6 +1058,21 @@ def test_an_edited_file_cuts_nothing_off(household, edit):
     assert household.answers(OLD)
 
 
+def test_a_trial_of_another_domain_keeps_the_one_in_use(household):
+    """A4, A20, A34: its certificate goes on being renewed too."""
+    household.mapped()
+    household.set(STOCKPOT_DOMAIN="kitchen.example.com")
+    for action in ("map", "unmap"):
+        household.do("address", action, "--port", "8444")
+    assert f"https://{DOMAIN}/" in household.try_to("address", "show").stdout
+    assert "says something else than the address in use" in household.try_to("status").stdout
+    household.certificate(DOMAIN).unlink()
+    household.do("stop")
+    household.do("start")
+    until(household.certificate(DOMAIN).exists, 30, "the certificate of the name in use")
+    household.both_answer()
+
+
 def test_the_proxy_follows_the_port_of_the_app(household):
     """A35: once the app itself has moved, and not when the file changes."""
     household.mapped()
