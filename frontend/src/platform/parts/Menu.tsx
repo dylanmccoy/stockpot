@@ -1,5 +1,7 @@
 import { Menu as BaseMenu } from "@base-ui/react/menu";
 import {
+  useEffect,
+  useReducer,
   useRef,
   type ComponentProps,
   type ReactElement,
@@ -8,7 +10,12 @@ import {
 
 /** Base UI measures with numbers. By itself it keeps 5 px from the edge, and here from the insets. */
 function Place({ children }: { children: ReactNode }) {
-  // It is here only while the menu is open, so this reads how the phone is held then.
+  // It is here only while the menu is open. A phone that is turned has other insets.
+  const [, readAgain] = useReducer((times: number) => times + 1, 0);
+  useEffect(() => {
+    window.addEventListener("resize", readAgain);
+    return () => window.removeEventListener("resize", readAgain);
+  }, []);
   const style = getComputedStyle(document.documentElement);
   const from = (side: string) =>
     5 + (parseFloat(style.getPropertyValue("--spacing-edge-" + side)) || 0);

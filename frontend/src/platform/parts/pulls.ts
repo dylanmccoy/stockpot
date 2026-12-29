@@ -1,18 +1,34 @@
-/** Whether something from `node` up to `end` is scrolled down, so that a pull down scrolls it. */
-function canScrollUp(node: EventTarget | null, end: Element) {
-  for (
-    let box = node instanceof Element ? node : null;
-    box;
-    box = box === end ? null : box.parentElement
-  )
-    if (box.scrollTop > 0) return true;
-  return false;
+/** What the finger is on, from the inside out, up to `over`. */
+function boxesUnder(target: EventTarget | null, over: Element) {
+  const boxes: Element[] = [];
+  let box = target instanceof Element ? target : null;
+  for (; box; box = box === over ? null : box.parentElement) boxes.push(box);
+  return boxes;
+}
+const SCROLLS = /auto|scroll/;
+const scrollsSideways = (box: Element) =>
+  box.scrollWidth > box.clientWidth &&
+  SCROLLS.test(getComputedStyle(box).overflowX);
+const scrollsUpOrDown = (box: Element) =>
+  box.scrollHeight > box.clientHeight &&
+  SCROLLS.test(getComputedStyle(box).overflowY);
+
+/** Whether a finger moves the end of a selection. */
+function selects(target: EventTarget | null, over: Element) {
+  const chosen = getSelection();
+  if (chosen?.type === "Range" && over.contains(chosen.anchorNode)) return true;
+  return (
+    (target instanceof HTMLTextAreaElement ||
+      target instanceof HTMLInputElement) &&
+    target.selectionStart !== target.selectionEnd
+  );
 }
 
 /**
- * A ref for what lies over the page. A pull down that nothing in it can scroll ends there. An
- * iPhone would else pull the page behind it, and load it again.
+ * A ref for what lies over the page. While a sheet or question is open, a pull that nothing in it
+ * can scroll ends there. An iPhone would else pull the page behind it, and load it again.
  *
+ * Safari decides with the first move who gets the finger, so one that goes up first is held too.
  * `overscroll-behavior` does not do this for a box that has nothing to scroll. React adds its
  * `onTouchMove` as passive, and then it cannot hold a move.
  */
@@ -28,10 +44,24 @@ export function keepsPulls(over: HTMLElement | null) {
   const move = (event: TouchEvent) => {
     // Two fingers zoom.
     if (!from || event.touches.length !== 1) return;
+    // A message stays when the sheet under it is gone.
+    if (!document.querySelector("[data-beside]")) return;
     const [{ clientX, clientY }] = event.touches;
     const down = clientY - from.y;
-    if (down > Math.abs(clientX - from.x) && !canScrollUp(event.target, over))
-      event.preventDefault();
+    const across = Math.abs(clientX - from.x);
+    // A swipe is the browser's, such as the one that goes back.
+    if (across >= 2 * Math.abs(down)) return;
+    const { target } = event;
+    const boxes = boxesUnder(target, over);
+    if (across >= Math.abs(down) && boxes.some(scrollsSideways)) return;
+    // A zoomed page, or one with the keyboard open, moves under the finger.
+    const view = window.visualViewport;
+    const free =
+      down > 0
+        ? boxes.some((box) => box.scrollTop > 0) || (view?.offsetTop ?? 0) >= 1
+        : boxes.some(scrollsUpOrDown) ||
+          (!!view && (view.scale > 1 || view.height < window.innerHeight - 1));
+    if (!free && !selects(target, over)) event.preventDefault();
   };
   over.addEventListener("touchstart", start, { passive: true });
   over.addEventListener("touchmove", move, { passive: false });

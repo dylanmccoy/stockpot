@@ -1,6 +1,7 @@
 import { Toast as BaseToast } from "@base-ui/react/toast";
 import { useEffect } from "react";
 import { Button } from "./Button";
+import { keepsPulls } from "./pulls";
 
 const messages = BaseToast.createToastManager();
 /** What was said before there was a Toaster to show it. Null while there is one. */
@@ -88,6 +89,7 @@ export function Toaster() {
       <BaseToast.Portal>
         <BaseToast.Viewport
           data-ui
+          ref={keepsPulls}
           // Above a dialog or sheet, which can say something too, and above what stays at the bottom.
           // A sheet on a phone is at the bottom too, so then it goes to the top and covers no box.
           // The messages scroll in the room above, the newest first in view. The padding is for

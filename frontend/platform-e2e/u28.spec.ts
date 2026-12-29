@@ -314,6 +314,15 @@ test.describe("an upright phone, by touch", () => {
     await expectClear(page, button(sheet, "Save photo"));
   });
 
+  test("a menu that is open while the phone turns", async ({ page }) => {
+    await reading(page, TURNED);
+    await tap(button(page, "More actions"));
+    await hold(page, UPRIGHT);
+    await expect
+      .poll(async () => (await box(page.getByRole("menu"))).bottom)
+      .toBeLessThanOrEqual(UPRIGHT.height - UPRIGHT.edges.bottom);
+  });
+
   test("a question that fills the screen", async ({ page }) => {
     await reading(page);
     const asked = await question(page, 3000);
@@ -564,15 +573,20 @@ async function drag(
     at = [0.5, 0.5],
     /** Another finger that rests this far to the left. */
     second = 0,
+    /** Where it goes first, before the way down or across. */
+    first = [] as number[][],
   } = {},
 ): Promise<Felt> {
   const { left, right, top, bottom } = await box(on);
   const x = left + (right - left) * at[0];
   const y = top + (bottom - top) * at[1];
-  const path = Array.from({ length: 10 }, (_, i) => [
-    x + (across * (i + 1)) / 10,
-    y + (down * (i + 1)) / 10,
-  ]);
+  const path = [
+    ...first.map(([across, down]) => [x + across, y + down]),
+    ...Array.from({ length: 10 }, (_, i) => [
+      x + (across * (i + 1)) / 10,
+      y + (down * (i + 1)) / 10,
+    ]),
+  ];
   if (inWebKit(page))
     return page.evaluate(
       ({ path: [from, ...path], second }) => {
@@ -647,9 +661,13 @@ test.describe("pulls and swipes, by touch", () => {
   test.use({ viewport: SCREENS.phone, hasTouch: true, isMobile: true });
   const DOWN: [number, number] = [0, 200];
   /** The app keeps the whole pull from the browser. */
-  async function expectHeld(page: Page, on: Locator, at?: number[]) {
+  async function expectHeld(
+    page: Page,
+    on: Locator,
+    more: { at?: number[]; first?: number[][] } = {},
+  ) {
     const before = await placeOf(page);
-    const { held, taken } = await drag(page, on, DOWN, { at });
+    const { held, taken } = await drag(page, on, DOWN, more);
     expect(held.length).toBeGreaterThan(1);
     expect(held).not.toContain(false);
     expect(taken).toBe(0);
@@ -669,9 +687,15 @@ test.describe("pulls and swipes, by touch", () => {
       ).toBe(0);
       await expect(sheet).toHaveCSS("overscroll-behavior-y", "contain");
       await expectHeld(page, sheet.getByRole("heading").first());
-      await expectHeld(page, sheet, [0.5, 0.9]);
+      await expectHeld(page, sheet, { at: [0.5, 0.9] });
+      // The first move decides for the whole gesture, so also if it goes up or slantwise.
+      const title = sheet.getByRole("heading").first();
+      await expectHeld(page, title, { first: [[0, -40]] });
+      await expectHeld(page, title, { first: [[18, 17]] });
       // The dimmed page above it.
-      await expectHeld(page, page.locator("[data-beside]"), [0.5, 0.05]);
+      await expectHeld(page, page.locator("[data-beside]"), {
+        at: [0.5, 0.05],
+      });
       await expect(sheet).toBeVisible();
       // One with more than it shows, at its top.
       await tap(sheet.locator("summary").filter({ hasText: "More" }).first());
@@ -686,8 +710,18 @@ test.describe("pulls and swipes, by touch", () => {
     }
     const asked = await question(page);
     await expectHeld(page, asked.getByRole("heading"));
-    await expectHeld(page, page.locator("[data-beside]"), [0.5, 0.05]);
+    await expectHeld(page, page.locator("[data-beside]"), { at: [0.5, 0.05] });
     await expect(asked).toBeVisible();
+  });
+
+  test("a pull on a message over a sheet", async ({ page }) => {
+    const id = await reading(page);
+    await archived(page, id);
+    const words = message(page).locator("p");
+    const alone = await drag(page, words, [0, 60]);
+    expect(alone.held).not.toContain(true);
+    await openLine(page, CLOVES, tap);
+    await expectHeld(page, words);
   });
 
   test("the page is free again after a sheet", async ({ page }) => {
