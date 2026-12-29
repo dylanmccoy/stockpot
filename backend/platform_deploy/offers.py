@@ -46,11 +46,12 @@ def note(installation, found, **values):
     return found
 
 
-def is_offered(installation, settings, waits, pair):
+def is_offered(installation, settings, waits, record):
     """Whether this update can still be offered. A change by hand, a failure or a rollback takes the offer away."""
-    if not waits or not settings.nightly or waits.get("release") != pair["release"] or "offer" not in waits:
+    pair = record["pairs"][-1]
+    if not waits or not settings.nightly or "offer" not in waits or "before" in record:
         return False
-    if waits.get("change") != nights.change(installation):
+    if waits["commit"] == pair["release"] or waits.get("by_hand") != nights.by_hand(pair):
         return False
     if not settings.looks_only and not waits["changes_database"]:
         return False  # A night installs it by itself.
@@ -144,7 +145,7 @@ class Offers:
             self.told = found
 
     def _found(self, record, settings):
-        installation, pair = self.installation, record["pairs"][-1]
+        installation = self.installation
         night = nights.read(installation)
         waits, running, request = night.get("waits") or {}, self._running(night), asked(installation)
         tools = missing_tools(settings) if settings.nightly else []
@@ -153,7 +154,7 @@ class Offers:
             "looked_at": night.get("looked_at"),
             "update": {"offer": waits["offer"], "changes_database": waits["changes_database"],
                        "can_install": bool(settings.copies) and not tools}
-            if is_offered(installation, settings, waits, pair) else None,
+            if is_offered(installation, settings, waits, record) else None,
             "running": running,
             "problem": {"at": _utc(request["ended_at"]), "code": request["outcome"]}
             if not running and request.get("outcome") not in (None, "done") else None,
@@ -171,7 +172,9 @@ class Offers:
                 request = self._judge(request)
         if request.get("state") == "running":
             return {"by": "request", "state": request["step"], "started_at": _utc(request["accepted_at"])}
-        if request and request["release"] != self.record["pairs"][-1]["release"] and request["outcome"]:
+        pair = self.record["pairs"][-1]
+        in_use = pair["release"], nights.by_hand(pair)
+        if request and request["outcome"] and (request["release"], request.get("by_hand")) != in_use:
             note(installation, request, outcome=None)  # An update or rollback since then took it over.
         if night.get("state") == "running" and nights.runs(installation):
             return {"by": "night", "state": night.get("step", "checking"), "started_at": _utc(night.get("began", night["at"]))}
@@ -209,15 +212,15 @@ class Offers:
         if (before.get("accepted_at"), before.get("offer")) == (found["accepted_at"], found["offer"]):
             return True  # It was taken already, and the file could not be removed then.
         waits, pair = nights.read(self.installation).get("waits") or {}, self.record["pairs"][-1]
-        request = {"state": "ended", "outcome": "cut_off", "commit": None, "release": pair["release"], "ended_at": now(),
-                   "accepted_at": found["accepted_at"], "offer": found["offer"]}
+        request = {"state": "ended", "outcome": "cut_off", "commit": None, "release": pair["release"], "by_hand": nights.by_hand(pair),
+                   "ended_at": now(), "accepted_at": found["accepted_at"], "offer": found["offer"]}
         if not timedelta(0) <= age <= TAKEN_WITHIN:
             if before.get("state") != "running":  # The runner of that one still writes there.
                 note(self.installation, request, message="nothing took the request within a minute")
             return True
         if self._runs():
             return False  # A look takes a few seconds.
-        if not is_offered(self.installation, settings, waits, pair) or waits["offer"] != found["offer"]:
+        if not is_offered(self.installation, settings, waits, self.record) or waits["offer"] != found["offer"]:
             note(self.installation, request, message="another update waited by then")
             return True
         note(self.installation, request, state="running", step="checking", outcome=None, ended_at=None, message="it begins",

@@ -7,6 +7,7 @@ import errno
 import json
 import os
 from pathlib import Path
+import secrets
 import shutil
 import sqlite3
 import tempfile
@@ -72,7 +73,11 @@ def update(installation, checkout, commit, night=None):
             pair = _prepare_pair(installation, hold, commit, current, archive, folder, night)
         if "before" not in record:  # It was confirmed, so no rollback from it stands.
             nights.allow(installation, current["release"])
-        _switch(installation, hold, record, {"pairs": [*record["pairs"], pair], **({"compared": True} if night else {})})
+        if night:
+            pair["by_hand"] = nights.by_hand(current)
+        # Only `rollback` comes back to it, and then by hand. A way back by itself takes the record from before.
+        left = {**current, "by_hand": secrets.token_hex(8)}
+        _switch(installation, hold, record, {"pairs": [*record["pairs"][:-1], left, pair], **({"compared": True} if night else {})})
     return [*_shown(installation, pair), ("archive", archive)]
 
 

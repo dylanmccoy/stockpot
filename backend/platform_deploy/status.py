@@ -51,7 +51,7 @@ def status(installation):
     if last.get("problem"):
         lines.append(("backup_failed", f"{last['tried']} {last['problem']}"))
 
-    lines += _second_folder(installation) + _nights(installation, pair)
+    lines += _second_folder(installation) + _nights(installation, record)
 
     if app_problem or worker_problem or not installation.kept_running():
         return lines, FAILED
@@ -73,7 +73,8 @@ def _second_folder(installation):
     return lines
 
 
-def _nights(installation, pair):
+def _nights(installation, record):
+    pair = record["pairs"][-1]
     settings = installation.settings
     if not settings.nightly:
         return _last_request(installation)
@@ -83,7 +84,7 @@ def _nights(installation, pair):
         lines.append(("nightly_problem", ". ".join(lacks)))
     lines.append(("last_night", _last_night(installation, state, minute)))
     waits = state.get("waits") or {}
-    is_offered = offers.is_offered(installation, settings, waits, pair)
+    is_offered = offers.is_offered(installation, settings, waits, record)
     if is_offered or (waits and waits.get("changes_database", True) and waits["version"] > _version_of(installation, pair)):
         why = (f"changes the database from version {waits['from']} to {waits['version']}, so no night installs it"
                if waits.get("changes_database", True) else "is newer than the release in use")

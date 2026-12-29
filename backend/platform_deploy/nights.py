@@ -82,9 +82,12 @@ def runs(installation):
     return holder(lock_file(installation)) is not None
 
 
-def change(installation):
-    """What stands for the last change of the release. An offer from before it is over, also once a rollback undid it."""
-    return (installation.home / "current.json").stat().st_mtime_ns  # Each change puts a new file there.
+def by_hand(pair):
+    """What stands for the last change of the release by hand. An offer from before it is over, also once a rollback undid it.
+
+    It is in the pair, so a way back by itself brings it back too. A night or a request hands it on to the new pair.
+    """
+    return pair.get("by_hand", pair["since"])
 
 
 def note_switch(installation, on, minute):

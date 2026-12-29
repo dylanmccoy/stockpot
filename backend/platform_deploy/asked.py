@@ -51,10 +51,6 @@ class Asked(Steps):
         say(f"ended: {message}")
         if "before" in self.installation.record():
             return  # In place, but not seen to work yet. `run` confirms it or goes back, and `offers.py` tells which.
-        waits = self.state.get("waits")
-        if outcome == "not_possible" and waits and self.installation.pair() == self.pair:
-            self.state = {**self.state, "waits": {**waits, **self._in_use()}}  # It went back by itself, so the offer stays.
-            nights.save(self.installation, self.state)
         self.request = offers.note(self.installation, self.request, state="ended", outcome=outcome, message=message,
                                    ended_at=now(), **({"release": self.commit} if outcome == "done" else {}))
 

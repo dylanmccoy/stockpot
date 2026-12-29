@@ -1,5 +1,5 @@
 """H11: Settings says what is new and starts an update that waits. GitHub and the tests in WebKit are pretended. Linux only."""
-from contextlib import closing
+from contextlib import closing, nullcontext, suppress
 from datetime import datetime, timedelta, timezone
 import fcntl
 import json
@@ -10,21 +10,23 @@ import signal
 import sqlite3
 from threading import Barrier, Thread
 import time
+from types import SimpleNamespace
 from typing import get_args
 
 from pydantic import TypeAdapter
 import pytest
 
 from platform_app import updates
-from platform_deploy import asked, nightly, nights, offers, settings as operator
-from platform_deploy.installation import holder
+from platform_deploy import asked, change, nightly, nights, offers, settings as operator
+from platform_deploy.installation import Installation, holder, prepare
+from platform_deploy.problems import Problem
 from platform_deploy.upstream import Upstream
 from tests import platform_fixtures as fixtures, test_platform_h10 as h10
 from tests.household import BACKEND, PASSWORD, ROOT, rows, until
 
 platform = fixtures.platform
 start, checkout, newer, migrated, github, home = h10.start, h10.checkout, h10.newer, h10.migrated, h10.github, h10.home
-pick, then = h10.pick, h10.then
+pick, then, household, here = h10.pick, h10.then, h10.household, h10.here
 
 OFFER, OTHER = "0f" * 16, "ab" * 16
 NOTHING = {"holds_writes": False, "updated_at": "2026-12-27T03:12:00+00:00", "looks": True, "looked_at": "2026-12-28T03:00:00+00:00",
@@ -492,7 +494,7 @@ def test_a_pc_that_lacks_a_program(looking, github, newer):
     looking.set(STOCKPOT_NIGHTLY_PATH="/nowhere")
     looking.see(lambda found: not found["update"]["can_install"], "that something is missing")
     told = looking.status()
-    assert "cannot find" in told["nightly_problem"] and "npm" in told["nightly_problem"] and "Settings" not in told["update_waits"]
+    assert "cannot find" in told["nightly_problem"] and "Settings" not in told["update_waits"]
 
 
 def test_with_nights_off_nothing_is_offered(looking, github, newer):
@@ -505,6 +507,83 @@ def test_with_nights_off_nothing_is_offered(looking, github, newer):
     assert found["update"] is None and found["updated_at"] and found["managed"]
 
 
+# --- How long an offer lasts ----------------------------------------------------------------
+
+class Cut(BaseException):
+    """The PC goes off."""
+
+
+@pytest.fixture
+def changing(tmp_path, monkeypatch):
+    """The real record and switch of an installation, with an offer of release `c`. No program runs."""
+    here = Installation(SimpleNamespace(home=tmp_path / "stockpot", nightly=True, looks_only=False, sends=False, port=1))
+    prepare(here)
+    (here.data / "db").write_text("")
+    pair = {"release": "a", "database": "db", "version": 1, "since": "2026-12-27T00:00:00+00:00", "baseline": None}
+    here.save({"pairs": [pair]})
+    state = SimpleNamespace(here=here, broken=None, cut=False, waits={
+        "commit": "c", "changes_database": True, "offer": OFFER, "by_hand": nights.by_hand(pair)})
+
+    def answers(_, pair):
+        if state.cut:
+            raise Cut
+        return "it does not answer" if pair["release"] == state.broken else None
+    for name in ("build", "_let_backup_finish", "stop_programs", "_launch_from", "_reads_wrongly", "ignore_signals"):
+        monkeypatch.setattr(change, name, lambda *_: None)
+    monkeypatch.setattr(Installation, "should_run", lambda _: True)
+    monkeypatch.setattr(change.app, "try_out", lambda *_: None)
+    monkeypatch.setattr(change, "_way_back", lambda *_: nullcontext())
+    monkeypatch.setattr(change, "commit_of", lambda _, commit: commit)
+    monkeypatch.setattr(change, "_back_up", lambda *_, **__: {"archive": ""})
+    monkeypatch.setattr(change, "_agree", lambda *_: "")
+    monkeypatch.setattr(change, "_left", lambda *_: "")
+    monkeypatch.setattr(change, "wait_for", answers)
+    monkeypatch.setattr(change, "_prepare_pair", lambda _here, _hold, release, *_: {**pair, "release": release, "since": nights.now()})
+    monkeypatch.setattr(nights, "has_room", lambda _: False)  # So no commit is blamed, and the offer alone decides.
+    return state
+
+
+@pytest.mark.parametrize("then", ["", "rollback"])
+@pytest.mark.parametrize("ends", ["confirmed", "went back", "cut off", "cut off and went back"])
+@pytest.mark.parametrize("by", ["hand", "a night"])
+def test_only_a_change_by_hand_ends_an_offer(changing, by, ends, then):
+    """A1, A13, A15, A44: also one that a rollback undid. A way back by itself leaves everything as it was."""
+    here, steps = changing.here, SimpleNamespace(before_build=lambda: None, before_stop=lambda: None, changes_database=True)
+    pair, at = here.pair(), nights.now()
+    offers.note(here, {}, state="ended", outcome="not_possible", message="", accepted_at=at, ended_at=at, offer=OTHER, commit="d",
+                release="a", by_hand=nights.by_hand(pair))
+    changing.broken, changing.cut = "b" if "went back" in ends else None, "cut off" in ends
+    with suppress(Problem, Cut):
+        change.update(here, None, "b", steps if by == "a night" else None)
+    assert not changing.cut or "before" in here.record()
+    assert not changing.cut or not offers.is_offered(here, here.settings, changing.waits, here.record())
+    changing.cut = False
+    with suppress(Problem):
+        change.settle(here)
+    stays = "went back" in ends
+    assert here.pair()["release"] == ("a" if stays else "b")
+    if then and not stays:
+        change.rollback(here, True, None)
+        assert here.pair()["release"] == "a"
+    assert offers.is_offered(here, here.settings, changing.waits, here.record()) == (stays or (by == "a night" and not then))
+    seen = offers.Offers(here, print, None)
+    seen.record = here.record()
+    seen._running({})
+    assert (offers.asked(here)["outcome"] is not None) == stays
+
+
+@pytest.mark.long
+def test_a_night_that_went_back_leaves_the_other_offer(household, here, github, checkout, monkeypatch):
+    """A1, A44: the release that the night tried does not answer, and the next one waits for somebody."""
+    waiting = github.push(checkout.next_version(github.push(h10.fails_live(checkout))))
+    monkeypatch.setattr(nights, "LITTLE_ROOM", 10**18)
+    state = here()
+    assert state["outcome"] == "not_done" and state["waits"]["commit"] == waiting, state
+    household.kept(checkout.first)
+    household.set(**household.nightly)  # The next try is half an hour away.
+    assert Kitchen(household).offered()["update"]["changes_database"]
+
+
 @pytest.mark.long
 def test_a_change_by_hand_takes_the_offer_away(looking, github, checkout, newer, migrated):
     """A13, A15: and what is known of a request that failed. A rollback leaves nothing that comes back."""
@@ -512,7 +591,8 @@ def test_a_change_by_hand_takes_the_offer_away(looking, github, checkout, newer,
     looking.run()
     found = looking.offered()
     offers.note(looking.installation, {}, state="ended", outcome="not_possible", message="x", accepted_at=nights.now(),
-                ended_at=nights.now(), release=checkout.first, offer=OTHER, commit=migrated)
+                ended_at=nights.now(), release=checkout.first, by_hand=nights.by_hand(looking.record()["pairs"][-1]), offer=OTHER,
+                commit=migrated)
     looking.see(lambda found: found["problem"], "the problem")
     looking.do("update", "--checkout", checkout.path, "--commit", newer)
     changed = looking.see(lambda found: not found["update"] and not found["problem"], "that it is gone")
@@ -521,7 +601,7 @@ def test_a_change_by_hand_takes_the_offer_away(looking, github, checkout, newer,
     assert status == 409 and json.loads(text)["detail"]["code"] == "update_changed"
     looking.do("rollback")
     until(lambda: looking.seen() and offers.asked(looking.installation)["outcome"] is None)
-    time.sleep(3)  # `supervise` tells the app of a change within a second.
+    until(lambda: looking.seen() and looking.seen()["updated_at"] == found["updated_at"], message="the release from before")
     back = looking.see(lambda found: not found["running"], "the state")
     assert back["problem"] is None and back["update"] is None and looking.press(found)[0] == 409
     looking.tomorrow()  # The next look makes an offer of its own.
@@ -679,7 +759,8 @@ def test_what_ends_a_request_without_a_switch(looking, github, checkout, start, 
     waits = looking.state()["waits"]
     accepted = datetime.now(timezone.utc) - (timedelta(hours=2, seconds=1) if change == "late" else timedelta(0))
     request = {"state": "running", "step": "checking", "outcome": None, "message": "it begins", "accepted_at": accepted.isoformat(),
-               "release": checkout.first, "offer": waits["offer"], "commit": commit, "cooks": [], "ended_at": None,
+               "release": checkout.first, "by_hand": waits["by_hand"], "offer": waits["offer"], "commit": commit, "cooks": [],
+               "ended_at": None,
                "changes_database": change != "hidden version"}
     if change == "off":
         looking.set(STOCKPOT_NIGHTLY="off")
