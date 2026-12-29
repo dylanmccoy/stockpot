@@ -368,6 +368,7 @@ class Household:
 def rows(path, table="recipes"):
     db = sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True)
     try:
-        return sorted(map(repr, db.execute(f'SELECT * FROM "{table}"')))
+        columns = "token_hash, user_id" if table == "sessions" else "*"  # A session gets another day at midnight UTC.
+        return sorted(map(repr, db.execute(f'SELECT {columns} FROM "{table}"')))
     finally:
         db.close()
