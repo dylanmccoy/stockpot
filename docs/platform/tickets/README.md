@@ -2,7 +2,7 @@
 
 [Planning index](../README.md) · [Dependency graph](dependency-graph.html) · [Parallel plan](parallel-plan.md) · [Implementation](../implementation.md) · [Testing](../testing.md) · [Acceptance criteria](../acceptance.md) · [Decisions and gaps](../followups.md)
 
-At `origin/main` `9ac8dbf`, **164 of 187 tickets merged**. None is in progress, 15 tickets are planned and eight are deferred. **[U39](U39.md), [U38](U38.md), [U28](U28.md), [U32](U32.md), [U40](U40.md), [U33](U33.md), [U35](U35.md), [U36](U36.md), [B19](B19.md), [U29](U29.md), [U31](U31.md), [U34](U34.md), [U37](U37.md) and [H14](H14.md) are ready.**
+At `origin/main` `9aea841`, **165 of 187 tickets merged**. None is in progress, 14 tickets are planned and eight are deferred. **[U39](U39.md), [U38](U38.md), [U32](U32.md), [U40](U40.md), [U33](U33.md), [U35](U35.md), [U36](U36.md), [B19](B19.md), [U29](U29.md), [U31](U31.md), [U34](U34.md), [U37](U37.md) and [H14](H14.md) are ready.**
 
 Merged records a landed PR or merge commit. Check the linked handoffs for unfinished acceptance, including [P07 limitations](P07.md#limitations). `E02A` merge `056b8b7` added legacy/v1 coverage only (`frontend/src/pages/` and `frontend/e2e/`); platform slices [E02A1](E02A1.md) to [E02A4](E02A4.md) have since merged. Ready means all direct prerequisites merged. Deferred rows require their individual triggers. On merge the [ticket sync](../testing.md#after-a-merge) updates the ticket header, its row, the snapshot SHA, the counts, the ready list and the [graph data](dependency-graph.html).
 
@@ -286,7 +286,7 @@ The order below is a suggestion: what stands in the way of a cook comes first. O
 | --- | --- | --- |
 | [U39 — Steps that follow each tap](U39.md) | None | Planned |
 | [U38 — Back to the recipe from a cook](U38.md) | None | Planned |
-| [U28 — The edges of an iPhone](U28.md) | None | Planned |
+| [U28 — The edges of an iPhone](U28.md) | None | Merged · #537 · `9aea841` |
 | [U32 — Recipe tools close with the tab](U32.md) | None | Planned |
 | [U30 — Undo of a dinner without a jump](U30.md) | None | Merged · #538 · `9ac8dbf` |
 | [U40 — Why a food is “Not sure”](U40.md) | None | Planned |

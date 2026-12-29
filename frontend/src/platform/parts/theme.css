@@ -204,6 +204,12 @@
     --tracking-title: -0.025em;
 
     --spacing: 0.25rem;
+    /* What an iPhone keeps free at each edge: the clock, the line at the bottom, and both sides of a
+       turned phone. 0 on other devices. AGENTS.md says who leaves this room. A test sets them. */
+    --spacing-edge-top: env(safe-area-inset-top, 0px);
+    --spacing-edge-right: env(safe-area-inset-right, 0px);
+    --spacing-edge-bottom: env(safe-area-inset-bottom, 0px);
+    --spacing-edge-left: env(safe-area-inset-left, 0px);
     /* A list narrower than this is on a phone with large text. */
     --container-list-row: 20rem;
     --container-dialog: 28rem;
@@ -277,6 +283,20 @@
     }
   }
 
+  /* What is scrolled to the top, or gets the focus, stops below the clock. */
+  html {
+    scroll-padding-top: var(--spacing-edge-top);
+  }
+
+  @media print {
+    :root {
+      --spacing-edge-top: 0px !important;
+      --spacing-edge-right: 0px !important;
+      --spacing-edge-bottom: 0px !important;
+      --spacing-edge-left: 0px !important;
+    }
+  }
+
   html[data-kitchen-density="compact"] {
     --leading-normal: 1.25;
   }
@@ -337,6 +357,12 @@
       }
     }
   }
+}
+
+/* On what stands at the bottom of the screen: its color goes on under the line of an iPhone. What
+   comes after it covers that. Set the color with `bg-` and this with the same name. */
+@utility bleeds-* {
+  box-shadow: 0 var(--spacing-edge-bottom) --value(--color-*);
 }
 
 /* The same for what is in a button that takes the presses of a whole card or row. */

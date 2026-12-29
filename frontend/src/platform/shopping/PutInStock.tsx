@@ -48,7 +48,7 @@ function PutBar({
     : !online &&
       "You are offline. You can put this in stock once you are connected again.";
   return (
-    <div ref={bar} data-ui className="bg-page py-2">
+    <div ref={bar} data-ui className="bg-page py-2 bleeds-page">
       <div className="mx-auto grid max-w-list gap-2 px-4">
         {why && (
           <p id="why-not-in-stock" className="text-center">
