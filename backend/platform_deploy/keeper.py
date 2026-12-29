@@ -13,7 +13,7 @@ import signal
 import subprocess
 import time
 
-from platform_deploy import app, copies, nights, offers, processes, settings as operator
+from platform_deploy import app, certificates, copies, nights, offers, processes, proxy, settings as operator
 from platform_deploy.guard import tie_to_parent
 from platform_deploy.installation import UNKNOWN, holder, now, read_json, write
 from platform_deploy.problems import DONE, FAILED, IN_USE, Problem
@@ -171,7 +171,7 @@ def supervise(installation):
         return FAILED
     with open(installation.run / "supervisor.lock", "a", encoding="utf-8") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)  # The one before may still be ending its programs.
-        processes.end(installation.home, ("app", "worker", "backup"))
+        processes.end(installation.home, ("app", "worker", "backup", proxy.ROLE, certificates.ROLE))
         Supervisor(installation, stop).loop()
     return DONE
 
@@ -181,7 +181,7 @@ class Service:
 
     def __init__(self, name, installation, supervisor):
         self.name, self.installation, self.supervisor = name, installation, supervisor
-        self.process = self.reason = self.since = None
+        self.process = self.reason = self.since = self.port = None
         self.delay = self.failures = self.started = self.next_try = 0
 
     def turn(self, wanted, pair, refused=None):
@@ -201,6 +201,9 @@ class Service:
                 self.delay = self.failures = self.next_try = 0
                 self.reason = "it waits for a command to finish"
                 return
+        self._try_later(code, held_for)
+
+    def _try_later(self, code, held_for):
         self.delay = next_delay(self.delay, held_for)
         self.failures = self.failures + 1 if self.delay > 1 else 1
         self.next_try = time.monotonic() + self.delay
@@ -231,7 +234,7 @@ class Service:
                     installation.home, self.name, command, log=log, folder=installation.release(pair) / "backend",
                     environment=app.environment(installation, pair, **settings.app, **(
                         {"STOCKPOT_PLATFORM_UPDATES": str(offers.folder(installation))} if self.name == "app" else {})))
-        self.started, self.since = time.monotonic(), now()
+        self.started, self.since, self.port = time.monotonic(), now(), settings.port
         say(f"started the {self.name}")
 
     def ask_to_end(self):
@@ -251,6 +254,32 @@ class Service:
         return {"since": self.since, "reason": self.reason, "failures": self.failures}
 
 
+class Proxy(Service):
+    """The proxy of the domain. It needs no database, so it stays up while a command changes the release."""
+
+    def __init__(self, installation, supervisor):
+        super().__init__(proxy.ROLE, installation, supervisor)
+        self.plan = None
+
+    def keep(self, wanted, settings, app_port):
+        plan = proxy.plan(self.installation, settings, app_port) if wanted else None
+        if plan != self.plan:
+            self.end()
+            self.plan = plan
+        self.turn(plan is not None, None)
+
+    def _ended(self, code):  # No command ends it alone, so this is a crash also while one runs.
+        held_for = time.monotonic() - self.started
+        self.process = None
+        self._try_later(code, held_for)
+
+    def _start(self, pair):
+        with open_log(self.installation.run / "proxy.log") as log:
+            self.process = proxy.start(self.installation, SOURCE / "deploy" / "platform.sh", self.plan, log)
+        self.started = time.monotonic()
+        say(f"started the {self.name}")
+
+
 class Supervisor:
     def __init__(self, installation, stop):
         self.installation, self.stop = installation, stop
@@ -258,6 +287,7 @@ class Supervisor:
         self.backup = Backup(installation)
         self.copies, self.night = Copies(installation), Nights(installation)
         self.offers = offers.Offers(installation, say, open_log)
+        self.proxy, self.certificates = Proxy(installation, self), Certificates(installation)
         self.pair = self.told = None
 
     def loop(self):
@@ -268,7 +298,8 @@ class Supervisor:
                 say(f"cannot go on yet: {exc}")
                 time.sleep(1)
             time.sleep(POLL)
-        parts = self.worker, self.app, self.backup
+        self.certificates.ask_to_end()
+        parts = self.worker, self.app, self.backup, self.proxy
         for part in parts:
             part.ask_to_end()  # All at once, and then wait for each.
         for part in parts:
@@ -294,6 +325,12 @@ class Supervisor:
         self.worker.turn(wanted and settings.sends, pair, OTHER_DATABASE if self.worker_refused(pair) else None)
         self.backup.turn(wanted, pair)
         self._tell()
+        try:
+            self.proxy.keep(wanted, settings, self.app.port or settings.port)  # Where the app is, whatever the file says.
+            self.certificates.turn(wanted, settings)
+        except Exception as exc:  # The app goes on, whatever is wrong with the domain.
+            say(f"no proxy and no certificates for now: {exc!r}")
+            time.sleep(1)
         try:
             self.copies.turn(settings.copies)
             self.night.turn(wanted, settings)
@@ -420,6 +457,45 @@ class Copies:
     def ask_to_end(self):
         if self.process:
             self.process.terminate()
+
+
+class Certificates:
+    """Starts what renews the certificates of the proxy, at once after a start and then every few hours."""
+
+    def __init__(self, installation):
+        self.installation = installation
+        self.process = self.seen = None
+        self.started = self.next_look = 0
+
+    def turn(self, wanted, settings):
+        if self.process:
+            code = self.process.poll()
+            if code is None:
+                if time.monotonic() - self.started > certificates.LONGEST:
+                    self.process.terminate()
+                return
+            self.process = None
+            self.next_look = time.monotonic() + (certificates.TRY_AGAIN if code else certificates.LOOK_AGAIN)
+        if not wanted or not proxy.plan(self.installation, settings, settings.port):
+            self.seen = None  # The next start looks at once.
+            return
+        seen = settings.domain, settings.dns_token_file, _changed(settings.dns_token_file)
+        if seen == self.seen and time.monotonic() < self.next_look:
+            return
+        with open_log(self.installation.run / "certificates.log") as log:
+            self.process = certificates.start(self.installation, SOURCE / "deploy" / "platform.sh", log)
+        self.seen, self.started = seen, time.monotonic()
+
+    def ask_to_end(self):
+        if self.process:
+            self.process.terminate()
+
+
+def _changed(path):
+    try:
+        return path.stat().st_mtime_ns
+    except OSError:
+        return None
 
 
 class Nights:

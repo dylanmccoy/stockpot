@@ -4,7 +4,7 @@ One script installs, updates, backs up and rolls back the platform on the househ
 
 | You want to | Go to |
 | --- | --- |
-| Set it up | [First install](#first-install), [Start it with Windows](#start-it-with-windows), [Private address](#private-address), [Two accounts](#two-accounts) |
+| Set it up | [First install](#first-install), [Start it with Windows](#start-it-with-windows), [Private address](#private-address), [A domain of your own](#a-domain-of-your-own), [Two accounts](#two-accounts) |
 | Change the version | [Update](#update), [Roll back](#roll-back), [Update each night](#update-each-night) |
 | Repair something | [Read the status](#read-the-status), [Restore a backup](#restore-a-backup), [Reset a password](#reset-a-password) |
 | Prepare the PC and the phones | [Keep the PC awake](#keep-the-pc-awake), [Phones](#phones) |
@@ -20,7 +20,7 @@ CHECKOUT="$HOME/projects/dylan/recipe"
 
 ## Operator file
 
-The only place that settings come from. `.env` files and exported variables change nothing. Lines are `NAME=value`, without quotes, and only you may read the file. Run `stop` and `start` after a change. After a change of `STOCKPOT_PORT` also run `address map --replace`. Run `address unmap` before you change `STOCKPOT_HTTPS_PORT`.
+The only place that settings come from. `.env` files and exported variables change nothing. Lines are `NAME=value`, without quotes, and only you may read the file. Run `stop` and `start` after a change. After a change of `STOCKPOT_PORT` also run `address map --replace`. Run `address unmap` before you change `STOCKPOT_HTTPS_PORT`. With [a domain](#a-domain-of-your-own) in use, a change of `STOCKPOT_PORT` needs no `address map`.
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
@@ -40,6 +40,9 @@ The only place that settings come from. `.env` files and exported variables chan
 | `STOCKPOT_NIGHTLY_TIME` | `04:00` | When the night begins, in local time. It lasts three hours |
 | `STOCKPOT_NIGHTLY_PATH` | None | The folders of `uv` and of `node` and `npm`, with `:` between them. Windows starts `run` without them |
 | `STOCKPOT_NIGHTLY_SOURCE` | `https://github.com/dylanmccoy/stockpot` | The public repository whose main is installed |
+| `STOCKPOT_DOMAIN` | None: the `ts.net` name alone | [A name of your own](#a-domain-of-your-own) for the app, such as `stockpot.example.com` |
+| `STOCKPOT_DNS_TOKEN_FILE` | `dns-token` beside the operator file | The file with the token of Cloudflare |
+| `STOCKPOT_PROXY_PORT` | `8011` | The port on this PC of the proxy that answers for the domain. Not the same as `STOCKPOT_PORT` |
 
 ## Commands
 
@@ -58,10 +61,10 @@ The only place that settings come from. `.env` files and exported variables chan
 | `restore --archive <manifest>` | Uses the database of a backup. Needs `stop` first |
 | `migrate` | Moves the database to the version of the release in use. Needs `stop` first. `update` and `restore` do this by themselves |
 | `reset-password --username <name>` | Asks for a new password and signs that person out |
-| `address show`, `address map`, `address unmap` | The private address. `map --replace` takes the port over from another program |
+| `address show`, `address map`, `address unmap` | The private address. `map --replace` takes the port over from another program. With a domain, `--port` tries it on another port and `map --without-domain` goes back |
 
 - Results are `name: value` lines on stdout. Progress and problems are on stderr.
-- One command at a time. `status`, `backup` and `address` work at any time. While an update, rollback, restore or migration runs, nothing else starts the app.
+- One command at a time. `status`, `backup` and `address` work at any time. Only `address map` with [a domain](#a-domain-of-your-own) needs the others to be done, and exits 3 until then. While an update, rollback, restore or migration runs, nothing else starts the app.
 - Nothing finished is ever deleted from `releases`, `data` and `archives`. A build that fails or is stopped leaves nothing. If the command itself was killed, the next `start`, `stop`, `update`, `rollback`, `restore` or `migrate` removes what is left.
 - The logs in `run` start over at 10 MB and keep one older file.
 
@@ -70,12 +73,12 @@ The only place that settings come from. `.env` files and exported variables chan
 | Exit | Meaning |
 | --- | --- |
 | 0 | Done. For `status`: all is well |
-| 1 | It failed, and the release and database from before are in use. For `status`: something is down or stopped |
+| 1 | It failed, and the release and database from before are in use. For `status`: something is down or stopped, also an address that leads through the proxy |
 | 2 | An argument or a setting cannot be used, or a question was not answered with yes |
 | 3 | In use: another command runs, `run` runs already, or `restore` and `migrate` need `stop` first |
 | 4 | The database belongs to another version |
 | 5 | `status` only: the app and worker run, but the newest good backup is too old |
-| 6 | The change failed and so did the way back, or a full disk left the change unconfirmed. See [Read the status](#read-the-status) |
+| 6 | The change failed and so did the way back, or a full disk left the change unconfirmed. See [Read the status](#read-the-status). For `address`: the port is not seen to lead anywhere now, and the message has the command to run |
 
 ## First install
 
@@ -146,6 +149,149 @@ Tailscale gives the devices of the household one HTTPS address. The app itself l
 - Turn on **Run unattended** in Tailscale on Windows, so the address works with nobody signed in.
 - Every device in the tailnet can reach the address. To allow only some, write a rule for this PC in the [access controls](https://login.tailscale.com/admin/acls) of Tailscale. Everyone still signs in to the app.
 - Never use `tailscale funnel` or a port forward of the router. Both open the PC to the internet.
+
+## A domain of your own
+
+Optional. The app then answers at a short name such as `https://stockpot.example.com/`, and the `ts.net` address goes on. As before, only the devices of the tailnet reach either one.
+
+Tailscale has no certificate for such a name. So it hands port 443 on, untouched, to a small proxy on this PC, which has the certificates of both names. The app keeps the proxy running and renews the certificates, with nobody signed in. Only `address` changes Tailscale, and only when you run it.
+
+> The name becomes public for good in the certificate logs, with the first certificate, also that of the trial. A wildcard would still publish the domain.
+
+### Before you begin
+
+1. The domain is yours, and its DNS is at Cloudflare. Choose the name: the domain itself or, better, a name under it. These steps use `stockpot.example.com`.
+2. [Update](#update) to a release that has this section.
+3. **Run unattended** is on in Tailscale on Windows.
+4. Never put the name, the token or the Tailscale address in a chat, a ticket or Git.
+
+### Make the token
+
+The token lets this PC prove that the name is yours. It can read one zone and change its DNS records, and nothing else.
+
+1. At Cloudflare open **My Profile**, **API Tokens**, **Create Token**, and take the template **Edit zone DNS**.
+2. **Permissions** · Keep Zone, DNS, Edit. Press **Add more** and choose Zone, Zone, Read. So it has Zone Read and DNS Edit.
+3. **Zone Resources** · Include, Specific zone, and your domain.
+4. **TTL** · Leave it empty. A token with an end date would stop the renewals.
+5. Press **Continue to summary**, **Create Token** and **Copy**. Cloudflare shows it only once.
+6. In a terminal on this PC, run this line. Then paste the token and press Enter. Nothing shows while you paste, and the shell history does not get it.
+
+   ```sh
+   (umask 077; read -rs TOKEN; printf '%s\n' "$TOKEN" > "$(dirname "$FILE")/dns-token")
+   ```
+
+7. Copy something else, so that the token leaves the clipboard.
+
+### Point the name at this PC
+
+1. Show the Tailscale address of this PC: `tailscale.exe ip -4`. It begins with `100.`.
+2. At Cloudflare open the domain, **DNS**, **Records**, **Add record**: type `A`, name `stockpot`, that address, and **Proxy status** on **DNS only**, the grey cloud. For the domain itself the name is `@`.
+
+   Everyone can look that address up, but only devices of the tailnet reach it.
+3. After a minute, look it up: `getent ahostsv4 stockpot.example.com`.
+
+| It shows | Then |
+| --- | --- |
+| The address of step 1 | Go on |
+| Nothing | Run `nslookup stockpot.example.com 1.1.1.1`. If that has the address, the router drops public answers that lead to a private address. Do the steps below |
+| Another address | The cloud is orange. Turn it to **DNS only** |
+
+**When the router drops the answer** · In the admin console of Tailscale open **DNS**, **Add nameserver**, **Custom**. Enter `1.1.1.1`, turn on **Restrict to domain**, enter your domain and save. Each device with Tailscale on then asks there for this name, at home and away.
+
+### Try it on another port
+
+Nothing changes for the household during this.
+
+1. Add this line to the operator file, with your name. It counts at once.
+
+   ```sh
+   STOCKPOT_DOMAIN=stockpot.example.com
+   ```
+
+2. Map a spare port. The first time takes about two minutes, for the certificates.
+
+   ```sh
+   "$HOUSEHOLD/platform.sh" "$FILE" address map --port 8444
+   ```
+
+   **Expect** · Exit 0 and three addresses: both names with `:8444`, and the old one without.
+3. On an iPhone with Tailscale on, open `https://stockpot.example.com:8444/` in Chrome, once on Wi-Fi and once on mobile data. **Expect** the sign-in page and no certificate warning.
+4. Open the old address with `:8444` too. It answers the same way.
+5. Look at the state. It should end with exit 0 and have no `domain_problem`.
+
+   ```sh
+   "$HOUSEHOLD/platform.sh" "$FILE" status
+   ```
+
+6. To see that the renewal works with nobody signed in, restart Windows and leave the sign-in screen for ten minutes. Then sign in and run `status` again: no `domain_problem`.
+7. End the trial. Leave the line in the operator file.
+
+   ```sh
+   "$HOUSEHOLD/platform.sh" "$FILE" address unmap --port 8444
+   ```
+
+| If | Do |
+| --- | --- |
+| `the authority gave no certificate` | Read `$HOUSEHOLD/run/certificates.log`. As a rule the token has the wrong permission or zone |
+| The phone does not find the name, but this PC does | Its DNS drops the answer. Use the steps for the router above |
+| `another program has port 8011` | Set another `STOCKPOT_PROXY_PORT` |
+
+### Switch
+
+**First, on each phone and computer** · At the old address, save or send every text that is not sent yet, such as a draft or an open edit. The browser keeps it for that address only, so it does not come along. What is saved is at both addresses, also a cook that runs.
+
+Then:
+
+1. Run
+
+   ```sh
+   "$HOUSEHOLD/platform.sh" "$FILE" address map
+   ```
+
+   Both addresses are away for a few seconds. **Expect** · Exit 0, and both names without a port.
+2. On each phone open `https://stockpot.example.com/`. Everyone has to sign in once there, with the same account. At the old address they stay signed in.
+3. Add the new address to the Home Screen. In Chrome on the iPhone that is **Share**, **Add to Home Screen**. The old icon goes on opening the old address, so delete it.
+
+### Go back
+
+One command. The app keeps running, and nobody loses anything.
+
+```sh
+"$HOUSEHOLD/platform.sh" "$FILE" address map --without-domain
+```
+
+It works too while the app or the proxy is down, and without the line in the operator file. The new name then answers nobody, until you run `address map` again.
+
+If no command of the app works, tell Tailscale yourself. The last number is `STOCKPOT_PORT`.
+
+```sh
+tailscale.exe serve --tcp=443 off
+tailscale.exe serve --bg --https=443 http://127.0.0.1:8010
+```
+
+Once the commands of the app work again, run `address map --without-domain`. It changes nothing more, and tells `status` and `rollback` that you went back.
+
+**To leave the domain for good** · Go back as above. Then take the `STOCKPOT_DOMAIN` line out, delete `dns-token`, delete the token and the record at Cloudflare.
+
+**Before a rollback to a release without this section** · Go back as above, then take out the lines that start with `STOCKPOT_DOMAIN`, `STOCKPOT_DNS_TOKEN_FILE` and `STOCKPOT_PROXY_PORT`. `rollback` refuses until both are done, and changes nothing. If that release also has no button in Settings, first change `STOCKPOT_NIGHTLY=look` to `off`, or it refuses for that too.
+
+### What `status` adds
+
+| Line | Meaning |
+| --- | --- |
+| `domain_mapped` | Which port of Tailscale leads to the proxy now |
+| `domain`, `old_address` | `answers` or `does not answer`, when Tailscale leads to the proxy. `not in use` when it does not, with what is missing. `unchecked` when Tailscale does not tell. A trial names its port |
+| `old_address: leads to the app without the proxy` | As before the domain |
+| `old_address: port 443 leads to something else than this app` | Another program has the port |
+| `domain_certificate`, `old_address_certificate` | Until when the certificate holds that the proxy hands out |
+| `domain_problem` | What needs you. A renewal that fails shows here from the first time, about 30 days before the end |
+
+- If `status` says that a port had an address and has none now, run `address map`. Without the domain run `address map --without-domain`, and `address unmap` if it needs none.
+- No line has the name itself. `address show` has it.
+- A certificate is renewed 30 days before its end. One that fails is tried again each hour. `address map` tries it at once.
+- After you changed the token file, the next look comes at once.
+- The logs are `proxy.log` and `certificates.log` in `$HOUSEHOLD/run`. Names and the token are taken out of them.
+- The certificates, their keys and [`lego`](https://go-acme.github.io/lego/), which asks for them, are in `$HOUSEHOLD/proxy`. No backup has them. If the folder is lost, `address map` makes it again.
 
 ## Keep the PC awake
 
@@ -395,7 +541,7 @@ For a trial installation. This deletes its records.
    "$HOUSEHOLD/platform.sh" "$FILE" stop --all
    ```
 
-3. Delete the folder `STOCKPOT_HOME` and the operator file.
+3. Delete the folder `STOCKPOT_HOME`, the operator file and, with a domain, `dns-token` and the token at Cloudflare.
 
 ## Switch from v1
 
