@@ -237,7 +237,7 @@ test("a refused Undo returns in place", async ({ page }) => {
   expect(Math.abs(day - before[1])).toBeLessThanOrEqual(1);
   // The reason stands above it.
   expect(below).toBeGreaterThan(before[2]);
-  await tap(rowOf(page, 3).getByRole("button", { name: "Close" }));
+  await press(page, rowOf(page, 3).getByRole("button", { name: "Close" }));
   await expect(rowOf(page, 3).getByRole("alert")).toHaveCount(0);
   expect(Math.abs((await topOf(pick)) - before[2])).toBeLessThanOrEqual(1);
 });
@@ -508,6 +508,8 @@ for (const colorScheme of ["light", "dark"] as const)
       await tap(button(page, "Try again"));
       await expect(rowOf(page, 0)).toContainText("Curry is no longer there.");
       await looksRight();
+      await tap(rowOf(page, 0).getByRole("button", { name: "Close" }));
+      await expect(rowOf(page, 0)).not.toContainText("no longer there");
 
       const back = await hold(page, UNDO);
       await slow(page, COOK, 4000);
