@@ -441,8 +441,13 @@ function JobLine({
       ) : (
         <>
           <p role="status">{waitingText(job)}</p>
-          {state === "unanswered" && (
-            <Button {...off} onClick={() => resend(id)}>
+          {(state === "unanswered" || job.late) && (
+            // It stays while it is sent again, which each read can do.
+            <Button
+              {...off}
+              busy={state === "sending" && "Trying again…"}
+              onClick={() => resend(id)}
+            >
               Try again
             </Button>
           )}

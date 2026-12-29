@@ -320,7 +320,7 @@ export const alike = (plans: Plan[], { steps }: Job) => {
 
 /**
  * The week as it is once each Undo is saved, but with a plan that one takes off until then. A read can
- * bring the plan of an Undo before its answer does, so that one is not shown twice.
+ * have what an Undo did before its answer comes. So a plan is not shown twice, and does not go early.
  */
 export function withUndo(
   plans: Plan[],
@@ -336,10 +336,14 @@ export function withUndo(
     const back = job.steps.find((step) => step.kind !== "remove");
     const isOff = ({ plan }: Row) => plan.id === off?.plan.id;
     if (!back) {
+      if (!off) continue;
       const words = waits ? "Not taken off yet" : "Taking it off…";
-      rows = rows.map((row) =>
-        isOff(row) ? { ...row, undo: { words, leaves: true } } : row,
-      );
+      const now = rows.find(isOff);
+      const row = { key: keyOf(off.plan.id), plan: now?.plan ?? off.plan };
+      const leaving = { ...row, undo: { words, leaves: true } };
+      rows = now
+        ? rows.map((each) => (each === now ? leaving : each))
+        : putIn(rows, leaving, planOf, off.place);
     } else if (back.kind === "change") {
       const { position, planned_on, slot, scale, portions } = back.body;
       const now = rows.find(({ plan }) => plan.id === back.plan.id);

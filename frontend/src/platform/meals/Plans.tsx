@@ -20,6 +20,7 @@ import { dayOf } from "./days";
 import {
   alike,
   mixedText,
+  placeOf,
   problemOf,
   undoOf,
   waitingText,
@@ -48,6 +49,8 @@ type Plans = {
   readEnded: (read: number, plans: Plan[]) => void;
   /** What a row of the week is known by. It outlives the new ID that Undo gives a plan. */
   keyOf: (id: string) => string;
+  /** The line under a dish when it last said what it lacks. It keeps that room while nobody knows. */
+  rooms: RefObject<Map<string, string>>;
   ask: (job: Job) => void;
   /** Sends again what has no answer. */
   resend: (id?: string) => void;
@@ -133,6 +136,7 @@ export function PlansProvider({ children }: { children: ReactNode }) {
   const lastRead = useRef<Plan[]>([]);
   const running = useRef(new Map<string, Promise<void>>());
   const keys = useRef(new Map<string, string>());
+  const rooms = useRef(new Map<string, string>());
   /** The messages that can take a plan back, by its ID. Another change of it settles them. */
   const messages = useRef(new Map<string, () => void>());
   const chosen = useRef<Array<{ at: number; recipe: string }>>([]);
@@ -384,7 +388,12 @@ export function PlansProvider({ children }: { children: ReactNode }) {
         if (job.act === "undo") {
           const plans = withKnown(lastRead.current, newest.current);
           const had = alike(plans, job).map(({ id }) => id);
-          keep((all) => [...all, { ...job, had }]);
+          const steps = job.steps.map((step) =>
+            step.kind === "remove"
+              ? { ...step, place: placeOf(plans, step.plan) }
+              : step,
+          );
+          keep((all) => [...all, { ...job, steps, had }]);
           if (room.current) {
             keepFocus(job);
             // The finger is on the message, which stays where it is.
@@ -432,7 +441,7 @@ export function PlansProvider({ children }: { children: ReactNode }) {
         setChoice,
         forget,
         follow,
-        keyOf,
+        ...{ keyOf, rooms },
         ...actions,
       },
       readBegins,

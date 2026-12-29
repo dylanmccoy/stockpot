@@ -210,9 +210,12 @@ test("what a plan lacks keeps its room until the plan is taken off", async () =>
   await visibility("visible");
   hold("DELETE");
   await undo(/^Planned Curry/);
-  const words = screen.getByText("15 min. You have everything");
   // Nobody sees or hears it.
-  expect(words).toHaveClass("invisible");
+  expect(day("Thursday")).not.toHaveTextContent("You have everything");
+  expect(day("Thursday").querySelector("[data-room]")).toHaveAttribute(
+    "data-room",
+    "15 min. You have everything",
+  );
   expect(screen.getByText("Taking it off…")).toBeVisible();
 });
 

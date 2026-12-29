@@ -6,7 +6,8 @@ export type Places = Record<string, number[]>;
 /**
  * Notes in each frame, once it is drawn, where things stand on the screen.
  *
- * - `week` · Each day by its date, and each plan by date and title. Only those in view when it began.
+ * - `week` · Each day by its date, and each plan by date and title, if it was in view when this began. A
+ *   plan that stood there twice for even one frame is there with “again”.
  * - `page` · Everything with words or to press, from the moment it is drawn.
  */
 export async function watchPlaces(page: Page, what: "week" | "page") {
@@ -44,7 +45,8 @@ export async function watchPlaces(page: Page, what: "week" | "page") {
         const { top, bottom, height } = node.getBoundingClientRect();
         if (!height) continue;
         // The menu at the bottom covers what lies behind it.
-        if (what === "page" || (first && bottom > 0 && top < innerHeight - 56))
+        const isSeen = bottom > 0 && top < innerHeight - 56;
+        if (what === "page" || (first && isSeen) || name.endsWith(" again"))
           inView.add(name);
         const tops = (seen[name] ??= []);
         if (!tops.length || Math.abs(tops[tops.length - 1] - top) > 0.5)
@@ -87,15 +89,8 @@ export function expectStill(places: Places, names = Object.keys(places)) {
   );
   expect(moved.map((name) => [name, places[name]])).toEqual([]);
 }
-/** Each of these moved once, all by the same. Says by how much. */
-export function expectOneStep(places: Places, names: string[]) {
-  expect(names).not.toEqual([]);
-  const steps = names.map((name) => {
-    const tops = places[name];
-    const moves = tops.filter((top, i) => i && isAway(top, tops[i - 1]));
-    expect(moves.length, `${name}: ${tops.join(", ")}`).toBe(1);
-    return tops[tops.length - 1] - tops[0];
-  });
-  for (const step of steps) expect(isAway(step, steps[0])).toBe(false);
-  return steps[0];
-}
+/** How far it moved each time. */
+export const movesOf = (places: Places, name: string) =>
+  places[name].flatMap((top, i, all) =>
+    i && isAway(top, all[i - 1]) ? [top - all[i - 1]] : [],
+  );

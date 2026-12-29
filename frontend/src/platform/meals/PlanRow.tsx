@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { useEffect, useId } from "react";
 import { Link } from "react-router-dom";
 import { saidOf, stateOf } from "../cooking/planned";
 import { pageOf } from "../cooking/cooks";
@@ -51,7 +51,7 @@ export function PlanRow({
   /** Runs once this is gone while it had the focus. */
   onGone: () => void;
 }) {
-  const { jobs, ask, setChoice } = usePlans();
+  const { jobs, rooms, ask, setChoice } = usePlans();
   const { cookPlan, wordsOf } = useCookPlan();
   const box = useFocusLost<HTMLLIElement>(onGone);
   const { id, planned_on, slot, status, kind, recipe_id, meal_id } = plan;
@@ -74,12 +74,19 @@ export function PlanRow({
   );
   const waiting = useId();
   const about = `${plan.title}, ${weekday(planned_on)} ${slot}`;
+  // What it lacks as it was before an Undo says nothing about it as it is after.
+  const known = isSoon && !undo ? lacks : undefined;
   const words = planWords(plan, {
-    // What it lacks as it was before the Undo says nothing about it as it is after.
-    lacks: isSoon && (!undo || undo.leaves) ? lacks : undefined,
+    lacks: known,
     minutes: recipe?.total_minutes ?? null,
     dishes: meal_id && included ? included.length : null,
   });
+
+  const dish = [kind, recipe_id, meal_id, plan.scale, plan.portions].join(" ");
+  const room = known ? words : (rooms.current.get(dish) ?? words);
+  useEffect(() => {
+    if (known) rooms.current.set(dish, words);
+  }, [rooms, known, dish, words]);
 
   const start = () =>
     void cookPlan(plan, (dishId) => {
@@ -132,13 +139,22 @@ export function PlanRow({
             {titled(plan)}
           </Link>
         </p>
-        {/* It keeps a line when nothing is known, and the room of what shows again after an Undo. */}
+        {/* What it lacks is known a moment later. It has a line and that room from the start. */}
         <div className="grid min-h-[1lh] text-quiet *:col-start-1 *:row-start-1">
-          <p className={undo && "invisible"}>{words}</p>
-          {undo && (
+          {undo ? (
             <p id={waiting} role="status">
               {undo.words}
             </p>
+          ) : (
+            <p>{words}</p>
+          )}
+          {(undo || room !== words) && (
+            // Drawn by the style, because the words can be out of date.
+            <p
+              aria-hidden="true"
+              data-room={room}
+              className="invisible before:content-[attr(data-room)]"
+            />
           )}
         </div>
       </div>
