@@ -1,0 +1,1 @@
+Settings now shows when the app was last updated and what is new, and lets you install an update that waits.

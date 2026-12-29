@@ -38,6 +38,7 @@ Code = Literal[
     "tag_changed",
     "training_consent_changed",
     "transcript_changed",
+    "update_changed",
     "view_preferences_changed",
 ]
 

@@ -55,10 +55,10 @@ class Platform:
 
 
 @contextmanager
-def installation(path, inference=None, clock=time.time):
+def installation(path, inference=None, clock=time.time, updates_folder=None):
     """Open a test file, including a populated restart. Close clients before the engine."""
     with ExitStack() as stack:
-        app = create_app(path, "fixture-code", inference=inference, clock=clock)
+        app = create_app(path, "fixture-code", inference=inference, clock=clock, updates_folder=updates_folder)
         stack.callback(app.state.engine.dispose)
         yield Platform(path, app, stack)
 

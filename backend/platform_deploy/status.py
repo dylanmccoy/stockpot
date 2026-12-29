@@ -1,5 +1,5 @@
 """One look at the whole installation, without secrets."""
-from platform_deploy import app, copies, nights, processes
+from platform_deploy import app, copies, nights, offers, processes
 from platform_deploy.installation import read_json
 from platform_deploy.upstream import VERSIONS
 from platform_deploy.problems import DONE, FAILED, TOO_OLD
@@ -51,7 +51,7 @@ def status(installation):
     if last.get("problem"):
         lines.append(("backup_failed", f"{last['tried']} {last['problem']}"))
 
-    lines += _second_folder(installation) + _nights(installation, pair)
+    lines += _second_folder(installation) + _nights(installation, record)
 
     if app_problem or worker_problem or not installation.kept_running():
         return lines, FAILED
@@ -73,20 +73,34 @@ def _second_folder(installation):
     return lines
 
 
-def _nights(installation, pair):
+def _nights(installation, record):
+    pair = record["pairs"][-1]
     settings = installation.settings
     if not settings.nightly:
-        return []
+        return _last_request(installation)
     state, minute = nights.read(installation), settings.nightly_minute
-    lines = [("nightly", f"on, each night at {minute // 60:02}:{minute % 60:02}")]
-    if not settings.copies:
-        lines.append(("nightly_problem", "no second folder for the backups is set, so no update is installed"))
+    lines = [("nightly", f"{'only looks and installs nothing' if settings.looks_only else 'on'}, each night at {minute // 60:02}:{minute % 60:02}")]
+    if lacks := offers.lacks(installation):
+        lines.append(("nightly_problem", ". ".join(lacks)))
     lines.append(("last_night", _last_night(installation, state, minute)))
-    waits = state.get("waits")
-    if waits and waits["version"] > _version_of(installation, pair):
-        lines.append(("update_waits", f"commit {waits['commit']} changes the database from version {waits['from']} to "
-                                      f"{waits['version']}, so it is installed only by hand"))
-    return lines
+    waits = state.get("waits") or {}
+    is_offered = offers.is_offered(installation, settings, waits, record)
+    if is_offered or (waits and waits.get("changes_database", True) and waits["version"] > _version_of(installation, pair)):
+        why = (f"changes the database from version {waits['from']} to {waits['version']}, so no night installs it"
+               if waits.get("changes_database", True) else "is newer than the release in use")
+        how = "Install it in Settings or by hand" if is_offered and not lacks else "Install it by hand"
+        lines.append(("update_waits", f"commit {waits['commit']} {why}. {how}"))
+    return lines + _last_request(installation)
+
+
+def _last_request(installation):
+    """What became of the last update that somebody asked for in Settings."""
+    if not (found := offers.asked(installation)):
+        return []
+    at = found["accepted_at"]
+    if found["state"] == "running":
+        return [("last_request", f"{at}: {found['message']}" if nights.runs(installation) else f"{at}: was cut off, when {found['message']}")]
+    return [("last_request", f"{at}: {found['message']}")]
 
 
 def _last_night(installation, state, minute):

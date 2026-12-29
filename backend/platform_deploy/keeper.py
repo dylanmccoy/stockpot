@@ -13,7 +13,7 @@ import signal
 import subprocess
 import time
 
-from platform_deploy import app, copies, nights, processes, settings as operator
+from platform_deploy import app, copies, nights, offers, processes, settings as operator
 from platform_deploy.guard import tie_to_parent
 from platform_deploy.installation import UNKNOWN, holder, now, read_json, write
 from platform_deploy.problems import DONE, FAILED, IN_USE, Problem
@@ -229,7 +229,8 @@ class Service:
             with open_log(installation.run / f"{self.name}.log") as log:
                 self.process = processes.start(
                     installation.home, self.name, command, log=log, folder=installation.release(pair) / "backend",
-                    environment=app.environment(installation, pair, **settings.app))
+                    environment=app.environment(installation, pair, **settings.app, **(
+                        {"STOCKPOT_PLATFORM_UPDATES": str(offers.folder(installation))} if self.name == "app" else {})))
         self.started, self.since = time.monotonic(), now()
         say(f"started the {self.name}")
 
@@ -256,6 +257,7 @@ class Supervisor:
         self.app, self.worker = Service("app", installation, self), Service("worker", installation, self)
         self.backup = Backup(installation)
         self.copies, self.night = Copies(installation), Nights(installation)
+        self.offers = offers.Offers(installation, say, open_log)
         self.pair = self.told = None
 
     def loop(self):
@@ -283,6 +285,10 @@ class Supervisor:
             self.pair = pair
         # Another release has its own supervisor, which `run` starts.
         wanted = pair["release"] == RELEASE and not installation.stopped()
+        try:  # Before the app starts, because this says whether it may save yet.
+            self.offers.turn(operator.load(str(installation.settings.file)), wanted)
+        except Exception as exc:  # The app goes on, as below.
+            say(f"nothing about updates for Settings: {exc!r}")
         self.app.turn(wanted, pair)
         settings = operator.load(str(installation.settings.file))
         self.worker.turn(wanted and settings.sends, pair, OTHER_DATABASE if self.worker_refused(pair) else None)

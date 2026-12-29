@@ -20,6 +20,7 @@ the cook wants to be led through it.
 """
 from datetime import datetime, timedelta, timezone
 from fractions import Fraction
+import hashlib
 import json
 from typing import Annotated, Literal
 
@@ -803,18 +804,34 @@ def active(connection, actor):
         household=actor["household_id"]).mappings()]
 
 
-def somebody_cooks(connection, now, within):
-    """What shows that a cook is under way in any household, or None. An update of the app would interrupt it."""
-    active = "FROM cook_sessions s {} WHERE s.state = 'active'"
-    if any(now - datetime.fromisoformat(touched) < within
-           for touched, in connection.execute("SELECT s.touched_at " + active.format(""))):
-        return "a cook was used a short while ago"
+def dish_titles(row):
+    """What this cook makes, without the batches of linked recipes."""
+    return [scope["title"] for scope in json.loads(row["snapshot"])["scopes"] if not scope["batch_id"]]
+
+
+def under_way_anywhere(connection, now, within):
+    """The cooks of every household that an update of the app would interrupt, by ID, with what shows it.
+
+    It takes the connection of SQLite itself, as the operator's commands have it.
+    """
+    active, found = "FROM cook_sessions s {} WHERE s.state = 'active'", {}
     # A timer stays `running` until somebody stops the ring, so one that a cook forgot goes by its time.
-    if any(now - datetime.fromisoformat(deadline) < within for deadline, in connection.execute(
-            "SELECT t.deadline_at " + active.format("JOIN cook_session_timers t ON t.cook_session_id = s.id") +
-            " AND t.state = 'running'")):
-        return "a timer runs, or rang a short while ago"
-    return None
+    for said, query in (("a timer runs, or rang a short while ago", "SELECT s.id, t.deadline_at " + active.format(
+                            "JOIN cook_session_timers t ON t.cook_session_id = s.id") + " AND t.state = 'running'"),
+                        ("a cook was used a short while ago", "SELECT s.id, s.touched_at " + active.format(""))):
+        found.update({identity: said for identity, moment in connection.execute(query)
+                      if now - datetime.fromisoformat(moment) < within})
+    return found
+
+
+def somebody_cooks(connection, now, within):
+    """What shows that a cook is under way in any household, or None."""
+    return min(under_way_anywhere(connection, now, within).values(), default=None)
+
+
+def name_for_update(identity):
+    """Stands for a cook in what the app and the installation tell each other, without its ID."""
+    return hashlib.sha256(identity.encode()).hexdigest()[:16]
 
 
 def forgotten(row, now):
@@ -840,7 +857,7 @@ def list_active(connection, actor, clock):
         snapshot = json.loads(row["snapshot"])
         found.append({**{name: row[name] for name in ("id", "version", "started_at", "started_by")},
                       "meal_name": snapshot["meal"] and snapshot["meal"]["name"],
-                      "dish_titles": [scope["title"] for scope in snapshot["scopes"] if not scope["batch_id"]],
+                      "dish_titles": dish_titles(row),
                       **_followed(connection, row, snapshot, now)})
     return {"cook_sessions": found, "read_at": now.isoformat()}
 

@@ -177,10 +177,21 @@ export class SessionChangedError extends Error {
   }
 }
 
+/** How often, and how long, a write is sent again to an app that is still starting after an update. */
+const AGAIN_MS = 1000;
+const STARTS_MS = 3 * 60_000;
+
+/** The app takes no write yet, because an update of it can still be undone. It saved nothing. */
+const isStarting = (response: Response, data: unknown) =>
+  response.status === 503 &&
+  (data as { detail?: { starting?: unknown } } | null)?.detail?.starting ===
+    true;
+
 /**
  * Call the API as the current session. If another tab changed it, this sends nothing. If
  * that happens, or the session changes, before the response is read, this throws `SessionChangedError` in place of any result or failure, so
  * a late 401 cannot sign out the next person. A reply that is not from the app throws `NoReplyError`.
+ * While the app is still starting after an update, the same request goes out again until it is taken.
  */
 export async function sessionFetch(
   path: string,
@@ -197,17 +208,23 @@ export async function sessionFetch(
     throw new SessionChangedError();
   };
   requireSameSession();
+  const since = Date.now();
   try {
-    const response = await fetch("/api" + path, {
-      ...init,
-      headers: {
-        ...init.headers,
-        ...(token ? { Authorization: "Bearer " + token } : {}),
-      },
-    });
-    const data = await answered(read(response));
-    requireSameSession();
-    return { response, data };
+    for (;;) {
+      const response = await fetch("/api" + path, {
+        ...init,
+        headers: {
+          ...init.headers,
+          ...(token ? { Authorization: "Bearer " + token } : {}),
+        },
+      });
+      const data = await answered(read(response));
+      requireSameSession();
+      if (!isStarting(response, data) || Date.now() - since > STARTS_MS)
+        return { response, data };
+      await new Promise((again) => setTimeout(again, AGAIN_MS));
+      requireSameSession();
+    }
   } catch (e) {
     requireSameSession();
     throw e;

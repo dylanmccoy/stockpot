@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { Account, ChangePassword, JoinCodes } from "../AccountPanel";
 import { DinnerTime } from "../DinnerTime";
@@ -8,6 +8,7 @@ import { Checkbox } from "../parts/Checkbox";
 import { Problem, Section } from "../parts/Section";
 import { Failed, Loading } from "../parts/States";
 import { useDeviceTheme } from "../parts/useDeviceTheme";
+import { Updates } from "../updates/Updates";
 import { errorText } from "../usePanelRequest";
 import { useGo, usePageTitle } from "./address";
 import { CASE_TOOLS } from "./Evaluations";
@@ -27,6 +28,11 @@ export function Settings() {
   usePageTitle("Settings");
   const { signOut } = useVisit();
   const go = useGo();
+  /** A password that was typed, or a join code that shows once. A reload would lose both. */
+  const used = useRef(false);
+  const use = () => {
+    used.current = true;
+  };
   function leave() {
     // Whoever signs in next starts at the beginning, not in Settings.
     go("/recipes", { replace: true });
@@ -37,16 +43,19 @@ export function Settings() {
       <Band title="Settings" />
       <div className="mx-auto grid max-w-text gap-4 px-4 py-5">
         <Account onSignOut={leave} />
-        <DinnerTime />
-        <Section title="What the app learned">
-          <p>See what it worked out from your choices, and change it.</p>
-          <Link to="/preferences" className={buttonLook()}>
-            Open what the app learned
-          </Link>
-        </Section>
-        <JoinCodes />
-        <ChangePassword />
-        <DevMode />
+        <Updates keepsText={() => used.current} />
+        <div className="contents" onInputCapture={use} onClickCapture={use}>
+          <DinnerTime />
+          <Section title="What the app learned">
+            <p>See what it worked out from your choices, and change it.</p>
+            <Link to="/preferences" className={buttonLook()}>
+              Open what the app learned
+            </Link>
+          </Section>
+          <JoinCodes />
+          <ChangePassword />
+          <DevMode />
+        </div>
       </div>
     </main>
   );

@@ -2,7 +2,7 @@ import { act, render, screen } from "@testing-library/react";
 import type { UserEvent } from "@testing-library/user-event";
 import { useState, type ReactElement } from "react";
 import { afterEach, beforeEach, vi } from "vitest";
-import { RequestError, type Job } from "./api";
+import { RequestError, type Job, type Reply } from "./api";
 import { ModeContext, type Mode } from "./mode";
 import { ShoppingContext, type Shopping } from "./shopping/ShoppingList";
 import { SignOutContext } from "./usePanelRequest";
@@ -83,6 +83,18 @@ export function held() {
   };
 }
 
+/** Nobody keeps this app up to date, as in development. */
+export const NOT_MANAGED: Reply<"Updates"> = {
+  managed: false,
+  updated_at: null,
+  looks: false,
+  looked_at: null,
+  update: null,
+  running: null,
+  problem: null,
+  whats_new: null,
+};
+
 /**
  * What the app asks on every page or for every person. A test about them gives its own answer.
  * Dev mode shows every tool, as `register` does in the browser tests.
@@ -103,6 +115,7 @@ export const ALWAYS: Record<string, unknown> = {
   "GET /account": { username: "alice" },
   "GET /join-codes": { join_codes: [] },
   "GET /preferences/household": { version: 0, dinner_at: "18:30" },
+  "GET /updates": NOT_MANAGED,
 };
 
 /**

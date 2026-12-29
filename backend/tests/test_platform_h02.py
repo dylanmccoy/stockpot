@@ -411,7 +411,7 @@ def test_status_needs_a_usable_limit(command, archives, limit):
 
 
 def test_what_an_update_at_night_asks(command, tmp_path, home, monkeypatch):
-    assert command("cooking", database=home, hours=3) == 0 and command.out == {"cooking": "no"}
+    assert command("cooking", database=home, hours=3) == 0 and command.out == {"cooking": "no", "cooks": "none"}
     copy = tmp_path / "copy.sqlite"
     shutil.copy(home, copy)
     assert command("readings", database=copy) == 0 and command.out["recipes/1/1"].startswith("1 ")
