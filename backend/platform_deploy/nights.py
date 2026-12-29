@@ -7,7 +7,6 @@ from contextlib import contextmanager
 from datetime import datetime, time, timedelta
 import fcntl
 import json
-import secrets
 import shutil
 
 from platform_deploy.installation import holder, now, read_json, write
@@ -85,11 +84,7 @@ def runs(installation):
 
 def change(installation):
     """What stands for the last change of the release. An offer from before it is over, also once a rollback undid it."""
-    return read_json(installation.run / "change.json")
-
-
-def note_change(installation):
-    write(installation.run / "change.json", json.dumps(secrets.token_hex(8)) + "\n")
+    return (installation.home / "current.json").stat().st_mtime_ns  # Each change puts a new file there.
 
 
 def note_switch(installation, on, minute):
