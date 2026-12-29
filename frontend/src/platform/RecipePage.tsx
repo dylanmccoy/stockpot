@@ -133,7 +133,12 @@ function Page({
   });
   const { shown } = amounts;
   // Kept here, so that kitchen view does not forget what the last press did.
-  const shopping = useShopping(recipe, amounts.asked, amounts.plan);
+  const shopping = useShopping(
+    recipe,
+    amounts.asked,
+    amounts.plan,
+    shown.summary,
+  );
   const view = useRecipeView(recipe.id);
   // Until the page has opened it reads as text, because the diagram still changes.
   const drawn =

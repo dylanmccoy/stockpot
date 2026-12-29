@@ -387,6 +387,10 @@ export function stepTaps(needs: Needs) {
           return void send(last);
         }
       }
+      // Its words said to go on, so nothing waits any longer for what is on its way.
+      if (last?.late)
+        for (const each of asked)
+          if (each.cookId === cookId) each.blocks = false;
       const name = JSON.stringify(["move", cookId, step]);
       const seen = baseOf(cookId, last);
       if (last) forget(last);

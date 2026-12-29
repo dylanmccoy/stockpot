@@ -11,6 +11,8 @@ type Add = {
   /** Kept until the server has answered, so that trying again adds nothing twice. */
   id: string;
   of: string;
+  /** What was missing then. */
+  lacked: string;
   scale: string;
   /** What was asked for. The same press never asks for anything else. */
   recipes: Body<"AddRecipes">["recipes"];
@@ -23,13 +25,15 @@ type Add = {
 /**
  * Puts what a recipe lacks on the shopping list, and takes it off again. `added` is what the last
  * press did. It is null again after Undo and once the page shows other servings or another
- * revision, because the list then says something else. It asks for the foods that this person saved
+ * revision, because the list then says something else. When a cook starts or ends it stays, unless
+ * something else is missing for the foods of that. It asks for the foods that this person saved
  * for the recipe, or for those of the cook that is on.
  */
 export function useShopping(
   recipe: Recipe,
   scale: string,
   { cook, cooking }: Pick<AmountsOnPage["plan"], "cook" | "cooking">,
+  summary: AmountsOnPage["shown"]["summary"],
 ) {
   const { write } = usePanelRequest();
   const [last, setLast] = useState<Add | null>(null);
@@ -56,7 +60,15 @@ export function useShopping(
     () => JSON.stringify([recipe.revision_id, cooking, choices]),
     [recipe.revision_id, cooking, choices],
   );
-  const applies = !!last && last.of === of && sameScale(last.scale, scale);
+  const lacked = useMemo(
+    () =>
+      JSON.stringify([recipe.revision_id, summary?.missing, summary?.unsure]),
+    [recipe.revision_id, summary],
+  );
+  const applies =
+    !!last &&
+    (last.of === of || (!!summary && last.lacked === lacked)) &&
+    sameScale(last.scale, scale);
   const add = applies ? last : null;
 
   async function undo(done: Add, key: string) {
@@ -91,7 +103,7 @@ export function useShopping(
       add?.state === "failed"
         ? { ...add, state: "adding" }
         : {
-            ...{ id: crypto.randomUUID(), of, scale, left },
+            ...{ id: crypto.randomUUID(), of, lacked, scale, left },
             ...{ state: "adding", items: [] },
             recipes: [
               {
