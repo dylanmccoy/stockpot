@@ -13,15 +13,17 @@ import { useOnline, useVisible } from "../pages/useOnline";
 import { say } from "../parts/Toast";
 import { useKept } from "../recipes/useKept";
 import { RequestError } from "../api";
-import { drawInPlace } from "../steadyPage";
+import { drawInPlace, forgetUsed } from "../steadyPage";
 import { isFinal, usePanelRequest, whyRefused } from "../usePanelRequest";
 import { onto } from "./amounts";
 import { dayOf } from "./days";
 import {
+  alike,
   mixedText,
   problemOf,
   undoOf,
   waitingText,
+  withKnown,
   type Choice,
   type Done,
   type Job,
@@ -43,7 +45,9 @@ type Plans = {
   saved: Record<string, string>;
   /** Starts a read of the plans. Pass the result to `readEnded` once it worked. */
   readBegins: () => number;
-  readEnded: (read: number) => void;
+  readEnded: (read: number, plans: Plan[]) => void;
+  /** What a row of the week is known by. It outlives the new ID that Undo gives a plan. */
+  keyOf: (id: string) => string;
   ask: (job: Job) => void;
   /** Sends again what has no answer. */
   resend: (id?: string) => void;
@@ -68,6 +72,28 @@ export function usePlans() {
 
 /** The heading of a day, which has its plans and its refusals below it, while the page shows it. */
 export const headingOf = (day: string) => document.getElementById("day-" + day);
+/** Each day of the week, as a whole. */
+const DAYS = "[data-day]";
+
+/**
+ * Before an Undo is drawn: whoever pressed it by keyboard, or had the focus in a row that it moves or
+ * replaces, goes on at the heading of its day.
+ */
+function keepFocus({ day, steps }: Job) {
+  const now = document.activeElement;
+  const heading = headingOf(day);
+  const message = now?.closest("[data-own]");
+  // The next message can have it, and that one stays.
+  const goes = message
+    ? now !== message
+    : !!now?.closest("[data-pick]") && !!heading?.closest(DAYS)?.contains(now);
+  const moves = steps.some(
+    (step) =>
+      step.kind !== "add" &&
+      document.getElementById("plan-" + step.plan.id)?.contains(now),
+  );
+  if (goes || moves) heading?.focus({ preventScroll: true });
+}
 
 const NO_JOBS: Job[] = [];
 type Kept = { choice: Choice | null };
@@ -104,7 +130,9 @@ export function PlansProvider({ children }: { children: ReactNode }) {
   const room = useRef<RefObject<HTMLElement | null> | null>(null);
   const [saved, setSaved] = useState<Record<string, string>>({});
   const reads = useRef(0);
-  const running = useRef(new Set<string>());
+  const lastRead = useRef<Plan[]>([]);
+  const running = useRef(new Map<string, Promise<void>>());
+  const keys = useRef(new Map<string, string>());
   /** The messages that can take a plan back, by its ID. Another change of it settles them. */
   const messages = useRef(new Map<string, () => void>());
   const chosen = useRef<Array<{ at: number; recipe: string }>>([]);
@@ -117,16 +145,23 @@ export function PlansProvider({ children }: { children: ReactNode }) {
       })),
     [changeSheet],
   );
-  /** Shows all that changed at once, without moving what is under a finger. */
-  const draw = useCallback(() => {
-    const show = () => {
-      showJobs();
-      showSheet();
-      setKnown(newest.current);
-    };
-    if (room.current) drawInPlace(show, room.current.current);
-    else show();
-  }, [showJobs, showSheet]);
+  /**
+   * Shows all that changed at once, without moving what is under a finger. After an Undo that is the
+   * message, so the days above its own stay where they are.
+   */
+  const draw = useCallback(
+    (act?: Job["act"]) => {
+      const show = () => {
+        showJobs();
+        showSheet();
+        setKnown(newest.current);
+      };
+      const whole = act === "undo" ? DAYS : undefined;
+      if (room.current) drawInPlace(show, room.current.current, whole);
+      else show();
+    },
+    [showJobs, showSheet],
+  );
   const patch = useCallback(
     (id: string, fields: Partial<Job>) =>
       keep((all) =>
@@ -152,11 +187,13 @@ export function PlansProvider({ children }: { children: ReactNode }) {
     ];
   }, []);
   const readBegins = useCallback(() => ++reads.current, []);
-  const readEnded = useCallback((mine: number) => {
+  const readEnded = useCallback((mine: number, plans: Plan[]) => {
+    lastRead.current = plans;
     if (!newest.current.some(({ at }) => at < mine)) return;
     newest.current = newest.current.filter(({ at }) => at >= mine);
     setKnown(newest.current);
   }, []);
+  const keyOf = useCallback((id: string) => keys.current.get(id) ?? id, []);
   const follow = useCallback((where: RefObject<HTMLElement | null>) => {
     room.current = where;
     return () => {
@@ -167,13 +204,14 @@ export function PlansProvider({ children }: { children: ReactNode }) {
   const askAgain = useRef<(job: Job) => void>(() => undefined);
   const actions = useMemo(() => {
     /** Sends one request. Null when the person changed meanwhile. */
-    async function send(step: Step, act: Job["act"]): Promise<Done | null> {
+    async function send(step: Step, { act, id }: Job): Promise<Done | null> {
       if (step.kind === "add") {
         const plan = await write<Plan>(PATH, "POST", {
           operation_id: step.key,
           ...step.body,
         });
         if (!plan) return null;
+        if (act === "undo") keys.current.set(plan.id, id);
         learn(plan.id, plan, step.body.position ?? undefined);
         if (plan.recipe_id && act === "save")
           setSaved((all) => ({ ...all, [plan.recipe_id!]: plan.id }));
@@ -230,7 +268,7 @@ export function PlansProvider({ children }: { children: ReactNode }) {
       keepSheet((now) =>
         now.choice && now.choice.id === job.choice?.id ? CLOSED : now,
       );
-      draw();
+      draw(job.act);
       const today = dayOf(new Date());
       const undo = job.act === "undo" || job.final ? null : undoOf(job, today);
       const close = say(
@@ -266,58 +304,74 @@ export function PlansProvider({ children }: { children: ReactNode }) {
       });
       if (open) drop(job.id);
       else patch(job.id, { state: "refused", problem });
-      draw();
+      draw(job.act);
       if (!open && !headingOf(job.day)) say(problem.words);
     }
 
-    async function run(id: string) {
+    /**
+     * Two plans of one meal come back one after the other, because each place was counted without
+     * what was removed later.
+     */
+    async function earlierUndos(id: string) {
+      const all = latest();
+      const mine = all.findIndex((job) => job.id === id);
+      const { act, day } = all[mine] ?? {};
+      if (act !== "undo") return;
+      for (const job of all.slice(0, mine))
+        if (job.act === act && job.day === day)
+          await running.current.get(job.id);
+    }
+
+    function run(id: string) {
       if (running.current.has(id)) return;
-      running.current.add(id);
+      const over = () => void running.current.delete(id);
+      running.current.set(id, sendAll(id).finally(over));
+    }
+
+    async function sendAll(id: string) {
       // An effect that sends again cannot draw yet.
       await null;
-      try {
-        for (;;) {
-          const job = latest().find((each) => each.id === id);
-          if (!job || job.state === "refused") return;
-          const [step, ...left] = job.steps;
-          if (!step) return finish(job);
-          if (job.state !== "sending") {
-            patch(id, { state: "sending" });
-            draw();
-          }
-          try {
-            const done = await send(step, job.act);
-            if (!done) return;
-            patch(id, { steps: left, done: [...job.done, done] });
-          } catch (e) {
-            if (!isFinal(e)) {
-              // A sheet in front would hide that its day now says so.
-              keepSheet((now) =>
-                now.choice && now.choice.id === job.choice?.id ? CLOSED : now,
-              );
-              patch(id, {
-                state: "unanswered",
-                cut: !(e instanceof RequestError),
-              });
-              draw();
-              if (job.state !== "unanswered" && !headingOf(job.day))
-                say(
-                  waitingText({ ...job, state: "unanswered" }) +
-                    ". It is sent again by itself.",
-                );
-              return;
-            }
-            const other = instead(job, step, whyRefused(e)!.code);
-            if (!other) return await refuse(job, step, e);
-            if ("key" in other) patch(id, { steps: [other, ...left] });
-            // Undo leaves everything as it is once someone changed the new dish.
-            else if (other.kind === "kept" && job.act === "undo")
-              patch(id, { steps: [], done: [...job.done, other] });
-            else patch(id, { steps: left, done: [...job.done, other] });
-          }
+      await earlierUndos(id);
+      for (;;) {
+        const job = latest().find((each) => each.id === id);
+        if (!job || job.state === "refused") return;
+        const [step, ...left] = job.steps;
+        if (!step) return finish(job);
+        if (job.state !== "sending") {
+          patch(id, { state: "sending" });
+          draw(job.act);
         }
-      } finally {
-        running.current.delete(id);
+        try {
+          const done = await send(step, job);
+          if (!done) return;
+          patch(id, { steps: left, done: [...job.done, done] });
+        } catch (e) {
+          if (!isFinal(e)) {
+            // A sheet in front would hide that its day now says so.
+            keepSheet((now) =>
+              now.choice && now.choice.id === job.choice?.id ? CLOSED : now,
+            );
+            patch(id, {
+              state: "unanswered",
+              late: true,
+              cut: !(e instanceof RequestError),
+            });
+            draw(job.act);
+            if (job.state !== "unanswered" && !headingOf(job.day))
+              say(
+                waitingText({ ...job, state: "unanswered" }) +
+                  ". It is sent again by itself.",
+              );
+            return;
+          }
+          const other = instead(job, step, whyRefused(e)!.code);
+          if (!other) return await refuse(job, step, e);
+          if ("key" in other) patch(id, { steps: [other, ...left] });
+          // Undo leaves everything as it is once someone changed the new dish.
+          else if (other.kind === "kept" && job.act === "undo")
+            patch(id, { steps: [], done: [...job.done, other] });
+          else patch(id, { steps: left, done: [...job.done, other] });
+        }
       }
     }
     return {
@@ -327,13 +381,25 @@ export function PlansProvider({ children }: { children: ReactNode }) {
             messages.current.get(step.plan.id)?.();
             messages.current.delete(step.plan.id);
           }
-        keep((all) => [...all, job]);
-        showJobs();
-        void run(job.id);
+        if (job.act === "undo") {
+          const plans = withKnown(lastRead.current, newest.current);
+          const had = alike(plans, job).map(({ id }) => id);
+          keep((all) => [...all, { ...job, had }]);
+          if (room.current) {
+            keepFocus(job);
+            // The finger is on the message, which stays where it is.
+            forgetUsed();
+          }
+          draw(job.act);
+        } else {
+          keep((all) => [...all, job]);
+          showJobs();
+        }
+        run(job.id);
       },
       resend: (id?: string) => {
         for (const job of latest())
-          if (id ? job.id === id : job.state !== "refused") void run(job.id);
+          if (id ? job.id === id : job.state !== "refused") run(job.id);
       },
     };
   }, [
@@ -366,11 +432,12 @@ export function PlansProvider({ children }: { children: ReactNode }) {
         setChoice,
         forget,
         follow,
+        keyOf,
         ...actions,
       },
       readBegins,
-      readEnded: (mine) => {
-        readEnded(mine);
+      readEnded: (mine, plans) => {
+        readEnded(mine, plans);
         for (const job of latest())
           if (job.state === "unanswered" && job.cut) actions.resend(job.id);
       },
@@ -397,6 +464,7 @@ export function PlansProvider({ children }: { children: ReactNode }) {
       setChoice,
       forget,
       follow,
+      keyOf,
       actions,
       readBegins,
       readEnded,

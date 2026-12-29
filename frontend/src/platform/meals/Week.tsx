@@ -27,6 +27,7 @@ import {
   removing,
   waitingText,
   type Job,
+  type Row,
 } from "./jobs";
 import { usePlans } from "./Plans";
 import { PlanRow } from "./PlanRow";
@@ -45,6 +46,7 @@ export function Week({
   from,
   today,
   plans,
+  rows,
   problem,
   onRetry,
   lacks,
@@ -57,6 +59,8 @@ export function Week({
   today: string;
   /** Null until these days were read. */
   plans: Plan[] | null;
+  /** The same as they show, with what an Undo brings back. */
+  rows: Row[] | null;
   problem: string;
   onRetry: () => void;
   lacks: Map<string, Lacks>;
@@ -64,11 +68,12 @@ export function Week({
   shopping: WeekShopping;
   /** The plans that nobody could work out, so that the list lacks their food. */
   out: Plan[];
-  /** Whether the week has a plan that the list can take. */
-  canShop: boolean;
+  /** Whether the week has a plan that the list can take. `soon` once an Undo is saved. */
+  canShop: boolean | "soon";
 }) {
   const offline = !useOnline();
   const why = useId();
+  const soon = useId();
   const [asking, setAsking] = useState<Plan | null>(null);
   const [last, setLast] = useState<Plan | null>(null);
   const { ask } = usePlans();
@@ -131,7 +136,7 @@ export function Week({
         <Failed title="These days could not load." onRetry={onRetry}>
           <p>{problem}</p>
         </Failed>
-      ) : !plans ? (
+      ) : !plans || !rows ? (
         <Loading words="Loading these days…" />
       ) : (
         <ul aria-labelledby="week" className="@container">
@@ -140,6 +145,7 @@ export function Week({
               key={day}
               {...{ day, today, lacks, dishes, shopping }}
               all={plans}
+              rows={rows}
               why={offline ? why : undefined}
               onRemove={(plan) => {
                 if (plan.status === "planned" && !isLast(plan))
@@ -155,13 +161,20 @@ export function Week({
         <div className="grid justify-items-start gap-2 py-2">
           <Button
             busy={week.busy && "Adding…"}
-            disabled={offline}
+            disabled={offline || canShop === "soon"}
             focusableWhenDisabled
-            aria-describedby={offline ? why : undefined}
+            aria-describedby={
+              offline ? why : canShop === "soon" ? soon : undefined
+            }
             onClick={() => void shopping.add()}
           >
             Add what these days need to the shopping list
           </Button>
+          {canShop === "soon" && (
+            <span id={soon} className="sr-only">
+              This waits until the week is saved.
+            </span>
+          )}
           {week.words && <p role="status">{week.words}</p>}
           {week.problem && (
             <p role="alert" className="font-semibold text-bad">
@@ -220,6 +233,7 @@ function Day({
   day,
   today,
   all,
+  rows,
   lacks,
   dishes,
   shopping,
@@ -230,6 +244,8 @@ function Day({
   today: string;
   /** Every plan of the week, in the order of the server. */
   all: Plan[];
+  /** The same as they show. */
+  rows: Row[];
   lacks: Map<string, Lacks>;
   dishes: Dishes;
   shopping: WeekShopping;
@@ -244,12 +260,17 @@ function Day({
   const [note, setNote] = useState("");
   const heading = useRef<HTMLHeadingElement>(null);
   const plans = all.filter(({ planned_on }) => planned_on === day);
-  const own = jobs.filter((job) => job.day === day);
+  const shown = rows.filter(({ plan }) => plan.planned_on === day);
+  // An Undo on its way shows in the row of its plan.
+  const own = jobs.filter(
+    ({ act, day: of, state, late }) =>
+      of === day && (act !== "undo" || state !== "sending" || late),
+  );
   const isOpen = day >= today;
   const isPick = ({ act, day: of, state }: Job) =>
     act === "pick" && of === day && state !== "refused";
   const pickJob = jobs.find(isPick);
-  const dinner = plans.some(({ slot }) => slot === "dinner");
+  const dinner = shown.some(({ plan }) => plan.slot === "dinner");
   const name = dayName(day, today);
   const toHeading = () => focusInView(heading.current);
   const off = {
@@ -290,7 +311,10 @@ function Day({
 
   return (
     // With large text on a phone, the day stands above its plans.
-    <li className="grid gap-x-2 border-b border-line py-3 @list-row:grid-cols-[4.25rem_1fr] md:grid-cols-[6rem_1fr] md:gap-x-4">
+    <li
+      data-day
+      className="grid gap-x-2 border-b border-line py-3 @list-row:grid-cols-[4.25rem_1fr] md:grid-cols-[6rem_1fr] md:gap-x-4"
+    >
       <div className="flex flex-col items-start self-start">
         <h3
           ref={heading}
@@ -315,15 +339,15 @@ function Day({
         )}
       </div>
       <div className="grid content-center gap-2">
-        {!!plans.length && (
+        {!!shown.length && (
           <ul
             aria-label={"Planned " + onDay(day, today)}
             className="grid gap-3"
           >
-            {plans.map((plan) => (
+            {shown.map(({ key, plan, undo }) => (
               <PlanRow
-                key={plan.id}
-                {...{ plan, today, dishes, shopping, off }}
+                key={key}
+                {...{ plan, undo, today, dishes, shopping, off }}
                 beside={plans.filter(({ slot }) => slot === plan.slot)}
                 lacks={lacks.get(plan.id)}
                 onRemove={() => onRemove(plan)}
@@ -363,7 +387,7 @@ function PickForMe({
 }) {
   const box = useFocusLost<HTMLDivElement>(onGone);
   return (
-    <div ref={box} className="grid">
+    <div ref={box} data-pick className="grid">
       <Button
         {...off}
         aria-label={"Pick for me, " + name}

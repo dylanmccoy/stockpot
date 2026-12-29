@@ -1197,6 +1197,70 @@ test.each([
   expect(address()).toBe(at);
 });
 
+const goingBack = () => screen.queryByText("Taking it back…");
+test("Undo says that it is on its way", async () => {
+  const slow = heldBack();
+  const made = finishing({ routes: { [UNDO]: slow.route } });
+  await open();
+  await press("Done");
+  await press("Undo");
+  expect(goingBack()).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+  // It outlasts other messages, and the page.
+  await pass(15);
+  expect(goingBack()).toBeVisible();
+  fireEvent.click(screen.getAllByRole("link", { name: "Shopping" })[0]);
+  await pass();
+  expect(goingBack()).toBeVisible();
+  expect(address()).toBe("/shopping");
+  made.world.others = [curry({ id: "c2" })];
+  await slow.answer(copy);
+  await pass();
+  expect(address()).toBe("/cooking/c2/finish");
+  expect(title()).toHaveTextContent("How was the curry?");
+  await pass(1);
+  expect(goingBack()).toBeNull();
+});
+
+test("the page opens without the list of cooks", async () => {
+  let down = false;
+  finishing({
+    routes: {
+      [UNDO]: () => {
+        down = true;
+        return copy();
+      },
+      "GET /cook-sessions": () =>
+        down ? new Promise(() => undefined) : { cook_sessions: [curry()] },
+    },
+  });
+  await open();
+  await press("Done");
+  await press("Undo");
+  expect(address()).toBe("/meals");
+  expect(goingBack()).toBeVisible();
+  await pass(2);
+  expect(address()).toBe("/cooking/c2/finish");
+  expect(title()).toHaveTextContent("Finish");
+});
+
+test("the next person reads nothing of an Undo", async () => {
+  const slow = heldBack();
+  finishing({ routes: { [UNDO]: slow.route } });
+  await open();
+  await press("Done");
+  await press("Undo");
+  fireEvent.click(screen.getAllByRole("link", { name: "Settings" })[0]);
+  await pass();
+  fireEvent.click(button("Sign out"));
+  await pass(1);
+  expect(goingBack()).toBeNull();
+  await slow.answer(copy);
+  await pass(3);
+  expect(address()).not.toMatch(/finish/);
+  expect(goingBack()).toBeNull();
+});
+
 test("a lost Undo", async () => {
   const { undos } = finishing({ routes: { [UNDO]: inTurn(lost, copy) } });
   await open();
@@ -1205,6 +1269,8 @@ test("a lost Undo", async () => {
   expect(
     shown(/^No answer came, so this cook may not be taken back/),
   ).toBeVisible();
+  await pass(1);
+  expect(goingBack()).toBeNull();
   await press("Undo");
   expect(address()).toBe("/cooking/c2/finish");
   expect(undos()).toHaveLength(2);
