@@ -82,7 +82,10 @@ export function PlanRow({
     dishes: meal_id && included ? included.length : null,
   });
 
-  const dish = [kind, recipe_id, meal_id, plan.scale, plan.portions].join(" ");
+  const dish = [
+    ...[planned_on, slot, kind, recipe_id, meal_id],
+    ...[plan.scale, plan.portions],
+  ].join(" ");
   const room = known ? words : (rooms.current.get(dish) ?? words);
   useEffect(() => {
     if (known) rooms.current.set(dish, words);

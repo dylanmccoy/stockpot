@@ -216,6 +216,14 @@ export function PlansProvider({ children }: { children: ReactNode }) {
         });
         if (!plan) return null;
         if (act === "undo") keys.current.set(plan.id, id);
+        // So that no other Undo of the same dish takes this plan for its own.
+        keep((all) =>
+          all.map((job) =>
+            job.had && job.id !== id
+              ? { ...job, had: [...job.had, plan.id] }
+              : job,
+          ),
+        );
         learn(plan.id, plan, step.body.position ?? undefined);
         if (plan.recipe_id && act === "save")
           setSaved((all) => ({ ...all, [plan.recipe_id!]: plan.id }));
@@ -314,7 +322,8 @@ export function PlansProvider({ children }: { children: ReactNode }) {
 
     /**
      * Two plans of one meal come back one after the other, because each place was counted without
-     * what was removed later.
+     * what was removed later. So one waits for those before it, and sends them again if need be. The
+     * result is one that still has no answer.
      */
     async function earlierUndos(id: string) {
       const all = latest();
@@ -322,8 +331,12 @@ export function PlansProvider({ children }: { children: ReactNode }) {
       const { act, day } = all[mine] ?? {};
       if (act !== "undo") return;
       for (const job of all.slice(0, mine))
-        if (job.act === act && job.day === day)
+        if (job.act === act && job.day === day) {
+          run(job.id);
           await running.current.get(job.id);
+          const now = latest().find((each) => each.id === job.id);
+          if (now?.state === "unanswered") return now;
+        }
     }
 
     function run(id: string) {
@@ -335,7 +348,11 @@ export function PlansProvider({ children }: { children: ReactNode }) {
     async function sendAll(id: string) {
       // An effect that sends again cannot draw yet.
       await null;
-      await earlierUndos(id);
+      const before = await earlierUndos(id);
+      if (before) {
+        patch(id, { state: "unanswered", late: true, cut: before.cut });
+        return draw("undo");
+      }
       for (;;) {
         const job = latest().find((each) => each.id === id);
         if (!job || job.state === "refused") return;

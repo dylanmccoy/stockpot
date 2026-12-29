@@ -302,7 +302,7 @@ export type Row = {
 const isUndoing = ({ act, state }: Job) =>
   act === "undo" && state !== "refused";
 
-/** The plans that are the same dish, at the same meal, as one that this Undo brings back. */
+/** The plans that are the same dish, at the same meal and as much, as one that this Undo brings back. */
 export const alike = (plans: Plan[], { steps }: Job) => {
   const back = steps.flatMap((step) =>
     step.kind === "add" && step.was ? [step.was] : [],
@@ -313,7 +313,9 @@ export const alike = (plans: Plan[], { steps }: Job) => {
         isBeside(plan, was) &&
         plan.kind === was.kind &&
         plan.recipe_id === was.recipe_id &&
-        plan.meal_id === was.meal_id,
+        plan.meal_id === was.meal_id &&
+        plan.scale === was.scale &&
+        plan.portions === was.portions,
     ),
   );
 };

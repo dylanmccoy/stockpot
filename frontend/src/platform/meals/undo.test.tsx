@@ -7,6 +7,7 @@ import {
   ideaOf,
   kitchen,
   lacksOf,
+  missing,
   on,
   open,
   pass,
@@ -354,15 +355,19 @@ test("a read during Undo shows one row", async () => {
   expect(titles()).toEqual(["Curry"]);
 });
 
+/** Removes the first of several plans with the same name. */
+async function removeFirst() {
+  fireEvent.click(screen.getAllByRole("button", { name: /^More for/ })[0]);
+  await pass(0.05);
+  fireEvent.click(screen.getByRole("menuitem", { name: "Remove" }));
+  await pass(0.3);
+}
 test("the same dish twice at one meal stays two rows", async () => {
   const { hold } = kitchen({
     plans: [curry({ scale: "1" }), curry({ scale: "3" })],
   });
   await open();
-  fireEvent.click(screen.getAllByRole("button", { name: /^More for/ })[0]);
-  await pass(0.05);
-  fireEvent.click(screen.getByRole("menuitem", { name: "Remove" }));
-  await pass(0.3);
+  await removeFirst();
   const go = hold(POST);
   await undo(/^Removed Curry/);
   expect(titles()).toEqual(["Curry", "Curry × 3"]);
@@ -396,6 +401,78 @@ test("two Undos in a row, with the replies in either order", async () => {
   expect(world.plans.map(({ title }) => title)).toEqual(["Curry", "Tacos"]);
   await pass(4);
   expect(titles()).toEqual(["Curry", "Tacos"]);
+});
+
+test("two Undos of the same dish, one saved before the other", async () => {
+  const { hold } = kitchen({
+    plans: [curry({ scale: "1" }), curry({ scale: "1" })],
+  });
+  await open();
+  await removeFirst();
+  await removeFirst();
+  const first = hold(POST);
+  const second = hold(POST);
+  for (const message of screen.getAllByRole("dialog", { name: /^Removed/ }))
+    await press("Undo", message);
+  expect(titles()).toEqual(["Curry", "Curry"]);
+  await first();
+  await pass(4);
+  expect(titles()).toEqual(["Curry", "Curry"]);
+  expect(within(day("Thursday")).getAllByText("Saving…")).toHaveLength(1);
+  await second();
+  expect(titles()).toEqual(["Curry", "Curry"]);
+});
+
+test("a later Undo waits for one without an answer", async () => {
+  const tacos = planOf({
+    ...{ title: "Tacos", recipe_id: "tacos", planned_on: on(24) },
+  });
+  const { world } = kitchen({ plans: [curry({ scale: "1" }), tacos] });
+  await open();
+  await choose(/^More for Curry/, "Remove");
+  await choose(/^More for Tacos/, "Remove");
+  world.routes = { [POST]: () => refuse(500, "Down") };
+  await undo(/^Removed Tacos/);
+  await undo(/^Removed Curry/);
+  expect(titles()).toEqual(["Curry", "Tacos"]);
+  expect(within(day("Thursday")).getAllByText("Not saved yet")).toHaveLength(2);
+  world.routes = {};
+  // “Try again” of the later one sends both, in their order.
+  const again = screen.getAllByRole("button", { name: "Try again" });
+  fireEvent.click(again[1]);
+  await pass(1);
+  expect(titles()).toEqual(["Curry", "Tacos"]);
+  expect(world.plans.map(({ title }) => title)).toEqual(["Curry", "Tacos"]);
+  expect(day("Thursday")).not.toHaveTextContent(/saving|not saved/i);
+});
+
+test("the same dish from another device stays a row of its own", async () => {
+  const { world } = kitchen({ plans: [curry({ scale: "1" })] });
+  await open();
+  await choose(/^More for Curry/, "Remove");
+  world.routes = { [POST]: () => refuse(500, "Down") };
+  await undo(/^Removed Curry/);
+  world.plans = [curry({ scale: "3" })];
+  await pass(5);
+  expect(titles()).toEqual(["Curry", "Curry × 3"]);
+  expect(within(day("Thursday")).getAllByText("Not saved yet")).toHaveLength(1);
+});
+
+test("the row that is saved keeps the room of its own day", async () => {
+  const { world } = kitchen({
+    plans: [curry(), curry({ planned_on: on(25) })],
+    recipes: [recipeOf("Curry", { total_minutes: 15 })],
+  });
+  const [thursday, friday] = world.plans;
+  world.lacks = [lacksOf(thursday), lacksOf(friday, missing("Rice"))];
+  await open();
+  await choose(/^More for Curry.*Thu/, "Remove");
+  world.routes = { [POST]: () => refuse(500, "Down") };
+  await undo(/^Removed Curry/);
+  expect(day("Thursday").querySelector("[data-room]")).toHaveAttribute(
+    "data-room",
+    "15 min. You have everything",
+  );
 });
 
 test("the reply keeps the row and the focus", async () => {
