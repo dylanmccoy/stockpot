@@ -68,7 +68,8 @@ def _without_the_ticket(checkout):
     for path in (checkout.path / DEPLOY).glob("*.py"):
         if re.search(r"\bproxy\b", path.read_text()) and path.name != "later.py":
             files.setdefault(f"{DEPLOY}/{path.name}", lambda text: text)
-    change = {name: (lambda text, edit=edit: re.sub(r"(?<=import )(.*)\bproxy\b", r"\1later as proxy", edit(text), count=1))
+    change = {name: (lambda text, edit=edit: re.sub(
+        r"(from platform_deploy import (?:\([^)]*?|.*?))\bproxy\b", r"\1later as proxy", edit(text), count=1))
               for name, edit in files.items()}
     return checkout.commit(change)
 
