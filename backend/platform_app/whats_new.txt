@@ -1,3 +1,3 @@
 Settings now shows when the app was last updated and what is new, and lets you install an update that waits.
 A long heading, such as that of a batch in the totals of a meal, no longer runs off the screen after you turn the phone.
-After you merge two foods, the page starts at the name of the one you kept.
+On an iPhone, the page goes back up after you close or finish something far down, such as a tool of a recipe or a merge of two foods.

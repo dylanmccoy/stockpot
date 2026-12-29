@@ -43,7 +43,7 @@ import { byTitle, type CardRecipe, type ImportLink } from "../recipes/words";
 import { changedIn, hasAll, usePickedTags } from "../tags/usePickedTags";
 import type { TagChange } from "../tags/usePickedTags";
 import { useFocusLost } from "../useFocusLost";
-import { countAsUsed } from "../steadyPage";
+import { countAsUsed, focusInView } from "../steadyPage";
 import { usePanelRequest } from "../usePanelRequest";
 import { useGo, usePageTitle } from "./address";
 import { useVisit } from "./visit";
@@ -383,7 +383,7 @@ export function Recipes() {
               else openPanel(null, pasted.text);
             }}
           />
-          {link && <ImportPage onGone={() => box.current?.focus()} />}
+          {link && <ImportPage onGone={() => focusInView(box.current)} />}
         </form>
       </Band>
       <div className="mx-auto grid max-w-page gap-4 px-4 py-5 md:px-6">

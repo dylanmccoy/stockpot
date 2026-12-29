@@ -26,6 +26,7 @@ import {
   usePanelRequest,
   whyRefused,
 } from "./usePanelRequest";
+import { focusInView } from "./steadyPage";
 
 const IMPORT = "/evaluation-bundles/import";
 const BYTE_LIMIT = 10 * 1024 * 1024;
@@ -266,7 +267,7 @@ function ImportedList({
             // One that could not be opened still says so.
             if (!error) setAsked("");
             setOpened(null);
-            list.current?.focus();
+            focusInView(list.current);
           }}
         />
       )}
@@ -393,7 +394,7 @@ export function BundleImport({
       setStatus(
         `Imported ${namespaceName(saved)}. Choose it as the manifest of an offline run to replay it.`,
       );
-      statusLine.current?.focus();
+      focusInView(statusLine.current);
       void imported.reload();
     } catch (e) {
       if (isFinal(e)) settle();

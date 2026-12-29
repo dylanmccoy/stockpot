@@ -21,6 +21,7 @@ import type { PanelFor } from "./PasteRecipe";
 import type { Paste } from "./pastes";
 import type { OpenImport, useImports } from "./useImports";
 import { linkWords, sentence, type ImportLink } from "./words";
+import { focusInView } from "../steadyPage";
 
 /** More than these wait behind a press, so the recipes stay near the top. */
 const SHOWN = 3;
@@ -44,7 +45,7 @@ export function ImportCards({ imports, title, onPasteText, onCorrect }: Props) {
   const [all, setAll] = useState(false);
   const list = useRef<HTMLUListElement>(null);
   const listed = all ? older : older.slice(0, SHOWN);
-  const leave = () => title.current?.focus();
+  const leave = () => focusInView(title.current);
   const hasCards = !!(pastes.length || links?.length || older.length);
   return (
     <section aria-label="Imports" className="grid gap-3 empty:hidden">
@@ -148,7 +149,7 @@ function ImportCard({
           </div>
           {busy && <Pot does="simmer" className="w-14" />}
         </div>
-        <Controls key={stage} onGone={() => card.current?.focus()}>
+        <Controls key={stage} onGone={() => focusInView(card.current)}>
           {children}
         </Controls>
       </Card>

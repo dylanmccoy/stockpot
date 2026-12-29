@@ -30,7 +30,7 @@ import { Card } from "./parts/Card";
 import { Chip, Chips } from "./parts/Chip";
 import { Failed, Loading } from "./parts/States";
 import { Problem } from "./parts/Section";
-import { focusInPlace, useSteadyPage } from "./steadyPage";
+import { focusInPlace, focusInView, useSteadyPage } from "./steadyPage";
 import { recordedIn, useCookSession } from "./useCookSession";
 import { useFocusLost } from "./useFocusLost";
 import { errorText } from "./usePanelRequest";
@@ -530,7 +530,7 @@ export function CookSession({
           describe={(key) => checkInWords(parts, key, checks.changes[key])}
           onGone={(key) => {
             // The top of the page now says what was not saved, so it scrolls there.
-            if (!stillActive.current) return heading.current?.focus();
+            if (!stillActive.current) return focusInView(heading.current);
             // The line is still there unless another dish is on screen.
             const line = window.document.getElementById(controlId(key));
             focusInPlace(line ?? heading.current);

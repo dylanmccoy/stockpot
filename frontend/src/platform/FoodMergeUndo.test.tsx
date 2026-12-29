@@ -430,8 +430,20 @@ test("shows both foods after an undo, also when reading them fails first", async
   );
   await screen.findByRole("alert");
 
+  // Safari loses the scroll to the heading when what leaves the page is still drawn.
+  let parted: Element | null = null;
+  screen
+    .getByRole("heading", { name: "Green onions", level: 1 })
+    .addEventListener(
+      "focus",
+      () =>
+        (parted = screen.queryByRole("region", {
+          name: "Foods after the undo",
+        })),
+    );
   press("Show both foods");
   const after = await region("Foods after the undo");
+  await waitFor(() => expect(parted).toBe(after));
   expect(
     within(after).getByRole("region", { name: "Scallions" }),
   ).toHaveTextContent("100 g");

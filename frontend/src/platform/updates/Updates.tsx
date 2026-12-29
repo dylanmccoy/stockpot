@@ -13,6 +13,7 @@ import {
   type Refusal,
 } from "../usePanelRequest";
 import { useUpdates, type Updates as State } from "./useUpdates";
+import { focusInView } from "../steadyPage";
 
 type Offer = NonNullable<State["update"]>;
 type Cooks = Pick<Refusal, "cooks" | "others_cook" | "cooks_digest">;
@@ -233,7 +234,7 @@ function Install({
   const { write, run, busy, error } = usePanelRequest();
   const [asked, setAsked] = useState<Asking | null>(null);
   // The button goes once an update runs.
-  const box = useFocusLost<HTMLDivElement>(() => toHeading()?.focus());
+  const box = useFocusLost<HTMLDivElement>(() => focusInView(toHeading()));
 
   const ask = ({ offer, cooks }: Asking) =>
     void run(async () => {

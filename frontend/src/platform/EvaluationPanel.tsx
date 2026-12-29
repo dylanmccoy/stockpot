@@ -25,6 +25,7 @@ import { Problem, Section } from "./parts/Section";
 import { Empty, Failed, Loading } from "./parts/States";
 import { errorText, isFinal, usePanelRequest } from "./usePanelRequest";
 import { usePoll } from "./usePoll";
+import { focusInView } from "./steadyPage";
 
 type Listing = Reply<"EvaluationRunList">;
 type Run = Reply<"EvaluationRun">;
@@ -543,7 +544,7 @@ export function EvaluationPanel({
       if (last?.runId !== runId) return;
       await show(last.runId, last.compareTo);
       // The button that was used has gone, so focus moves to the run.
-      if (requested.current?.runId === runId) stateLine.current?.focus();
+      if (requested.current?.runId === runId) focusInView(stateLine.current);
     });
 
   // A live run has its own limit on the server, so it does not block an offline one.

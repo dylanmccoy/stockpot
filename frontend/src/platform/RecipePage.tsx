@@ -34,7 +34,12 @@ import { useAmounts } from "./recipe/useAmounts";
 import { useShopping } from "./recipe/useShopping";
 import { useRecipeView } from "./recipe/useRecipeView";
 import { FORMAT_LABEL } from "./RecipeProse";
-import { OpeningContext, useOpening, usePastLimit } from "./steadyPage";
+import {
+  focusInView,
+  OpeningContext,
+  useOpening,
+  usePastLimit,
+} from "./steadyPage";
 import { TagsOfRecipe } from "./tags/TagsOfRecipe";
 import type { RecipeTag } from "./tags/tags";
 import { useDiagramLayout } from "./useDiagramLayout";
@@ -360,7 +365,7 @@ function Page({
             open={tool?.name ?? null}
             onClose={() => {
               setTool(null);
-              menuButton.current?.focus();
+              focusInView(menuButton.current);
             }}
             amounts={amounts}
             view={view}

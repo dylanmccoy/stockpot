@@ -128,7 +128,19 @@ if (typeof window !== "undefined") {
  * After a poll or a late reply the page stays where the cook reads.
  */
 export const focusInPlace = (to: HTMLElement | null | undefined) =>
-  to?.focus({ preventScroll: !acting });
+  acting ? focusInView(to) : to?.focus({ preventScroll: true });
+
+/**
+ * Gives the focus to `to` and scrolls there at once. For when something is about to leave the page: Safari scrolls
+ * a moment after `focus()`, and not at all if the page got too short for its scroll meanwhile.
+ */
+export function focusInView(to: HTMLElement | null | undefined) {
+  if (!to) return;
+  to.focus();
+  const { top, bottom } = to.getBoundingClientRect();
+  if (bottom <= 0 || top >= window.innerHeight)
+    to.scrollIntoView?.({ block: "center", behavior: "instant" });
+}
 
 /** Set while a finger or button is down or its click is due. A reply drawn now could move the target. */
 export const pressOver = () => press?.over;
