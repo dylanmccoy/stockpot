@@ -502,12 +502,26 @@ test.describe(() => {
         cooked.push(sent.url());
     });
     if (inWebKit(page)) {
-      // Playwright moves a finger only in Chromium. Here the page is told that one went down and up.
-      const finger = { pointerType: "touch", isPrimary: true };
-      const down = { ...finger, clientX: x + 60, clientY: y + 10 };
-      await cook.dispatchEvent("pointerdown", down);
-      const up = { ...finger, clientX: x - 20, clientY: y + 12 };
-      await cook.dispatchEvent("pointerup", up);
+      // The browser leaves a finger that goes sideways to the page.
+      await expect(
+        cook.locator("xpath=ancestor::*[contains(@class, 'touch-pan-y')]"),
+      ).toHaveCSS("touch-action", "pan-y");
+      // Playwright moves a finger only in Chromium. Here the button is told of one, and of a press at its end.
+      await cook.evaluate(
+        (node, [x, y]) => {
+          const tell = (type: string, clientX: number, clientY: number) =>
+            node.dispatchEvent(
+              new PointerEvent(type, {
+                ...{ clientX, clientY, pointerType: "touch" },
+                ...{ bubbles: true, cancelable: true },
+              }),
+            );
+          tell("pointerdown", x + 60, y + 10);
+          tell("pointerup", x - 20, y + 12);
+          tell("click", x - 20, y + 12);
+        },
+        [x, y],
+      );
     } else {
       const finger = await page.context().newCDPSession(page);
       const touch = (type: string, points: Array<{ x: number; y: number }>) =>

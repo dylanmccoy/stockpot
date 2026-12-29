@@ -61,7 +61,7 @@ const FIXTURE = "../backend/tests/fixtures/bundle_v1.json";
 const ID = "c".repeat(128);
 const FAMILY = "f".repeat(200);
 const ORIGIN = "https://" + "o".repeat(120);
-// Not of “x”: WebKit adds up the kerning of each pair of them, and takes a word of 2000 for 360 px at least.
+// Not “x”: WebKit adds up the kerning of each pair, and makes a word of 2000 of them no narrower than 360 px.
 const LONG = "n".repeat(2000);
 const SOURCE = "0a1b2c3d-3c1d-4e8a-9f60-7d2c41a5e913";
 const TIME = "2026-12-20T10:00:00+00:00";

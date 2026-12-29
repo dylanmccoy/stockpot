@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { expect, type Locator, type Page } from "@playwright/test";
 import { button, call, press, tabTo } from "./dinners";
 import {
+  inWebKit,
   openLibrary,
   place,
   register,
@@ -373,7 +374,7 @@ test("a correction moves nothing under a finger", async ({ page }) => {
   });
   await expect(soon(page, "Egg")).toBeVisible();
   await row(page, "Cumin").click();
-  // Else Playwright scrolls to the button when it presses it, and that is no fault of the app.
+  // In WebKit the button opens behind the menu. Playwright would scroll to it as it presses it.
   await setTo(page, "Full").scrollIntoViewIfNeeded();
   const top = async () =>
     Math.round((await opened(page, "Cumin").boundingBox())!.y);
@@ -608,8 +609,8 @@ test.describe("on a phone", () => {
     // Each control that gets the focus comes into view above it.
     const main = page.getByRole("main");
     const seen = new Set<string>();
-    // From the top, because WebKit scrolls only the line with the cursor into view, not the whole box (R01D-G5).
-    await page.evaluate(() => scrollTo(0, 0));
+    // WebKit scrolls only the line with the cursor into view, not the whole box (R01D-G5).
+    if (inWebKit(page)) await page.evaluate(() => scrollTo(0, 0));
     await search(page).focus();
     for (let i = 0; i < 80; i++) {
       const focused = main.locator(":focus");

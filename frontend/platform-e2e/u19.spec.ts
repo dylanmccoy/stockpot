@@ -278,9 +278,14 @@ for (const [device, viewport] of Object.entries(SCREENS))
     await expect.poll(() => topOf(first)).toBe(top);
     await failed;
     await expect(cutOff(page)).toBeVisible();
-    // Long enough to draw what came of it.
+    // Long enough to draw what came of it. WebKit does not tell when it is idle.
     await page.evaluate(
-      () => new Promise((done) => requestIdleCallback(done, { timeout: 1000 })),
+      () =>
+        new Promise((done) =>
+          "requestIdleCallback" in window
+            ? requestIdleCallback(done, { timeout: 1000 })
+            : setTimeout(done, 1000),
+        ),
     );
     expect(await topOf(first)).toBe(top);
   });

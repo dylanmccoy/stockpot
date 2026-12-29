@@ -1,2 +1,2 @@
 Settings now shows when the app was last updated and what is new, and lets you install an update that waits.
-A long title of a group, such as in the totals of a meal, no longer runs off the screen after you turn the phone.
+A long heading, such as that of a batch in the totals of a meal, no longer runs off the screen after you turn the phone.

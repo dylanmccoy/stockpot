@@ -54,7 +54,7 @@ const looks = async (page: Page, name: string) => {
   }
 };
 
-/** Pastes into the box as a cook does. The clipboard needs a permission that WebKit does not know. */
+/** Pastes into the box as a cook does. The clipboard of the device stays as it is. */
 const paste = (page: Page, words: string) =>
   page.getByRole("searchbox").evaluate((box, words) => {
     const clipboardData = new DataTransfer();

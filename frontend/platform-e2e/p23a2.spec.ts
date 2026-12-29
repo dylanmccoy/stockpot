@@ -157,7 +157,7 @@ test("starts, resolves and cancels by keyboard", async ({
   await expect(opened(page).getByText("State: Complete")).toBeVisible(SLOW);
 
   await workflow(page).focus();
-  // The one above it. Letters within a second of “Hybrid” would count as more of that word.
+  // “Validated generation” is just above. Letters within a second of “Hybrid” would count as more of that word.
   await page.keyboard.press("ArrowUp");
   await expect(workflow(page)).toHaveValue("structured-generation");
   await startLive(page).focus();

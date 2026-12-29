@@ -228,9 +228,20 @@ test.describe("on a phone", () => {
     await expect(frame(page)).toBeVisible();
     // So low that the sheet scrolls.
     await page.setViewportSize({ width: 390, height: 560 });
-    // Playwright moves a finger, and pinches with two, only in Chromium.
-    if (inWebKit(page)) await tap(button(sheet(page), "Larger"));
-    else {
+    if (inWebKit(page)) {
+      // Playwright moves a finger, and pinches with two, only in Chromium. Here the mouse drags.
+      await expect(frame(page)).toHaveCSS("touch-action", "none");
+      const photo = frame(page).locator("> div");
+      const { x, y, width, height } = (await frame(page).boundingBox())!;
+      const from = (await photo.boundingBox())!.y;
+      await page.mouse.move(x + width / 2, y + height / 2);
+      await page.mouse.down();
+      await page.mouse.move(x + width / 2, y + height / 2 + 20, { steps: 4 });
+      await page.mouse.up();
+      const moved = async () => (await photo.boundingBox())!.y - from;
+      await expect.poll(moved).toBeCloseTo(20, 0);
+      await tap(button(sheet(page), "Larger"));
+    } else {
       const touch = await page.context().newCDPSession(page);
       const finger = (type: string, ...points: number[][]) =>
         touch.send("Input.dispatchTouchEvent", {

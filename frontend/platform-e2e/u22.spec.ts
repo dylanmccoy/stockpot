@@ -942,6 +942,7 @@ test.describe("an own timer", () => {
   });
 });
 
+// Only WebKit kept the old width, so this fails only there without the rule for `legend` in theme.css.
 test("a turned phone leaves no title wider than the screen", async ({
   page,
 }) => {
@@ -957,7 +958,7 @@ test("a turned phone leaves no title wider than the screen", async ({
   await button(page, "Show totals").click();
   const titles = page.locator("legend").filter({ hasText: " batch for " });
   await expect(titles.first()).toBeVisible();
-  // As wide as its words need, and never past the box that it is the title of.
+  // No title ends past the box that it belongs to.
   const outside = () =>
     titles.evaluateAll((all) =>
       all

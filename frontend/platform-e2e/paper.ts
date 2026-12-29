@@ -18,6 +18,7 @@ export const cancelsPrint = (page: Page) =>
         for (const name of events) dispatchEvent(new Event(name));
       };
   }, inWebKit(page));
+
 export const heardOfPrint = (page: Page) =>
   page.evaluate(() => (window as unknown as { seen: string[] }).seen);
 
