@@ -849,6 +849,122 @@ test.each([6, 2])("a timer is stopped before step %i is tapped", async (to) => {
   expect(page()).not.toHaveTextContent(ELSEWHERE);
 });
 
+test("someone else goes back to a step that was tapped earlier", async () => {
+  const { at, line, asked, go } = stove();
+  line.holds = true;
+  await openPage();
+  await tap(4);
+  await tap(6);
+  await line.sent[0].answer();
+  await tap(8);
+  await line.sent[1].answer();
+  expect(asked()).toEqual([4, 6, 8]);
+  go(4);
+  line.holds = false;
+  await line.sent[2].answer();
+  await pass(4);
+  isAt(4);
+  expect(asked()).toEqual([4, 6, 8]);
+  expect(at.pots[0].step).toBe(4);
+  expect(row(8)).toHaveTextContent(ELSEWHERE);
+});
+
+test("someone else goes back to the step of an earlier time", async () => {
+  const { at, line, asked, go } = stove();
+  line.holds = true;
+  await openPage();
+  await time("8 minutes");
+  // It arrives, and its answer never comes.
+  line.sent[0].arrive();
+  await pass(4);
+  await tap(6);
+  await pass(11);
+  await line.sent[1].answer();
+  await pass(0.1);
+  await tap(8);
+  go(4);
+  line.holds = false;
+  await line.sent[2].answer();
+  await pass(4);
+  isAt(4);
+  expect(asked()).toEqual([4, 6, 8]);
+  expect(at.pots[0].step).toBe(4);
+});
+
+test("a tap before the list shows the one that was answered", async () => {
+  let hangs = false;
+  const made = stove({
+    routes: {
+      "GET /cook-sessions": () =>
+        hangs
+          ? new Promise(() => undefined)
+          : {
+              cook_sessions: made.world.cooks,
+              read_at: new Date().toISOString(),
+            },
+    },
+  });
+  const { line, asked } = made;
+  line.holds = true;
+  await openPage();
+  await tap(4);
+  hangs = true;
+  await line.sent[0].answer();
+  await tap(6);
+  expect(asked()).toEqual([4, 6]);
+  expect(line.sent[1].body.version).toBe(11);
+});
+
+test("a time of an earlier step keeps what was done after it", async () => {
+  const { at, line, asked } = stove({
+    pots: [{ scope_id: "curry", step: 7 }],
+  });
+  line.holds = true;
+  await openPage();
+  await time("8 minutes");
+  line.sent[0].arrive();
+  await tap(8);
+  line.holds = false;
+  await pass(11);
+  expect(asked()[0]).toBe(4);
+  isAt(8);
+  expect(at.pots[0].step).toBe(8);
+  expect(page()).not.toHaveTextContent(ELSEWHERE);
+});
+
+test("a tap before the list shows the timer that was stopped", async () => {
+  const made = stove({
+    pots: [{ scope_id: "curry", step: 4 }],
+    routes: {
+      "POST /cook-sessions/c1/timers/t9/acknowledge": () => {
+        const old = made.world.cooks;
+        made.at.timers = [];
+        made.go(5);
+        made.world.cooks = old;
+        return made.whole();
+      },
+    },
+  });
+  const { at, line } = made;
+  at.timers = [
+    timerOf({
+      ...{ id: "t9", status: "overdue" },
+      deadline_at: new Date(NOON - 1000).toISOString(),
+      step: { scope_id: "curry", step_id: "step4" },
+    }),
+  ];
+  made.show();
+  await openPage();
+  await pass(1);
+  fireEvent.click(within(bar()!).getByRole("button", { name: /^Stop/ }));
+  await pass(0.1);
+  await tap(7);
+  await pass(1);
+  isAt(7);
+  expect(line.sent.map(({ body }) => body.version)).toEqual([11]);
+  expect(page()).not.toHaveTextContent(ELSEWHERE);
+});
+
 test("someone else goes back while a timer is stopped", async () => {
   const made = stove({
     pots: [{ scope_id: "curry", step: 5 }],

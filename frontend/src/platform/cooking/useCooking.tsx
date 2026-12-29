@@ -725,10 +725,11 @@ export function CookingProvider({ children }: { children: ReactNode }) {
           "POST",
           { version: cook.version },
         );
-        stopped?.();
-        if (reply) steps.heard(cook.id, reply);
+        if (reply && stopped) stopped.saved(reply);
+        else if (reply) steps.heard(cook.id, reply);
       } catch (e) {
-        stopped?.();
+        if (isFinal(e)) stopped?.refused();
+        else stopped?.lost();
         void look();
         // Somebody else was first, or the cook has ended.
         return isFinal(e);

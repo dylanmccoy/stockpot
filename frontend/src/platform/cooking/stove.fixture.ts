@@ -31,7 +31,13 @@ export type Sent = {
   /** The connection breaks. */
   lose: () => Promise<void>;
 };
-type Pot = { scope_id: string; step: number; over?: Partial<CookPart> };
+type Pot = {
+  scope_id: string;
+  step: number;
+  /** Later steps that are done too, because a time goes back without undoing them. */
+  later?: number[];
+  over?: Partial<CookPart>;
+};
 
 const numberOf = (step_id: string) => Number(step_id.replace("step", ""));
 
@@ -59,12 +65,19 @@ export function stove({
   const stepsOf = (scope: string) => documentOf(scope).steps;
   const place = (pot: Pot) =>
     stepsOf(pot.scope_id).findIndex(({ id }) => id === "step" + pot.step) + 1;
+  const doneOf = (pot: Pot) => {
+    const later = (pot.later ?? []).map((step) => "step" + step);
+    return stepsOf(pot.scope_id)
+      .filter(({ id }, index) => index < place(pot) - 1 || later.includes(id!))
+      .map(({ id }) => id!);
+  };
   const cook = (): Cook =>
     listedCook({
       ...{ version: at.version, timers: at.timers },
       parts: at.pots.map((pot) =>
         partAt(documentOf(pot.scope_id), place(pot), {
           ...{ scope_id: pot.scope_id, dish_id: pot.scope_id },
+          done_step_ids: doneOf(pot),
           ...pot.over,
         }),
       ),
@@ -72,21 +85,23 @@ export function stove({
   const progress = () => ({
     ...{ version: at.version, checks_version: at.checks_version },
     checks: at.pots.flatMap((pot) =>
-      stepsOf(pot.scope_id)
-        .slice(0, place(pot) - 1)
-        .map(({ id }) => ({
-          ...{ scope_id: pot.scope_id, kind: "step", line_id: id },
-        })),
+      doneOf(pot).map((id) => ({
+        ...{ scope_id: pot.scope_id, kind: "step", line_id: id },
+      })),
     ),
   });
   const whole = () => ({ ...readCook(cook(), documents), ...progress() });
   const show = () => (made.world.cooks = at.ended ? [] : [cook()]);
   /** What someone does, here or elsewhere. */
-  const go = (step: number, scope = at.pots[0].scope_id) => {
+  const go = (step: number, scope = at.pots[0].scope_id, byTime = false) => {
     const pot = at.pots.find(({ scope_id }) => scope_id === scope)!;
-    at.version++;
-    if (pot.step !== step) at.checks_version = at.version;
+    const before = doneOf(pot);
+    pot.later = byTime
+      ? before.map(numberOf).filter((done) => done > step)
+      : [];
     pot.step = step;
+    at.version++;
+    if (before.join() !== doneOf(pot).join()) at.checks_version = at.version;
     show();
   };
   const replies = new Map<string, unknown>();
@@ -105,7 +120,7 @@ export function stove({
         ...at.timers,
         timerOf({ id: "t" + (at.timers.length + 1), label: body.label }),
       ];
-    if (body.step) go(numberOf(body.step.step_id), body.step.scope_id);
+    if (body.step) go(numberOf(body.step.step_id), body.step.scope_id, timer);
     const reply = {
       ...whole(),
       ...(timer && { timer_id: at.timers[at.timers.length - 1].id }),
