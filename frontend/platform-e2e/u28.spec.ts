@@ -3,7 +3,7 @@ import { expect, type Locator, type Page } from "@playwright/test";
 import { addresses, GROUPS } from "./addresses";
 import { cook } from "./cooking";
 import { curry, makeRecipe } from "./curry";
-import { butter, chain } from "./dinners";
+import { butter, call, chain } from "./dinners";
 import { inWebKit, openMore, register, SCREENS, tap, test } from "./fixtures";
 import { imported, recipePage } from "./imports";
 import { expectFocusShown, pressEnter } from "./keyboard";
@@ -13,7 +13,8 @@ import { makePdfs } from "./paper";
 import { frame } from "./taps";
 
 // The edges of an iPhone (U28). WebKit has no insets here, so a test sets the variables of the
-// theme that read them. “the insets of the device” sets real ones, in Chromium. These run in Chromium and in WebKit, the engine of Safari.
+// theme that read them. “the insets of the device” sets real ones, in Chromium. These run in
+// Chromium and in WebKit, the engine of Safari.
 
 type Edges = { top: number; right: number; bottom: number; left: number };
 const NONE: Edges = { top: 0, right: 0, bottom: 0, left: 0 };
@@ -315,6 +316,39 @@ test.describe("an upright phone, by touch", () => {
     await expect
       .poll(async () => UPRIGHT.height - (await box(message(page))).bottom)
       .toBe(46);
+  });
+
+  test("a message that stays until the answer", async ({ page }) => {
+    const recipe_id = await reading(page);
+    const { id } = await call<{ id: string }>(page, "POST", "/cook-sessions", {
+      ...{ recipe_id, scale: "1" },
+    });
+    await page.goto(`/cooking/${id}/finish`);
+    await tap(button(page, "Done"));
+    await expect(message(page)).toContainText("Saved");
+    let answer!: () => void;
+    const held = new Promise<void>((resolve) => (answer = resolve));
+    await page.route("**/api/cook-records/meals/*/undo", async (route) => {
+      await held;
+      await route.continue();
+    });
+    await tap(button(message(page), "Undo"));
+    const waits = page
+      .locator("[data-own]")
+      .filter({ hasText: "Taking it back…" });
+    await expect
+      .poll(async () => (await box(menu(page))).top - (await box(waits)).bottom)
+      .toBe(12);
+    // Without loading the page again, which would end it.
+    await tap(menu(page).getByRole("link", { name: "Recipes" }));
+    await tap(page.locator(`main a[href="/recipes/${recipe_id}"]`).first());
+    await recipeLoaded(page);
+    await openLine(page, CLOVES, tap);
+    // Over a sheet it is at the top, below the clock.
+    await expect.poll(async () => (await box(waits)).top).toBe(71);
+    await expectClear(page, button(waits, "Close message"));
+    answer();
+    await expect(waits).toHaveCount(0);
   });
 
   test("color to the edge", async ({ page }) => {
