@@ -12,8 +12,8 @@ import { expectNoSideways, expectTouchable } from "./looks";
 import { makePdfs } from "./paper";
 import { frame } from "./taps";
 
-// The edges of an iPhone (U28). No browser here has insets, so a test sets the variables of the
-// theme that read them. These run in Chromium and in WebKit, the engine of Safari.
+// The edges of an iPhone (U28). WebKit has no insets here, so a test sets the variables of the
+// theme that read them. “the insets of the device” sets real ones, in Chromium. These run in Chromium and in WebKit, the engine of Safari.
 
 type Edges = { top: number; right: number; bottom: number; left: number };
 const NONE: Edges = { top: 0, right: 0, bottom: 0, left: 0 };
@@ -55,9 +55,10 @@ const CLOVES = "3 cloves garlic, minced";
 
 /** It is clear of every inset, and a finger at its edges reaches it. */
 async function expectClear(page: Page, control: Locator, phone = UPRIGHT) {
-  await control.scrollIntoViewIfNeeded();
   const { edges, width, height } = phone;
   const looked = async () => {
+    // Each time, because a sheet grows once its last words are in.
+    await control.scrollIntoViewIfNeeded();
     const { left, top, right, bottom } = await box(control);
     return [
       top >= edges.top - 0.5 || `top ${top}`,
@@ -243,7 +244,10 @@ test.describe("an upright phone, by touch", () => {
         .or(timers(page).getByRole("button"))
         .last(),
     );
-    await expectToEdge(page, timers(page));
+    for (const colorScheme of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+      await expectToEdge(page, timers(page));
+    }
   });
 
   test("the top", async ({ page }) => {
@@ -264,6 +268,34 @@ test.describe("an upright phone, by touch", () => {
       .toBe(UPRIGHT.edges.top + 12);
   });
 
+  test("the insets of the device", async ({ page }) => {
+    await reading(page, { ...UPRIGHT, edges: NONE });
+    // Without it an iPhone keeps the page inside its edges, and says that they are 0.
+    await expect(page.locator("meta[name=viewport]")).toHaveAttribute(
+      "content",
+      /viewport-fit=cover/,
+    );
+    if (inWebKit(page)) return;
+    const device = await page.context().newPage();
+    await device.setViewportSize(SCREENS.phone);
+    await (
+      await page.context().newCDPSession(device)
+    ).send("Emulation.setSafeAreaInsetsOverride", {
+      insets: { top: 59, right: 11, bottom: 34, left: 7 },
+    });
+    await device.goto(page.url());
+    await expect(menu(device)).toBeVisible();
+    const last = menu(device).getByRole("link").last();
+    await expect
+      .poll(async () => SCREENS.phone.height - (await box(last)).bottom)
+      .toBe(38);
+    expect(
+      (await box(device.getByRole("link", { name: "Stockpot" }))).top,
+    ).toBe(63);
+    const { left, right } = await box(menu(device));
+    expect([left, SCREENS.phone.width - right]).toEqual([7, 11]);
+  });
+
   test("a message counts the room once", async ({ page }) => {
     const id = await reading(page);
     const gap = async () =>
@@ -274,7 +306,11 @@ test.describe("an upright phone, by touch", () => {
     await expect.poll(gap).toBe(12);
     await hold(page, UPRIGHT);
     await expect.poll(gap).toBe(12);
+  });
 
+  test("a message in kitchen view", async ({ page }) => {
+    const id = await reading(page);
+    await archived(page, id);
     await kitchen(page);
     await expect
       .poll(async () => UPRIGHT.height - (await box(message(page))).bottom)
@@ -347,9 +383,6 @@ test.describe("an upright phone, by touch", () => {
     await down(500);
     await expectClear(page, leave);
     expect((await box(leave)).top).toBe(first);
-    expect(await under(page, ["top"], UPRIGHT)).not.toContain(
-      expect.stringContaining("Exit"),
-    );
 
     await page.goto(`/recipes/${id}/edit`);
     const save = button(page, "Save recipe");
@@ -383,10 +416,13 @@ test.describe("an upright phone, by touch", () => {
     await fromMenu(page, "Change what I use", tap);
     const title = page.getByRole("heading", { name: "Change what I use" });
     await expect(title).toBeInViewport();
+    // Right below the clock, with the room above a title.
     await expect
-      .poll(async () => (await box(title)).top)
-      .toBeGreaterThanOrEqual(UPRIGHT.edges.top);
-    expect((await box(title)).top).toBeLessThan(UPRIGHT.edges.top + 40);
+      .poll(async () => {
+        const below = (await box(title)).top - UPRIGHT.edges.top;
+        return below >= 0 && below < 40;
+      })
+      .toBe(true);
   });
 
   test("pages with nothing at the bottom", async ({ page }) => {
@@ -526,12 +562,18 @@ test.describe("a turned phone, by touch", () => {
     const load = button(page, "Load the new version");
     await expect(load).toBeVisible();
     await expectClear(page, load, TURNED);
-    await expectToEdge(page, load.locator(".."), TURNED);
+    const toEdge = async (notice: Locator) => {
+      for (const colorScheme of ["light", "dark"] as const) {
+        await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+        await expectToEdge(page, notice, TURNED);
+      }
+    };
+    await toEdge(load.locator(".."));
     await page.context().setOffline(true);
     const retry = button(page, "Retry connection");
     await expect(retry).toBeVisible();
     await expectClear(page, retry, TURNED);
-    await expectToEdge(page, retry.locator(".."), TURNED);
+    await toEdge(retry.locator(".."));
     await page.context().setOffline(false);
   });
 
@@ -722,6 +764,17 @@ test.describe("pulls and swipes, by touch", () => {
     expect(alone.held).not.toContain(true);
     await openLine(page, CLOVES, tap);
     await expectHeld(page, words);
+    // Many of them scroll, and the older ones are above.
+    await message(page).evaluate((node) => {
+      for (let i = 0; i < 20; i++) node.after(node.cloneNode(true));
+    });
+    const all = message(page).locator("..");
+    await expect
+      .poll(() => all.evaluate((n) => n.scrollHeight - n.clientHeight))
+      .toBeGreaterThan(100);
+    const { held } = await drag(page, all, [0, 60]);
+    expect(held).not.toContain(true);
+    if (!inWebKit(page)) await expect.poll(() => scrolled(all)).toBeLessThan(0);
   });
 
   test("the page is free again after a sheet", async ({ page }) => {

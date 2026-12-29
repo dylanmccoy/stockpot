@@ -121,14 +121,14 @@ function useRoomBelow() {
     // The room for the edge of an iPhone is a padding.
     measured.observe(node, { box: "border-box" });
     // Of a text box that is reached with Tab, a browser brings only the line with the cursor in view.
-    const whole = ({ target }: FocusEvent) => {
+    const showAll = ({ target }: FocusEvent) => {
       if (target instanceof HTMLTextAreaElement && root.dataset.keys === "")
         target.scrollIntoView({ block: "nearest" });
     };
-    document.addEventListener("focusin", whole);
+    document.addEventListener("focusin", showAll);
     return () => {
       measured.disconnect();
-      document.removeEventListener("focusin", whole);
+      document.removeEventListener("focusin", showAll);
       root.style.scrollPaddingBottom = "";
       root.style.removeProperty("--below");
     };
@@ -146,7 +146,7 @@ export function Below({ children }: { children: ReactNode }) {
 
 /**
  * Covers what scrolls under the clock of an iPhone, below the header. A bar that stays at the top
- * stands below it. Put it before what it covers, in a box that is as high as the page.
+ * stands below it. Put it before what it covers.
  */
 export const UnderClock = () => (
   <div

@@ -15,8 +15,8 @@ const popup = cva(
         middle:
           "top-edge-top right-[calc(--spacing(4)+var(--spacing-edge-right))] bottom-edge-bottom left-[calc(--spacing(4)+var(--spacing-edge-left))] m-auto h-fit max-h-[calc(100dvh-var(--spacing-edge-top)-var(--spacing-edge-bottom))] max-w-dialog rounded-xl border",
         // From the bottom on a phone, from the right on a desktop. Its color goes to the edge of the
-        // screen, and what is in it stops at the insets.
-        edge: "inset-x-0 bottom-0 max-h-10/12 scroll-pb-edge-bottom pr-[calc(--spacing(5)+var(--spacing-edge-right))] pb-[calc(--spacing(5)+var(--spacing-edge-bottom))] max-md:pl-[calc(--spacing(5)+var(--spacing-edge-left))] md:scroll-pt-edge-top md:pt-[calc(--spacing(5)+var(--spacing-edge-top))] md:w-[calc(var(--container-dialog)+var(--spacing-edge-right))] rounded-t-xl border-t md:inset-y-0 md:right-0 md:left-auto md:max-h-none md:rounded-none md:border-t-0 md:border-l motion-safe:duration-slow motion-safe:max-md:data-ending-style:translate-y-10 motion-safe:max-md:data-starting-style:translate-y-10 motion-safe:md:data-ending-style:translate-x-10 motion-safe:md:data-starting-style:translate-x-10",
+        // screen, and what is in it stops at the insets. What stays at its end uses `--sheet-end` too.
+        edge: "inset-x-0 bottom-0 max-h-10/12 scroll-pb-edge-bottom pr-[calc(--spacing(5)+var(--spacing-edge-right))] [--sheet-end:calc(--spacing(5)+var(--spacing-edge-bottom))] pb-(--sheet-end) max-md:pl-[calc(--spacing(5)+var(--spacing-edge-left))] md:scroll-pt-edge-top md:pt-[calc(--spacing(5)+var(--spacing-edge-top))] md:w-[calc(var(--container-dialog)+var(--spacing-edge-right))] rounded-t-xl border-t md:inset-y-0 md:right-0 md:left-auto md:max-h-none md:rounded-none md:border-t-0 md:border-l motion-safe:duration-slow motion-safe:max-md:data-ending-style:translate-y-10 motion-safe:max-md:data-starting-style:translate-y-10 motion-safe:md:data-ending-style:translate-x-10 motion-safe:md:data-starting-style:translate-x-10",
       },
     },
   },

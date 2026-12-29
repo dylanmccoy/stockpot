@@ -9,6 +9,11 @@ const SCROLLS = /auto|scroll/;
 const scrollsSideways = (box: Element) =>
   box.scrollWidth > box.clientWidth &&
   SCROLLS.test(getComputedStyle(box).overflowX);
+/** How far what is above it can still come down. The newest message is last, so there 0 is the end. */
+const above = (box: Element) =>
+  getComputedStyle(box).flexDirection === "column-reverse"
+    ? box.scrollHeight - box.clientHeight + box.scrollTop
+    : box.scrollTop;
 const scrollsUpOrDown = (box: Element) =>
   box.scrollHeight > box.clientHeight &&
   SCROLLS.test(getComputedStyle(box).overflowY);
@@ -26,7 +31,7 @@ function selects(target: EventTarget | null, over: Element) {
 
 /**
  * A ref for what lies over the page. While a sheet or question is open, a pull that nothing in it
- * can scroll ends there. An iPhone would else pull the page behind it, and load it again.
+ * can scroll ends there. Safari can else pull the page behind it, and load it again.
  *
  * Safari decides with the first move who gets the finger, so one that goes up first is held too.
  * `overscroll-behavior` does not do this for a box that has nothing to scroll. React adds its
@@ -58,7 +63,7 @@ export function keepsPulls(over: HTMLElement | null) {
     const view = window.visualViewport;
     const free =
       down > 0
-        ? boxes.some((box) => box.scrollTop > 0) || (view?.offsetTop ?? 0) >= 1
+        ? boxes.some((box) => above(box) >= 1) || (view?.offsetTop ?? 0) >= 1
         : boxes.some(scrollsUpOrDown) ||
           (!!view && (view.scale > 1 || view.height < window.innerHeight - 1));
     if (!free && !selects(target, over)) event.preventDefault();

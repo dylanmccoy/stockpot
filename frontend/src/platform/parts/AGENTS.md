@@ -27,7 +27,7 @@ Every new screen is made of these parts. To see them all, run `npx vite --config
 - Inside [Frame](../pages/Frame.tsx) a page needs none of them, except a bar that sticks to the top: it takes `top-edge-top`. The frame has the sides, the clock and the bottom.
 - What stands at the bottom, also in `Below`, takes `bleeds-` with the name of its background, such as `bg-notice bleeds-notice`. Its color then goes on to the edge.
 - A sheet, a question, a menu and a message bring their own room. Never add to it.
-- No browser has insets in a test. [u28.spec.ts](../../../platform-e2e/u28.spec.ts) sets the four variables with `hold`.
+- A test has no insets of its own. [u28.spec.ts](../../../platform-e2e/u28.spec.ts) sets the four variables with `hold`, also in WebKit. Only Chromium can set real ones.
 
 **Layers** · `theme`, `shared`, `parts`, `utilities`. A later one wins, whatever the selector. The [build](../../../vite.platform.config.ts) puts every sheet directly in `src/platform/` in `shared`. Its `!important` still wins.
 
@@ -58,7 +58,7 @@ A page that moves under a late reply is measured as if nothing moved, by `restin
 | Something that few need | [More](More.tsx) · One press shows it in place. `off` while it holds nothing |
 | Views of one thing | [Tabs, TabList, TabPanel](Tabs.tsx) |
 | A question that must be answered | [Dialog](Dialog.tsx) · It replaces `window.confirm`. [Question](../Question.tsx) asks before something breaks or goes, with “Keep it” |
-| More about one thing | [Sheet](Dialog.tsx) · From below on a phone, from the side on a desktop. `returnTo` if what opened it can be gone. [closeRequests.ts](closeRequests.ts) closes the newest sheet or question on Back, so make each popup with one of these two. They also keep a pull down from the page behind them, which Safari would load again ([pulls.ts](pulls.ts)). [backEntry.ts](backEntry.ts) has the entry in the history for it, and stands between the router and the history, so nothing else writes to the history |
+| More about one thing | [Sheet](Dialog.tsx) · From below on a phone, from the side on a desktop. `returnTo` if what opened it can be gone. [closeRequests.ts](closeRequests.ts) closes the newest sheet or question on Back, so make each popup with one of these two. They also keep a pull down from the page behind them, which Safari can load again ([pulls.ts](pulls.ts)). [backEntry.ts](backEntry.ts) has the entry in the history for it, and stands between the router and the history, so nothing else writes to the history |
 | Things to do that need no button | [Menu, MenuItem](Menu.tsx) |
 | Say what was done, with Undo | [say, Toaster](Toast.tsx) · 10 seconds or longer. Several scroll in the room above what stays at the bottom |
 | The top of a page | [Band](Band.tsx) · `titleRef` moves the focus to its title when the pressed button is gone |

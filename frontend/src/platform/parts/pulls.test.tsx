@@ -19,8 +19,8 @@ const touches = (...places: Place[]) => ({
 });
 /** Whether the app holds a move from 100, 100 to there. */
 function held(on: Element, to: Place, ...others: Place[]) {
-  const and = others.map((): Place => [200, 200]);
-  fireEvent.touchStart(on, touches([100, 100], ...and));
+  const starts = others.map((): Place => [200, 200]);
+  fireEvent.touchStart(on, touches([100, 100], ...starts));
   // It is false once somebody prevented what the browser does.
   return !fireEvent.touchMove(on, touches(to, ...others));
 }
@@ -109,6 +109,13 @@ it("a message holds a pull only over a sheet", async () => {
   expect(held(words, [100, 180])).toBe(false);
   await open("Open");
   await screen.findByRole("heading", { name: "Garlic", hidden: true });
+  expect(held(words, [100, 180])).toBe(true);
+  // With many, an older one above comes down until the first is there. The newest is at 0.
+  const all = words.closest<HTMLElement>("[data-ui].flex-col-reverse")!;
+  scrolls(all, "Height", "overflowY");
+  all.style.flexDirection = "column-reverse";
+  expect(held(words, [100, 180])).toBe(false);
+  all.scrollTop = -400;
   expect(held(words, [100, 180])).toBe(true);
 });
 
