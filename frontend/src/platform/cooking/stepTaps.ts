@@ -48,7 +48,7 @@ type OwnTap = Tap & {
   at: number;
   /** The same request was sent before. */
   again: boolean;
-  /** Its page was left, so words about it stand at the top. */
+  /** It was made in the card, or its page was left, so words about it stand at the top. */
   away: boolean;
 };
 /** A request that changes a place. It stays while a tap waits, to tell an own change from another. */
@@ -207,9 +207,12 @@ export function stepTaps(needs: Needs) {
     const own = asked.some(
       (each) =>
         each.cookId === tap.cookId &&
+        // What this device did to another part explains nothing here.
+        each.scope === tap.step.scope_id &&
         each.id !== tap.id &&
-        (each.version === null || each.version + 1 === checks_version) &&
-        each.made(doneIn(each.scope, progress)),
+        // The checks of another part can have changed after it.
+        (each.version ?? 0) < checks_version &&
+        each.made(done),
     );
     return own ? "own" : "other";
   }
@@ -457,13 +460,14 @@ export function stepTaps(needs: Needs) {
       flush(cookId);
     },
 
-    /** A time in a step was pressed, which makes that step the current one too. */
+    /** A time was pressed, in the list or in the card. That makes its step the current one too. */
     time(
       recipe: string,
       cookId: string,
       step: Step,
       before: string[] | null,
       name: string,
+      inList: boolean,
     ) {
       const { scope_id, step_id } = step;
       const last = tapOn(cookId, scope_id);
@@ -483,7 +487,7 @@ export function stepTaps(needs: Needs) {
         if (last) forget(last);
         tap = {
           ...{ recipe, cookId, step, before, name, kind: "timer", ...base },
-          ...{ phase: "sent", ahead: true, late: false, away: false },
+          ...{ phase: "sent", ahead: true, late: false, away: !inList },
           ...{ id: request.id, version: null, at: request.sentAt },
           again: false,
         };
@@ -529,7 +533,8 @@ export function stepTaps(needs: Needs) {
         scope_id,
         (done) =>
           done.has(step_id) &&
-          [...done].every((id) => id === step_id || from.done.has(id)),
+          [...done].every((id) => id === step_id || from.done.has(id)) &&
+          [...from.done].every((id) => done.has(id) || from.ended.has(id)),
         false,
       );
       return () => {

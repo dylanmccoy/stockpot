@@ -137,6 +137,7 @@ const NOBODY = {
   ) => Promise<string | null>,
   /**
    * Starts a timer. `step` is null for one that the cook does not have. `before` is as for `move`.
+   * A refusal stands beside the step if the time was pressed there, `inList`.
    */
   startTimer: (async () => undefined) as (
     recipeId: string,
@@ -144,6 +145,7 @@ const NOBODY = {
     timer: NewTimer,
     step: Step | null,
     before?: string[] | null,
+    inList?: boolean,
   ) => Promise<void>,
   /**
    * Makes a step the current one, unless someone else has moved meanwhile. `before` are the steps
@@ -424,7 +426,12 @@ export function CookingProvider({ children }: { children: ReactNode }) {
         /** Two quick taps on this are one, whatever the first one has changed by then. */
         tap?: string;
         /** The step that it makes the current one, with those before it. */
-        at?: { cookId: string; step: Step; before: string[] | null };
+        at?: {
+          cookId: string;
+          step: Step;
+          before: string[] | null;
+          inList: boolean;
+        };
       },
       refused: (
         code: string | undefined,
@@ -452,7 +459,8 @@ export function CookingProvider({ children }: { children: ReactNode }) {
       showSending();
       say(recipe, "");
       const step =
-        at && steps.time(recipe, at.cookId, at.step, at.before, name);
+        at &&
+        steps.time(recipe, at.cookId, at.step, at.before, name, at.inList);
       const waiting = latest().find((each) => each.name === name);
       let made: Press = {
         ...(waiting ?? {
@@ -506,7 +514,7 @@ export function CookingProvider({ children }: { children: ReactNode }) {
       } catch (e) {
         const why = whyRefused(e);
         const words = refused(why?.code, sentence(why?.message ?? ""), why);
-        say(recipe, words, at?.step.step_id);
+        say(recipe, words, at?.inList ? at.step.step_id : undefined);
         step?.refused();
         // It has its answer, so the next press counts while the cooks are read again.
         ended();
@@ -668,6 +676,7 @@ export function CookingProvider({ children }: { children: ReactNode }) {
       timer,
       step,
       before = null,
+      inList = false,
     ) => {
       const fields = {
         ...toldOf(timer),
@@ -687,7 +696,7 @@ export function CookingProvider({ children }: { children: ReactNode }) {
           ...{ name: nameOf("timer", cookId, fields), recipe: recipeId },
           ...{ kind: "timer", path: urlOf(cookId) + "/timers" },
           ...{ timer: timer.label, tap },
-          at: step ? { cookId, step, before } : undefined,
+          at: step ? { cookId, step, before, inList } : undefined,
           // Its own state decides about a timer, so any version will do.
           fields: { ...fields, version: 1 },
         },

@@ -225,12 +225,14 @@ export function useCookPresses({
     if (now?.step_id === step_id) return sure;
     return sure.includes(step_id) ? sure.slice(0, sure.indexOf(step_id)) : null;
   };
-  const toTimer: StartTimer = (timer, step) =>
-    cook &&
-    void startTimer(
-      ...([recipe.id, cook.id, timer, step] as const),
-      step && before(step),
-    );
+  const toTimer =
+    (inList: boolean): StartTimer =>
+    (timer, step) =>
+      cook &&
+      void startTimer(
+        ...([recipe.id, cook.id, timer, step] as const),
+        ...([step && before(step), inList] as const),
+      );
 
   /** Draws a time of a step as a button, unless an archived recipe would refuse it. */
   const time =
@@ -253,7 +255,7 @@ export function useCookPresses({
             if (!cook && justEnded()) return say(recipe.id, NO_TIMER);
             const timer = { label, duration_seconds, step_id: step.id! };
             if (!cook || !part) return press(timer);
-            toTimer(
+            toTimer(true)(
               timer,
               has(step) ? { scope_id: part.scope_id, step_id: step.id! } : null,
             );
@@ -308,7 +310,8 @@ export function useCookPresses({
   return {
     state,
     start: () => press(),
-    startTimer: toTimer,
+    /** For the times in the card. */
+    startTimer: toTimer(false),
     time: recipe.archived && !cook ? undefined : time,
     place,
     /** The cook at the step that was tapped last. */

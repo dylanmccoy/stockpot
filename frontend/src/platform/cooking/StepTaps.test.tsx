@@ -654,7 +654,7 @@ test("a reload while a tap waits", async () => {
 
 /** Taps for two dishes of one cook, as the page of each sends them. */
 function Dishes() {
-  const { move, taps, said } = useCooking();
+  const { move, startTimer, taps, said } = useCooking();
   const steps = curryDocument().steps.map(({ id }) => id!);
   const to = (dish: string, step: number) => (
     <button
@@ -673,6 +673,19 @@ function Dishes() {
       {to("one", 4)}
       {to("one", 6)}
       {to("two", 5)}
+      <button
+        onClick={() =>
+          void startTimer(
+            "two",
+            "c1",
+            { label: "Heat", duration_seconds: 60, step_id: "step4" },
+            { scope_id: "two", step_id: "step4" },
+            steps.slice(0, 3),
+          )
+        }
+      >
+        two time
+      </button>
       <output>
         {taps
           .map(({ step }) => `${step.scope_id} ${step.step_id}`)
@@ -710,6 +723,40 @@ test("two dishes of one cook", async () => {
   await pass(3.1);
   expect(at.pots.map(({ step }) => step)).toEqual([6, 5]);
   expect(shown).toBeEmptyDOMElement();
+});
+
+test("the other dish is saved in between", async () => {
+  const { at, line, asked } = stove({ pots: two });
+  line.holds = true;
+  render(around(<Dishes />));
+  await pass(0.1);
+  await dish("one 4");
+  line.sent[0].arrive();
+  await dish("one 6");
+  await dish("two time");
+  line.holds = false;
+  await line.sent[1].answer();
+  await pass(11);
+  expect(asked().slice(0, 3)).toEqual([4, 4, 6]);
+  expect(at.pots.map(({ step }) => step)).toEqual([6, 4]);
+  expect(screen.getByRole("status")).not.toHaveTextContent(ELSEWHERE);
+});
+
+test("a timer of the other dish explains no change of this one", async () => {
+  const { at, line, asked, go } = stove({ pots: two });
+  line.holds = true;
+  render(around(<Dishes />));
+  await pass(0.1);
+  await dish("one 4");
+  await dish("two time");
+  await line.sent[1].answer();
+  go(5, "one");
+  line.holds = false;
+  await line.sent[0].answer();
+  await pass(0.1);
+  expect(asked()).toEqual([4, 4]);
+  expect(at.pots.map(({ step }) => step)).toEqual([5, 4]);
+  expect(screen.getByRole("status")).toHaveTextContent(ELSEWHERE);
 });
 
 test("a refusal for one dish leaves the tap for the other", async () => {
@@ -800,6 +847,55 @@ test.each([6, 2])("a timer is stopped before step %i is tapped", async (to) => {
   expect(at.pots[0].step).toBe(to);
   expect(line.sent.length).toBeLessThanOrEqual(2);
   expect(page()).not.toHaveTextContent(ELSEWHERE);
+});
+
+test("someone else goes back while a timer is stopped", async () => {
+  const made = stove({
+    pots: [{ scope_id: "curry", step: 5 }],
+    routes: {
+      "POST /cook-sessions/c1/timers/t9/acknowledge": () => {
+        made.at.timers = [];
+        made.touch();
+        return new Promise(() => undefined);
+      },
+    },
+  });
+  const { at, line, asked, go } = made;
+  at.timers = [
+    timerOf({
+      ...{ id: "t9", status: "overdue" },
+      deadline_at: new Date(NOON - 1000).toISOString(),
+      step: { scope_id: "curry", step_id: "step2" },
+    }),
+  ];
+  made.show();
+  line.holds = true;
+  await openPage();
+  await pass(1);
+  await tap(7);
+  fireEvent.click(within(bar()!).getByRole("button", { name: /^Stop/ }));
+  await pass(0.1);
+  go(3);
+  line.holds = false;
+  await line.sent[0].answer();
+  await pass(4);
+  isAt(3);
+  expect(asked()).toEqual([7]);
+  expect(at.pots[0].step).toBe(3);
+  expect(row(7)).toHaveTextContent(ELSEWHERE);
+});
+
+test("a time in the card is refused where it was pressed", async () => {
+  const { end } = stove({ pots: [{ scope_id: "curry", step: 4 }] });
+  await openPage();
+  const press = within(panel()!).getByRole("button", { name: /8 minutes/ });
+  end();
+  fireEvent.click(press);
+  await pass(1);
+  const words = "This cook has ended. No timer started.";
+  expect(panel()).toBeNull();
+  expect(list()).not.toHaveTextContent(words);
+  expect(screen.getAllByText(words)).toHaveLength(1);
 });
 
 test("an ingredient is ticked while a step is on its way", async () => {

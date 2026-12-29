@@ -183,7 +183,7 @@ for (const [width, viewport] of Object.entries(PHONES))
                   .contains(document.elementFromPoint(left + 4, y)),
             );
           });
-      expect(await covered(NOT_SAVED)).toBe(false);
+      await expect.poll(() => covered(NOT_SAVED)).toBe(false);
       expect(Math.abs((await top()) - before)).toBeLessThanOrEqual(1);
       await expect(page.getByText(NOT_SAVED)).toHaveCount(1);
       await expect(goTo(page, 8)).toHaveCount(1);
@@ -194,7 +194,7 @@ for (const [width, viewport] of Object.entries(PHONES))
       await expect(row(page, 8).getByText(ELSEWHERE)).toBeInViewport({
         ratio: 1,
       });
-      expect(await covered(ELSEWHERE)).toBe(false);
+      await expect.poll(() => covered(ELSEWHERE)).toBe(false);
       await expect(page.getByText(ELSEWHERE)).toHaveCount(1);
       expect(Math.abs((await top()) - before)).toBeLessThanOrEqual(1);
     });
@@ -438,9 +438,20 @@ onEachDevice(() => {
     await call(page, "POST", `/cook-sessions/${id}/abandon`, { version });
     await expect(panel(page)).toHaveCount(0);
     await inOrder([missing(page), steps(page)]);
-    await expect(missing(page)).toContainText(/Adding…|Add to Shopping/);
+    await expect(missing(page)).toContainText("Adding…");
     await held[0].fallback();
-    await expect(page.getByText(/shopping list/i).first()).toBeVisible();
+    await expect(missing(page)).toContainText("On the shopping list");
+    // What was added is known at the other place too, both ways.
+    const next = await start(page, made);
+    await expect(panel(page)).toBeVisible();
+    await inOrder([steps(page), missing(page)]);
+    await expect(missing(page)).toContainText("On the shopping list");
+    const [again] = await cooks(page);
+    await call(page, "POST", `/cook-sessions/${next}/abandon`, {
+      version: again.version,
+    });
+    await expect(panel(page)).toHaveCount(0);
+    await expect(missing(page)).toContainText("On the shopping list");
   });
 
   test("the tapped step stays in place", async ({ page }) => {
