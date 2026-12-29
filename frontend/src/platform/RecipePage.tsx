@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Document, Recipe } from "./api";
 import { CookNotice } from "./cooking/CookNotice";
 import { CookPanel } from "./cooking/CookPanel";
@@ -199,6 +199,23 @@ function Page({
         : void choices.load().catch(() => undefined),
   });
 
+  const noteInList =
+    !diagramShown && doc.steps.some(({ id }) => id === cook.note?.step);
+  /** Tells a new strip that the focus was in the one whose place it takes. */
+  const stripFocus = useRef(false);
+  useLayoutEffect(() => {
+    stripFocus.current = false;
+  });
+  const strip = !kitchen && (
+    <Strip
+      key={here.cook ? "below" : "above"}
+      recipe={recipe}
+      amounts={amounts}
+      shopping={shopping}
+      focus={stripFocus}
+    />
+  );
+
   return (
     <article className={opening ? "controls-later" : undefined}>
       <Tabs
@@ -260,10 +277,14 @@ function Page({
               buttons appear when they are in.
             </p>
           )}
-          <CookNotice recipe={recipe} here={here} />
-          {here.cook && (
+          <CookNotice
+            recipe={recipe}
+            here={here}
+            note={noteInList ? null : cook.note}
+          />
+          {cook.cook && (
             <CookPanel
-              cook={here.cook}
+              cook={cook.cook}
               recipeId={recipe.id}
               pinned={here.pinned}
               written={here.document}
@@ -297,9 +318,7 @@ function Page({
               <b className="font-bold">Last time</b> “{shown.note}”
             </p>
           )}
-          {!kitchen && (
-            <Strip recipe={recipe} amounts={amounts} shopping={shopping} />
-          )}
+          {!here.cook && strip}
           {!noChecking && drafts.ready && ready === placed && (
             <DiagramLine ready={drafts.ready} onCheck={onCheckDiagram} />
           )}
@@ -330,6 +349,7 @@ function Page({
                     amounts={shown}
                     time={cook.time}
                     place={cook.place}
+                    note={cook.note}
                   />
                 </div>
               </div>
@@ -359,6 +379,8 @@ function Page({
               onRefresh={onReload}
             />
           </TabPanel>
+          {/* Nothing about shopping stands between the step that cooks and the others. */}
+          {here.cook && strip}
           <RecipeTools
             recipe={recipe}
             opened={opened}

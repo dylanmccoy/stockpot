@@ -7,7 +7,8 @@ import { usePanelRequest } from "../usePanelRequest";
 import { inTime } from "../usePoll";
 import { cookOf, partOf, type Cook, type ReadCook } from "./cooks";
 import { urlOf } from "./presses";
-import { HAS_ENDED, useCooking } from "./useCooking";
+import { HAS_ENDED } from "./stepTaps";
+import { useCooking } from "./useCooking";
 
 type Snapshot = ReadCook["snapshot"];
 /** What was pinned of one part, with the uses it is made of. */
@@ -20,13 +21,13 @@ const RETRY_MS = 5000;
 const isGone = (error: unknown) =>
   error instanceof RequestError && [401, 404].includes(error.status);
 /**
- * The recipes of a cook as they were when it started. It reads the cook again on each change, so that
- * the next move names the newest progress. What was pinned never changes, so it stays one object.
+ * The recipes of a cook as they were when it started. It reads the cook again on each change, which
+ * tells whether someone else has moved while a step is on its way. What was pinned never changes, so it stays one object.
  * Until it is known, a read that fails or hangs is asked again.
  */
 function usePinned(cook: Cook | null) {
   const { read } = usePanelRequest();
-  const { learn } = useCooking();
+  const { heard } = useCooking();
   const [found, setFound] = useState<{
     id: string;
     snapshot: Snapshot | null;
@@ -41,7 +42,7 @@ function usePinned(cook: Cook | null) {
     inTime((signal) => read<ReadCook>(urlOf(id), undefined, signal)).then(
       (reply) => {
         if (!reply || !current) return;
-        learn(id, reply);
+        heard(id, reply);
         pinnedOf.current = id;
         setFound((now) =>
           now?.id === id && now.snapshot
@@ -61,7 +62,7 @@ function usePinned(cook: Cook | null) {
       current = false;
       clearTimeout(again);
     };
-  }, [read, learn, id, version, tries]);
+  }, [read, heard, id, version, tries]);
   const known = found && found.id === id ? found : null;
   const snapshot = known?.snapshot ?? null;
   const parts = useMemo(
@@ -162,14 +163,20 @@ function useNewest(
 
 /** The cook that the page of a recipe follows, and what was pinned for it. */
 export function useCookHere(recipe: Recipe, onReload: () => void) {
-  const { cooks, say } = useCooking();
+  const { cooks, say, left } = useCooking();
   const { id } = recipe;
   const cook = useMemo(() => cookOf(cooks ?? [], id), [cooks, id]);
   const part = cook && partOf(cook, id);
   const pinned = usePinned(cook);
   useEndedElsewhere(id, cook);
   const newest = useNewest(recipe, part?.revision_id, onReload);
-  useEffect(() => () => say(id, ""), [say, id]);
+  useEffect(
+    () => () => {
+      say(id, "");
+      left(id);
+    },
+    [say, left, id],
+  );
 
   // The page opens with the servings of its cook, so it waits for both answers, but not for long.
   const waits = cooks === null || pinned.waiting || newest === null;

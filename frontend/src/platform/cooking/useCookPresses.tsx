@@ -7,13 +7,15 @@ import { sameScale, servingsText } from "../recipe/servings";
 import type { Place } from "../recipe/Steps";
 import type { StepTime } from "../recipe/stepWords";
 import type { AmountsOnPage } from "../recipe/useAmounts";
+import { keepPressed } from "../steadyPage";
 import { useTurned } from "../useTurned";
 import type { StartTimer } from "./CookPanel";
 import { partName, partOf, timerName } from "./cooks";
 import { planFrom } from "./planned";
-import type { NewTimer } from "./presses";
+import type { NewTimer, Step } from "./presses";
 import { TimeButton } from "./TimeButton";
 import type { CookHere } from "./useCookHere";
+import { noteOf, stepsBefore, withTap } from "./tappedStep";
 import { NO_TIMER, NOW_SHOWN, useCooking } from "./useCooking";
 
 /** How long Cook waits for the cooking plan. Then the server takes what is saved. */
@@ -40,7 +42,15 @@ const NOT_LOADED = "because your cooking plan did not load";
 export function useCookPresses({
   recipe,
   here: { cook, part, document, same, view, unread },
-  amounts: { asked, untouched, change, startAt, followPlan, plan: known },
+  amounts: {
+    asked,
+    shown,
+    untouched,
+    change,
+    startAt,
+    followPlan,
+    plan: known,
+  },
   saved,
   onOld,
 }: {
@@ -48,15 +58,31 @@ export function useCookPresses({
   here: CookHere;
   amounts: Pick<
     AmountsOnPage,
-    "asked" | "untouched" | "change" | "startAt" | "followPlan" | "plan"
+    | "asked"
+    | "shown"
+    | "untouched"
+    | "change"
+    | "startAt"
+    | "followPlan"
+    | "plan"
   >;
   /** The cooking plan that the page shows, which a cook uses. Null while nobody knows it. */
   saved: Plan | null;
   /** Reads the plan or the recipe again, because it was changed since. */
   onOld: (changed: "plan" | "recipe") => void;
 }) {
-  const { start, startTimer, move, say, sending, presses, opened } =
-    useCooking();
+  const {
+    start,
+    startTimer,
+    move,
+    say,
+    sending,
+    presses,
+    opened,
+    taps,
+    said,
+    saidAt,
+  } = useCooking();
   const servings = recipe.document.servings ?? null;
 
   // After a reload the page has the servings of a Cook without an answer, so that the same press
@@ -180,8 +206,26 @@ export function useCookPresses({
       ? document.steps.some((step) => step.id === id)
       : !!part?.done_step_ids.includes(id!) ||
         part?.current_step?.step_id === id;
+  const tap = part
+    ? taps.find(
+        ({ cookId, step }) =>
+          cookId === cook?.id && step.scope_id === part.scope_id,
+      )
+    : undefined;
+  /** The steps that are done before this one, as far as this page knows. */
+  const before = ({ scope_id, step_id }: Step) => {
+    const known =
+      scope_id === part?.scope_id ? stepsBefore(document, step_id) : null;
+    if (known) return known;
+    const own = cook?.parts.find((each) => each.scope_id === scope_id);
+    return own?.current_step?.step_id === step_id ? own.done_step_ids : null;
+  };
   const toTimer: StartTimer = (timer, step) =>
-    cook && void startTimer(recipe.id, cook.id, timer, step);
+    cook &&
+    void startTimer(
+      ...([recipe.id, cook.id, timer, step] as const),
+      step && before(step),
+    );
 
   /** Draws a time of a step as a button, unless an archived recipe would refuse it. */
   const time =
@@ -232,15 +276,22 @@ export function useCookPresses({
       pressed ||
       presses.some((sent) => isStart(sent) && sending.includes(sent.name)),
   };
+  const tapped = useMemo(
+    () => cook && withTap(cook, tap, { recipe, document, shown, same }),
+    [cook, tap, recipe, document, shown, same],
+  );
+  const current = part?.current_step?.step_id;
   const place: Place | undefined =
     cook && part
       ? {
-          ...{ part, name, has },
-          onGo: (step) =>
-            void move(recipe.id, cook.id, {
-              scope_id: part.scope_id,
-              step_id: step.id!,
-            }),
+          part: partOf(tapped!, recipe.id)!,
+          ...{ name, has },
+          onGo: ({ id }) => {
+            if (id === current && !tap?.ahead) return;
+            keepPressed();
+            const step = { scope_id: part.scope_id, step_id: id! };
+            move(recipe.id, cook.id, step, before(step));
+          },
         }
       : undefined;
   return {
@@ -249,5 +300,11 @@ export function useCookPresses({
     startTimer: toTimer,
     time: recipe.archived && !cook ? undefined : time,
     place,
+    /** The cook at the step that was tapped last. */
+    cook: tapped,
+    note: noteOf({
+      ...{ tap, current, presses },
+      ...{ said: said[recipe.id], saidAt: saidAt[recipe.id] },
+    }),
   };
 }

@@ -124,6 +124,14 @@ if (typeof window !== "undefined") {
 }
 
 /**
+ * For a press that changes what stands above its own control, as one on a step does with the card.
+ * The control stays in place, also where the page is too close to its top to scroll back.
+ */
+export const keepPressed = () => {
+  acting = false;
+};
+
+/**
  * Gives the focus to `to`, for example because what had it has gone. Only a press may scroll there.
  * After a poll or a late reply the page stays where the cook reads.
  */

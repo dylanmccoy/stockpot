@@ -5,6 +5,7 @@ import { Card } from "../parts/Card";
 import { servingsText } from "../recipe/servings";
 import { pageOf } from "./cooks";
 import { question } from "./presses";
+import type { StepNote } from "./tappedStep";
 import type { CookHere } from "./useCookHere";
 import { useCooking } from "./useCooking";
 
@@ -12,14 +13,21 @@ import { useCooking } from "./useCooking";
 export function CookNotice({
   recipe,
   here: { cook, part, document, earlier },
+  note,
 }: {
   recipe: Recipe;
   here: CookHere;
+  /** What belongs beside a step that is not on the screen, such as while the diagram is. */
+  note: StepNote | null;
 }) {
-  const { said, presses, sending } = useCooking();
-  const words = said[recipe.id];
+  const { said, saidAt, presses, sending, taps } = useCooking();
+  const words = note?.words || (saidAt[recipe.id] ? "" : said[recipe.id]);
+  // The question about a tapped step stands beside it.
   const open = presses.filter(
-    (press) => press.recipe === recipe.id && !sending.includes(press.name),
+    ({ recipe: of, name }) =>
+      of === recipe.id &&
+      !sending.includes(name) &&
+      !taps.some((tap) => tap.name === name),
   );
   // The box stays, so that a screen reader hears what comes into it.
   return (
