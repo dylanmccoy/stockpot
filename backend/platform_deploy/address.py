@@ -4,8 +4,8 @@ Without a domain the port leads to the app. With one it leads to the proxy, unto
 certificate for the domain. Tailscale serves a port in one of these ways, never both, so a change of the way takes the
 old one off first. Tailscale can serve other ports for other programs, so nothing here resets it.
 """
-from contextlib import contextmanager, suppress
-from dataclasses import dataclass, field
+from contextlib import contextmanager, nullcontext, suppress
+from dataclasses import dataclass, field, replace as but
 import fcntl
 import json
 
@@ -32,6 +32,12 @@ class View:
     def at(self, port):
         return self.ports.get(port) or Served()
 
+    def ways(self, app, proxies):
+        """Each port that leads to the app or to one of these ports of the proxy, and to which."""
+        found = {port: next((to for to in proxies if served.forward == f"127.0.0.1:{to}"),
+                            proxy.APP if app in served.targets.values() else None) for port, served in self.ports.items()}
+        return {port: to for port, to in found.items() if to is not None}
+
 
 def _ask(settings, *arguments):
     done = tailscale(settings, *arguments)
@@ -40,7 +46,7 @@ def _ask(settings, *arguments):
             return json.loads(done.stdout or "{}") or {}
     except ValueError:
         pass
-    raise Problem(f"{settings.tailscale} {' '.join(arguments)} gave no answer to go by. Nothing was changed")
+    raise Problem(f"{settings.tailscale} {' '.join(arguments)} gave no answer to go by")
 
 
 def look(settings):
@@ -83,11 +89,10 @@ class Address:
         self.installation, self.settings = installation, installation.settings
         self.port = port or self.settings.https_port
         self.app = f"http://127.0.0.1:{self.settings.port}"
-        noted = proxy.layout(installation)
-        self.names, self.switching = noted.names, noted.switching
+        self.noted = proxy.layout(installation)
         # Without a domain and a note, whatever leads to that port belongs to another program.
         usual = {self.settings.proxy_port} if self.settings.domain else set()
-        self.proxies = {f"127.0.0.1:{to}": to for to in noted.listening | usual}
+        self.proxies = self.noted.listening | usual
         self.said, self.alone = "", alone
         self.look_again()
 
@@ -95,12 +100,11 @@ class Address:
 
     def look_again(self):
         self.view = look(self.settings)
-        self._note()
+        self._note(self.noted.seen(self.view.ways(self.app, self.proxies)))
 
     def ours(self):
         """The ports that lead to the proxy."""
-        return {port: self.proxies[served.forward] for port, served in self.view.ports.items()
-                if served.forward in self.proxies}
+        return {port: to for port, to in self.view.ways(self.app, self.proxies).items() if to != proxy.APP}
 
     def others(self):
         """Where the port leads, unless to this app or its proxy."""
@@ -110,21 +114,25 @@ class Address:
 
     def way(self):
         """How the port is served now, or None if it is not ours."""
-        if self.port in self.ours() or self.app in self.view.at(self.port).targets.values():
-            return Way(self.port, self.app, self.ours().get(self.port))
-        return None
+        to = self.view.ways(self.app, self.proxies).get(self.port)
+        return None if to is None else Way(self.port, self.app, to or None)
 
-    def _note(self):
-        """Keep it for the proxy, `status` and a change of the release. Nothing is noted where no domain ever was.
+    def last_way(self):
+        """How the port was served when it last had an address of ours, or None if it never had one."""
+        owed = self.noted.owed.get(self.port)
+        return self.way() or (Way(self.port, self.app, owed.had or None) if owed and owed.had is not None else None)
 
-        That a change began stays noted until a change of that port has ended. No other command takes it away.
-        """
-        if not self.alone:
-            return
-        ports = self.ours()
-        found = proxy.Layout(ports, self.names if ports or self.switching else {}, self.switching)
-        with suppress(OSError):  # A full disk must not stand in the way of the way back.
-            proxy.note_layout(self.installation, found)
+    def _note(self, found, needed=False):
+        """Keep it for the proxy, `status` and a change of the release. Nothing is noted where no domain ever was."""
+        self.noted = found
+        if self.alone:
+            with nullcontext() if needed else suppress(OSError):  # A full disk must not stand in the way of the way back.
+                proxy.note_layout(self.installation, found)
+
+    def _owe(self, owed, needed=False):
+        """Note what the port is owed, or with None that it is owed nothing."""
+        rest = {port: other for port, other in self.noted.owed.items() if port != self.port}
+        self._note(but(self.noted, owed={**rest, self.port: owed} if owed else rest), needed)
 
     def shown(self):
         port, targets, public = self.settings.https_port, {}, self.view.public
@@ -133,13 +141,13 @@ class Address:
             if place in ours:
                 suffix = "" if place == 443 else f":{place}"
                 targets |= {f"https://{name}{suffix}/": f"{self.app} through the proxy"
-                            for name in self.names.values()} or {f"port {place}": "the proxy"}
+                            for name in self.noted.names.values()} or {f"port {place}": "the proxy"}
             else:
                 targets |= self.view.at(place).targets
         lines = [("https_port", port)]
         lines += [("address", f"{place} leads to {to}") for place, to in sorted(targets.items())] or [("address", "none")]
         lines.append(("funnel", f"on for {', '.join(public)}" if public else "off"))
-        well = port in ours or self.app in self.view.at(port).targets.values() or not self.view.at(port).targets
+        well = self.way() or not self.view.at(self.port).targets
         return lines, DONE if well and not public else FAILED
 
     # --- What changes it ------------------------------------------------------------------
@@ -149,7 +157,7 @@ class Address:
         self._refuse_taken(replace)
         if needs_app:
             self._refuse_down()
-        self._change(Way(self.port, self.app))
+        self._change(Way(self.port, self.app), replace)
         return self.shown()
 
     def map_proxy(self, replace):
@@ -169,87 +177,95 @@ class Address:
             if problem := self._wait_for_proxy(names):
                 reasons = "; ".join([problem, *found["problems"].values()])
                 raise Problem(f"nothing was changed, because the app does not answer for both names: {reasons}")
-            self.names = names
-            self._change(Way(self.port, self.app, self.settings.proxy_port))
+            self._change(Way(self.port, self.app, self.settings.proxy_port), replace, names)
         lines, code = self.shown()
         return [*lines, *([("domain_problem", found["leads"])] if found["leads"] else [])], code
 
     def unmap(self):
-        if others := self.others():
-            raise Problem(f"port {self.port} leads to {', '.join(others)}, not to this app", UNUSABLE)
-        if self.view.at(self.port).targets:
-            self._run(self._off())
+        others = self.others()
+        if self.view.at(self.port).targets and not others:
+            self._take_off("tcp" if self.view.at(self.port).forward else "https")
             self.look_again()
             if self.view.at(self.port).targets:
                 raise Problem(f"Tailscale refused: {self.said}")
-        self._ended()
+        if not self.way():  # Whoever has the port now, the person wants no address of ours there.
+            self._owe(None)
+        if others:
+            raise Problem(f"port {self.port} leads to {', '.join(others)}, not to this app", UNUSABLE)
         return self.shown()
 
-    def _change(self, new):
-        """Serve the port in another way. It ends with that one, or with the one from before."""
-        old, before = self.way(), self.view.at(self.port).targets
+    def _change(self, new, replace, names=None):
+        """Serve the port in another way. It ends with that one, or with the last one that it had."""
+        self.look_again()  # The certificates can have taken minutes.
+        self._refuse_taken(replace)
+        old, others, before = self.last_way(), self.others(), self.noted.names
         ignore_signals()
-        if new.proxy_port:  # Noted before it is there, so that the proxy listens also after a kill.
-            self.switching = proxy.Switch(self.port, new.proxy_port)
-            proxy.note_layout(self.installation, proxy.Layout(self.ours(), self.names, self.switching))
-        elif old != new and self.port in self.ours():
-            self.switching = proxy.Switch(self.port, self.ours()[self.port])
-            self._note()
-        reason = self._serve(new)
-        if reason is None:
-            return self._ended()
-        if not old:  # There is no way back to what another program had, and none is needed to nothing.
-            if self._seen_again():
-                self._ended()
-            gone = before and not self.view.at(self.port).targets
-            raise Problem(f"Tailscale refused: {reason}" + (
-                f". Port {self.port} led to {', '.join(sorted(set(before.values())))} and leads nowhere now" if gone else ""))
-        say("going back to the layout from before")
-        problem = self._serve(old)
-        if problem is None:
-            self._ended()
-            raise Problem(f"Tailscale refused: {reason}. The layout from before is back")
-        if self.view.at(self.port).targets:
-            raise Problem(f"Tailscale refused: {reason}")
-        raise Problem(f"Tailscale refused: {reason}. Port {self.port} leads nowhere now, because the way back failed too: "
-                      f"{problem}. Run: {' '.join([self.settings.tailscale, *old.command])}", NO_WAY_BACK)
+        if new.proxy_port or self.port in self.noted.leading_here:
+            # Before anything changes, so that a kill at any moment leaves the proxy up and the lost address known.
+            self.noted = but(self.noted, names=names or before)
+            self._owe(proxy.Owed((old.proxy_port or proxy.APP) if old else None, new.proxy_port), bool(new.proxy_port))
+        there = self.way()
+        problem = self._serve(new)
+        if there == new and self.refused:  # It goes on as it was, and the person still hears of it.
+            raise Problem(f"Tailscale refused: {self.said}")
+        if not problem:
+            return
+        if old:
+            say("going back to the address from before")
+            self._serve(old)
+        seen = self._over(before)
+        nowhere = not self.view.at(self.port).targets
+        if others and nowhere or others and self.way():
+            problem += f". Port {self.port} led to {', '.join(others)} before, and does not any more"
+        if old and seen and self.way() == old:
+            raise Problem(f"{problem}. The layout from before is back")
+        if not old or not nowhere:
+            raise Problem(problem)
+        raise Problem(f"{problem}. Port {self.port} is not seen to lead anywhere now, and the way back was not seen to work. "
+                      f"Run: {' '.join([self.settings.tailscale, *old.command])}", NO_WAY_BACK)
 
-    def _seen_again(self):
+    def _over(self, names):
+        """The change is over without the new address. While Tailscale is silent it can still turn out to be there."""
         try:
             self.look_again()
         except Problem:
             return False
+        owed = self.noted.owed.get(self.port)
+        if owed:
+            self.noted = but(self.noted, names=names or self.noted.names)
+            self._owe(owed._replace(to=None))
+            self.look_again()
         return True
 
     def _serve(self, way):
-        """Returns why Tailscale does not serve the port this way now, or None."""
-        try:
+        """Returns why Tailscale is not seen to serve the port this way now, or None."""
+        there, no = None, None
+        with suppress(Problem):
             self.look_again()
             there = self.view.at(self.port)
-            if there.targets and bool(there.forward) != bool(way.proxy_port):  # It refuses the other kind until then.
-                say(f"taking port {self.port} off for a moment")
-                self._run(self._off())
-            self._run(way.command)
-            said = self.said
+        # Tailscale refuses the one kind until the other is off. While it is silent, either can be there.
+        if self.proxies and (there is None or there.targets and bool(there.forward) != bool(way.proxy_port)):
+            say(f"taking port {self.port} off for a moment")
+            self._take_off("https" if way.proxy_port else "tcp")
+            no = self.said if there and self.refused else None  # The reason that counts. The next one only follows from it.
+        self._run(way.command)
+        said = no or self.said
+        try:
             self.look_again()
-            return None if self.way() == way else said or "it gave no reason"
         except Problem as exc:
             return str(exc)
+        return None if self.way() == way else f"Tailscale refused: {said or 'it gave no reason'}"
 
-    def _ended(self):
-        if self.switching and self.switching.port == self.port:
-            self.switching = None
-        self._note()
-
-    def _off(self):
-        return "serve", f"--{'tcp' if self.view.at(self.port).forward else 'https'}={self.port}", "off"
+    def _take_off(self, kind):
+        self._run(("serve", f"--{kind}={self.port}", "off"))
+        self.view.ports.pop(self.port, None)  # Until a look tells otherwise.
 
     def _run(self, arguments):
         try:
             done = tailscale(self.settings, *arguments)
-            self.said = (done.stderr or done.stdout).strip()
+            self.said, self.refused = (done.stderr or done.stdout).strip(), done.returncode != 0
         except Problem as exc:  # It can have done it all the same, so look before saying that it failed.
-            self.said = str(exc)
+            self.said, self.refused = str(exc), False
 
     # --- What has to hold first -------------------------------------------------------------
 

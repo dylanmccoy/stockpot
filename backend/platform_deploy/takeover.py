@@ -27,7 +27,7 @@ def refuse_unready(installation, release):
         first = [f"address unmap --port {port}" for port in sorted(ports) if port != usual]
         if usual in ports:
             first.append("address map --without-domain")
-        raise Problem(f"release {release} has no proxy for the domain, and Tailscale leads to it. First run: "
+        raise Problem(f"release {release} has no proxy for the domain, and an address leads or led to it. First run: "
                       f"{', then '.join(first)}", UNUSABLE)
     try:
         done = subprocess.run(["python3", "-E", "-s", "-c", LOAD, str(installation.settings.file)], cwd=backend,

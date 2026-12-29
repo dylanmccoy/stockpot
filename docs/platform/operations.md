@@ -285,6 +285,7 @@ Once the commands of the app work again, run `address show`. It notes what you c
 | `domain_certificate`, `old_address_certificate` | Until when the certificate holds that the proxy hands out |
 | `domain_problem` | What needs you. A renewal that fails shows here from the first time, about 30 days before the end |
 
+- If `status` says that a port had an address and has none now, run `address map`. Without the domain run `address map --without-domain`, and `address unmap` if it needs none.
 - No line has the name itself. `address show` has it.
 - A certificate is renewed 30 days before its end. One that fails is tried again each hour. `address map` tries it at once.
 - After you changed the token file, the next look comes at once.

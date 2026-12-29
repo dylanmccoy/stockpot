@@ -13,13 +13,13 @@ def status(installation, pair):
     """The lines to print, and whether an address of the household does not answer."""
     settings, found, noted = installation.settings, proxy.layout(installation), certificates.noted(installation)
     lines, problems = [], [settings.domain_problem] if settings.domain_problem else []
-    if not settings.domain and not found.listening:
+    if not settings.domain and not found.listening and not found.owed:
         return [("domain_problem", problem) for problem in problems], False
     seen = _Tailscale(settings, found)
     names = found.names or {"domain": settings.domain, "old": noted.get("old")}
     asked = set(seen.ports.values()) or found.listening or {settings.proxy_port}
     lines.append(("domain_mapped", seen.mapped()))
-    down = seen.gone
+    down = seen.lost
     problems += seen.problems()
     for kind, name in names.items():
         if not name:
@@ -27,7 +27,7 @@ def status(installation, pair):
         label = LABELS[kind]
         looks = [proxy.look(installation, name, port, pair["release"]) for port in sorted(asked)]
         problem = next((look.problem for look in looks if look.problem), None)
-        lines.append((label, seen.answers(kind, problem)))
+        lines.append((label, seen.told_of(kind, problem)))
         down = down or bool(problem and seen.ports)
         until = min((look.until for look in looks if look.until), default=None)
         if until:
@@ -55,44 +55,52 @@ class _Tailscale:
 
     def __init__(self, settings, found):
         self.noted, self.usual = found, settings.https_port
+        usual, self.by_port = {settings.proxy_port} if settings.domain else set(), bool(settings.domain)
         try:
             view = address.look(settings)
         except Problem:  # Then the note has to do, and nothing is said to answer.
-            self.silent, self.ports, self.gone, self.to_app = True, found.ports, found.switching is not None, False
-            return
-        ours = {f"127.0.0.1:{to}": to for to in found.listening | ({settings.proxy_port} if settings.domain else set())}
-        self.silent = False
-        self.ports = {port: ours[served.forward] for port, served in view.ports.items() if served.forward in ours}
-        self.gone = self.usual in found.leading_here and not view.at(self.usual).targets
-        self.to_app = f"http://127.0.0.1:{settings.port}" in view.at(self.usual).targets.values()
+            self.untold, self.now, self.view, self.ways = True, found, address.View({}, []), dict(found.ports)
+        else:
+            ways = view.ways(f"http://127.0.0.1:{settings.port}", found.listening | usual)
+            self.untold, self.now, self.view, self.ways = False, found.seen(ways), view, ways
+        self.ports, self.to_app = self.now.ports, self.ways.get(self.usual) == proxy.APP
+        self.lost = any(owed.had is not None and (self.untold or port not in self.ways) for port, owed in self.now.owed.items())
 
     def mapped(self):
         if self.ports:
             where = f"port {', '.join(map(str, sorted(self.ports)))}"
-            return f"unchecked, last seen on {where}" if self.silent else where
-        return "unchecked" if self.silent else "no port yet, so run address map"
+            return f"unchecked, last seen on {where}" if self.untold else where
+        return "unchecked" if self.untold else "no port yet, so run address map"
 
-    def answers(self, kind, problem):
-        """Whether a name leads to the app. `problem` is what the proxy lacks for it."""
-        if self.silent:
+    def told_of(self, kind, problem):
+        """What to say of a name: whether it leads to the app. `problem` is what the proxy lacks for it."""
+        if self.untold:
             return f"unchecked: {problem or 'the proxy is ready, but Tailscale does not tell whether it leads there'}"
         through = f"does not answer: {problem}" if problem else "answers"
+        if self.ports and self.usual not in self.ports:  # A trial.
+            through = f"on port {', '.join(map(str, sorted(self.ports)))} it {through}"
         if kind == "old" and self.to_app:
-            trial = f". On port {', '.join(map(str, sorted(self.ports)))} it {through}" if self.ports else ""
-            return f"leads to the app without the proxy{trial}"
+            return f"leads to the app without the proxy{f'. {through.capitalize()}' if self.ports else ''}"
         if self.ports:
             return through
+        if kind == "old" and self.view.at(self.usual).targets:
+            return f"port {self.usual} leads to something else than this app"
         return f"not in use: {problem or 'ready'}"
 
     def problems(self):
-        if self.silent:
+        if self.untold:
             yield "Tailscale does not tell where its ports lead"
-        switch = self.noted.switching
-        if switch:
-            again = f"a change of port {switch.port} was cut off. Run the same address command again"
-            nothing = self.gone and not self.silent and switch.port == self.usual
-            yield f"no address is mapped on port {switch.port}, because {again}" if nothing else again
-        elif self.gone:
-            yield f"no address is mapped on port {self.usual}. Something other than this app took it off. Run address map"
-        elif not self.silent and self.noted.ports != self.ports:
+        for port, (had, _) in sorted(self.now.owed.items()):
+            its = "" if port == self.usual else f" --port {port}"
+            again = f"address map{its}, or " if self.by_port or not its else ""  # Without a domain there is no `--port`.
+            if self.untold:
+                yield f"port {port} was not seen to have its address again after a change or a loss"
+            elif had is None or port in self.ways:
+                yield f"a change of port {port} did not end. Run {again}address unmap{its}"
+            elif self.view.at(port).targets:
+                yield f"port {port} leads to another program now. Run {again.replace(',', ' --replace,')}address unmap{its}"
+            else:
+                yield (f"no address is mapped on port {port}, which had one. Run {again}address unmap{its} "
+                       f"if it needs none")
+        if not self.now.owed and self.noted.ports != self.now.ports:
             yield "Tailscale leads its ports in another way than address left them. To take note of it, run address show"

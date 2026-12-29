@@ -8,7 +8,7 @@ certificate of a name from its file at each new connection.
 """
 import asyncio
 from contextlib import suppress
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import hashlib
 import http.client
 import json
@@ -48,10 +48,13 @@ def certificate(installation, name):
     return installation.home / "proxy" / f"{hashlib.sha256(name.encode()).hexdigest()[:20]}.pem"
 
 
-class Switch(NamedTuple):
-    """A port of Tailscale whose change began and was not seen to end, with the port of the proxy that it may lead to."""
-    port: int
-    proxy_port: int
+APP = 0  # In place of a port of the proxy: Tailscale leads to the app itself.
+
+
+class Owed(NamedTuple):
+    """A port of Tailscale that is not known to have its address: a change of it began, or it lost the address."""
+    had: int | None  # Where its last address led: a port of the proxy or APP. None if it never had one of ours.
+    to: int | None = None  # The port of the proxy that a change may still have led it to.
 
 
 @dataclass(frozen=True)
@@ -59,24 +62,38 @@ class Layout:
     """What `address` last did or saw: which ports of Tailscale lead to which port of the proxy, and for which names."""
     ports: dict
     names: dict  # `domain` and `old`.
-    switching: Switch | None = None
+    owed: dict = field(default_factory=dict)  # Each port that is `Owed` an address.
+
+    def seen(self, ways):
+        """What to note after a look. `ways` has each port with an address of ours, and where that leads.
+
+        A port that had one stays owed it until a look finds one there. Only `unmap` ends that otherwise.
+        """
+        owed = {port: Owed(to) for port, to in self.ports.items() if port not in ways} | self.owed
+        for port, (had, to) in list(owed.items()):
+            had = ways.get(port, had)
+            to = None if to == ways.get(port) else to
+            owed[port] = Owed(had, to)
+            if to is None and (had is None or port in ways):
+                del owed[port]
+        ports = {port: to for port, to in ways.items() if to != APP}
+        return Layout(ports, self.names if ports or owed else {}, owed)
 
     @property
     def listening(self):
         """Every port of the proxy that Tailscale may lead to."""
-        return {*self.ports.values(), *([self.switching.proxy_port] if self.switching else [])}
+        return {to for to in (*self.ports.values(), *(to for owed in self.owed.values() for to in owed)) if to}
 
     @property
     def leading_here(self):
-        """Every port of Tailscale that may lead to the proxy."""
-        return {*self.ports, *([self.switching.port] if self.switching else [])}
+        """Every port of Tailscale that may lead to the proxy, or did when it last had an address."""
+        return {*self.ports, *(port for port, owed in self.owed.items() if any(owed))}
 
 
 def layout(installation):
     found = read_json(installation.home / "proxy" / "layout.json") or {}
-    switching = found.get("switching")
     return Layout({int(port): to for port, to in found.get("ports", {}).items()}, found.get("names", {}),
-                  Switch(*switching) if switching else None)
+                  {int(port): Owed(*owed) for port, owed in found.get("owed", {}).items()})
 
 
 def note_layout(installation, found):

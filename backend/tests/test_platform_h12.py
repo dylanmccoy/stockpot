@@ -449,9 +449,9 @@ def test_a_phone_that_is_silent_for_long_is_let_go(monkeypatch):
     assert waited == [60]
 
 
-@pytest.mark.long
 # --- The switch and the way back ---------------------------------------------------------------------
 
+@pytest.mark.long
 @pytest.mark.parametrize("wish, says", [
     ({"lego_fails": True}, "domain"), ({"lego_name": "other.example.com"}, "another name"),
     ({"cert_fails": True}, "old"), ({"tailscale_down": True}, "gave no answer")])
@@ -523,7 +523,7 @@ def test_a_refused_switch_goes_back(household, there):
     assert household.serves()["TCP"] == before["TCP"]
     assert household.answers(OLD)
     household.wish()
-    assert not json.loads((household.home / "proxy/layout.json").read_text())["switching"]
+    assert not json.loads((household.home / "proxy/layout.json").read_text())["owed"]
 
 
 def test_a_failed_way_back_says_what_to_run(household):
@@ -572,10 +572,16 @@ def test_a_killed_switch_is_finished_by_the_next_map(household):
     assert said.returncode == FAILED and "domain_problem: no address is mapped on port 443" in said.stdout
     household.do("address", "show")  # A look does not take that away.
     assert household.try_to("status").stdout == said.stdout
+    household.wish(refuse=["tcp on", "https on"])  # Nor does a refusal, or a trial beside it.
+    again = household.try_to("address", "map")
+    assert again.returncode == NO_WAY_BACK and f"serve --bg --https=443 {household.app}" in again.stderr
+    assert household.try_to("address", "map", "--port", "8444").returncode == FAILED
+    assert household.try_to("status").stdout == said.stdout
+    household.wish()
     household.do("address", "map")
     household.both_answer()
     until(lambda: household.try_to("status").returncode == DONE, 30, "the status to be well")
-    assert "cut off" not in household.try_to("status").stdout
+    assert "443, which had one" not in household.try_to("status").stdout
 
 
 @pytest.mark.parametrize("how", ["killed", "refused"])
@@ -605,7 +611,7 @@ def test_a_move_to_another_proxy_port_keeps_the_old_one(household, how):
     household.do("start")
     household.both_answer()
     if how == "killed":
-        assert "was cut off" in household.try_to("status").stdout
+        assert "a change of port 443 did not end" in household.try_to("status").stdout
     household.do("address", "map")
     household.both_answer()
     assert household.serves()["TCP"]["443"] == household.through_proxy != before["TCP"]["443"]
@@ -626,7 +632,7 @@ def test_a_refusal_where_nothing_was_mapped_loses_nothing(household, port):
     done = household.try_to("address", "map", *(["--port", port] if port == "8444" else []))
     assert done.returncode == FAILED and "Tailscale refused" in done.stderr and "way back" not in done.stderr
     assert household.serves() == before
-    assert "cut off" not in household.try_to("status").stdout
+    assert f"port {port}" not in household.try_to("status").stdout
 
 
 def test_without_a_domain_no_forward_is_ours(household):
