@@ -73,6 +73,11 @@ export const countAsUsed = (node: Element) => {
   used = node;
 };
 
+/** Nothing counts as used until something is, for example after a press on a message over the page. */
+export const forgetUsed = () => {
+  used = null;
+};
+
 const endPress = () => {
   press?.end();
   press = null;
@@ -366,9 +371,16 @@ function whileSettling(page: HTMLElement, keep: () => void) {
  * looks at each one. `room` stands above what can move. It gets longer where the page is too close to
  * its top to scroll back. The page gets longer where it is too short to scroll on.
  *
+ * `whole` selects what is kept as one, such as a day, when nothing used is in view. What is in it can
+ * then come and go below its top.
+ *
  * In a list with `data-rooms`, the row of a pressed control stands in for it once that has gone.
  */
-export function drawInPlace(change: () => void, room: HTMLElement | null) {
+export function drawInPlace(
+  change: () => void,
+  room: HTMLElement | null,
+  whole?: string,
+) {
   stopSettling();
   const box = used?.getBoundingClientRect();
   const inView =
@@ -377,7 +389,8 @@ export function drawInPlace(change: () => void, room: HTMLElement | null) {
     box.bottom > 0 &&
     box.top < window.innerHeight &&
     !used.closest("[data-stays]");
-  let kept = inView ? used : atTop();
+  const top = inView ? null : atTop();
+  let kept = inView ? used : (whole && top?.closest(whole)) || top;
   let before = kept ? restingTop(kept) : 0;
   const row = inView ? used?.closest("[data-rooms] > *") : null;
   const rowBefore = row ? restingTop(row) : 0;

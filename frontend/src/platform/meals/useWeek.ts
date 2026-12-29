@@ -11,7 +11,7 @@ import { drawInPlace } from "../steadyPage";
 import { errorText, usePanelRequest } from "../usePanelRequest";
 import { usePoll } from "../usePoll";
 import { addDays, AHEAD, WEEK } from "./days";
-import { withKnown } from "./jobs";
+import { withKnown, withUndo } from "./jobs";
 import { usePlans } from "./Plans";
 import type { Plan } from "./planWords";
 
@@ -36,7 +36,7 @@ export function useWeek(
   const { read } = usePanelRequest();
   const { looks } = useVisit();
   const { settlePlans } = useCooking();
-  const { known, readBegins, readEnded } = usePlans();
+  const { jobs, known, keyOf, readBegins, readEnded } = usePlans();
   const here = useHere();
   const [found, setFound] = useState<Read | null>(null);
   const [problem, setProblem] = useState("");
@@ -77,7 +77,7 @@ export function useWeek(
       drawInPlace(() => {
         setFound(newest.current);
         setProblem("");
-        readEnded(turn);
+        readEnded(turn, read.plans);
       }, room.current);
       settlePlans(read.plans);
     },
@@ -86,13 +86,20 @@ export function useWeek(
 
   return useMemo(() => {
     const plans = withKnown(found?.plans ?? [], known);
+    const rows = withUndo(plans, jobs, keyOf);
+    const isRead = (range: Range) => !!found && covers(found.ranges, range);
     const of = (range: Range) =>
-      found && covers(found.ranges, range)
+      isRead(range)
         ? plans.filter(({ planned_on }) => inside(planned_on, range))
         : null;
+    const week: Range = [from, addDays(from, WEEK - 1)];
     return {
-      /** Null until these seven days were read. */
-      shown: of([from, addDays(from, WEEK - 1)]),
+      /** What the server has. Null until these seven days were read. */
+      shown: of(week),
+      /** The same, with what an Undo without an answer brings back. */
+      rows: isRead(week)
+        ? rows.filter(({ plan }) => inside(plan.planned_on, week))
+        : null,
       /** From today to as far as “Save for …” looks. */
       ahead: of([today, addDays(today, AHEAD)]),
       problem,
@@ -101,7 +108,7 @@ export function useWeek(
         setTries((n) => n + 1);
       },
     };
-  }, [found, known, from, today, problem]);
+  }, [found, known, jobs, keyOf, from, today, problem]);
 }
 
 /** Where one recipe is, also an archived one, which is in no list. The ID is encoded already. */

@@ -1,3 +1,4 @@
+import { useEffect, useId } from "react";
 import { Link } from "react-router-dom";
 import { saidOf, stateOf } from "../cooking/planned";
 import { pageOf } from "../cooking/cooks";
@@ -8,7 +9,14 @@ import { Problem } from "../parts/Section";
 import { useFocusLost } from "../useFocusLost";
 import { typedAmount } from "./amounts";
 import { daysFrom, WEEK, weekday } from "./days";
-import { changing, newChoice, newJob, OFFLINE, type Choice } from "./jobs";
+import {
+  changing,
+  newChoice,
+  newJob,
+  OFFLINE,
+  type Choice,
+  type Row,
+} from "./jobs";
 import { usePlans } from "./Plans";
 import { planWords, titled, type Lacks, type Plan } from "./planWords";
 import { useCookPlan } from "./useCookPlan";
@@ -18,6 +26,7 @@ import type { WeekShopping } from "./weekShopping";
 /** One plan of a day: what it is, what it lacks and what can be done with it. */
 export function PlanRow({
   plan,
+  undo,
   today,
   beside,
   lacks,
@@ -28,6 +37,8 @@ export function PlanRow({
   onGone,
 }: {
   plan: Plan;
+  /** An Undo about it has no answer yet, so nothing can be done with it. */
+  undo: Row["undo"];
   today: string;
   /** The plans of the same meal, this one included. */
   beside: Plan[];
@@ -40,7 +51,7 @@ export function PlanRow({
   /** Runs once this is gone while it had the focus. */
   onGone: () => void;
 }) {
-  const { jobs, ask, setChoice } = usePlans();
+  const { jobs, rooms, ask, setChoice } = usePlans();
   const { cookPlan, wordsOf } = useCookPlan();
   const box = useFocusLost<HTMLLIElement>(onGone);
   const { id, planned_on, slot, status, kind, recipe_id, meal_id } = plan;
@@ -61,12 +72,24 @@ export function PlanRow({
       state !== "refused" &&
       steps.some((step) => step.kind !== "add" && step.plan.id === id),
   );
+  const waiting = useId();
   const about = `${plan.title}, ${weekday(planned_on)} ${slot}`;
+  // What it lacks as it was before an Undo says nothing about it as it is after.
+  const known = isSoon && !undo ? lacks : undefined;
   const words = planWords(plan, {
-    lacks: isSoon ? lacks : undefined,
+    lacks: known,
     minutes: recipe?.total_minutes ?? null,
     dishes: meal_id && included ? included.length : null,
   });
+
+  const same = [
+    ...[planned_on, slot, kind, recipe_id, meal_id],
+    ...[plan.scale, plan.portions],
+  ].join(" ");
+  const room = known ? words : (rooms.current.get(same) ?? words);
+  useEffect(() => {
+    if (known) rooms.current.set(same, words);
+  }, [rooms, known, same, words]);
 
   const start = () =>
     void cookPlan(plan, (dishId) => {
@@ -113,13 +136,30 @@ export function PlanRow({
         <p className="text-lg leading-snug font-bold wrap-anywhere">
           <Link
             to={recipe_id ? "/recipes/" + recipe_id : "/meals/" + meal_id}
-            state={isToCook ? stateOf(plan) : undefined}
+            state={isToCook && !undo ? stateOf(plan) : undefined}
             className="inline-flex min-h-11 items-center hover:underline"
           >
             {titled(plan)}
           </Link>
         </p>
-        <p className="text-quiet">{words}</p>
+        {/* What it lacks is known a moment later. It has a line and that room from the start. */}
+        <div className="grid min-h-[1lh] text-quiet *:col-start-1 *:row-start-1">
+          {undo ? (
+            <p id={waiting} role="status">
+              {undo.words}
+            </p>
+          ) : (
+            <p>{words}</p>
+          )}
+          {(undo || room !== words) && (
+            // Drawn by the style, because the words can be out of date.
+            <p
+              aria-hidden="true"
+              data-room={room}
+              className="invisible before:content-[attr(data-room)]"
+            />
+          )}
+        </div>
       </div>
       {((isToCook && planned_on === today) || goesOn) && (
         <div className="max-md:order-last max-md:col-span-2 @list-row:max-md:col-start-2 max-md:py-1">
@@ -135,6 +175,7 @@ export function PlanRow({
             <Button
               look="main"
               {...off}
+              {...(undo && { disabled: true, "aria-describedby": waiting })}
               aria-label={"Cook " + about}
               busy={cook.busy && "Starting…"}
               onClick={start}
@@ -152,7 +193,8 @@ export function PlanRow({
               icon
               data-menu
               aria-label={"More for " + about}
-              disabled={waits}
+              disabled={waits || !!undo}
+              aria-describedby={undo && waiting}
               focusableWhenDisabled
             >
               …
