@@ -717,7 +717,7 @@ export function CookingProvider({ children }: { children: ReactNode }) {
       if (action === "acknowledge") silence(timer.id);
       const stopped =
         action === "acknowledge" && timer.step
-          ? steps.stop(cook.id, timer.step)
+          ? steps.stop(cook.id, timer.id, timer.step)
           : undefined;
       try {
         const reply = await write<Reply<"SavedCook">>(

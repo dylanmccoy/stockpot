@@ -71,6 +71,8 @@ type Asked = {
   blocks: boolean;
   /** Which steps are done after it, or null while nobody can say. */
   makes: (done: ReadonlySet<string>) => ReadonlySet<string> | null;
+  /** Whether the list of cooks shows that it was saved. A move has its version for that. */
+  isIn?: (cook: Cook) => boolean;
 };
 /** How far a cook is, as a refusal and the read of one cook say it. */
 type Progress = {
@@ -413,11 +415,12 @@ export function stepTaps(needs: Needs) {
     cookId: string,
     scope: string,
     makes: Asked["makes"],
+    isIn: Asked["isIn"],
     blocks: boolean,
   ) => {
     const request: Asked = {
       ...{ id: crypto.randomUUID(), cookId, scope, version: null },
-      ...{ sentAt: Date.now(), open: true, blocks, makes },
+      ...{ sentAt: Date.now(), open: true, blocks, makes, isIn },
     };
     asked = [...asked, request];
     return request;
@@ -433,8 +436,8 @@ export function stepTaps(needs: Needs) {
       status === "overdue" && step?.scope_id === scope ? [step.step_id] : [],
     );
     const { version: seen = 1 } = cook ?? {};
-    const own = known.get(partKey(cookId, scope));
-    if (own && own.seen > seen) return own;
+    const kept = known.get(partKey(cookId, scope));
+    if (kept && kept.seen > seen) return kept;
     return {
       ...{ seen, done: new Set(part?.done_step_ids), ended: new Set(ended) },
     };
@@ -463,13 +466,19 @@ export function stepTaps(needs: Needs) {
   }
   /** An own request was saved. What it changed is part of the base from here on. */
   function answered(request: Asked, progress: Progress) {
-    const { cookId, scope } = request;
-    if (!tapOn(cookId, scope)?.ahead) {
-      const base = rebase(cookId, scope, baseOf(cookId, scope), progress);
-      if (base) known.set(partKey(cookId, scope), base);
-    }
+    const { cookId, scope, version } = request;
+    // The server takes a move only at its version, so the reply shows that one and nothing else.
+    if (version !== null && progress.version === version + 1)
+      request.makes = () => doneIn(scope, progress);
+    const old = baseOf(cookId, scope, tapOn(cookId, scope));
+    const next = tapOn(cookId, scope)?.ahead
+      ? null
+      : rebase(cookId, scope, old, progress);
     heard(cookId, progress);
     settle(request);
+    // The page can be left, or its next read fail, before the list shows this.
+    const base = next ?? tapOn(cookId, scope)?.base;
+    if (base) known.set(partKey(cookId, scope), base);
   }
 
   return {
@@ -528,6 +537,7 @@ export function stepTaps(needs: Needs) {
     ) {
       const { scope_id, step_id } = step;
       const last = tapOn(cookId, scope_id);
+      const { seen: since } = baseOf(cookId, scope_id, last);
       const request = others(
         cookId,
         scope_id,
@@ -535,12 +545,21 @@ export function stepTaps(needs: Needs) {
         (done) =>
           before &&
           new Set([...done, ...before].filter((id) => id !== step_id)),
+        ({ version, parts }) => {
+          const part = parts.find((each) => each.scope_id === scope_id);
+          const done = new Set(part?.done_step_ids);
+          return (
+            version > since &&
+            !done.has(step_id) &&
+            !!before?.every((id) => done.has(id))
+          );
+        },
         true,
       );
-      const same =
+      const isTapped =
         last?.ahead && last.kind === "move" && last.step.step_id === step_id;
       let tap: OwnTap | null = null;
-      if (!same) {
+      if (!isTapped) {
         const base = baseOf(cookId, scope_id, last);
         if (last) forget(last);
         tap = {
@@ -582,10 +601,11 @@ export function stepTaps(needs: Needs) {
     },
 
     /** A timer is stopped, which marks its step as done. */
-    stop(cookId: string, { scope_id, step_id }: Step) {
+    stop(cookId: string, timerId: string, { scope_id, step_id }: Step) {
       const request = others(
         ...([cookId, scope_id] as const),
         (done) => new Set([...done, step_id]),
+        ({ timers }) => !timers.some(({ id }) => id === timerId),
         false,
       );
       return {
@@ -618,12 +638,13 @@ export function stepTaps(needs: Needs) {
           // From here on the page shows what the server has.
           Object.assign(tap, { ahead: false, late: false });
       }
-      // The page shows by now what came of the others.
-      asked = asked.filter(
-        ({ cookId, open }) =>
-          cooks.some(({ id }) => id === cookId) &&
-          (open || taps.some((tap) => tap.cookId === cookId)),
-      );
+      // The page shows by now what came of the others. A tap that is still ahead of it was made before.
+      asked = asked.filter(({ cookId, scope, open, isIn }) => {
+        const cook = cooks.find(({ id }) => id === cookId);
+        if (!cook) return false;
+        if (!tapOn(cookId, scope)?.ahead && isIn?.(cook)) return false;
+        return open || taps.some((tap) => tap.cookId === cookId);
+      });
       draw();
     },
 

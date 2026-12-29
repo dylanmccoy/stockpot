@@ -653,8 +653,8 @@ test("a reload while a tap waits", async () => {
 });
 
 /** Taps for two dishes of one cook, as the page of each sends them. */
-function Dishes() {
-  const { move, startTimer, taps, said } = useCooking();
+function Dishes({ scope }: { scope?: string }) {
+  const { move, startTimer, left, taps, said } = useCooking();
   const steps = curryDocument().steps.map(({ id }) => id!);
   const to = (dish: string, step: number) => (
     <button
@@ -662,7 +662,7 @@ function Dishes() {
         move(
           dish,
           "c1",
-          { scope_id: dish, step_id: "step" + step },
+          { scope_id: scope ?? dish, step_id: "step" + step },
           steps.slice(0, step - 1),
         )
       }
@@ -673,6 +673,7 @@ function Dishes() {
       {to("one", 4)}
       {to("one", 6)}
       {to("two", 5)}
+      <button onClick={() => left("one")}>leave</button>
       <button
         onClick={() =>
           void startTimer(
@@ -962,6 +963,91 @@ test("a tap before the list shows the timer that was stopped", async () => {
   await pass(1);
   isAt(7);
   expect(line.sent.map(({ body }) => body.version)).toEqual([11]);
+  expect(page()).not.toHaveTextContent(ELSEWHERE);
+});
+
+test("someone else goes back to what a timer without an answer made", async () => {
+  const { at, line, asked, go } = ringing();
+  await openPage();
+  await pass(1);
+  fireEvent.click(within(bar()!).getByRole("button", { name: /^Stop/ }));
+  await pass(4);
+  isAt(5);
+  await tap(4);
+  await pass(4);
+  line.holds = true;
+  await tap(8);
+  go(5);
+  line.holds = false;
+  await line.sent[1].answer();
+  await pass(4);
+  isAt(5);
+  expect(asked()).toEqual([4, 8]);
+  expect(at.pots[0].step).toBe(5);
+  expect(row(8)).toHaveTextContent(ELSEWHERE);
+});
+
+test("someone else goes back to what a time without an answer made", async () => {
+  const { at, line, asked, go } = stove();
+  line.holds = true;
+  await openPage();
+  await time("8 minutes");
+  line.sent[0].arrive();
+  await pass(4);
+  isAt(4);
+  await tap(3);
+  await pass(10);
+  await line.sent[1].answer();
+  await pass(4);
+  await tap(8);
+  go(4);
+  await line.sent[2].answer();
+  await pass(4);
+  isAt(4);
+  expect(asked()).toEqual([4, 3, 8]);
+  expect(at.pots[0].step).toBe(4);
+  expect(row(8)).toHaveTextContent(ELSEWHERE);
+});
+
+test("a saved step whose page was left before the next read", async () => {
+  let hangs = false;
+  const made = stove({
+    routes: {
+      "GET /cook-sessions": () => {
+        if (hangs) throw new TypeError("Failed to fetch");
+        return {
+          cook_sessions: made.world.cooks,
+          read_at: new Date().toISOString(),
+        };
+      },
+    },
+  });
+  const { line, asked } = made;
+  render(around(<Dishes scope="curry" />));
+  await pass(0.1);
+  hangs = true;
+  await dish("one 4");
+  await dish("leave");
+  await dish("one 6");
+  expect(asked()).toEqual([4, 6]);
+  expect(line.sent[1].body.version).toBe(11);
+});
+
+test("a step after an answer that comes before the earlier recipe", async () => {
+  const { line, at } = stove({
+    ...old,
+    pots: [{ ...old.pots[0], later: [6] }],
+    routes: { "GET /cook-sessions/c1": () => new Promise(() => undefined) },
+  });
+  line.holds = true;
+  await openPage();
+  await pass(3);
+  await tap(6);
+  await tap(1);
+  line.holds = false;
+  await line.sent[0].answer();
+  await pass(1);
+  expect(at.pots[0].step).toBe(1);
   expect(page()).not.toHaveTextContent(ELSEWHERE);
 });
 
