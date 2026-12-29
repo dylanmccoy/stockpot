@@ -96,7 +96,7 @@ function CutOff({ onRoom }: { onRoom: (height: number) => void }) {
       data-ui
       role="status"
       // With large text it scrolls, so that the timers and the menu keep their room.
-      className="flex min-h-14 flex-wrap items-center gap-x-4 gap-y-1 overflow-y-auto overscroll-contain border-t border-line bg-notice px-4 py-2 md:px-10"
+      className="relative flex min-h-14 flex-wrap items-center gap-x-4 gap-y-1 overflow-y-auto overscroll-contain border-t border-line bg-notice px-4 py-2 bleeds-notice md:px-10"
     >
       <p>
         Connection interrupted. Loaded content remains available. Unsaved
@@ -118,9 +118,17 @@ function useRoomBelow() {
       root.style.scrollPaddingBottom = node.offsetHeight + "px";
       root.style.setProperty("--below", node.offsetHeight + "px");
     });
-    measured.observe(node);
+    // The room for the edge of an iPhone is a padding.
+    measured.observe(node, { box: "border-box" });
+    // Of a text box that is reached with Tab, a browser brings only the line with the cursor in view.
+    const showAll = ({ target }: FocusEvent) => {
+      if (target instanceof HTMLTextAreaElement && root.dataset.keys === "")
+        target.scrollIntoView({ block: "nearest" });
+    };
+    document.addEventListener("focusin", showAll);
     return () => {
       measured.disconnect();
+      document.removeEventListener("focusin", showAll);
       root.style.scrollPaddingBottom = "";
       root.style.removeProperty("--below");
     };
@@ -135,6 +143,17 @@ export function Below({ children }: { children: ReactNode }) {
   useLayoutEffect(() => setBox(document.getElementById(BELOW)), []);
   return box && createPortal(children, box);
 }
+
+/**
+ * Covers what scrolls under the clock of an iPhone, below the header. A bar that stays at the top
+ * stands below it. Put it before what it covers.
+ */
+export const UnderClock = () => (
+  <div
+    data-ui
+    className="fixed inset-x-0 top-0 z-10 h-edge-top bg-page print:hidden"
+  />
+);
 
 /** What stays around every page: the menu, what is cooked, a lost connection, a new version and messages. */
 export function Frame({ children }: { children: ReactNode }) {
@@ -157,11 +176,15 @@ export function Frame({ children }: { children: ReactNode }) {
   const onRoom = useCallback((room: number) => setKept({ key, room }), [key]);
   return (
     // Paper needs plain blocks to divide.
-    <div data-frame className="flex min-h-dvh flex-col print:block">
+    <div
+      data-frame
+      className="flex min-h-dvh flex-col pr-edge-right pl-edge-left print:block"
+    >
+      <UnderClock />
       {!kitchen && (
         <header
           data-ui
-          className="flex flex-wrap items-center gap-x-7 bg-band px-4 py-1 md:px-10 md:py-2 print:hidden"
+          className="relative z-20 flex flex-wrap items-center gap-x-7 bg-band px-4 pt-[calc(--spacing(1)+var(--spacing-edge-top))] pb-1 md:px-10 md:pt-[calc(--spacing(2)+var(--spacing-edge-top))] md:pb-2 print:hidden"
         >
           <Link
             to="/recipes"
@@ -173,6 +196,7 @@ export function Frame({ children }: { children: ReactNode }) {
           <MenuLink name="Settings" address="/settings" className="ml-auto" />
         </header>
       )}
+      {kitchen && <div className="h-edge-top flex-none" />}
       <div className="flex-1">
         <SavedToasts>
           <PageFault at={key}>{children}</PageFault>
@@ -185,14 +209,15 @@ export function Frame({ children }: { children: ReactNode }) {
         ref={bottom}
         data-stays
         // With large text the timers give way first, because they scroll. The menu always stays.
-        className="sticky bottom-0 z-10 flex max-h-[75dvh] flex-col justify-end print:hidden"
+        // Below them all is the room for the line of an iPhone, once. With nothing in it, a press goes through.
+        className="pointer-events-none sticky bottom-0 z-10 flex max-h-[75dvh] flex-col justify-end pb-edge-bottom *:pointer-events-auto print:hidden"
       >
         {interrupted && <CutOff onRoom={onRoom} />}
         <NewVersion hidden={kitchen || interrupted} />
-        <div id={BELOW} className="shrink-0" />
+        <div id={BELOW} className="relative shrink-0" />
         <CookBar />
         {!kitchen && !desktop && (
-          <Places className="flex shrink-0 flex-wrap justify-between border-t border-line bg-page px-4 py-1" />
+          <Places className="relative flex shrink-0 flex-wrap justify-between border-t border-line bg-page px-4 py-1 bleeds-page" />
         )}
       </div>
       <Toaster />

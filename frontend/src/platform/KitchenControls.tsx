@@ -185,7 +185,7 @@ export function KitchenControls({
         data-kitchen-bar
         // The timers then take less room on a phone.
         data-top-bar
-        className="sticky top-0 z-10 flex flex-wrap items-center gap-2 border-b border-line bg-page px-4 py-2 md:px-6"
+        className="sticky top-edge-top z-10 flex flex-wrap items-center gap-2 border-b border-line bg-page px-4 py-2 md:px-6"
       >
         <Button onClick={close}>Exit kitchen view</Button>
         {fullscreenSupported() && (
