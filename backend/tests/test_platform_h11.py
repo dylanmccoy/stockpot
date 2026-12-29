@@ -572,6 +572,21 @@ def test_only_a_change_by_hand_ends_an_offer(changing, by, ends, then):
     assert (offers.asked(here)["outcome"] is not None) == stays
 
 
+def test_an_offer_of_the_release_that_was_left_stays_away(changing):
+    """A13: the way back to `a` must not look like the time when `b` was new."""
+    here = changing.here
+    change.update(here, None, "b", None)
+    changing.waits["by_hand"] = nights.by_hand(here.pair())
+    assert offers.is_offered(here, here.settings, changing.waits, here.record())
+    change.rollback(here, True, None)
+    assert not offers.is_offered(here, here.settings, changing.waits, here.record())
+    change.update(here, None, "d", None)
+    changing.waits["by_hand"] = nights.by_hand(here.pair())
+    change.update(here, None, "b", None)
+    change.rollback(here, True, None)
+    assert here.pair()["release"] == "d" and not offers.is_offered(here, here.settings, changing.waits, here.record())
+
+
 @pytest.mark.long
 def test_a_night_that_went_back_leaves_the_other_offer(household, here, github, checkout, monkeypatch):
     """A1, A44: the release that the night tried does not answer, and the next one waits for somebody."""
