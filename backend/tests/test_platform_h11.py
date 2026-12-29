@@ -528,7 +528,7 @@ def changing(tmp_path, monkeypatch):
         if state.cut:
             raise Cut
         return "it does not answer" if pair["release"] == state.broken else None
-    for name in ("build", "_let_backup_finish", "stop_programs", "_launch_from", "_reads_wrongly", "ignore_signals"):
+    for name in ("build", "refuse_unready", "_let_backup_finish", "stop_programs", "_launch_from", "_reads_wrongly", "ignore_signals"):
         monkeypatch.setattr(change, name, lambda *_: None)
     monkeypatch.setattr(Installation, "should_run", lambda _: True)
     monkeypatch.setattr(change.app, "try_out", lambda *_: None)
