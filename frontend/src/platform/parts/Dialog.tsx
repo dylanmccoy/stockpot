@@ -3,17 +3,20 @@ import { cva } from "class-variance-authority";
 import { useState, type ReactElement, type ReactNode } from "react";
 import { Button } from "./Button";
 import { useCloseRequests } from "./closeRequests";
+import { keepsPulls } from "./pulls";
 
 const popup = cva(
   // It scrolls as a whole. On a low screen its parts would else shrink and lie over each other.
-  "fixed z-50 flex flex-col gap-4 overflow-y-auto *:shrink-0 border-edge bg-raised p-5 shadow-raised motion-safe:transition motion-safe:data-ending-style:opacity-0 motion-safe:data-starting-style:opacity-0",
+  // The page behind it never takes over the scroll. That is not enough for Safari, see `keepsPulls`.
+  "fixed z-50 flex flex-col gap-4 overflow-y-auto overscroll-contain *:shrink-0 border-edge bg-raised p-5 shadow-raised motion-safe:transition motion-safe:data-ending-style:opacity-0 motion-safe:data-starting-style:opacity-0",
   {
     variants: {
       side: {
         middle:
-          "inset-x-4 inset-y-0 m-auto h-fit max-h-dvh max-w-dialog rounded-xl border",
-        // From the bottom on a phone, from the right on a desktop.
-        edge: "inset-x-0 bottom-0 max-h-10/12 rounded-t-xl border-t md:inset-y-0 md:right-0 md:left-auto md:max-h-none md:w-dialog md:rounded-none md:border-t-0 md:border-l motion-safe:duration-slow motion-safe:max-md:data-ending-style:translate-y-10 motion-safe:max-md:data-starting-style:translate-y-10 motion-safe:md:data-ending-style:translate-x-10 motion-safe:md:data-starting-style:translate-x-10",
+          "top-edge-top right-[calc(--spacing(4)+var(--spacing-edge-right))] bottom-edge-bottom left-[calc(--spacing(4)+var(--spacing-edge-left))] m-auto h-fit max-h-[calc(100dvh-var(--spacing-edge-top)-var(--spacing-edge-bottom))] max-w-dialog rounded-xl border",
+        // From the bottom on a phone, from the right on a desktop. Its color goes to the edge of the
+        // screen, and what is in it stops at the insets.
+        edge: "inset-x-0 bottom-0 max-h-10/12 scroll-pb-edge-bottom pr-[calc(--spacing(5)+var(--spacing-edge-right))] pb-[calc(--spacing(5)+var(--spacing-edge-bottom))] max-md:pl-[calc(--spacing(5)+var(--spacing-edge-left))] md:scroll-pt-edge-top md:pt-[calc(--spacing(5)+var(--spacing-edge-top))] md:w-[calc(var(--container-dialog)+var(--spacing-edge-right))] rounded-t-xl border-t md:inset-y-0 md:right-0 md:left-auto md:max-h-none md:rounded-none md:border-t-0 md:border-l motion-safe:duration-slow motion-safe:max-md:data-ending-style:translate-y-10 motion-safe:max-md:data-starting-style:translate-y-10 motion-safe:md:data-ending-style:translate-x-10 motion-safe:md:data-starting-style:translate-x-10",
       },
     },
   },
@@ -60,11 +63,13 @@ function Popup({
         <BaseDialog.Backdrop
           // Also over a sheet, or a press beside a question reaches the sheet. That one has no color.
           forceRender
+          ref={keepsPulls}
           data-beside
           className="fixed inset-0 z-50 bg-backdrop in-[[data-base-ui-portal]_[data-base-ui-portal]]:bg-transparent motion-safe:transition motion-safe:data-ending-style:opacity-0 motion-safe:data-starting-style:opacity-0"
         />
         <BaseDialog.Popup
           data-ui
+          ref={keepsPulls}
           className={popup({ side })}
           data-sheet={side === "edge" || undefined}
           // A function takes the focus back even from a control that has it by now.

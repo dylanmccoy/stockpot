@@ -57,7 +57,7 @@ export function NewVersion({ hidden }: { hidden: boolean }) {
       data-ui
       role="status"
       // With large text it scrolls, so that the timers and the menu keep their room.
-      className="flex min-h-14 flex-wrap items-center gap-x-4 gap-y-1 overflow-y-auto overscroll-contain border-t border-line bg-notice px-4 py-2 md:px-10"
+      className="relative flex min-h-14 flex-wrap items-center gap-x-4 gap-y-1 overflow-y-auto overscroll-contain border-t border-line bg-notice px-4 py-2 bleeds-notice md:px-10"
     >
       <p>
         The app was updated. Save what you typed first, because unsaved text can

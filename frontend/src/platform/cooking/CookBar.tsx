@@ -338,7 +338,7 @@ export function CookBar() {
       tabIndex={-1}
       aria-label="Cooking now"
       // A page with a bar at its top too, such as the editor, needs the room between for its fields.
-      className="relative max-h-[50dvh] min-h-12 max-md:in-[body:has([data-top-bar])]:max-h-[max(3rem,calc(35dvh-6rem))] overflow-y-auto overscroll-contain border-t border-bar-edge bg-bar px-3 py-1 text-on-bar md:px-10"
+      className="relative max-h-[50dvh] min-h-12 max-md:in-[body:has([data-top-bar])]:max-h-[max(3rem,calc(35dvh-6rem))] overflow-y-auto overscroll-contain border-t border-bar-edge bg-bar px-3 py-1 text-on-bar bleeds-bar md:px-10"
     >
       {old && (
         <p role="status" className="py-1 text-sm">

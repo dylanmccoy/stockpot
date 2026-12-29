@@ -117,7 +117,7 @@ function Bar({
       ref={box}
       data-ui
       aria-label={label}
-      className="border-t border-line bg-notice py-2"
+      className="border-t border-line bg-notice py-2 bleeds-notice"
     >
       <div className="mx-auto grid max-w-page gap-2 px-4 md:flex md:items-center md:gap-6 md:px-6">
         {/* Many changes scroll in here, and the buttons stay. */}

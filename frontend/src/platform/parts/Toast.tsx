@@ -92,7 +92,7 @@ export function Toaster() {
           // A sheet on a phone is at the bottom too, so then it goes to the top and covers no box.
           // The messages scroll in the room above, the newest first in view. The padding is for
           // their shadow and focus line, and lets a press through to the page.
-          className="pointer-events-none fixed inset-x-0 bottom-[var(--below,0px)] z-60 max-md:in-[body:has([data-sheet])]:top-0 max-md:in-[body:has([data-sheet])]:bottom-auto mx-auto flex max-h-[calc(100dvh-var(--below,0px))] max-w-dialog flex-col-reverse gap-2 overflow-y-auto overscroll-contain p-3"
+          className="pointer-events-none fixed right-edge-right bottom-[var(--below,var(--spacing-edge-bottom))] left-edge-left z-60 max-md:in-[body:has([data-sheet])]:top-edge-top max-md:in-[body:has([data-sheet])]:bottom-auto mx-auto flex max-h-[calc(100dvh-var(--below,var(--spacing-edge-bottom))-var(--spacing-edge-top))] max-w-dialog flex-col-reverse gap-2 overflow-y-auto overscroll-contain p-3"
         >
           <Messages />
         </BaseToast.Viewport>

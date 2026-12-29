@@ -13,7 +13,7 @@ import { clearPrivateDrafts } from "./draftStorage";
 import { UndoCooks } from "./finish/UndoCooks";
 import { forgetMealDrafts } from "./mealDrafts";
 import { PlansProvider } from "./meals/Plans";
-import { Frame } from "./pages/Frame";
+import { Frame, UnderClock } from "./pages/Frame";
 import { ModeProvider } from "./pages/mode";
 import { Pages } from "./pages/Pages";
 import { VisitProvider } from "./pages/visit";
@@ -170,8 +170,11 @@ function SignedOut({
     }
   }
   return (
-    <main data-ui>
-      <Band title="Stockpot" />
+    <main data-ui className="pr-edge-right pb-edge-bottom pl-edge-left">
+      <UnderClock />
+      <div className="relative z-20 bg-band pt-edge-top">
+        <Band title="Stockpot" />
+      </div>
       <div className="mx-auto grid max-w-text gap-4 px-4 py-5">
         {error && <Problem>{error}</Problem>}
         {untilReload && (

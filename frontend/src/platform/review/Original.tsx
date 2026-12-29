@@ -195,7 +195,7 @@ export function Original({
   return (
     <aside
       aria-label="Original"
-      className="sticky top-4 flex max-h-[calc(100dvh-2rem)] flex-col gap-2 self-start rounded-xl border border-line bg-card p-3"
+      className="sticky top-[calc(--spacing(4)+var(--spacing-edge-top))] flex max-h-[calc(100dvh-2rem-var(--spacing-edge-top)-var(--spacing-edge-bottom))] flex-col gap-2 self-start rounded-xl border border-line bg-card p-3"
     >
       <div className="flex items-center justify-between gap-2">
         <h2 className="px-2 text-xl font-bold">Original</h2>

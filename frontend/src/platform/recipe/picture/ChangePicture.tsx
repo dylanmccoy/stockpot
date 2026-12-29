@@ -353,7 +353,7 @@ function Start({
 
 /** The presses at the end stay in view, because what is above them is long on a phone. */
 const Presses = ({ children }: { children: ReactNode }) => (
-  <div className="sticky -bottom-5 z-10 -mx-5 -mb-5 grid gap-3 border-t border-line bg-raised p-5">
+  <div className="sticky bottom-(--to-end) z-10 -mx-5 mb-(--to-end) grid gap-3 border-t border-line bg-raised p-5 pb-[calc(var(--to-end)*-1)] [--to-end:calc(--spacing(-5)-var(--spacing-edge-bottom))]">
     {children}
   </div>
 );
