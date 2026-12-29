@@ -5,6 +5,7 @@ import { afterEach, beforeEach, vi } from "vitest";
 import type { Reply } from "../api";
 import { curryDocument, listedCook, partAt } from "../cooking/cooking.fixture";
 import type { Cook } from "../cooking/cooks";
+import { planFrom } from "../cooking/planned";
 import { CookingProvider } from "../cooking/useCooking";
 import { ALWAYS, refuse } from "../fakeServer";
 import { forgetMealDrafts } from "../mealDrafts";
@@ -310,10 +311,18 @@ export function kitchen({
 }
 
 const Address = () => {
-  const { pathname, search } = useLocation();
-  return <output aria-label="Address">{pathname + search}</output>;
+  const { pathname, search, state } = useLocation();
+  const [, , recipe = ""] = pathname.split("/");
+  return (
+    <>
+      <output aria-label="Address">{pathname + search}</output>
+      <output aria-label="Cook is for">{planFrom(state, recipe)?.id}</output>
+    </>
+  );
 };
 export const address = () => screen.getByLabelText("Address").textContent;
+/** The plan that Cook on the open recipe page is for, or nothing. */
+export const cookIsFor = () => screen.getByLabelText("Cook is for").textContent;
 
 /** The card of a server that nobody can reach, as the frame of the app shows it. */
 const CutOff = () => {

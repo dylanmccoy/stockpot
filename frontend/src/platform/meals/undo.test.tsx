@@ -2,8 +2,11 @@ import { act, fireEvent, screen, within } from "@testing-library/react";
 import { expect, test } from "vitest";
 import { refuse } from "../fakeServer";
 import {
+  address,
   choose,
+  cookIsFor,
   day,
+  follow,
   ideaOf,
   kitchen,
   lacksOf,
@@ -182,6 +185,24 @@ test("nothing acts on a plan that is being saved", async () => {
       "aria-disabled",
       "true",
     );
+});
+
+test("Cook on the page of its recipe is not for a plan that is being saved", async () => {
+  const { world, hold } = kitchen({ plans: [curry({ scale: "1" })] });
+  const view = await open();
+  await choose(/^More for Curry/, "Remove");
+  const go = hold(POST);
+  await undo(/^Removed Curry/);
+  fireEvent.click(rows()[0]);
+  await pass(0.1);
+  expect(address()).toBe("/recipes/curry");
+  expect(cookIsFor()).toBe("");
+  await go();
+  view.unmount();
+  await open();
+  fireEvent.click(rows()[0]);
+  await pass(0.1);
+  expect(cookIsFor()).toBe(world.plans[0].id);
 });
 
 test("the list waits for the only plan of the week", async () => {
@@ -444,6 +465,24 @@ test("a later Undo waits for one without an answer", async () => {
   expect(titles()).toEqual(["Curry", "Tacos"]);
   expect(world.plans.map(({ title }) => title)).toEqual(["Curry", "Tacos"]);
   expect(day("Thursday")).not.toHaveTextContent(/saving|not saved/i);
+});
+
+test("away from Meals each Undo without an answer says so", async () => {
+  const tacos = planOf({
+    ...{ title: "Tacos", recipe_id: "tacos", planned_on: on(24) },
+  });
+  const { world } = kitchen({ plans: [curry({ scale: "1" }), tacos] });
+  await open();
+  await choose(/^More for Curry/, "Remove");
+  await choose(/^More for Tacos/, "Remove");
+  await follow("Saved meals");
+  world.routes = { [POST]: () => refuse(500, "Down") };
+  await undo(/^Removed Tacos/);
+  await undo(/^Removed Curry/);
+  for (const dish of ["Tacos", "Curry"])
+    expect(
+      message(new RegExp(`^Undo for ${dish}: not saved yet`)),
+    ).toBeVisible();
 });
 
 test("the same dish from another device stays a row of its own", async () => {

@@ -320,6 +320,18 @@ export function PlansProvider({ children }: { children: ReactNode }) {
       if (!open && !headingOf(job.day)) say(problem.words);
     }
 
+    /** Keeps a job that has no answer. Says so if its day is not on the page, unless it did before. */
+    function unanswered(job: Job, cut?: boolean) {
+      const { id, state, day } = job;
+      patch(id, { state: "unanswered", late: true, cut });
+      draw(job.act);
+      if (state !== "unanswered" && !headingOf(day))
+        say(
+          waitingText({ ...job, state: "unanswered" }) +
+            ". It is sent again by itself.",
+        );
+    }
+
     /**
      * Two plans of one meal come back one after the other, because each place was counted without
      * what was removed later. So one waits for those before it, and sends them again if need be. The
@@ -349,10 +361,8 @@ export function PlansProvider({ children }: { children: ReactNode }) {
       // An effect that sends again cannot draw yet.
       await null;
       const before = await earlierUndos(id);
-      if (before) {
-        patch(id, { state: "unanswered", late: true, cut: before.cut });
-        return draw("undo");
-      }
+      const own = latest().find((each) => each.id === id);
+      if (before && own) return unanswered(own, before.cut);
       for (;;) {
         const job = latest().find((each) => each.id === id);
         if (!job || job.state === "refused") return;
@@ -372,18 +382,7 @@ export function PlansProvider({ children }: { children: ReactNode }) {
             keepSheet((now) =>
               now.choice && now.choice.id === job.choice?.id ? CLOSED : now,
             );
-            patch(id, {
-              state: "unanswered",
-              late: true,
-              cut: !(e instanceof RequestError),
-            });
-            draw(job.act);
-            if (job.state !== "unanswered" && !headingOf(job.day))
-              say(
-                waitingText({ ...job, state: "unanswered" }) +
-                  ". It is sent again by itself.",
-              );
-            return;
+            return unanswered(job, !(e instanceof RequestError));
           }
           const other = instead(job, step, whyRefused(e)!.code);
           if (!other) return await refuse(job, step, e);

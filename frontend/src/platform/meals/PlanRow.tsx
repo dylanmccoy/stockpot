@@ -82,14 +82,14 @@ export function PlanRow({
     dishes: meal_id && included ? included.length : null,
   });
 
-  const dish = [
+  const same = [
     ...[planned_on, slot, kind, recipe_id, meal_id],
     ...[plan.scale, plan.portions],
   ].join(" ");
-  const room = known ? words : (rooms.current.get(dish) ?? words);
+  const room = known ? words : (rooms.current.get(same) ?? words);
   useEffect(() => {
-    if (known) rooms.current.set(dish, words);
-  }, [rooms, known, dish, words]);
+    if (known) rooms.current.set(same, words);
+  }, [rooms, known, same, words]);
 
   const start = () =>
     void cookPlan(plan, (dishId) => {
