@@ -121,7 +121,13 @@ export function stepTaps(needs: Needs) {
     }, ms);
     waits.add(wait);
   };
-  const draw = () => needs.show(taps.map((tap) => ({ ...tap })));
+  let shown = 0;
+  const draw = () => {
+    // Every read of the cooks ends here, mostly without a tap.
+    if (!shown && !taps.length) return;
+    shown = taps.length;
+    needs.show(taps.map((tap) => ({ ...tap })));
+  };
   const tapOn = (cookId: string, scope: string) =>
     taps.find((tap) => tap.cookId === cookId && tap.step.scope_id === scope);
   const isOn = (tap: OwnTap) => taps.includes(tap);
