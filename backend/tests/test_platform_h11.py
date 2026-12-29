@@ -699,6 +699,8 @@ def test_what_ends_a_request_without_a_switch(looking, github, checkout, start, 
     last = looking.last()
     # What a change by hand cut off is told no more once `supervise` saw it.
     assert last["state"] == "ended" and last["outcome"] in (outcome, None if change == "by hand" else outcome), last
+    if outcome == "not_possible":  # A fault of the PC takes no offer away.
+        assert looking.offered()["update"] == found["update"]
     if change == "stopped":
         assert not looking.pids("app")
         looking.do("start")

@@ -77,6 +77,9 @@ class Steps:
         """The setting, the hour and the release can have changed during the tests, and the PC can have slept."""
         raise NotImplementedError
 
+    def _in_use(self):
+        return {"change": nights.change(self.installation), "release": self.installation.pair()["release"]}
+
     def _check_nobody_changed_it(self):
         if self.installation.pair() != self.pair:
             raise Ended("by_hand", "the release or its database was changed by hand meanwhile")
@@ -308,9 +311,6 @@ class Night(Steps):
                 and not (commit and upstream.contains(commit, old["commit"]))
                 and not upstream.failed_code(refused, old["commit"])
                 and (old.get("changes_database", True) or self.installation.settings.looks_only))
-
-    def _in_use(self):
-        return {"change": nights.change(self.installation), "release": self.installation.pair()["release"]}
 
     def _offered(self, waits, in_use):
         """Name the update that waits for the app, which never hears of a commit. A change of the release makes another offer."""
