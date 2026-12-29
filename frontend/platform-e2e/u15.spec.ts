@@ -373,6 +373,8 @@ test("a correction moves nothing under a finger", async ({ page }) => {
   });
   await expect(soon(page, "Egg")).toBeVisible();
   await row(page, "Cumin").click();
+  // Else Playwright scrolls to the button when it presses it, and that is no fault of the app.
+  await setTo(page, "Full").scrollIntoViewIfNeeded();
   const top = async () =>
     Math.round((await opened(page, "Cumin").boundingBox())!.y);
   const before = await top();
@@ -606,6 +608,8 @@ test.describe("on a phone", () => {
     // Each control that gets the focus comes into view above it.
     const main = page.getByRole("main");
     const seen = new Set<string>();
+    // From the top, because WebKit scrolls only the line with the cursor into view, not the whole box (R01D-G5).
+    await page.evaluate(() => scrollTo(0, 0));
     await search(page).focus();
     for (let i = 0; i < 80; i++) {
       const focused = main.locator(":focus");

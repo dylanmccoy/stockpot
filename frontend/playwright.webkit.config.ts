@@ -28,10 +28,8 @@ if (!engine.patched) {
 
 /** What Playwright cannot do in WebKit, and no fault of the app. */
 const NOT_HERE = [
-  // Pinches with two fingers, through the debugger of Chromium.
-  /u05b\.spec\.ts on a phone everything by touch at 390 px/,
-  // Reads the clipboard, which needs a permission that WebKit does not know.
-  /e03a2\.spec\.ts .*by (touch|keyboard): copy a prompt and paste an answer/,
+  // Tests `watchFrozen`, which looks into a stuck page of CI through the debugger of Chromium.
+  /frozen\.spec\.ts/,
 ];
 
 export default {

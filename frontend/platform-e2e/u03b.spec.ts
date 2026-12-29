@@ -8,6 +8,7 @@ import {
 } from "@playwright/test";
 import { button, butter, call, chain, press, seed, tabTo } from "./dinners";
 import {
+  inWebKit,
   linksInEditor,
   devMode,
   openLibrary,
@@ -811,7 +812,9 @@ const byKey = press;
 test("by keyboard", async ({ browser, page }) => {
   await journey(browser, page, byKey, async (on, field, words) => {
     await tabTo(on, field);
-    await on.keyboard.type(words);
+    // This WebKit takes no typed parts of a time, also on an empty page.
+    if (words === EVENING && inWebKit(on)) await field.fill("19:15");
+    else await on.keyboard.type(words);
   });
 });
 

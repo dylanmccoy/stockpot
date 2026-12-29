@@ -2,6 +2,7 @@ import { expect, type Locator, type Page } from "@playwright/test";
 import { button, call, chain, dish, line, press, seed } from "./dinners";
 import {
   DEVICES,
+  inWebKit,
   onEachDevice,
   register,
   SCREENS,
@@ -500,15 +501,24 @@ test.describe(() => {
       if (sent.method() === "POST" && sent.url().endsWith("/cook-sessions"))
         cooked.push(sent.url());
     });
-    const finger = await page.context().newCDPSession(page);
-    const touch = (type: string, points: Array<{ x: number; y: number }>) =>
-      finger.send("Input.dispatchTouchEvent", {
-        ...{ type: type as "touchStart", touchPoints: points },
-      });
-    await touch("touchStart", [{ x: x + 60, y: y + 10 }]);
-    for (const by of [40, 20, 0, -20])
-      await touch("touchMove", [{ x: x + by, y: y + 12 }]);
-    await touch("touchEnd", []);
+    if (inWebKit(page)) {
+      // Playwright moves a finger only in Chromium. Here the page is told that one went down and up.
+      const finger = { pointerType: "touch", isPrimary: true };
+      const down = { ...finger, clientX: x + 60, clientY: y + 10 };
+      await cook.dispatchEvent("pointerdown", down);
+      const up = { ...finger, clientX: x - 20, clientY: y + 12 };
+      await cook.dispatchEvent("pointerup", up);
+    } else {
+      const finger = await page.context().newCDPSession(page);
+      const touch = (type: string, points: Array<{ x: number; y: number }>) =>
+        finger.send("Input.dispatchTouchEvent", {
+          ...{ type: type as "touchStart", touchPoints: points },
+        });
+      await touch("touchStart", [{ x: x + 60, y: y + 10 }]);
+      for (const by of [40, 20, 0, -20])
+        await touch("touchMove", [{ x: x + by, y: y + 12 }]);
+      await touch("touchEnd", []);
+    }
     await expect(small(page, names[1])).toHaveAttribute("aria-current", "true");
     await expect(button(page, "Play")).toBeVisible();
     // It started on Cook, and nothing cooks. A press after it has done what it does by then.

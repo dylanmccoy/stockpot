@@ -214,6 +214,8 @@ for (const view of VIEWS) {
       await page.setViewportSize(viewport);
       await expectReadable(page);
       await expectTouchable(page);
+      // After Tab each focus counts as one by keyboard. In WebKit no other key does that.
+      await page.keyboard.press("Tab");
       for (const control of await controls(page).all()) {
         await expect(control).toHaveAccessibleName(/\S/);
         if (!(await control.isEnabled())) continue;
@@ -225,8 +227,6 @@ for (const view of VIEWS) {
               : element;
             return getComputedStyle(card).outlineStyle;
           });
-        // The focus counts as one by keyboard after a key.
-        await page.keyboard.press("Shift");
         expect(await ring()).toBe("solid");
       }
     }

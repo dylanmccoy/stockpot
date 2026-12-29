@@ -302,12 +302,18 @@ npm run test:e2e:webkit
 
 - The command runs the tests by touch and `u22.spec.ts`. For other files run
   `npx playwright test --config playwright.webkit.config.ts platform-e2e/u07.spec.ts`.
+- For the whole suite run `npx playwright test --config playwright.webkit.config.ts --shard=1/2` and `2/2`, side by side
+  with ports of their own. Every test passes there, so a failure is new.
 - One worker is the limit. With four, the processes of WebKit died. Give them 4 GB of free memory.
 - `--with-deps` needs root. `PLATFORM_TEST_WEBKIT` names the program of another build.
 - The [config](../../frontend/playwright.webkit.config.ts) takes away what an iPhone may lack,
   and names the tests that Playwright cannot run there.
 - `r01dg4.spec.ts` listens to the real sound, so WebKit needs a place to play it. Without an audio
   device set `GST_PLUGIN_PATH_1_0` to a folder with `libgstcoreelements.so`, which has a silent one.
+- Where Playwright cannot do a thing in WebKit, leave out that step and not the test. `inWebKit(page)` of
+  [./fixtures](../../frontend/platform-e2e/fixtures.ts) tells, and [./clipboard](../../frontend/platform-e2e/clipboard.ts) and
+  [./paper](../../frontend/platform-e2e/paper.ts) do it for the clipboard and for print. First show that an empty page does the same.
+- A screenshot of Playwright makes WebKit lay out the whole page again. Measure before you take one.
 - It is no iPhone. Sound, the swipe itself, the keyboard on the screen and the Home Screen need [a real one](tickets/U18.md).
 
 ## Finish the ticket

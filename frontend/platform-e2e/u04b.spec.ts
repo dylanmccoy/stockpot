@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { expect, type Locator, type Page } from "@playwright/test";
 import { EVERY_LINE, lists, scrollTo, type Shown } from "./cards";
+import { allowClipboard } from "./clipboard";
 import { button, call, seed, tabTo } from "./dinners";
 import {
   openLibrary,
@@ -46,7 +47,7 @@ const links = async (page: Page) =>
 
 /** Pastes with the keys, as a cook does. */
 async function paste(page: Page, text: string) {
-  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  await allowClipboard(page);
   await page.evaluate((words) => navigator.clipboard.writeText(words), text);
   await box(page).focus();
   await page.keyboard.press("ControlOrMeta+V");

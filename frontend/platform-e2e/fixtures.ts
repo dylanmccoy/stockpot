@@ -101,6 +101,10 @@ export const place = (
 
 export const tap = (control: Locator) => control.tap();
 
+/** Whether the test runs in WebKit, for the few things that Playwright cannot do there. */
+export const inWebKit = (page: Page) =>
+  page.context().browser()?.browserType().name() === "webkit";
+
 /** Opens the saved meals, which Meals has a link to. */
 export async function openMeals(
   page: Page,

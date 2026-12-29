@@ -1,7 +1,7 @@
 import { expect, type Locator, type Page } from "@playwright/test";
 import { cook } from "./cooking";
 import { curry, makeRecipe } from "./curry";
-import { call, chain, butter, seed } from "./dinners";
+import { call, chain, butter, dish, lasagna, seed } from "./dinners";
 import {
   devMode,
   openLibrary,
@@ -940,6 +940,42 @@ test.describe("an own timer", () => {
     await expect(timers(page).getByRole("listitem")).toContainText("Eggs");
     expect((await now()).timers).toHaveLength(1);
   });
+});
+
+test("a turned phone leaves no title wider than the screen", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 844, height: 390 });
+  await register(page, { chef: true });
+  const { whole } = await lasagna(page);
+  const meal = await call<{ id: string }>(page, "POST", "/meals", {
+    name: "Lasagna night",
+    multiplier: "1",
+    dishes: [dish(whole)],
+  });
+  await page.goto("/meals/" + meal.id);
+  await button(page, "Show totals").click();
+  const titles = page.locator("legend").filter({ hasText: " batch for " });
+  await expect(titles.first()).toBeVisible();
+  // As wide as its words need, and never past the box that it is the title of.
+  const outside = () =>
+    titles.evaluateAll((all) =>
+      all
+        .filter((title) => {
+          const box = title.parentElement!.getBoundingClientRect();
+          return title.getBoundingClientRect().right > box.right + 1;
+        })
+        .map((title) => title.textContent),
+    );
+  for (const [width, height] of [
+    [390, 844],
+    [844, 390],
+    [390, 844],
+  ]) {
+    await page.setViewportSize({ width, height });
+    await expect.poll(outside, `${width} px`).toEqual([]);
+    await expectNoSideways(page);
+  }
 });
 
 test("large text does not scroll sideways", async ({ page }) => {

@@ -181,13 +181,13 @@ test("the original beside the recipe and over it", async ({ page }) => {
     const before = await top();
     await scrolls.hover();
     await page.mouse.wheel(0, 300);
-    await expect.poll(inside).toBeGreaterThan(100);
+    // To the end of the wheel, because WebKit scrolls there bit by bit.
+    await expect.poll(inside).toBe(300);
     expect(await top()).toBe(before);
-    const there = await inside();
     await page.getByRole("region", { name: "Steps" }).hover();
     await page.mouse.wheel(0, 300);
     await expect.poll(top).toBeGreaterThan(before);
-    expect(await inside()).toBe(there);
+    expect(await inside()).toBe(300);
     await button(page, "Close the original").click();
     await expect(beside).toHaveCount(0);
     await page.evaluate(() => window.scrollTo(0, 0));

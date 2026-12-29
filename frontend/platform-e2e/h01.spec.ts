@@ -144,11 +144,12 @@ test("each member keeps their own settings and drafts", async ({
 
 test("a closed browser stays signed in", async ({
   playwright,
+  browserName,
   baseURL,
 }, info) => {
   const folder = info.outputPath("browser");
   const start = () =>
-    playwright.chromium.launchPersistentContext(folder, { baseURL });
+    playwright[browserName].launchPersistentContext(folder, { baseURL });
   const alice = person("alice");
   let browser = await start();
   await signUp(browser.pages()[0], alice);
