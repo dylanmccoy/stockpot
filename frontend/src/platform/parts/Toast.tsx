@@ -9,23 +9,28 @@ let early: Array<() => void> | null = [];
 /**
  * Says what was done, with Undo if that can be taken back. It stays for 10 seconds, and for as
  * long as the pointer or focus is on it (U02-D1). Undo runs once and closes it. Call the result
- * to take it away, once what it would undo is settled.
+ * to take it away, once what it would undo is settled. With `stays` it waits for that, for something
+ * that is on its way.
  */
-export function say(words: string, undo?: () => void): () => void {
+export function say(
+  words: string,
+  undo?: () => void,
+  stays = false,
+): () => void {
   if (early) {
     let gone = false;
     let close = () => {
       gone = true;
     };
     early.push(() => {
-      if (!gone) close = say(words, undo);
+      if (!gone) close = say(words, undo, stays);
     });
     return () => close();
   }
   let undone = false;
   const id = messages.add({
     title: words,
-    timeout: 10_000,
+    timeout: stays ? 0 : 10_000,
     actionProps: undo && {
       children: "Undo",
       onClick: () => {

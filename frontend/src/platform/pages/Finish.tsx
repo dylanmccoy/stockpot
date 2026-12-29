@@ -7,6 +7,7 @@ import { emptied, WHOLE, stockLine, wrongIn, leaving } from "../finish/answers";
 import { Ended, Unsaved } from "../finish/Ended";
 import { Faces } from "../finish/Faces";
 import { LeftoversRow } from "../finish/LeftoversRow";
+import { Outline } from "../finish/Outline";
 import { RanOut, RanOutRow } from "../finish/RanOut";
 import { StockList } from "../finish/StockList";
 import { useFinish, UNSURE } from "../finish/useFinish";
@@ -43,17 +44,17 @@ function FinishCook({ id }: { id: string }) {
   const room = useRef<HTMLDivElement>(null);
   const finish = useFinish(id, room);
   const { cooks } = useCooking();
+  // What the list of cooks says is there at once, but later it would change the title by itself.
+  const [listed] = useState(() => cooks?.find((cook) => cook.id === id));
   const { state, data, error, again } = finish.cook;
   if (state === "missing") return <NotFound />;
   const ended = !!data && data.state !== "active";
   const waiting = finish.checking || (ended && finish.busy);
-  const dishes = finish.parts.filter((part) => !part.batch_id);
-  const asked = dishes.filter(
-    (part) => data?.state !== "active" || !part.recorded,
-  );
-  const title = !data
-    ? "Finish"
-    : ended || waiting
+  const parts = data ? finish.parts : (listed?.parts ?? []);
+  const dishes = parts.filter((part) => !part.batch_id);
+  const asked = dishes.filter((part) => ended || !part.recorded);
+  const title =
+    data && (ended || waiting)
       ? dinnerName(
           data.snapshot.meal?.name ?? null,
           dishes.map((part) => part.title),
@@ -65,14 +66,16 @@ function FinishCook({ id }: { id: string }) {
               .filter((cook) => cook.id !== id)
               .flatMap((cook) => cook.dish_titles),
           )
-        : // Only batches are still open, and nobody is asked how those were.
-          "Finish " + listOf(finish.open.map(finish.nameOf));
+        : !data
+          ? "Finish"
+          : // Only batches are still open, and nobody is asked how those were.
+            "Finish " + listOf(finish.open.map(finish.nameOf));
   return (
     <main data-ui>
       <Band title={title} />
       <div ref={room} />
       <div className="mx-auto grid max-w-list gap-5 px-4 py-5 md:gap-6 md:py-7">
-        {!data && state === "loading" && <Loading words="Loading this cook…" />}
+        {!data && state === "loading" && <Outline />}
         {error && (
           <Failed
             title="This cook could not load."
@@ -133,6 +136,9 @@ function Form({ finish, id }: { finish: Cook; id: string }) {
         : amounts.state === "failed"
           ? "Done waits until it is known what leaves stock. Try again above."
           : wrong || (moved ? "One moment, this has just moved." : "");
+  // Once it was there it keeps its room, so what stands below Done does not move when it goes.
+  const [told, setTold] = useState("");
+  if (blocked && !held && blocked !== told) setTold(blocked);
   const rested = dishes.filter(({ scope_id }) => answers.leftovers[scope_id]);
   // One or the other, whatever has a tick now. A tick can come back.
   const wholeRest = !!answers.leftovers[WHOLE];
@@ -376,9 +382,15 @@ function Form({ finish, id }: { finish: Cook; id: string }) {
             >
               Done
             </Button>
-            {blocked && !busy && (
-              <p id={why} className="text-center text-quiet">
-                {blocked}
+            {told && (
+              <p
+                id={why}
+                className={
+                  "text-center text-quiet " +
+                  (blocked && !busy ? "" : "invisible")
+                }
+              >
+                {told}
               </p>
             )}
             <Link

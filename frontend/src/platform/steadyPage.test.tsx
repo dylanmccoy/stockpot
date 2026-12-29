@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import {
   drawInPlace,
   focusInView,
+  forgetUsed,
   OPENING_LIMIT_MS,
   OpeningContext,
   pressOver,
@@ -374,4 +375,43 @@ test("room that a change needed below goes as the reader scrolls up", () => {
   scrolled = 0;
   window.dispatchEvent(new Event("scroll"));
   expect(root.scrollHeight).toBe(above + below);
+});
+
+test("a day is kept as one, unless something in view was used", () => {
+  // “Curry” was the last used, in a day that a row comes into above it.
+  render(
+    <main>
+      <div data-day>
+        <h2>Thursday</h2>
+        <button>Curry</button>
+      </div>
+    </main>,
+  );
+  let scrolled = 0;
+  let rows = 0;
+  const at = (node: Element, top: () => number) => {
+    const box = () => new DOMRect(0, top() - scrolled, 100, 44);
+    vi.spyOn(node, "getBoundingClientRect").mockImplementation(box);
+    vi.spyOn(node, "getClientRects").mockImplementation(
+      () => [box()] as unknown as DOMRectList,
+    );
+  };
+  const heading = screen.getByRole("heading");
+  const curry = screen.getByRole("button");
+  at(heading.parentElement!, () => 100);
+  at(heading, () => 100 + 50 * rows);
+  at(curry, () => 150 + 50 * rows);
+  vi.stubGlobal("scrollBy", (by: { top: number }) => (scrolled += by.top));
+  const addRow = () => drawInPlace(() => rows++, null, "[data-day]");
+
+  curry.focus();
+  addRow();
+  expect(scrolled).toBe(50);
+  // Now the heading is on top, and it moves within its day.
+  const { elementFromPoint } = document;
+  document.elementFromPoint = () => heading;
+  forgetUsed();
+  addRow();
+  expect(scrolled).toBe(50);
+  document.elementFromPoint = elementFromPoint;
 });

@@ -1,6 +1,6 @@
 import type { Body, Reply } from "../api";
 import { dayName, onDay } from "./days";
-import { isLast, titled, type Plan, type Slot } from "./planWords";
+import { isLast, SLOTS, titled, type Plan, type Slot } from "./planWords";
 
 export type NewPlan = Body<"platform_app__planned_meals__Add">;
 type Fields = Omit<Body<"platform_app__planned_meals__Change">, "version">;
@@ -8,7 +8,14 @@ export type RemovedPlan = Reply<"RemovedPlan">;
 
 /** One request. It keeps its key until the server has answered, so sending it again does nothing twice. */
 export type Step =
-  | { kind: "add"; key: string; title: string; body: NewPlan }
+  | {
+      kind: "add";
+      key: string;
+      title: string;
+      body: NewPlan;
+      /** The plan that Undo brings back, as it was. It gets a new ID. */
+      was?: Plan;
+    }
   | { kind: "change"; key: string; plan: Plan; body: Fields; place: number }
   /** `place` is where it stood among the plans of its meal, for Undo. */
   | { kind: "remove"; key: string; plan: Plan; place: number };
@@ -65,6 +72,10 @@ export type Job = {
   final?: boolean;
   /** The request never got through, so the next read that works sends it again. */
   cut?: boolean;
+  /** It was without an answer before, so its day has a line about it. */
+  late?: boolean;
+  /** For an Undo that brings a plan back: the same dishes that its meal had already. */
+  had?: string[];
   /** Why it was refused. */
   problem?: Problem;
   /** What was in the sheet that asked for it. */
@@ -81,8 +92,8 @@ export const newChoice = (
   ...{ kind: "recipe", pick: null, amount: "", plan: null },
   ...fields,
 });
-export const adding = (title: string, body: NewPlan): Step => ({
-  ...{ kind: "add", key: newKey(), title, body },
+export const adding = (title: string, body: NewPlan, was?: Plan): Step => ({
+  ...{ kind: "add", key: newKey(), title, body, was },
 });
 /** An idea for dinner, as the recipe is written. */
 export const cookingFor = (
@@ -162,7 +173,7 @@ export function undoOf(job: Job, today: string): Job | null {
       day = before.planned_on;
     } else if (done.kind === "removed") {
       const { plan, place } = done;
-      steps.push(adding(titled(plan), again(plan, place)));
+      steps.push(adding(titled(plan), again(plan, place), plan));
       said = `${titled(plan)} is back ${whenText(plan, today)}`;
       day = plan.planned_on;
     }
@@ -236,6 +247,28 @@ export function problemOf(
   return { code, words: message };
 }
 
+/** Puts one in its place among those of its meal, or after them. The meals of a day keep their order. */
+function putIn<T>(
+  all: T[],
+  one: T,
+  planOf: (each: T) => Plan,
+  place?: number,
+): T[] {
+  const plan = planOf(one);
+  const later = (each: T) => {
+    const { planned_on, slot } = planOf(each);
+    return (
+      planned_on === plan.planned_on &&
+      SLOTS.indexOf(slot) > SLOTS.indexOf(plan.slot)
+    );
+  };
+  const beside = all.filter((each) => isBeside(planOf(each), plan));
+  const next =
+    (place === undefined ? undefined : beside[place]) ?? all.find(later);
+  const at = next ? all.indexOf(next) : all.length;
+  return [...all.slice(0, at), one, ...all.slice(at)];
+}
+
 /** The plans of the server with what this tab knows better on top. */
 export type Known = {
   at: number;
@@ -253,11 +286,100 @@ export function withKnown(plans: Plan[], known: Known[]): Plan[] {
       continue;
     }
     shown = shown.filter((each) => each.id !== id);
-    if (!plan) continue;
-    const beside = shown.filter((each) => isBeside(each, plan));
-    const before = place === undefined ? undefined : beside[place];
-    const at = before ? shown.indexOf(before) : shown.length;
-    shown = [...shown.slice(0, at), plan, ...shown.slice(at)];
+    if (plan) shown = putIn(shown, plan, (each) => each, place);
   }
   return shown;
+}
+
+/** A plan as the week shows it. */
+export type Row = {
+  /** The same before and after the server has answered an Undo, which gives the plan another ID. */
+  key: string;
+  plan: Plan;
+  /** What it says while an Undo about it has no answer. `leaves` if that takes it off. */
+  undo?: { words: string; leaves: boolean };
+};
+const isUndoing = ({ act, state }: Job) =>
+  act === "undo" && state !== "refused";
+
+/** The plans that are the same dish, at the same meal and as much, as one that this Undo brings back. */
+export const alike = (plans: Plan[], { steps }: Job) => {
+  const back = steps.flatMap((step) =>
+    step.kind === "add" && step.was ? [step.was] : [],
+  );
+  return plans.filter((plan) =>
+    back.some(
+      (was) =>
+        isBeside(plan, was) &&
+        plan.kind === was.kind &&
+        plan.recipe_id === was.recipe_id &&
+        plan.meal_id === was.meal_id &&
+        plan.scale === was.scale &&
+        plan.portions === was.portions,
+    ),
+  );
+};
+
+/**
+ * The week as it is once each Undo is saved, but with a plan that one takes off until then. A read can
+ * have what an Undo did before its answer comes. So a plan is not shown twice, and does not go early.
+ */
+export function withUndo(
+  plans: Plan[],
+  jobs: Job[],
+  keyOf: (id: string) => string,
+): Row[] {
+  let rows: Row[] = plans.map((plan) => ({ key: keyOf(plan.id), plan }));
+  const planOf = (row: Row) => row.plan;
+  for (const job of jobs.filter(isUndoing)) {
+    const waits = job.state === "unanswered";
+    const undo = { words: waits ? "Not saved yet" : "Saving…", leaves: false };
+    const off = job.steps.find((step) => step.kind === "remove");
+    const back = job.steps.find((step) => step.kind !== "remove");
+    const isOff = ({ plan }: Row) => plan.id === off?.plan.id;
+    if (!back) {
+      if (!off) continue;
+      const words = waits ? "Not taken off yet" : "Taking it off…";
+      const now = rows.find(isOff);
+      const row = { key: keyOf(off.plan.id), plan: now?.plan ?? off.plan };
+      const leaving = { ...row, undo: { words, leaves: true } };
+      rows = now
+        ? rows.map((each) => (each === now ? leaving : each))
+        : putIn(rows, leaving, planOf, off.place);
+    } else if (back.kind === "change") {
+      const { position, planned_on, slot, scale, portions } = back.body;
+      const now = rows.find(({ plan }) => plan.id === back.plan.id);
+      const before = now?.plan ?? back.plan;
+      const plan: Plan = {
+        ...before,
+        planned_on: planned_on ?? before.planned_on,
+        slot: slot ?? before.slot,
+        scale: scale ?? before.scale,
+        portions: portions ?? before.portions,
+      };
+      const row = { key: keyOf(plan.id), plan, undo };
+      rows =
+        now && typeof position !== "number"
+          ? rows.map((each) => (each === now ? row : each))
+          : putIn(
+              rows.filter((each) => each !== now),
+              row,
+              planOf,
+              position ?? undefined,
+            );
+    } else if (back.kind === "add" && back.was) {
+      const same = new Set(alike(plans, job));
+      const own = rows.find(
+        ({ plan, undo }) =>
+          !undo && same.has(plan) && !job.had?.includes(plan.id),
+      );
+      rows = putIn(
+        rows.filter((row) => row !== own && !isOff(row)),
+        { key: job.id, plan: own?.plan ?? back.was, undo },
+        planOf,
+        back.body.position ?? undefined,
+      );
+    }
+  }
+  return rows;
 }
