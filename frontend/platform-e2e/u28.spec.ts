@@ -145,18 +145,22 @@ async function colorAt(page: Page, x: number, y: number) {
 }
 /** The color of this box goes on from its end to the edge of the screen. */
 async function expectToEdge(page: Page, part: Locator, phone = UPRIGHT) {
-  const color = await part.evaluate((node) =>
-    /\d+, \d+, \d+/
-      .exec(getComputedStyle(node).backgroundColor)![0]
-      .replaceAll(" ", ""),
-  );
+  const colorOf = () =>
+    part.evaluate((node) =>
+      /\d+, \d+, \d+/
+        .exec(getComputedStyle(node).backgroundColor)![0]
+        .replaceAll(" ", ""),
+    );
   const { left, right } = await box(part);
   for (const x of [left + 3, (left + right) / 2, right - 3])
     for (const up of [1, phone.edges.bottom / 2, phone.edges.bottom - 1])
-      expect(
-        await colorAt(page, Math.floor(x), Math.floor(phone.height - up)),
-        `${up} px above the edge`,
-      ).toBe(color);
+      // Kitchen view changes its theme a moment after the device does.
+      await expect(async () =>
+        expect(
+          await colorAt(page, Math.floor(x), Math.floor(phone.height - up)),
+          `${up} px above the edge`,
+        ).toBe(await colorOf()),
+      ).toPass({ timeout: 5_000 });
 }
 
 /** A recipe of a new cook, open on its page. */
