@@ -240,10 +240,15 @@ test("opens from a food and retires it", async () => {
     survivor_id: "b",
     decisions: {},
   });
-  // Merging opens the food that was kept and moves the focus there.
+  // Merging opens the food that was kept and moves the focus there. Safari loses the scroll to it
+  // when the longer page of the retired food is still drawn.
+  const title = screen.getByRole("heading", { level: 1 });
+  let drawn: string | null = null;
+  title.addEventListener("focus", () => (drawn = title.textContent));
   fireEvent.click(screen.getByRole("button", { name: "Merge foods" }));
   const heading = await screen.findByRole("heading", { name: "Green onions" });
   await waitFor(() => expect(heading).toHaveFocus());
+  expect(drawn).toBe("Green onions");
   expect(
     screen.getByText(/^Scallions was merged into this food\./),
   ).toBeVisible();
