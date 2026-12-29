@@ -151,7 +151,8 @@ The Ready check adds the screen rules and shared criteria. They are not in the c
 | [U31](tickets/U31.md) · Light or dark | Guided | 8 | The first picture is right before the app has loaded. Blocked storage breaks nothing. |
 | [U34](tickets/U34.md) · Show the password | Glimmer | 7 | The button never matches the label of the box, and no password leaves it. |
 | [U37](tickets/U37.md) · Units in words | Glimmer | 8 | Words only. Compare stored values, requests and exports before and after. |
-| [H14](tickets/H14.md) · Faults on a phone | Guided | 9 | An error can hold a recipe, a name or a token. None may reach the log, and sending never breaks the page. |
+| [H15](tickets/H15.md) · Logs with levels | Expert | 13 | Put a secret and a recipe into every fault and look for them at DEBUG. A full disk stops nothing, and one process writes one file. |
+| [H14](tickets/H14.md) · Faults on a phone | Guided | 7 | An error can hold a recipe, a name or a token. None may reach the log, and sending never breaks the page. |
 
 ## Deferred work
 

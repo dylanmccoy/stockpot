@@ -69,7 +69,7 @@ Each cause was looked up in the code at `7385ebfb`. Nothing was tried on an iPho
 | Steps stuck and mixed up with shopping | [U39](../../../docs/platform/tickets/U39.md) | Shopping stands between the step and the steps. A hanging request blocks later taps |
 | Olive oil is “Not sure” | [U40](../../../docs/platform/tickets/U40.md) | Likely never checked. The page does not say why |
 | Ingredients with lots of notes | [B19](../../../docs/platform/tickets/B19.md), [B20](../../../docs/platform/tickets/B20.md) | Proven with examples: dashes, stars and brackets |
-| Simple logging | [H14](../../../docs/platform/tickets/H14.md) | Read as logs of faults. A fault on a phone leaves no trace |
+| Simple logging, “like log4j2” | [H15](../../../docs/platform/tickets/H15.md), [H14](../../../docs/platform/tickets/H14.md) | The app never sets up logging, and a fault on a phone leaves no trace |
 
 **Ready for a design session with Dylan:**
 
@@ -89,4 +89,4 @@ Each cause was looked up in the code at `7385ebfb`. Nothing was tried on an iPho
 | Buying and cooking by expiry | [08](08-buy-and-cook-by-expiry.md) |
 | Staples and specialties | [09](09-staples-and-specialties.md) |
 
-**Questions for Dylan** · Is “Simple logging” about faults (H14), or about logging meals? Should one choice of units count in the whole app (U37)?
+**Question for Dylan** · Should one choice of units count in the whole app (U37)?
