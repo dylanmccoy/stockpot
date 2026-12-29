@@ -273,7 +273,7 @@ Once the commands of the app work again, run `address map --without-domain`. It 
 
 **To leave the domain for good** · Go back as above. Then take the `STOCKPOT_DOMAIN` line out, delete `dns-token`, delete the token and the record at Cloudflare.
 
-**Before a rollback to a release without this section** · Go back as above, then take out the lines that start with `STOCKPOT_DOMAIN`, `STOCKPOT_DNS_TOKEN_FILE` and `STOCKPOT_PROXY_PORT`. `rollback` refuses until both are done, and changes nothing.
+**Before a rollback to a release without this section** · Go back as above, then take out the lines that start with `STOCKPOT_DOMAIN`, `STOCKPOT_DNS_TOKEN_FILE` and `STOCKPOT_PROXY_PORT`. `rollback` refuses until both are done, and changes nothing. If that release also has no button in Settings, first change `STOCKPOT_NIGHTLY=look` to `off`, or it refuses for that too.
 
 ### What `status` adds
 
