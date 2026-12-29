@@ -31,6 +31,7 @@ import {
   usePanelRequest,
   whyRefused,
 } from "./usePanelRequest";
+import { focusInView } from "./steadyPage";
 
 const REASONS = {
   disputed: "Disputed",
@@ -213,7 +214,7 @@ function CaseReview({
       setItem((now) => ({ ...now, ...saved }));
       setStatus(done);
       // Now, because the reload may end after the person has moved on.
-      heading.current?.focus();
+      focusInView(heading.current);
       try {
         await load(saved.challenge_id);
       } catch (e) {

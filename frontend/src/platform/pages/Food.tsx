@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import {
   FoodKnowledge,
@@ -46,14 +46,20 @@ function OneFood({ id }: { id: string }) {
   /** The two foods of a merge that was undone or split here. */
   const [ended, setEnded] = useState<Ended | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
+  /** How often a merge here, or its end, put something else on the page. */
+  const [turns, setTurns] = useState(0);
+  // The button that had the focus is gone by then. Before the new page is drawn, Safari would lose
+  // the scroll to the heading when the page gets shorter.
+  useEffect(() => {
+    if (turns) heading.current?.focus();
+  }, [turns]);
   if (state === "missing") return <NotFound />;
 
   /** The food was merged into another one, which now stands at this address. */
   const showMerged = () =>
     void again().then(() => {
       setEnded(null);
-      // The button that had the focus is gone with the retired food.
-      heading.current?.focus();
+      setTurns((last) => last + 1);
     });
   const showParted = (source: string, survivor: string, how: Ending) =>
     void ending.run(async () => {
@@ -68,8 +74,7 @@ function OneFood({ id }: { id: string }) {
         foods: [first, second],
         count: (last?.count ?? 0) + 1,
       }));
-      // The button that had the focus is gone with the preview.
-      heading.current?.focus();
+      setTurns((last) => last + 1);
     });
 
   return (

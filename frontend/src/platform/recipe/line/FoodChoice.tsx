@@ -14,6 +14,7 @@ import {
   type LineFoodState,
 } from "./useLineFood";
 import { useRanking } from "./useRanking";
+import { focusInView } from "../../steadyPage";
 
 const GROUPS = [
   ["exact", "The same food"],
@@ -54,7 +55,7 @@ export function FoodChoice({
   onEdit: () => void;
 }) {
   const heading = useRef<HTMLHeadingElement>(null);
-  const toHeading = () => heading.current?.focus();
+  const toHeading = () => focusInView(heading.current);
   const [changing, setChanging] = useState(false);
   const [searching, setSearching] = useState(false);
   const { picked, trouble, busy } = foods;

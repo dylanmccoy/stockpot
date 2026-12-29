@@ -25,7 +25,7 @@ import { ScheduleForm } from "../ScheduleForm";
 import { useTaskMemory } from "../TaskActions";
 import { Timeline } from "../Timeline";
 import { recordedIn, type Place, type useCookSession } from "../useCookSession";
-import { focusInPlace } from "../steadyPage";
+import { focusInPlace, focusInView } from "../steadyPage";
 import { useFocusLost } from "../useFocusLost";
 import { usePanelRequest } from "../usePanelRequest";
 import { clockOf, placeOf } from "./planClock";
@@ -413,7 +413,7 @@ export function CookSchedule({
                 // The plan stands above, so the focus stays close to it.
                 const summary = form.current?.querySelector("summary");
                 if (form.current?.contains(document.activeElement)) {
-                  if (by === "reply") summary?.focus();
+                  if (by === "reply") focusInView(summary);
                   else focusInPlace(summary);
                 }
                 setOpen(false);

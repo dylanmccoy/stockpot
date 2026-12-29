@@ -8,6 +8,7 @@ import { useFocusLost } from "../useFocusLost";
 import { isTicked, lineName, things, type Line } from "./lines";
 import { useShoppingList } from "./ShoppingList";
 import type { Waiting } from "./waiting";
+import { focusInView } from "../steadyPage";
 
 /** The button that ends a trip to the shop. It is there while something is ticked. */
 export function PutInStock({
@@ -40,7 +41,7 @@ function PutBar({
 }) {
   const { putInStock } = useShoppingList();
   const online = useOnline();
-  const bar = useFocusLost<HTMLDivElement>(() => title.current?.focus());
+  const bar = useFocusLost<HTMLDivElement>(() => focusInView(title.current));
   const why = buying
     ? buying.state === "unanswered" &&
       "This is not saved yet. It is sent again by itself."
@@ -105,7 +106,7 @@ export function NeedsCount({
         <Button
           onClick={() => {
             forgetLeft("needs_count");
-            title.current?.focus();
+            focusInView(title.current);
           }}
         >
           Not now

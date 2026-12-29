@@ -34,6 +34,7 @@ import { isLast, titled, type Lacks, type Plan } from "./planWords";
 import { ideasFor } from "./useIdeas";
 import type { Dishes } from "./useWeek";
 import { WHOLE_WEEK, type WeekShopping } from "./weekShopping";
+import { focusInView } from "../steadyPage";
 
 const MEALS = "/meals";
 const link = (from: string, today: string) =>
@@ -250,7 +251,7 @@ function Day({
   const pickJob = jobs.find(isPick);
   const dinner = plans.some(({ slot }) => slot === "dinner");
   const name = dayName(day, today);
-  const toHeading = () => heading.current?.focus();
+  const toHeading = () => focusInView(heading.current);
   const off = {
     ...{ disabled: !!why, focusableWhenDisabled: true },
     "aria-describedby": why,

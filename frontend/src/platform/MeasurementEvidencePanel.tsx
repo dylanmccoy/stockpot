@@ -26,6 +26,7 @@ import { CONVENTIONS, said } from "./recipe/line/HowWorkedOut";
 import { Later } from "./recipe/line/Later";
 import { useFocusLost } from "./useFocusLost";
 import { errorText, usePanelRequest, whyRefused } from "./usePanelRequest";
+import { focusInView } from "./steadyPage";
 
 const measured = (value: string | null, unit: string | null): Amount => ({
   kind: "measured",
@@ -452,7 +453,7 @@ function FoodEvidence() {
                   food={row.food}
                   busy={busy}
                   onPress={() => void countEverywhere(row)}
-                  onGone={() => saved.current?.focus()}
+                  onGone={() => focusInView(saved.current)}
                 />
               )}
             </Card>

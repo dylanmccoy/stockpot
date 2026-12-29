@@ -22,6 +22,7 @@ import { Problem, Section } from "./parts/Section";
 import { Loading } from "./parts/States";
 import { Exact } from "./QueuedRun";
 import { errorText, isFinal, usePanelRequest } from "./usePanelRequest";
+import { focusInView } from "./steadyPage";
 
 const FILE_NAME = "stockpot-training-examples-v1.jsonl";
 
@@ -373,7 +374,7 @@ export function TrainingExport() {
       if (isFinal(e)) {
         if (kind === "download") unanswered.current = null;
         forget();
-        previewButton.current?.focus();
+        focusInView(previewButton.current);
         void load("");
       }
       setAbout(FILE);
@@ -637,7 +638,7 @@ export function TrainingExport() {
           <Button
             onClick={() => {
               forget();
-              previewButton.current?.focus();
+              focusInView(previewButton.current);
             }}
           >
             Cancel training preview

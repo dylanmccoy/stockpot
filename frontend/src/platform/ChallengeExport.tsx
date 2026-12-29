@@ -18,6 +18,7 @@ import { AnswerView, Parts } from "./ChallengeAnswer";
 import { Button } from "./parts/Button";
 import { Problem, Section } from "./parts/Section";
 import { errorText, isFinal, usePanelRequest } from "./usePanelRequest";
+import { focusInView } from "./steadyPage";
 
 const FILE_NAME = "stockpot-challenges-v1.json";
 
@@ -87,7 +88,7 @@ export function ChallengeExport({
       // Without an answer nothing is known to have changed, so the review stays for another try.
       if (isFinal(e) || (e instanceof RequestError && e.status === 503)) {
         forget();
-        previewButton.current?.focus();
+        focusInView(previewButton.current);
       }
       if (e instanceof RequestError && e.status === 404) onGone();
       else setError(context + " " + errorText(e));
@@ -242,7 +243,7 @@ export function ChallengeExport({
           <Button
             onClick={() => {
               forget();
-              previewButton.current?.focus();
+              focusInView(previewButton.current);
             }}
           >
             Cancel challenge preview

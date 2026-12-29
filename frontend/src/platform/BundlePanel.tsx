@@ -15,6 +15,7 @@ import { Failed, Loading } from "./parts/States";
 import { Exact } from "./QueuedRun";
 import { REMOVED } from "./redactionText";
 import { errorText, isFinal, usePanelRequest } from "./usePanelRequest";
+import { focusInView } from "./steadyPage";
 
 const FILE_NAME = "stockpot-evaluation-bundle-v1.json";
 
@@ -488,7 +489,7 @@ export function BundlePanel() {
       // Without an answer nothing is known to have changed, so the review stays for another try.
       if (isFinal(e) || (e instanceof RequestError && e.status === 503)) {
         forget();
-        previewButton.current?.focus();
+        focusInView(previewButton.current);
         void load(true);
       }
       let reason = errorText(e);
@@ -739,7 +740,7 @@ export function BundlePanel() {
           <Button
             onClick={() => {
               forget();
-              previewButton.current?.focus();
+              focusInView(previewButton.current);
             }}
           >
             Cancel preview

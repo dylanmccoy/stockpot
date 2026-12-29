@@ -3,6 +3,7 @@ import { useContext, useEffect, useLayoutEffect, useState } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import {
   drawInPlace,
+  focusInView,
   OPENING_LIMIT_MS,
   OpeningContext,
   pressOver,
@@ -277,6 +278,25 @@ test("a button that is pressed and a card that is raised count as they lie at re
   moving = {};
   await draw({ button: 750 });
   expect(now().button).toBe(100);
+});
+
+test("the focus scrolls at once to what is out of view, and only then", () => {
+  const to = document.body.appendChild(document.createElement("button"));
+  const scrolled = (to.scrollIntoView = vi.fn());
+  const at = (top: number) =>
+    vi.spyOn(to, "getBoundingClientRect").mockReturnValue({
+      ...{ top, bottom: top + 44 },
+    } as DOMRect);
+  at(100);
+  focusInView(to);
+  expect(to).toHaveFocus();
+  expect(scrolled).not.toHaveBeenCalled();
+  for (const top of [-66, window.innerHeight + 1]) {
+    at(top);
+    focusInView(to);
+  }
+  expect(scrolled).toHaveBeenCalledTimes(2);
+  to.remove();
 });
 
 test("a scroll by the reader wins", async () => {

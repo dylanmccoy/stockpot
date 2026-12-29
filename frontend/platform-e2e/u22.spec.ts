@@ -979,6 +979,58 @@ test("a turned phone leaves no title wider than the screen", async ({
   }
 });
 
+// Safari scrolls to what gets the focus a moment later, and not at all once the page got shorter (`focusInView`).
+test.describe("by touch, when what was below is gone", () => {
+  test.use({ viewport: SCREENS.phone, hasTouch: true, isMobile: true });
+  const toEnd = async (page: Page) => {
+    await page.evaluate(() => scrollTo(0, document.body.scrollHeight));
+    expect(await page.evaluate(() => scrollY)).toBeGreaterThan(300);
+  };
+
+  test("a closed tool leads back to its menu", async ({ page }) => {
+    await reading(page);
+    await fromMenu(page, "Units and measurements");
+    const tool = page.getByRole("group", { name: "Units and measurements" });
+    await expect(tool).toBeFocused();
+    await toEnd(page);
+    await tap(button(tool, "Close"));
+    await expect(tool).toHaveCount(0);
+    await expect(button(page, "More actions")).toBeFocused();
+    await expect(button(page, "More actions")).toBeInViewport();
+  });
+
+  test("a saved choice says so in view", async ({ page }) => {
+    await register(page);
+    const learned = (n: number) => ({
+      ...{ subject: `food:${n}`, subject_name: `Food ${n}` },
+      ...{ value: `food:${n}`, value_name: `Food ${n}`, origin: "manual" },
+      ...{ reason: "", confidence: 0, candidate: null },
+      counts: { deliberate: 0, passive: 0 },
+    });
+    await page.route("**/api/learning/**", (route) =>
+      route.fulfill({
+        json:
+          route.request().method() === "POST"
+            ? {}
+            : {
+                ...{ capability: "food.choice", scope: "personal" },
+                ...{ enabled: true, active_version: 1 },
+                versions: [{ version: 1, rule: {} }],
+                preferences: Array.from({ length: 9 }, (_, n) => learned(n)),
+              },
+      }),
+    );
+    await page.goto("/settings");
+    await tap(page.getByRole("link", { name: "Open what the app learned" }));
+    await tap(button(page, "Reset Food 8"));
+    await toEnd(page);
+    await tap(button(page.getByRole("dialog"), "Reset"));
+    const said = page.getByText("Food 8 was reset.");
+    await expect(said).toBeVisible();
+    await expect(said).toBeInViewport();
+  });
+});
+
 test("large text does not scroll sideways", async ({ page }) => {
   test.slow();
   await page.setViewportSize(SCREENS.phone);

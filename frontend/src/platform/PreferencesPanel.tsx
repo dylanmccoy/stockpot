@@ -7,6 +7,7 @@ import { Input, Select } from "./parts/Field";
 import { Problem, Section } from "./parts/Section";
 import { Loading } from "./parts/States";
 import { errorText, usePanelRequest } from "./usePanelRequest";
+import { focusInView } from "./steadyPage";
 
 /** What the app learns, by the server's name for it. */
 export const capabilities = [
@@ -178,7 +179,7 @@ export function PreferencesPanel() {
     setEditing(null);
     setSaid(done);
     // The control that was pressed can be gone from the new list.
-    heading.current?.focus();
+    focusInView(heading.current);
     try {
       const result = await loadPreferences(capability);
       if (result) setData(result);

@@ -10,6 +10,7 @@ import { measured } from "../readableAmount";
 import { usePanelRequest } from "../usePanelRequest";
 import { RecordOf, UndoCook } from "./RecordView";
 import { cookedOn, dayOf, FACES, listOf, whyWords } from "./words";
+import { focusInView } from "../steadyPage";
 
 type Listed = Reply<"ListedCookRecord">;
 type Single = Reply<"SingleCookRecord">;
@@ -76,7 +77,7 @@ export function PastCooks({
           key={review.id}
           review={review}
           onGone={() => {
-            top.current?.focus();
+            focusInView(top.current);
             void again();
           }}
         />

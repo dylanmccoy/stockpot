@@ -13,6 +13,7 @@ import {
 } from "./lines";
 import { reasonsOf } from "./recipeWords";
 import { useShoppingList } from "./ShoppingList";
+import { focusInView } from "../steadyPage";
 
 const headingId = (aisle: string) => "aisle-" + aisle;
 
@@ -33,7 +34,7 @@ export function Aisle({
   title: RefObject<HTMLElement | null>;
   onOpen: (line: OneLine) => void;
 }) {
-  const box = useFocusLost<HTMLElement>(() => title.current?.focus());
+  const box = useFocusLost<HTMLElement>(() => focusInView(title.current));
   return (
     <section ref={box} aria-labelledby={headingId(id)}>
       <h2

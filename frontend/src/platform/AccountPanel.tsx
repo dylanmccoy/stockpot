@@ -4,6 +4,7 @@ import { Input } from "./parts/Field";
 import { Problem, Section } from "./parts/Section";
 import { Loading } from "./parts/States";
 import { errorText, usePanelRequest, whyRefused } from "./usePanelRequest";
+import { focusInView } from "./steadyPage";
 
 type OpenCode = {
   id: string;
@@ -133,7 +134,7 @@ export function JoinCodes() {
       }
       setMessage(ended);
       // The button that had the focus goes with its row.
-      heading.current?.focus();
+      focusInView(heading.current);
       await reload();
     });
 
