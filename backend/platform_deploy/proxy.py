@@ -17,6 +17,7 @@ import signal
 import socket
 import ssl
 import time
+from typing import NamedTuple
 
 from platform_deploy import processes
 from platform_deploy.installation import now, read_json, write
@@ -28,6 +29,7 @@ AUTHORITIES = None  # Those that this Linux trusts. A test puts its own here.
 CHUNK = 64 * 1024
 MOST = 400  # Connections. Each needs two of the 1024 files that a process may open.
 HANDSHAKE_SECONDS = 30
+TRY_PORT_SECONDS = 5  # Until another try to listen on a port that was taken.
 SILENT_SECONDS = 3600  # A phone that is gone says nothing. The longest request of the app takes minutes.
 NO_APP = b"HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
 
@@ -46,25 +48,35 @@ def certificate(installation, name):
     return installation.home / "proxy" / f"{hashlib.sha256(name.encode()).hexdigest()[:20]}.pem"
 
 
+class Switch(NamedTuple):
+    """A port of Tailscale whose change began and was not seen to end, with the port of the proxy that it may lead to."""
+    port: int
+    proxy_port: int
+
+
 @dataclass(frozen=True)
 class Layout:
     """What `address` last did or saw: which ports of Tailscale lead to which port of the proxy, and for which names."""
     ports: dict
     names: dict  # `domain` and `old`.
-    # A port whose change began and was not seen to end, with the port of the proxy that it may lead to.
-    switching: tuple[int, int] | None = None
+    switching: Switch | None = None
 
     @property
     def listening(self):
         """Every port of the proxy that Tailscale may lead to."""
-        return {*self.ports.values(), *([self.switching[1]] if self.switching else [])}
+        return {*self.ports.values(), *([self.switching.proxy_port] if self.switching else [])}
+
+    @property
+    def leading_here(self):
+        """Every port of Tailscale that may lead to the proxy."""
+        return {*self.ports, *([self.switching.port] if self.switching else [])}
 
 
 def layout(installation):
     found = read_json(installation.home / "proxy" / "layout.json") or {}
     switching = found.get("switching")
     return Layout({int(port): to for port, to in found.get("ports", {}).items()}, found.get("names", {}),
-                  (switching[0], switching[1]) if switching else None)
+                  Switch(*switching) if switching else None)
 
 
 def note_layout(installation, found):
@@ -187,17 +199,22 @@ async def _serve(installation, app_port, ports):
     loop.set_exception_handler(_note_fault)
     context, pass_on = server_context(), PassOn(app_port)
     context.sni_callback = Certificates(installation).choose
-    servers = []
-    for port in ports:  # One that is taken must not hold up another that Tailscale leads to.
-        try:
-            servers.append(await asyncio.start_server(pass_on, "127.0.0.1", port, ssl=context,
-                                                      ssl_handshake_timeout=HANDSHAKE_SECONDS, ssl_shutdown_timeout=HANDSHAKE_SECONDS))
-        except OSError as exc:
-            print(f"{now()} cannot listen on port {port}: {exc.strerror}", flush=True)
-    if not servers:
-        raise Problem("the proxy has no port to listen on")
-    await stop.wait()
-    for server in servers:
+    servers, told_of = {}, set()
+    while not stop.is_set():
+        for port in set(ports) - set(servers):  # One that is taken must not hold up another that Tailscale leads to.
+            try:
+                servers[port] = await asyncio.start_server(
+                    pass_on, "127.0.0.1", port, ssl=context, ssl_handshake_timeout=HANDSHAKE_SECONDS,
+                    ssl_shutdown_timeout=HANDSHAKE_SECONDS)
+            except OSError as exc:
+                if port not in told_of:
+                    print(f"{now()} cannot listen on port {port}: {exc.strerror}", flush=True)
+                told_of.add(port)
+        if not servers:
+            raise Problem("the proxy has no port to listen on")
+        with suppress(asyncio.TimeoutError):
+            await asyncio.wait_for(stop.wait(), TRY_PORT_SECONDS if len(servers) < len(ports) else None)
+    for server in servers.values():
         server.close()
 
 
@@ -289,7 +306,7 @@ def _end_of(connection):
     return ssl.cert_time_to_seconds(str((connection.getpeercert() or {})["notAfter"]))
 
 
-def holds(installation):
+def has_certificates(installation):
     """Whether each mapped port has a proxy with a certificate for each name. For a change of the release: nothing here
     depends on the network or on how long a certificate holds."""
     found = layout(installation)

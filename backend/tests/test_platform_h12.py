@@ -474,7 +474,9 @@ def test_no_proxy_no_switch(household):
         household.run()
         done = household.try_to("address", "map")
         assert done.returncode == FAILED and f"another program has port {household.proxy_port}" in done.stderr
-        assert household.status(code=0)["domain"].startswith("does not answer: another program has port")
+        found = household.status(code=0)
+        assert found["domain"].startswith("not in use: another program has port")
+        assert found["old_address"] == "leads to the app without the proxy"
     assert household.answers(OLD)
     household.do("address", "map")
     household.both_answer()
@@ -503,7 +505,9 @@ def test_the_way_back_leaves_the_app_running(household):
     app = household.pids("app")
     household.do("address", "map", "--without-domain")
     assert household.answers(OLD) and household.pids("app") == app
-    assert household.status(code=0)["domain_mapped"].startswith("no port yet")
+    found = household.status(code=0)
+    assert found["domain_mapped"].startswith("no port yet") and found["domain"] == "not in use: ready"
+    assert found["old_address"] == "leads to the app without the proxy"
 
 
 @pytest.mark.parametrize("there", [True, False])
@@ -605,6 +609,71 @@ def test_a_move_to_another_proxy_port_keeps_the_old_one(household, how):
     assert household.serves()["TCP"]["443"] == household.through_proxy != before["TCP"]["443"]
     household.do("address", "map", "--without-domain")
     assert household.answers(OLD)
+
+
+@pytest.mark.parametrize("port", ["443", "8444"])
+def test_a_refusal_where_nothing_was_mapped_loses_nothing(household, port):
+    """A9, A17: there is no way back to speak of, with the domain or without."""
+    if port == "8444":
+        household.with_domain()
+    else:
+        household.serves({"TCP": {}, "Web": {}})
+    household.run()
+    before = household.serves()
+    household.wish(refuse=["tcp on", "https on"])
+    done = household.try_to("address", "map", *(["--port", port] if port == "8444" else []))
+    assert done.returncode == FAILED and "Tailscale refused" in done.stderr and "way back" not in done.stderr
+    assert household.serves() == before
+    assert "cut off" not in household.try_to("status").stdout
+
+
+def test_without_a_domain_no_forward_is_ours(household):
+    """A9, A23: also one that leads to the port that the proxy would have."""
+    household.set(STOCKPOT_PROXY_PORT=str(household.proxy_port))
+    household.run()
+    for port in ("443", "9000"):
+        other = {"TCP": {port: household.through_proxy}, "Web": {}}
+        household.serves(other)
+        assert household.try_to("address", "show").returncode == (FAILED if port == "443" else DONE)
+        assert household.try_to("address", "map").returncode == (UNUSABLE if port == "443" else DONE)
+        assert household.serves()["TCP"][port] == household.through_proxy
+    assert not (household.home / "proxy/layout.json").exists() and not household.pids("proxy")
+
+
+def test_status_asks_tailscale_where_it_leads(household):
+    """A32: a note of `address` is no proof that a name still leads anywhere."""
+    household.mapped()
+    well = household.serves()
+    direct = {"TCP": {"443": {"HTTPS": True}}, "Web": {f"{OLD}:443": {"Handlers": {"/": {"Proxy": household.app}}}}}
+    household.serves(direct)
+    said = household.try_to("status")
+    assert said.returncode == DONE and "domain: not in use" in said.stdout and "run address show" in said.stdout
+    assert "old_address: leads to the app without the proxy" in said.stdout
+    household.do("address", "show")
+    assert "run address show" not in household.try_to("status").stdout
+    household.serves(well)
+    household.do("address", "show")
+    household.serves({"TCP": {}, "Web": {}})
+    said = household.try_to("status")
+    assert said.returncode == FAILED and "no address is mapped on port 443" in said.stdout and "answers" not in said.stdout
+    household.serves(well)
+    household.wish(tailscale_down=True)
+    said = household.try_to("status")
+    assert "domain: unchecked" in said.stdout and "old_address: unchecked" in said.stdout
+    assert "domain_problem: Tailscale does not tell" in said.stdout
+
+
+def test_a_port_that_was_taken_is_tried_again(household):
+    """A5, A34: also while the proxy already listens on another one."""
+    household.mapped()
+    old, household.proxy_port = household.proxy_port, free_port()
+    household.do("stop")
+    household.set(STOCKPOT_PROXY_PORT=str(household.proxy_port))
+    with socket.create_server(("127.0.0.1", old)):
+        household.do("start")
+        until(lambda: processes.listeners(household.proxy_port), message="the proxy on its new port")
+        assert not household.answers(OLD)
+    household.both_answer()
 
 
 def test_one_address_command_at_a_time(household):
@@ -992,6 +1061,7 @@ def test_the_proxy_follows_the_port_of_the_app(household):
     household.both_answer()
 
 
+@pytest.mark.long
 def test_every_change_leaves_the_address_alone(household, releases):
     """A7."""
     household.mapped()
@@ -1044,6 +1114,7 @@ def test_no_release_that_refuses_the_file(household, releases):
     assert DOMAIN not in done.stderr and household.pids("app") == app
 
 
+@pytest.mark.long
 def test_a_release_from_before_and_back(household, releases):
     """A38."""
     household.update(releases["older"])
@@ -1062,6 +1133,7 @@ def test_a_release_from_before_and_back(household, releases):
     assert household.answers(OLD) == releases["first"] and household.serves() == mapped
 
 
+@pytest.mark.long
 @pytest.mark.parametrize("killed", [False, True])
 def test_an_update_that_breaks_the_proxy_goes_back(household, releases, killed):
     """A39: the app itself answers with the new release."""
@@ -1080,6 +1152,7 @@ def test_an_update_that_breaks_the_proxy_goes_back(household, releases, killed):
     household.both_answer(releases["first"])
 
 
+@pytest.mark.long
 def test_a_proxy_that_was_down_blames_no_update(household, releases):
     """A40: and one that is not mapped has no say either."""
     household.with_domain()

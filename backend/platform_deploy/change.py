@@ -358,7 +358,7 @@ def _way_back(installation, hold):
 def _switch(installation, hold, before, record):
     ignore_signals()  # From here it is either confirmed or undone.
     say("switching")
-    if proxy.holds(installation):  # Then it has to hold with the new release too.
+    if proxy.has_certificates(installation):  # Then it has to hold with the new release too.
         record = {**record, "proxied": True}
     (installation.run / "supervisor.json").unlink(missing_ok=True)  # It can tell of an earlier try.
     installation.save({**record, "before": before})

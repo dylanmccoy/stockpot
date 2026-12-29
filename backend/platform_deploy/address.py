@@ -62,17 +62,33 @@ def look(settings):
     return View(ports, sorted(public))
 
 
-class Address:
-    """One use of the command."""
+@dataclass(frozen=True)
+class Way:
+    """How a port of Tailscale is served: to the app, or untouched to the proxy."""
+    port: int
+    app: str
+    proxy_port: int | None = None
 
-    def __init__(self, installation, port):
+    @property
+    def command(self):
+        if self.proxy_port:
+            return "serve", "--bg", f"--tcp={self.port}", f"tcp://127.0.0.1:{self.proxy_port}"
+        return "serve", "--bg", f"--https={self.port}", self.app
+
+
+class Address:
+    """One use of the command. It keeps the note of the layout only while it is alone."""
+
+    def __init__(self, installation, port, alone):
         self.installation, self.settings = installation, installation.settings
         self.port = port or self.settings.https_port
         self.app = f"http://127.0.0.1:{self.settings.port}"
         noted = proxy.layout(installation)
         self.names, self.switching = noted.names, noted.switching
-        self.proxies = {f"127.0.0.1:{to}": to for to in (*noted.listening, self.settings.proxy_port)}
-        self.said = ""
+        # Without a domain and a note, whatever leads to that port belongs to another program.
+        usual = {self.settings.proxy_port} if self.settings.domain else set()
+        self.proxies = {f"127.0.0.1:{to}": to for to in noted.listening | usual}
+        self.said, self.alone = "", alone
         self.look_again()
 
     # --- What is there ------------------------------------------------------------------
@@ -93,16 +109,18 @@ class Address:
         return sorted({place for place in self.view.at(self.port).targets.values() if place != self.app})
 
     def way(self):
-        """How the port is served now: the command that would make it so, or None if it is not ours."""
-        if self.port in self.ours():
-            return self._to_proxy(self.ours()[self.port])
-        return self._to_app() if self.app in self.view.at(self.port).targets.values() else None
+        """How the port is served now, or None if it is not ours."""
+        if self.port in self.ours() or self.app in self.view.at(self.port).targets.values():
+            return Way(self.port, self.app, self.ours().get(self.port))
+        return None
 
     def _note(self):
         """Keep it for the proxy, `status` and a change of the release. Nothing is noted where no domain ever was.
 
         That a change began stays noted until a change of that port has ended. No other command takes it away.
         """
+        if not self.alone:
+            return
         ports = self.ours()
         found = proxy.Layout(ports, self.names if ports or self.switching else {}, self.switching)
         with suppress(OSError):  # A full disk must not stand in the way of the way back.
@@ -131,7 +149,7 @@ class Address:
         self._refuse_taken(replace)
         if needs_app:
             self._refuse_down()
-        self._change(self._to_app())
+        self._change(Way(self.port, self.app))
         return self.shown()
 
     def map_proxy(self, replace):
@@ -152,7 +170,7 @@ class Address:
                 reasons = "; ".join([problem, *found["problems"].values()])
                 raise Problem(f"nothing was changed, because the app does not answer for both names: {reasons}")
             self.names = names
-            self._change(self._to_proxy(self.settings.proxy_port))
+            self._change(Way(self.port, self.app, self.settings.proxy_port))
         lines, code = self.shown()
         return [*lines, *([("domain_problem", found["leads"])] if found["leads"] else [])], code
 
@@ -169,37 +187,49 @@ class Address:
 
     def _change(self, new):
         """Serve the port in another way. It ends with that one, or with the one from before."""
-        old = self.way()
+        old, before = self.way(), self.view.at(self.port).targets
         ignore_signals()
-        if new[2].startswith("--tcp"):  # Noted before it is there, so that the proxy listens also after a kill.
-            self.switching = self.port, int(new[-1].rpartition(":")[2])
+        if new.proxy_port:  # Noted before it is there, so that the proxy listens also after a kill.
+            self.switching = proxy.Switch(self.port, new.proxy_port)
             proxy.note_layout(self.installation, proxy.Layout(self.ours(), self.names, self.switching))
         elif old != new and self.port in self.ours():
-            self.switching = self.port, self.ours()[self.port]
+            self.switching = proxy.Switch(self.port, self.ours()[self.port])
             self._note()
         reason = self._serve(new)
         if reason is None:
             return self._ended()
+        if not old:  # There is no way back to what another program had, and none is needed to nothing.
+            if self._seen_again():
+                self._ended()
+            gone = before and not self.view.at(self.port).targets
+            raise Problem(f"Tailscale refused: {reason}" + (
+                f". Port {self.port} led to {', '.join(sorted(set(before.values())))} and leads nowhere now" if gone else ""))
         say("going back to the layout from before")
-        problem = self._serve(old) if old else "there was none of this app"
+        problem = self._serve(old)
         if problem is None:
             self._ended()
             raise Problem(f"Tailscale refused: {reason}. The layout from before is back")
-        back = f"{' '.join([self.settings.tailscale, *(old or self._to_app())])}"
         if self.view.at(self.port).targets:
             raise Problem(f"Tailscale refused: {reason}")
         raise Problem(f"Tailscale refused: {reason}. Port {self.port} leads nowhere now, because the way back failed too: "
-                      f"{problem}. Run: {back}", NO_WAY_BACK)
+                      f"{problem}. Run: {' '.join([self.settings.tailscale, *old.command])}", NO_WAY_BACK)
+
+    def _seen_again(self):
+        try:
+            self.look_again()
+        except Problem:
+            return False
+        return True
 
     def _serve(self, way):
         """Returns why Tailscale does not serve the port this way now, or None."""
         try:
             self.look_again()
             there = self.view.at(self.port)
-            if there.targets and bool(there.forward) != way[2].startswith("--tcp"):  # It refuses the other kind until then.
+            if there.targets and bool(there.forward) != bool(way.proxy_port):  # It refuses the other kind until then.
                 say(f"taking port {self.port} off for a moment")
                 self._run(self._off())
-            self._run(way)
+            self._run(way.command)
             said = self.said
             self.look_again()
             return None if self.way() == way else said or "it gave no reason"
@@ -207,15 +237,9 @@ class Address:
             return str(exc)
 
     def _ended(self):
-        if self.switching and self.switching[0] == self.port:
+        if self.switching and self.switching.port == self.port:
             self.switching = None
         self._note()
-
-    def _to_app(self):
-        return "serve", "--bg", f"--https={self.port}", self.app
-
-    def _to_proxy(self, to):
-        return "serve", "--bg", f"--tcp={self.port}", f"tcp://127.0.0.1:{to}"
 
     def _off(self):
         return "serve", f"--{'tcp' if self.view.at(self.port).forward else 'https'}={self.port}", "off"
@@ -257,10 +281,10 @@ def address(installation, action, replace=False, port=None, without_domain=False
         raise Problem(settings.domain_problem, UNUSABLE)
     if port and action == "map" and not settings.domain:
         raise Problem("--port tries the domain, and the operator file names none. Set STOCKPOT_DOMAIN", UNUSABLE)
-    command = Address(installation, port)
-    if action == "show":
-        return command.shown()
-    with _alone(installation):
+    with _alone(installation, needed=action != "show") as alone:
+        command = Address(installation, port, alone)
+        if action == "show":
+            return command.shown()
         if action == "unmap":
             return command.unmap()
         if settings.domain and not without_domain:
@@ -269,10 +293,14 @@ def address(installation, action, replace=False, port=None, without_domain=False
 
 
 @contextmanager
-def _alone(installation):
+def _alone(installation, needed=True):
+    """Yields whether no other address command runs. If that is `needed`, another one is a problem."""
     with open(installation.run / "address.lock", "a", encoding="utf-8") as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
-            raise Problem("another address command is running", IN_USE) from None
-        yield
+            if needed:
+                raise Problem("another address command is running", IN_USE) from None
+            yield False
+            return
+        yield True

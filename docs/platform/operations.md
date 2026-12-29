@@ -42,7 +42,7 @@ The only place that settings come from. `.env` files and exported variables chan
 | `STOCKPOT_NIGHTLY_SOURCE` | `https://github.com/dylanmccoy/stockpot` | The public repository whose main is installed |
 | `STOCKPOT_DOMAIN` | None: the `ts.net` name alone | [A name of your own](#a-domain-of-your-own) for the app, such as `stockpot.example.com` |
 | `STOCKPOT_DNS_TOKEN_FILE` | `dns-token` beside the operator file | The file with the token of Cloudflare |
-| `STOCKPOT_PROXY_PORT` | `8011` | The port on this PC of the proxy that answers for the domain |
+| `STOCKPOT_PROXY_PORT` | `8011` | The port on this PC of the proxy that answers for the domain. Not the same as `STOCKPOT_PORT` |
 
 ## Commands
 
@@ -64,7 +64,7 @@ The only place that settings come from. `.env` files and exported variables chan
 | `address show`, `address map`, `address unmap` | The private address. `map --replace` takes the port over from another program. With a domain, `--port` tries it on another port and `map --without-domain` goes back |
 
 - Results are `name: value` lines on stdout. Progress and problems are on stderr.
-- One command at a time. `status`, `backup` and `address` work at any time. While an update, rollback, restore or migration runs, nothing else starts the app.
+- One command at a time. `status`, `backup` and `address` work at any time. Only `address map` with [a domain](#a-domain-of-your-own) needs the others to be done, and exits 3 until then. While an update, rollback, restore or migration runs, nothing else starts the app.
 - Nothing finished is ever deleted from `releases`, `data` and `archives`. A build that fails or is stopped leaves nothing. If the command itself was killed, the next `start`, `stop`, `update`, `rollback`, `restore` or `migrate` removes what is left.
 - The logs in `run` start over at 10 MB and keep one older file.
 
@@ -279,8 +279,9 @@ Once the commands of the app work again, run `address show`. It notes what you c
 
 | Line | Meaning |
 | --- | --- |
-| `domain_mapped` | Which port of Tailscale leads to the proxy |
-| `domain`, `old_address` | Whether the app answers for that name through the proxy |
+| `domain_mapped` | Which port of Tailscale leads to the proxy now |
+| `domain`, `old_address` | `answers` or `does not answer`, when Tailscale leads to the proxy. `not in use` when it does not, with what is missing. `unchecked` when Tailscale does not tell |
+| `old_address: leads to the app without the proxy` | As before the domain |
 | `domain_certificate`, `old_address_certificate` | Until when the certificate holds that the proxy hands out |
 | `domain_problem` | What needs you. A renewal that fails shows here from the first time, about 30 days before the end |
 
