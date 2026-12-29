@@ -474,8 +474,8 @@ export function CookingProvider({ children }: { children: ReactNode }) {
             ]);
             const reply = await write<T>(made.path, "POST", made.body);
             if (!reply) return null;
-            if (step) step.saved(reply.version);
-            else steps.wrote(reply.id, reply.version);
+            if (step) step.saved(reply);
+            else steps.heard(reply.id, reply);
             // It stays until the next read, so that a second press before that sends the same again.
             change((all) =>
               all.map((each) =>
@@ -716,10 +716,10 @@ export function CookingProvider({ children }: { children: ReactNode }) {
           "POST",
           { version: cook.version },
         );
-        stopped?.(false);
-        if (reply) steps.wrote(cook.id, reply.version);
+        stopped?.();
+        if (reply) steps.heard(cook.id, reply);
       } catch (e) {
-        stopped?.(!isFinal(e));
+        stopped?.();
         void look();
         // Somebody else was first, or the cook has ended.
         return isFinal(e);

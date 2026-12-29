@@ -23,7 +23,7 @@ const isGone = (error: unknown) =>
 /**
  * The recipes of a cook as they were when it started. It reads the cook again on each change, which
  * tells whether someone else has moved while a step is on its way. What was pinned never changes, so it stays one object.
- * Until it is known, a read that fails or hangs is asked again.
+ * A read that fails or hangs is asked again.
  */
 function usePinned(cook: Cook | null) {
   const { read } = usePanelRequest();
@@ -34,7 +34,6 @@ function usePinned(cook: Cook | null) {
   } | null>(null);
   const { id, version } = cook ?? {};
   const [tries, setTries] = useState(0);
-  const pinnedOf = useRef<string | null>(null);
   useEffect(() => {
     if (!id) return;
     let current = true;
@@ -43,7 +42,6 @@ function usePinned(cook: Cook | null) {
       (reply) => {
         if (!reply || !current) return;
         heard(id, reply);
-        pinnedOf.current = id;
         setFound((now) =>
           now?.id === id && now.snapshot
             ? now
@@ -53,8 +51,7 @@ function usePinned(cook: Cook | null) {
       (error) => {
         if (!current) return;
         setFound((now) => (now?.id === id ? now : { id, snapshot: null }));
-        // The list already says where the cook is, so what is pinned is all that is missing.
-        if (pinnedOf.current !== id && !isGone(error))
+        if (!isGone(error))
           again = setTimeout(() => setTries((n) => n + 1), RETRY_MS);
       },
     );

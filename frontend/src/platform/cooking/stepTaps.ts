@@ -41,15 +41,17 @@ type OwnTap = Tap & {
   /** The `operation_id` of its newest request, and the version that this names once it was sent. */
   id: string;
   version: number | null;
-  /** The newest version of the cook that it may change: one that the page showed, or an own write. */
+  /** The newest version of the cook that it may change, because nobody else has moved since. */
   seen: number;
+  /** The steps of its part that were done then, and those of them that only a timer had ended. */
+  from: { done: ReadonlySet<string>; ended: ReadonlySet<string> };
   at: number;
   /** The same request was sent before. */
   again: boolean;
   /** Its page was left, so words about it stand at the top. */
   away: boolean;
 };
-/** A request that changes a place. It stays after a lost answer, because it can be saved. */
+/** A request that changes a place. It stays while a tap waits, to tell an own change from another. */
 type Asked = {
   id: string;
   cookId: string;
@@ -102,15 +104,14 @@ export const sentence = (words: string) =>
  *
  * - The last tap of a part wins. One request about a place goes after the other, so that this device
  *   never overtakes itself, but none waits longer than `WAIT_MS`. No request is cut off.
- * - A tap changes the cook as the page showed it. If someone else has moved since, it is dropped.
+ * - A tap changes the place that the page showed. If someone else has moved that part since, it is
+ *   dropped. What they do with another part, a timer or an ingredient drops nothing.
  * - The server refuses a request for an older version. Its refusal tells whether the change in
  *   between was an own request without an answer. That one is never repeated to find out.
  */
 export function stepTaps(needs: Needs) {
   let taps: OwnTap[] = [];
   let asked: Asked[] = [];
-  /** The newest version of each cook that an own write made. */
-  const written = new Map<string, number>();
   const waits = new Set<ReturnType<typeof setTimeout>>();
 
   const later = (ms: number, act: () => void) => {
@@ -176,35 +177,45 @@ export function stepTaps(needs: Needs) {
     });
   };
 
-  /** An own write made this version, so every tap here may change it. */
-  const wrote = (cookId: string, version: number) => {
-    written.set(cookId, Math.max(version, written.get(cookId) ?? 0));
-    for (const tap of taps)
-      if (tap.cookId === cookId) tap.seen = Math.max(tap.seen, version);
-    // What got no answer was saved before this, or never will be.
-    asked = asked.filter((each) => each.cookId !== cookId || each.open);
+  const close = (id: string) => {
+    for (const each of asked) if (each.id === id) each.open = false;
   };
-
+  const doneIn = (scope: string, { checks = [] }: Progress) =>
+    new Set(
+      checks
+        .filter((each) => each.scope_id === scope && each.kind === "step")
+        .map((each) => each.line_id),
+    );
   /** Who changed the place since the tap. `there` is the step that was tapped. */
   function judge(tap: OwnTap, progress: Progress) {
-    const { checks_version = 0, checks = [] } = progress;
+    const { checks_version = 0 } = progress;
     if (checks_version <= tap.seen) return "nobody";
-    const doneIn = (scope: string) =>
-      new Set(
-        checks
-          .filter((each) => each.scope_id === scope && each.kind === "step")
-          .map((each) => each.line_id),
-      );
-    if (exactly(tap.before)(doneIn(tap.step.scope_id))) return "there";
+    const done = doneIn(tap.step.scope_id, progress);
+    if (exactly(tap.before)(done)) return "there";
+    const { from } = tap;
+    if (
+      [...done].every((id) => from.done.has(id)) &&
+      [...from.done].every((id) => done.has(id) || from.ended.has(id))
+    )
+      return "nobody";
     const own = asked.some(
       (each) =>
         each.cookId === tap.cookId &&
         each.id !== tap.id &&
         (each.version === null || each.version + 1 === checks_version) &&
-        each.made(doneIn(each.scope)),
+        each.made(doneIn(each.scope, progress)),
     );
     return own ? "own" : "other";
   }
+
+  /** Nobody else has moved the part of a tap, so it may change what the server has now. */
+  const follow = (tap: OwnTap, progress: Progress) => {
+    tap.seen = Math.max(tap.seen, progress.version ?? 0);
+    const done = doneIn(tap.step.scope_id, progress);
+    // A step that a timer ended is not checked, and still counts as done.
+    for (const id of tap.from.ended) if (tap.from.done.has(id)) done.add(id);
+    tap.from = { ...tap.from, done };
+  };
 
   /** Sends what waits in a cook, unless a request about its place is still young. */
   function flush(cookId: string) {
@@ -258,8 +269,9 @@ export function stepTaps(needs: Needs) {
       return isFinal(e) ? wasRefused(tap, request, e) : wasLost(tap, request);
     }
     if (!reply) return;
-    asked = asked.filter((each) => each.id !== id);
-    wrote(cookId, reply.version);
+    close(id);
+    if (isOn(tap) && tap.id === id) tap.phase = "arrived";
+    heard(cookId, reply);
     if (!isOn(tap)) return flush(cookId);
     needs.change((all) =>
       all.map((press) =>
@@ -326,7 +338,7 @@ export function stepTaps(needs: Needs) {
       const { version = 0 } = why;
       if (by === "other" || version <= request.version!) refuse(last, MOVED);
       else {
-        last.seen = Math.max(last.seen, version);
+        follow(last, why);
         if (isLast && by === "there") return void readAfter(tap);
         if (isLast) {
           // Refused, so the next one is a new request.
@@ -354,17 +366,45 @@ export function stepTaps(needs: Needs) {
     asked = [...asked, request];
     return request;
   };
-  const answered = (request: Asked) => {
-    asked = asked.filter((each) => each !== request);
+  const baseOf = (
+    cookId: string,
+    scope: string,
+    last?: OwnTap,
+  ): Pick<OwnTap, "seen" | "from"> => {
+    // The page did not show what the server had since.
+    if (last?.ahead) return { seen: last.seen, from: last.from };
+    const cook = needs.cooks().find(({ id }) => id === cookId);
+    const part = cook?.parts.find((each) => each.scope_id === scope);
+    const ended = (cook?.timers ?? []).flatMap(({ status, step }) =>
+      status === "overdue" && step?.scope_id === scope ? [step.step_id] : [],
+    );
+    return {
+      seen: cook?.version ?? 1,
+      from: { done: new Set(part?.done_step_ids), ended: new Set(ended) },
+    };
   };
-  const baseOf = (cookId: string, before?: OwnTap) =>
-    before?.ahead
-      ? // The page did not show what the server had since.
-        before.seen
-      : Math.max(
-          needs.cooks().find(({ id }) => id === cookId)?.version ?? 1,
-          written.get(cookId) ?? 0,
-        );
+
+  /** How far one cook is: read on its page, or the reply to an own write. Others can have moved it. */
+  function heard(cookId: string, progress: Progress) {
+    const { version = 0 } = progress;
+    for (const tap of taps) {
+      const waiting = tap.phase === "waits" || tap.phase === "sent";
+      if (tap.cookId !== cookId || !waiting || !tap.ahead) continue;
+      if (version <= tap.seen) continue;
+      const by = judge(tap, progress);
+      // Without the steps before it nobody can tell whether it was saved. Its answer will say.
+      if (by === "other" && !tap.before && tap.phase === "sent") continue;
+      if (by !== "other") follow(tap, progress);
+      // The server does not compare the version of a timer, so that one still counts.
+      else if (tap.kind === "timer") tap.ahead = false;
+      else {
+        forget(tap);
+        tell(tap, MOVED);
+      }
+    }
+    pass(cookId, version);
+    draw();
+  }
 
   return {
     /** Makes a step the current one. `before` are the steps before it in the recipe that is cooked. */
@@ -392,12 +432,12 @@ export function stepTaps(needs: Needs) {
         for (const each of asked)
           if (each.cookId === cookId) each.blocks = false;
       const name = JSON.stringify(["move", cookId, step]);
-      const seen = baseOf(cookId, last);
+      const base = baseOf(cookId, step.scope_id, last);
       if (last) forget(last);
       // One without an answer, whose place the page has not kept.
       const lost = needs.presses().find((press) => press.name === name);
       const tap: OwnTap = {
-        ...{ recipe, cookId, step, before, name, kind: "move", seen },
+        ...{ recipe, cookId, step, before, name, kind: "move", ...base },
         ...{ phase: "waits", ahead: true, late: false, away: false },
         id: lost?.body.operation_id ?? crypto.randomUUID(),
         version: lost ? Number(lost.body.version) : null,
@@ -433,10 +473,10 @@ export function stepTaps(needs: Needs) {
         last?.ahead && last.kind === "move" && last.step.step_id === step_id;
       let tap: OwnTap | null = null;
       if (!same) {
-        const seen = baseOf(cookId, last);
+        const base = baseOf(cookId, scope_id, last);
         if (last) forget(last);
         tap = {
-          ...{ recipe, cookId, step, before, name, kind: "timer", seen },
+          ...{ recipe, cookId, step, before, name, kind: "timer", ...base },
           ...{ phase: "sent", ahead: true, late: false, away: false },
           ...{ id: request.id, version: null, at: request.sentAt },
           again: false,
@@ -452,15 +492,16 @@ export function stepTaps(needs: Needs) {
       };
       return {
         /** The cook is read next. */
-        saved(version: number) {
-          answered(request);
-          wrote(cookId, version);
+        saved(progress: Progress) {
+          close(request.id);
+          if (tap && isOn(tap)) tap.phase = "arrived";
+          heard(cookId, progress);
           now("arrived");
         },
         /** That read got no answer. */
         unread: () => now("asks"),
         refused() {
-          answered(request);
+          asked = asked.filter((each) => each !== request);
           const last = tapOn(cookId, scope_id);
           if (last && (last === tap || last.phase === "waits")) forget(last);
           draw();
@@ -474,23 +515,21 @@ export function stepTaps(needs: Needs) {
     },
 
     /** A timer is stopped, which marks its step as done. Call the result with what came of it. */
-    stop(cookId: string, { scope_id }: Step) {
-      const cook = needs.cooks().find(({ id }) => id === cookId);
-      const part = cook?.parts.find((each) => each.scope_id === scope_id);
+    stop(cookId: string, { scope_id, step_id }: Step) {
+      const last = tapOn(cookId, scope_id);
+      const { from } = baseOf(cookId, scope_id, last);
       const request = others(
         cookId,
         scope_id,
-        exactly(part?.done_step_ids ?? null),
+        (done) =>
+          done.has(step_id) &&
+          [...done].every((id) => id === step_id || from.done.has(id)),
         false,
       );
-      return (lost: boolean) => {
-        if (lost) request.open = false;
-        else answered(request);
+      return () => {
+        request.open = false;
       };
     },
-
-    /** Another own write made this version. */
-    wrote,
 
     /** What the household cooks now, asked after everything that got an answer. */
     read(cooks: Cook[]) {
@@ -513,34 +552,16 @@ export function stepTaps(needs: Needs) {
           // From here on the page shows what the server has.
           Object.assign(tap, { ahead: false, late: false });
       }
-      asked = asked.filter((each) =>
-        cooks.some(({ id }) => id === each.cookId),
+      // The page shows by now what came of the others.
+      asked = asked.filter(
+        ({ cookId, open }) =>
+          cooks.some(({ id }) => id === cookId) &&
+          (open || taps.some((tap) => tap.cookId === cookId)),
       );
       draw();
     },
 
-    /** How far one cook is, read on its page. Someone else can have moved it. */
-    heard(cookId: string, progress: Progress) {
-      const { version = 0 } = progress;
-      for (const tap of taps) {
-        const waiting = tap.phase === "waits" || tap.phase === "sent";
-        if (tap.cookId !== cookId || !waiting || !tap.ahead) continue;
-        if (version <= tap.seen) continue;
-        const by = judge(tap, progress);
-        if (by !== "other") {
-          tap.seen = version;
-          continue;
-        }
-        // The server does not compare the version of a timer, so that one still counts.
-        if (tap.kind === "timer") tap.ahead = false;
-        else {
-          forget(tap);
-          tell(tap, MOVED);
-        }
-      }
-      pass(cookId, version);
-      draw();
-    },
+    heard,
 
     /** Whether the press of this name is about to be answered, so that no read settles it. */
     isSending: (name: string) =>

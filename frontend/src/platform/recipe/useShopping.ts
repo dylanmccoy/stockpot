@@ -11,7 +11,8 @@ type Add = {
   /** Kept until the server has answered, so that trying again adds nothing twice. */
   id: string;
   of: string;
-  /** What was missing then. */
+  /** Whether it was for a cook, and what was missing then. */
+  cooking: boolean;
   lacked: string;
   scale: string;
   /** What was asked for. The same press never asks for anything else. */
@@ -67,7 +68,8 @@ export function useShopping(
   );
   const applies =
     !!last &&
-    (last.of === of || (!!summary && last.lacked === lacked)) &&
+    (last.of === of ||
+      (last.cooking !== cooking && !!summary && last.lacked === lacked)) &&
     sameScale(last.scale, scale);
   const add = applies ? last : null;
 
@@ -103,7 +105,8 @@ export function useShopping(
       add?.state === "failed"
         ? { ...add, state: "adding" }
         : {
-            ...{ id: crypto.randomUUID(), of, lacked, scale, left },
+            ...{ id: crypto.randomUUID(), of, scale, left },
+            ...{ cooking, lacked },
             ...{ state: "adding", items: [] },
             recipes: [
               {

@@ -767,40 +767,168 @@ test("a time without an answer", async () => {
   expect(page()).not.toHaveTextContent(ELSEWHERE);
 });
 
-test("a timer is stopped while a step is on its way", async () => {
-  const over = new Date(NOON - 1000).toISOString();
+/** A timer that rings for step 4, the current one. The server hears Stop, and the page no answer. */
+const ringing = () => {
   const made = stove({
     pots: [{ scope_id: "curry", step: 4 }],
     routes: {
       "POST /cook-sessions/c1/timers/t9/acknowledge": () => {
-        // Its step is done now, which is a change of the place too.
         made.at.timers = [];
-        made.at.checks_version = made.at.version + 1;
-        made.touch();
+        made.go(5);
         return new Promise(() => undefined);
       },
     },
   });
-  const { at, line } = made;
+  made.at.timers = [
+    timerOf({
+      ...{ id: "t9", status: "overdue" },
+      deadline_at: new Date(NOON - 1000).toISOString(),
+      step: { scope_id: "curry", step_id: "step4" },
+    }),
+  ];
+  made.show();
+  return made;
+};
+test.each([6, 2])("a timer is stopped before step %i is tapped", async (to) => {
+  const { at, line } = ringing();
+  await openPage();
+  await pass(1);
+  fireEvent.click(within(bar()!).getByRole("button", { name: /^Stop/ }));
+  await tap(to);
+  await pass(4);
+  isAt(to);
+  expect(at.pots[0].step).toBe(to);
+  expect(line.sent.length).toBeLessThanOrEqual(2);
+  expect(page()).not.toHaveTextContent(ELSEWHERE);
+});
+
+test("an ingredient is ticked while a step is on its way", async () => {
+  const { at, line, asked, show } = stove();
+  line.holds = true;
+  await openPage();
+  await tap(6);
+  at.checks_version = ++at.version;
+  show();
+  await pass(4);
+  isAt(6);
+  line.holds = false;
+  await line.sent[0].answer();
+  await pass(0.1);
+  isAt(6);
+  expect(asked()).toEqual([6, 6]);
+  expect(at.pots[0].step).toBe(6);
+  expect(page()).not.toHaveTextContent(ELSEWHERE);
+});
+
+test("someone else moves the other dish", async () => {
+  const { at, line, go } = stove({ pots: two });
+  line.holds = true;
+  render(around(<Dishes />));
+  await pass(0.1);
+  await dish("two 5");
+  go(7, "one");
+  line.holds = false;
+  await line.sent[0].answer();
+  await pass(0.1);
+  expect(at.pots.map(({ step }) => step)).toEqual([7, 5]);
+  expect(screen.getByRole("status")).not.toHaveTextContent(ELSEWHERE);
+});
+
+test("the answer about a timer shows that someone else has moved", async () => {
+  const made = stove({
+    routes: {
+      "POST /cook-sessions/c1/timers/t9/acknowledge": () => {
+        made.at.timers = [];
+        made.touch();
+        return made.whole();
+      },
+    },
+  });
+  const { at, line, asked, go } = made;
   at.timers = [
     timerOf({
-      ...{ id: "t9", status: "overdue", deadline_at: over },
-      step: { scope_id: "curry", step_id: "step3" },
+      ...{ id: "t9", status: "overdue" },
+      deadline_at: new Date(NOON - 1000).toISOString(),
+      step: { scope_id: "curry", step_id: "step2" },
     }),
   ];
   made.show();
   line.holds = true;
   await openPage();
   await pass(1);
-  fireEvent.click(within(bar()!).getByRole("button", { name: /^Stop/ }));
-  await pass(0.1);
+  await tap(4);
   await tap(6);
-  line.holds = false;
+  go(5);
+  fireEvent.click(within(bar()!).getByRole("button", { name: /^Stop/ }));
+  await pass(12);
+  isAt(5);
+  expect(row(6)).toHaveTextContent(ELSEWHERE);
+  expect(asked()).toEqual([4]);
+  expect(at.pots[0].step).toBe(5);
+});
+
+test("a step is saved while the earlier recipe still loads", async () => {
+  const { line, at } = stove({
+    ...old,
+    routes: { "GET /cook-sessions/c1": () => new Promise(() => undefined) },
+  });
+  line.holds = true;
+  await openPage();
+  await pass(3);
+  await tap(1);
+  line.sent[0].arrive();
+  await pass(4);
   await line.sent[0].answer();
-  await pass(0.1);
-  isAt(6);
-  expect(at.pots[0].step).toBe(6);
+  await pass(1);
+  expect(at.pots[0].step).toBe(1);
+  expect(row(1)).toHaveAttribute("aria-current", "step");
   expect(page()).not.toHaveTextContent(ELSEWHERE);
+});
+
+test("a reload after a tap back to the step that the server has", async () => {
+  const { line, at } = stove();
+  line.holds = true;
+  await openPage();
+  await tap(4);
+  await tap(3);
+  cleanup();
+  await openPage();
+  isAt(3);
+  expect(page()).toHaveTextContent("Press the step again to make sure");
+  // The first one can still arrive.
+  line.sent[0].arrive();
+  await pass(4);
+  expect(at.pots[0].step).toBe(4);
+  line.holds = false;
+  await tap(3);
+  await pass(4);
+  isAt(3);
+  expect(at.pots[0].step).toBe(3);
+  expect(page()).not.toHaveTextContent(QUESTION);
+});
+
+test("one read of the cook fails after someone else has moved", async () => {
+  let fails = false;
+  const made = stove({
+    routes: {
+      "GET /cook-sessions/c1": () => {
+        if (!fails) return made.whole();
+        fails = false;
+        throw new TypeError("Failed to fetch");
+      },
+    },
+  });
+  made.line.holds = true;
+  await openPage();
+  await tap(6);
+  fails = true;
+  made.go(5);
+  await pass(4);
+  expect(fails).toBe(false);
+  await pass(6);
+  await pass(1);
+  isAt(5);
+  expect(row(6)).toHaveTextContent(ELSEWHERE);
 });
 
 test("the words stand at the top while the diagram shows", async () => {

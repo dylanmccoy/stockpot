@@ -79,6 +79,7 @@ export function stove({
         })),
     ),
   });
+  const whole = () => ({ ...readCook(cook(), documents), ...progress() });
   const show = () => (made.world.cooks = at.ended ? [] : [cook()]);
   /** What someone does, here or elsewhere. */
   const go = (step: number, scope = at.pots[0].scope_id) => {
@@ -106,7 +107,7 @@ export function stove({
       ];
     if (body.step) go(numberOf(body.step.step_id), body.step.scope_id);
     const reply = {
-      ...{ ...readCook(cook(), documents), ...progress() },
+      ...whole(),
       ...(timer && { timer_id: at.timers[at.timers.length - 1].id }),
     };
     replies.set(body.operation_id, reply);
@@ -145,6 +146,8 @@ export function stove({
     line,
     /** Someone else goes there. */
     go,
+    /** What the server says of the cook to whoever reads or changes it. */
+    whole,
     /** Something else about the cook changes, such as a timer. */
     touch: () => {
       at.version++;

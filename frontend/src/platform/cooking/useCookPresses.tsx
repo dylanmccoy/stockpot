@@ -217,8 +217,13 @@ export function useCookPresses({
     const known =
       scope_id === part?.scope_id ? stepsBefore(document, step_id) : null;
     if (known) return known;
+    // Everything before the current step is done, and the server names it in order.
     const own = cook?.parts.find((each) => each.scope_id === scope_id);
-    return own?.current_step?.step_id === step_id ? own.done_step_ids : null;
+    if (!own) return null;
+    const { current_step: now, done_step_ids: done } = own;
+    const sure = done.slice(0, now ? now.step_number - 1 : done.length);
+    if (now?.step_id === step_id) return sure;
+    return sure.includes(step_id) ? sure.slice(0, sure.indexOf(step_id)) : null;
   };
   const toTimer: StartTimer = (timer, step) =>
     cook &&
@@ -287,7 +292,13 @@ export function useCookPresses({
           part: partOf(tapped!, recipe.id)!,
           ...{ name, has },
           onGo: ({ id }) => {
-            if (id === current && !tap?.ahead) return;
+            const asks = presses.some(
+              ({ kind, recipe: of, body }) =>
+                kind === "move" &&
+                of === recipe.id &&
+                (body.step as Step).step_id === id,
+            );
+            if (id === current && !tap?.ahead && !asks) return;
             keepPressed();
             const step = { scope_id: part.scope_id, step_id: id! };
             move(recipe.id, cook.id, step, before(step));
