@@ -176,7 +176,13 @@ class Upstream:
     def went_back(self, commit, installed):
         """Whether main took back this commit, which came after the installed one: it was reverted or removed."""
         commits = self._newer_than(installed) or []
-        return commit not in commits or any(self.key(each) == self.key(installed) for each in commits[:commits.index(commit)])
+        return commit not in commits or self._was_undone(commits, commits.index(commit), installed)
+
+    def _was_undone(self, commits, place, installed):
+        """Whether main later went back to other code from before this commit. It cannot see a revert that brings more."""
+        own = self.key(commits[place])
+        before = {self.key(each) for each in [*commits[place + 1:], installed]} - {own}
+        return any(self.key(each) in before for each in commits[:place])
 
     def key(self, commit):
         if commit not in self.keys:
@@ -250,6 +256,8 @@ class Upstream:
         for place, commit in enumerate(commits):
             if self.key(commit) == ours:  # What came between was taken back, whatever CI says by now.
                 break
+            if self._was_undone(commits, place, installed):
+                continue
             number, identity = self.version(commit)
             if waits and identity != before[1]:
                 continue  # One that waits is enough to name, and each question counts.

@@ -16,7 +16,7 @@ import time
 from platform_deploy import nights, processes
 from platform_deploy.installation import now, read_json, write
 from platform_deploy.releases import SOURCE, is_complete
-from platform_deploy.settings import clean_environment
+from platform_deploy.settings import NIGHTLY_PATH, clean_environment
 
 TOOLS = ("git", "uv", "node", "npm")
 FIELDS = {"offer", "cooks", "accepted_at"}
@@ -50,6 +50,8 @@ def is_offered(installation, settings, waits, pair):
     """Whether this update can still be offered. A change by hand, a failure or a rollback takes the offer away."""
     if not waits or not settings.nightly or waits.get("release") != pair["release"] or "offer" not in waits:
         return False
+    if waits.get("change") != nights.change(installation):
+        return False
     if not settings.looks_only and not waits["changes_database"]:
         return False  # A night installs it by itself.
     return waits["commit"] not in nights.refused(installation)
@@ -58,6 +60,20 @@ def is_offered(installation, settings, waits, pair):
 def missing_tools(settings, tools=TOOLS):
     places = ":".join([*settings.nightly_path, os.environ.get("PATH", os.defpath)])
     return [tool for tool in tools if not shutil.which(tool, path=places)]
+
+
+def lacks(installation):
+    """What an update from Settings lacks on this PC, in words for `status`."""
+    settings, found = installation.settings, []
+    if not settings.copies:
+        found.append("no second folder for the backups is set, so no update is installed")
+    try:  # As `supervise` sees it, whose places to look can differ from those of a terminal.
+        tools = json.loads((folder(installation) / "shown.json").read_text(encoding="utf-8"))["missing_tools"]
+    except (OSError, ValueError, KeyError, TypeError):
+        tools = missing_tools(settings)
+    if tools:
+        found.append(f"cannot find {', '.join(tools)}, so no update is installed. Name the folders in {NIGHTLY_PATH}")
+    return found
 
 
 def _utc(text):
@@ -81,7 +97,7 @@ def _lines(installation, pair):
     if not is_complete(installation.release(pair)):
         return None
     try:
-        return (installation.release(pair) / NEWS).read_text(encoding="utf-8").splitlines()
+        return (installation.release(pair) / NEWS).read_text(encoding="utf-8", errors="replace").splitlines()
     except FileNotFoundError:
         return []
 
@@ -114,7 +130,7 @@ class Offers:
             found = self._found(record, settings)
         except Exception as exc:  # Such as an odd file in `run`. Whether the app may save has to be told all the same.
             self.say(f"cannot tell the app about updates: {exc!r}")
-            found = {**dict.fromkeys(("looked_at", "update", "running", "problem", "whats_new")), "looks": settings.nightly}
+            found = {**dict.fromkeys(("looked_at", "update", "running", "problem", "whats_new")), "looks": settings.nightly, "missing_tools": []}
         self._tell({"holds_writes": holds_writes(record), "updated_at": _utc(record["pairs"][-1]["since"]), **found})
         if done:  # Only now, so that the app always sees the request or what became of it.
             self._remove_request()
@@ -131,16 +147,18 @@ class Offers:
         installation, pair = self.installation, record["pairs"][-1]
         night = nights.read(installation)
         waits, running, request = night.get("waits") or {}, self._running(night), asked(installation)
+        tools = missing_tools(settings) if settings.nightly else []
         return {
             "looks": settings.nightly,
             "looked_at": night.get("looked_at"),
             "update": {"offer": waits["offer"], "changes_database": waits["changes_database"],
-                       "can_install": bool(settings.copies) and not missing_tools(settings)}
+                       "can_install": bool(settings.copies) and not tools}
             if is_offered(installation, settings, waits, pair) else None,
             "running": running,
             "problem": {"at": _utc(request["ended_at"]), "code": request["outcome"]}
             if not running and request.get("outcome") not in (None, "done") else None,
-            "whats_new": self.news}
+            "whats_new": self.news,
+            "missing_tools": tools}  # For `status`. The app does not pass it on.
 
     def _running(self, night):
         """What runs now. One that was cut off is judged by what it left, so nothing is shown as running for days."""

@@ -11,11 +11,11 @@ from datetime import datetime, timedelta, timezone
 import hashlib
 import json
 import os
-from typing import Literal
+from typing import Literal, TypedDict
 
 from fastapi import Depends, HTTPException
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, Field
+from pydantic import Field
 
 from platform_app import cook_sessions, operations
 from platform_app.contracts import StrictModel
@@ -28,29 +28,29 @@ COOKING = timedelta(hours=3)  # As `platform_deploy.nightly` counts.
 READS = {"GET", "HEAD", "OPTIONS"}
 
 
-class Waiting(BaseModel):
+class Waiting(TypedDict):
     offer: str
     changes_database: bool
     can_install: bool
 
 
-class Running(BaseModel):
+class Running(TypedDict):
     by: Literal["request", "night"]
     state: Literal["checking", "installing"]
     started_at: str
 
 
-class Trouble(BaseModel):
+class Trouble(TypedDict):
     at: str
     code: Literal["did_not_work", "cooking", "cut_off", "not_possible"]
 
 
-class News(BaseModel):
+class News(TypedDict):
     came_at: str
     lines: list[str]
 
 
-class Updates(BaseModel):
+class Updates(TypedDict):
     managed: bool
     updated_at: str | None
     looks: bool
@@ -61,7 +61,7 @@ class Updates(BaseModel):
     whats_new: News | None
 
 
-class Accepted(BaseModel):
+class Accepted(TypedDict):
     accepted_at: str
 
 
@@ -72,7 +72,7 @@ class UpdateRequest(StrictModel):
 
 
 UNMANAGED = Updates(managed=False, updated_at=None, looks=False, looked_at=None, update=None, running=None, problem=None,
-                    whats_new=None).model_dump()
+                    whats_new=None)
 
 
 def _read(path):
@@ -97,7 +97,7 @@ def _asked_at(folder):
 def shown(folder, now):
     asked = _asked_at(folder)  # First, because the installation takes it away only once `shown.json` has it.
     told = _told(folder)
-    found = {"managed": True, **{name: told[name] for name in Updates.model_fields if name != "managed"}}
+    found = {"managed": True, **{name: told[name] for name in Updates.__annotations__ if name != "managed"}}
     if asked and not found["running"]:
         at = asked.isoformat()
         if timedelta(0) <= now - asked <= TAKEN_WITHIN:
@@ -131,7 +131,10 @@ def _ask(folder, values):
 
 
 class HoldsWrites:
-    """Refuses each write until an update to another database is confirmed. Going back would lose what it saved."""
+    """Refuses each write until an update to another database is confirmed. Going back would lose what it saved.
+
+    With `starting` the page sends it again by itself.
+    """
 
     def __init__(self, app, folder):
         self.app, self.folder = app, folder
@@ -139,7 +142,7 @@ class HoldsWrites:
     async def __call__(self, scope, receive, send):
         if scope["type"] == "http" and scope["method"] not in READS and self._holds():
             message = "The app was updated a moment ago and is still starting. This attempt saved nothing, and trying again is safe."
-            return await JSONResponse({"detail": {"code": "busy", "message": message}}, 503)(scope, receive, send)
+            return await JSONResponse({"detail": {"code": "busy", "message": message, "starting": True}}, 503)(scope, receive, send)
         return await self.app(scope, receive, send)
 
     def _holds(self):

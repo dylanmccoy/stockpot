@@ -369,6 +369,7 @@ def _way_back(installation, hold):
 def _switch(installation, hold, before, record):
     ignore_signals()  # From here it is either confirmed or undone.
     say("switching")
+    nights.note_change(installation)
     (installation.run / "supervisor.json").unlink(missing_ok=True)  # It can tell of an earlier try.
     installation.save({**record, "before": before})
     if installation.should_run():

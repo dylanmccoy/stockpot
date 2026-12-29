@@ -278,7 +278,7 @@ A fault in the right column shows only when somebody uses the app. Then use [`ro
 - An update that changes the version of the database. `update_waits` names it. [Settings](#install-an-update-from-settings) can install it, with the checks of a night. By hand nothing runs its tests in WebKit, so run them first.
 - A commit that failed is never tried again, nor is one that `rollback` left. The next one with other code is. To install it all the same, use `update`. Any `update` from it by hand, also to an older one, takes back that a `rollback` left it.
 - After a `rollback`, the next night still installs a newer commit. To stay on the old release, turn nights off.
-- After an update of Playwright, or of Node with `nvm`, repeat steps 2 and 5. `last_night` names what is missing.
+- After an update of Playwright, or of Node with `nvm`, repeat steps 2 and 5. `nightly_problem` names what is missing.
 - Old releases stay on the disk, one more for each night with news. Below 5 GB of free room nothing is built.
 
 **What `status` adds**
@@ -330,7 +330,7 @@ Settings says when the app was updated and what is new. With nights on, or with 
 3. The app looks once a night, from 04:00 or `STOCKPOT_NIGHTLY_TIME` on, for up to three hours. The PC has to be [awake](#keep-the-pc-awake) then. For a first look right away, set the time to a few minutes ago and later take that line out.
 4. Check `status`: `nightly` says that it only looks, and `last_night` how the look ended.
 
-- Without the second folder or a tool, Settings says that an update is ready and that the PC has to be set up first.
+- Without the second folder or a tool, Settings says that an update is ready and that the PC has to be set up first. `nightly_problem` names what is missing.
 - To turn it off, set `STOCKPOT_NIGHTLY=off`. The button goes, and a press that still runs its checks ends before it touches the app.
 
 **What a press does**
@@ -338,7 +338,7 @@ Settings says when the app was updated and what is new. With nights on, or with 
 1. It asks. The question says what going back would lose, and names who cooks.
 2. It checks for about 10 minutes, as a night does: the tests in WebKit, the room, a copy of a backup, and one copy of the database read by both releases.
 3. It installs exactly the commit that waited at the press. The app is away for about a minute.
-4. After a change of the database version, the app saves nothing until the new release is confirmed. Pages say that it is still starting, and sending again is safe.
+4. After a change of the database version, the app saves nothing until the new release is confirmed. Pages wait and send again by themselves.
 
 It does not switch if a new cook begins meanwhile, two hours have passed, you set `off`, or you change the release by hand. Nothing is tried again by itself. A commit that failed is not offered again.
 

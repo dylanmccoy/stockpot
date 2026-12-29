@@ -79,15 +79,15 @@ def _nights(installation, pair):
         return _last_request(installation)
     state, minute = nights.read(installation), settings.nightly_minute
     lines = [("nightly", f"{'only looks and installs nothing' if settings.looks_only else 'on'}, each night at {minute // 60:02}:{minute % 60:02}")]
-    if not settings.copies:
-        lines.append(("nightly_problem", "no second folder for the backups is set, so no update is installed"))
+    if lacks := offers.lacks(installation):
+        lines.append(("nightly_problem", ". ".join(lacks)))
     lines.append(("last_night", _last_night(installation, state, minute)))
     waits = state.get("waits") or {}
     is_offered = offers.is_offered(installation, settings, waits, pair)
     if is_offered or (waits and waits.get("changes_database", True) and waits["version"] > _version_of(installation, pair)):
         why = (f"changes the database from version {waits['from']} to {waits['version']}, so no night installs it"
                if waits.get("changes_database", True) else "is newer than the release in use")
-        how = "Install it in Settings or by hand" if is_offered else "Install it by hand"
+        how = "Install it in Settings or by hand" if is_offered and not lacks else "Install it by hand"
         lines.append(("update_waits", f"commit {waits['commit']} {why}. {how}"))
     return lines + _last_request(installation)
 

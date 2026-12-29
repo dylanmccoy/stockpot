@@ -333,6 +333,31 @@ test("another page keeps its text and offers the new version", async ({
   await expect(title).toHaveValue("Half a soup");
 });
 
+test("what is saved before the update is confirmed is sent again", async ({
+  signedInPage: page,
+}) => {
+  const keys: string[] = [];
+  await page.route("**/api/recipes", async (route) => {
+    if (route.request().method() !== "POST") return route.fallback();
+    keys.push(route.request().postDataJSON().operation_id);
+    if (keys.length > 2) return route.fallback();
+    return route.fulfill({
+      status: 503,
+      json: { detail: { code: "busy", message: "Starting.", starting: true } },
+    });
+  });
+  await button(page, "New recipe").click();
+  await page
+    .getByRole("textbox", { name: "Title", exact: true })
+    .fill("Half a soup");
+  await button(page, "Save recipe").click();
+  await expect(
+    page.getByRole("heading", { name: "Half a soup", exact: true }),
+  ).toBeVisible();
+  expect(keys).toHaveLength(3);
+  expect(new Set(keys).size).toBe(1);
+});
+
 test("a page that stays in view offers it within 5 minutes", async ({
   signedInPage: page,
 }) => {

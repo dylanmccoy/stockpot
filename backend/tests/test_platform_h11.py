@@ -10,17 +10,21 @@ import signal
 import sqlite3
 from threading import Barrier, Thread
 import time
+from typing import get_args
 
+from pydantic import TypeAdapter
 import pytest
 
 from platform_app import updates
 from platform_deploy import asked, nightly, nights, offers, settings as operator
 from platform_deploy.installation import holder
+from platform_deploy.upstream import Upstream
 from tests import platform_fixtures as fixtures, test_platform_h10 as h10
 from tests.household import BACKEND, PASSWORD, ROOT, rows, until
 
 platform = fixtures.platform
 start, checkout, newer, migrated, github, home = h10.start, h10.checkout, h10.newer, h10.migrated, h10.github, h10.home
+pick, then = h10.pick, h10.then
 
 OFFER, OTHER = "0f" * 16, "ab" * 16
 NOTHING = {"holds_writes": False, "updated_at": "2026-12-27T03:12:00+00:00", "looks": True, "looked_at": "2026-12-28T03:00:00+00:00",
@@ -268,6 +272,8 @@ def test_each_line_is_for_a_cook():
 def test_the_app_and_the_installation_agree():
     assert updates.COOKING == timedelta(hours=nightly.COOK_HOURS)
     assert updates.TAKEN_WITHIN == offers.TAKEN_WITHIN
+    codes = set(get_args(updates.Trouble.__annotations__["code"]))
+    assert set(asked.TOLD.values()) | {"not_possible"} == codes
 
 
 @pytest.fixture
@@ -299,6 +305,11 @@ def test_what_the_last_update_brought(releases):
 
 # --- A whole installation -----------------------------------------------------------------------
 
+def described(found):
+    """What the installation tells is what the API promises."""
+    return TypeAdapter(updates.Updates).validate_python(found, strict=True, extra="forbid")
+
+
 class Kitchen:
     """What a signed-in person sees and does."""
 
@@ -310,8 +321,8 @@ class Kitchen:
 
     def seen(self):
         try:
-            return self.ask("GET", "/api/updates", token=self.token)
-        except (OSError, AssertionError):  # Away, or no answer yet.
+            return described(self.ask("GET", "/api/updates", token=self.token))
+        except (OSError, AssertionError):  # Away, or no answer yet. What is not as described still fails.
             return None
 
     def see(self, condition, what, seconds=60):
@@ -464,8 +475,24 @@ def test_a_pc_that_is_not_set_up(looking, github, newer):
     assert found["update"]["can_install"] is False
     status, text = looking.press(found)
     assert status == 409 and json.loads(text)["detail"]["code"] == "update_not_set_up" and not looking.last()
+    told = looking.status()
+    assert "second folder" in told["nightly_problem"] and "Settings" not in told["update_waits"]
     looking.set(STOCKPOT_BACKUP_COPIES=str(looking.second))
     looking.see(lambda found: found["update"]["can_install"], "that it is set up")
+    assert "Install it in Settings" in looking.status()["update_waits"] and "nightly_problem" not in looking.status()
+
+
+def test_a_pc_that_lacks_a_program(looking, github, newer):
+    """A14, A45: `status` does not send anybody to Settings, and names what `supervise` cannot find."""
+    github.push(newer)
+    looking.env["PATH"] = "/usr/bin:/bin"
+    looking.run()
+    looking.offered()
+    looking.env["PATH"] = f"{looking.base / 'bin'}:/usr/bin:/bin"  # Of a terminal, which has more than `supervise`.
+    looking.set(STOCKPOT_NIGHTLY_PATH="/nowhere")
+    looking.see(lambda found: not found["update"]["can_install"], "that something is missing")
+    told = looking.status()
+    assert "cannot find" in told["nightly_problem"] and "npm" in told["nightly_problem"] and "Settings" not in told["update_waits"]
 
 
 def test_with_nights_off_nothing_is_offered(looking, github, newer):
@@ -494,7 +521,11 @@ def test_a_change_by_hand_takes_the_offer_away(looking, github, checkout, newer,
     assert status == 409 and json.loads(text)["detail"]["code"] == "update_changed"
     looking.do("rollback")
     until(lambda: looking.seen() and offers.asked(looking.installation)["outcome"] is None)
-    assert looking.seen()["problem"] is None
+    time.sleep(3)  # `supervise` tells the app of a change within a second.
+    back = looking.see(lambda found: not found["running"], "the state")
+    assert back["problem"] is None and back["update"] is None and looking.press(found)[0] == 409
+    looking.tomorrow()  # The next look makes an offer of its own.
+    assert looking.offered()["update"]["offer"] != found["update"]["offer"]
 
 
 @pytest.mark.long
@@ -561,6 +592,19 @@ def test_what_main_took_back_is_not_installed(looking, github, checkout, how, kn
     looking.kept(checkout.first)
 
 
+@pytest.mark.parametrize("ci", ["success", "unfinished"])
+def test_a_revert_to_a_commit_between_counts_too(github, pick, then, checkout, home, ci):
+    """A29, A43: the household can be some commits behind. What main has now is the good one, whatever CI says of the revert."""
+    good = github.push(then({"frontend/page": "good\n"}, base=checkout.first))
+    bad = github.push(then({"frontend/page": "bad\n"}))
+    assert pick().commit == bad
+    back = github.push(then({"frontend/page": "good\n"}), ci=ci)
+    choice = pick()
+    assert choice.commit == (back if ci == "success" else good)
+    upstream = Upstream(github.url, home.home / "nightly/checkout", home.home)
+    assert upstream.went_back(bad, checkout.first) and not upstream.went_back(good, checkout.first)
+
+
 def test_a_request_beside_a_night_is_not_lost(home):
     """A28: the app did not know of that night yet."""
     folder = home.home / "run/updates"
@@ -622,7 +666,7 @@ def test_what_is_saved_during_the_switch_is_refused(looking, github, checkout, s
 
 
 @pytest.mark.parametrize("change, outcome", [
-    ("off", "cut_off"), ("late", "cut_off"), ("by hand", "cut_off"), ("no room", "not_possible"), ("no answer", "not_possible"),
+    ("off", "cut_off"), ("stopped", "cut_off"), ("late", "cut_off"), ("by hand", "cut_off"), ("no room", "not_possible"), ("no answer", "not_possible"),
     ("hidden version", "did_not_work")])
 def test_what_ends_a_request_without_a_switch(looking, github, checkout, start, newer, monkeypatch, change, outcome):
     """A32, A33: and the app is not touched."""
@@ -639,6 +683,8 @@ def test_what_ends_a_request_without_a_switch(looking, github, checkout, start, 
                "changes_database": change != "hidden version"}
     if change == "off":
         looking.set(STOCKPOT_NIGHTLY="off")
+    elif change == "stopped":
+        looking.do("stop")
     elif change == "no answer":
         github.answers = False
     elif change == "no room":
@@ -653,9 +699,12 @@ def test_what_ends_a_request_without_a_switch(looking, github, checkout, start, 
     last = looking.last()
     # What a change by hand cut off is told no more once `supervise` saw it.
     assert last["state"] == "ended" and last["outcome"] in (outcome, None if change == "by hand" else outcome), last
-    looking.kept(checkout.first)
-    if outcome != "did_not_work":
+    if change == "stopped":
+        assert not looking.pids("app")
+        looking.do("start")
+    elif outcome != "did_not_work":
         assert looking.pids("app") == [app]
+    looking.kept(checkout.first)
     assert found
 
 

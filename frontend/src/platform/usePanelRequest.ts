@@ -138,6 +138,8 @@ export type Refusal = {
   message: string;
   /** Something changed since the edit started. Only then offer to compare or reload. */
   stale: boolean;
+  /** An update is not confirmed yet. `sessionFetch` sends the request again by itself. */
+  starting?: boolean;
   /** What the server has now. */
   version?: number;
   current_revision?: string;

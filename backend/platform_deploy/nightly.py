@@ -229,7 +229,7 @@ class Night(Steps):
             self._put_off("not_done", f"something went wrong: {exc}")
         else:
             say(message)
-            self._note("ended", "installed", message, waits=self._offered(self.state.get("waits")))
+            self._note("ended", "installed", message, waits=self._offered(self.state.get("waits"), self._in_use()))
 
     def _put_off(self, outcome, message):
         say(f"later: {message}")
@@ -278,7 +278,7 @@ class Night(Steps):
 
     def _choose(self, upstream):
         refused = {commit: found["reason"] for commit, found in nights.refused(self.installation).items()}
-        begun = self.state.get("begun") or {}
+        begun, in_use = self.state.get("begun") or {}, self._in_use()
         if len(set(begun.get("nights", ())) - {self.day}) >= MOST_NIGHTS:
             refused.setdefault(begun["commit"], f"it was begun on {MOST_NIGHTS} nights and never came to an end")
         try:
@@ -294,9 +294,9 @@ class Night(Steps):
             choice.waits = old  # GitHub deletes the mark of its code after a week. It waits all the same.
         if not choice.waits and choice.commit and looks_only:
             choice.waits = {"commit": choice.commit, "changes_database": False}
-        self.state["waits"] = self._offered(choice.waits)
+        self.state["waits"] = self._offered(choice.waits, in_use)
         if looks_only and choice.waits and choice.outcome != "unfinished":
-            raise Ended("waits", f"commit {choice.waits['commit']} waits for somebody to install it in Settings")
+            raise Ended("waits", f"commit {choice.waits['commit']} waits, because nights only look")
         if choice.commit:
             say(f"commit {choice.commit} is next")
             return choice.commit
@@ -309,12 +309,15 @@ class Night(Steps):
                 and not upstream.failed_code(refused, old["commit"])
                 and (old.get("changes_database", True) or self.installation.settings.looks_only))
 
-    def _offered(self, waits):
-        """Name the update that waits for the app, which never hears of a commit. Another release in use makes another offer."""
+    def _in_use(self):
+        return {"change": nights.change(self.installation), "release": self.installation.pair()["release"]}
+
+    def _offered(self, waits, in_use):
+        """Name the update that waits for the app, which never hears of a commit. A change of the release makes another offer."""
         if not waits:
             return None
-        old, now = self.state.get("waits") or {}, {"changes_database": True, **waits, "release": self.installation.pair()["release"]}
-        same = all(old.get(name) == now[name] for name in ("commit", "changes_database", "release")) and "offer" in old
+        old, now = self.state.get("waits") or {}, {"changes_database": True, **waits, **in_use}
+        same = all(old.get(name) == now[name] for name in ("commit", "changes_database", "release", "change")) and "offer" in old
         return {**now, "offer": old["offer"] if same else secrets.token_hex(16)}
 
     def _try(self, step):
