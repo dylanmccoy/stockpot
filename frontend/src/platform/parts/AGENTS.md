@@ -5,7 +5,7 @@ Every new screen is made of these parts. To see them all, run `npx vite --config
 ## A new or finished screen
 
 1. Call `useDeviceTheme()` from [useDeviceTheme.ts](useDeviceTheme.ts) in the screen. Only then does it follow a dark device.
-2. Render `<Toaster />` once, near the root. `say(words, undo)` works from anywhere.
+2. Render `<Toaster />` once, near the root. `say(words, undo)` works from anywhere. `say(words, undefined, true)` stays until it is closed.
 3. Put `data-ui` on the outermost element. Inside it, plain elements lose the browser's look. Each part brings its own.
 4. Give it no `.css` file. The sheets that are left are for paper, kitchen view and what those share with the screens.
 5. Test it with [looks.ts](../../../platform-e2e/looks.ts): `expectReadable`, `expectTouchable` and `expectNoSideways`.

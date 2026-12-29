@@ -2,7 +2,7 @@ import { fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Reply } from "../api";
 import { fakeAudio } from "../cooking/audio.fixture";
-import { refuse, sent } from "../fakeServer";
+import { held as heldBack, refuse, sent } from "../fakeServer";
 import {
   address,
   button,
@@ -187,6 +187,30 @@ test("an opened cook has Undo, or says why not", async () => {
   expect(screen.getAllByText("Chicken")[0]).toBeVisible();
   expect(button(/^Undo/)).toHaveAccessibleDescription(/It was moved/);
   await press(/^Undo/);
+  expect(address()).toBe("/cooking/c2/finish");
+});
+
+test("past cooks say on the button that Undo is on its way", async () => {
+  const made = finishing();
+  const slow = heldBack();
+  past({
+    cooks: [cooked("a", 24)],
+    routes: {
+      "GET /cook-records/meals/a": made.record("sam", ["curry"]),
+      "POST /cook-records/meals/a/undo/preview": {
+        ...{ problem: null, reason: null, kept: [] },
+      },
+      "POST /cook-records/meals/a/undo": slow.route,
+    },
+  });
+  await open("/recipes/r1/cooks");
+  await expand("Thursday 24 December");
+  await press(/^Undo/);
+  expect(screen.getAllByText("Taking it back…")).toEqual([
+    button("Taking it back…"),
+  ]);
+  await slow.answer({ id: "c2", kept: [] });
+  await pass();
   expect(address()).toBe("/cooking/c2/finish");
 });
 

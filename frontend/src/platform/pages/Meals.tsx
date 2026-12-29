@@ -32,8 +32,12 @@ export function Meals() {
   const { follow } = usePlans();
   useEffect(() => follow(room), [follow]);
   const week = useWeek(from, today, room);
-  const { shown, ahead } = week;
-  const dishes = useDishes(shown, room);
+  const { shown, rows, ahead } = week;
+  const drawn = useMemo(
+    () => rows && [...(shown ?? []), ...rows.map(({ plan }) => plan)],
+    [shown, rows],
+  );
+  const dishes = useDishes(drawn, room);
   const ideas = useIdeas(today, room);
   const dinnerAt = useDinnerTime();
 
@@ -74,6 +78,10 @@ export function Meals() {
   );
   const { plans: buying, out } = toBuy(soon ?? [], answered);
   const seen = shown?.filter(({ planned_on }) => planned_on >= today) ?? [];
+  const back = (rows ?? []).flatMap(({ plan, undo }) =>
+    undo && !undo.leaves && plan.planned_on >= today ? [plan] : [],
+  );
+  const canShopSoon = !!toBuy(back, answered).plans.length;
   const shopping = useWeekShopping(buying, toBuy(seen, answered).plans);
   const everyPlan = useMemo(() => {
     const plans = [...(shown ?? []), ...(ahead ?? [])];
@@ -94,9 +102,10 @@ export function Meals() {
         <Week
           {...{ from, today, lacks, dishes, shopping, out }}
           plans={shown}
+          rows={rows}
           problem={week.problem}
           onRetry={week.retry}
-          canShop={!!buying.length}
+          canShop={!!buying.length || (canShopSoon && "soon")}
         />
         {none && (
           <p className="text-quiet">

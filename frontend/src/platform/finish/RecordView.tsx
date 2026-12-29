@@ -331,7 +331,7 @@ export function UndoCook({ id, name }: { id: string; name: string }) {
       <Button
         aria-describedby={why}
         busy={busy && "Taking it back…"}
-        onClick={() => void run(() => undo(id))}
+        onClick={() => void run(() => undo(id, true))}
       >
         Undo<span className="sr-only"> the cook of {name}</span>
       </Button>
