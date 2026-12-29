@@ -210,8 +210,6 @@ async def _serve(installation, app_port, ports):
                 if port not in told_of:
                     print(f"{now()} cannot listen on port {port}: {exc.strerror}", flush=True)
                 told_of.add(port)
-        if not servers:
-            raise Problem("the proxy has no port to listen on")
         with suppress(asyncio.TimeoutError):
             await asyncio.wait_for(stop.wait(), TRY_PORT_SECONDS if len(servers) < len(ports) else None)
     for server in servers.values():

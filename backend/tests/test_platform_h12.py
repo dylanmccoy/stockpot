@@ -449,6 +449,7 @@ def test_a_phone_that_is_silent_for_long_is_let_go(monkeypatch):
     assert waited == [60]
 
 
+@pytest.mark.long
 # --- The switch and the way back ---------------------------------------------------------------------
 
 @pytest.mark.parametrize("wish, says", [
@@ -467,6 +468,7 @@ def test_nothing_changes_before_both_names_answer(household, wish, says):
     assert not [words for words in household.called("tailscale") if "--bg" in words[0] or "off" in words[0]]
 
 
+@pytest.mark.long
 def test_no_proxy_no_switch(household):
     """A15, A31: another program has the port of the proxy."""
     household.with_domain()
@@ -663,6 +665,7 @@ def test_status_asks_tailscale_where_it_leads(household):
     assert "domain_problem: Tailscale does not tell" in said.stdout
 
 
+@pytest.mark.long
 def test_a_port_that_was_taken_is_tried_again(household):
     """A5, A34: also while the proxy already listens on another one."""
     household.mapped()
