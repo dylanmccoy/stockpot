@@ -130,6 +130,29 @@ Keep the same candidate and report across all five tickets. Glimmer can gather e
 | [R01C2](tickets/R01C2.md) · Devices and cooking | Guided | 53 | Map all eight scenarios to devices and the same candidate. Plan A44–53 explicitly and leave missing device or visual proof open. |
 | [R01D](tickets/R01D.md) · Release verdict | Independent | 23 | Use a fresh independent session, on another model family if available. Reproduce disputed results and the required races on the pinned candidate. |
 
+## From using the app
+
+The Ready check adds the screen rules and shared criteria. They are not in the counts.
+
+| Ticket | Lead | Checks | Focus for the Ready check and tests |
+| --- | --- | ---: | --- |
+| [U39](tickets/U39.md) · Steps while cooking | Expert | 9 | Hang, lose and refuse a request between taps. The last tap wins, and an old answer never moves the place back. |
+| [U38](tickets/U38.md) · Back to the recipe | Guided | 7 | Open both pages every way there is. Going there and back leaves the history as it was. |
+| [U28](tickets/U28.md) · Edges of an iPhone | Guided | 7 | Insets as variables that a test can set. Zero insets change nothing. |
+| [U32](tickets/U32.md) · Recipe tools | Guided | 7 | Hide a tool and never take it down. Try it with an unsaved choice and a running request. |
+| [U30](tickets/U30.md) · Undo of a dinner | Guided | 7 | Measure places before, during and after, in WebKit too, with the day above the view. |
+| [U40](tickets/U40.md) · Why not sure | Expert | 9 | One line for each cause. What is missing, unsure or at home stays the same but for the one repair. |
+| [U33](tickets/U33.md) · Batch size | Guided | 9 | Exact fractions at each button and typed number. A late reply never overwrites what is typed. |
+| [U35](tickets/U35.md) · Box on Recipes | Guided | 9 | Find out first which ways in keep the old search. Back must still keep it. |
+| [U36](tickets/U36.md) · Two readings | Guided | 8 | Pairs that must stay different matter more than pairs that become the same. |
+| [B19](tickets/B19.md) · Notes after a dash | Expert | 6 | Compare on the measured set. No line that was right becomes wrong, and no word is lost. |
+| [B20](tickets/B20.md) · Notes in brackets | Expert | 7 | A bracket with another food never makes a sure line. Sizes in brackets read as before. |
+| [U29](tickets/U29.md) · Messages | Glimmer | 7 | Reproduce by touch before any change. Never less than 10 seconds. |
+| [U31](tickets/U31.md) · Light or dark | Guided | 8 | The first picture is right before the app has loaded. Blocked storage breaks nothing. |
+| [U34](tickets/U34.md) · Show the password | Glimmer | 7 | The button never matches the label of the box, and no password leaves it. |
+| [U37](tickets/U37.md) · Units in words | Glimmer | 8 | Words only. Compare stored values, requests and exports before and after. |
+| [H14](tickets/H14.md) · Faults on a phone | Guided | 9 | An error can hold a recipe, a name or a token. None may reach the log, and sending never breaks the page. |
+
 ## Deferred work
 
 These are estimates for after the [individual triggers](tickets/README.md#deferred-within-this-backlog) hold.

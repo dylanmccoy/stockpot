@@ -41,3 +41,52 @@ graduate the map's "whether a fifth track exists" fog.
   Units and food matching (items 2 and 3) were redesigned, so note any amount that reads wrong and any
   line whose food you keep correcting. A page that fails to import is evidence for P27, and a correction
   that keeps coming back is evidence for P24.
+- 2026-12-29: First notes from Dylan, sorted under [Answer](#answer). The log stays open for more.
+
+## Answer
+
+### Notes of 2026-12-29
+
+Each cause was looked up in the code at `7385ebfb`. Nothing was tried on an iPhone, and no household record was read.
+
+**Ready for an agent**, on the [roadmap](../../../docs/platform/tickets/README.md#from-using-the-app):
+
+| Note | Ticket | Found |
+| --- | --- | --- |
+| Menu bar too close to the swipe line | [U28](../../../docs/platform/tickets/U28.md) | The app leaves no room for it |
+| Swiping an ingredient reloads the page | [U28](../../../docs/platform/tickets/U28.md) | Likely pull to refresh in Safari. Not proven |
+| Undo messages should fade | [U29](../../../docs/platform/tickets/U29.md) | They should after 10 seconds. A touch probably holds them |
+| Jarring movement on undo of a meal | [U30](../../../docs/platform/tickets/U30.md) | Two causes, for a planned meal and for a finished cook |
+| Light and dark not in Settings | [U31](../../../docs/platform/tickets/U31.md) | It follows the device only |
+| Change what I use stays open after the diagram | [U32](../../../docs/platform/tickets/U32.md) | Proven, and true of every tool |
+| Batch size in one tap | [U33](../../../docs/platform/tickets/U33.md) | Doubling a recipe for 6 takes six taps |
+| See the password | [U34](../../../docs/platform/tickets/U34.md) | No box has it |
+| A pasted link did not fill in text | [U35](../../../docs/platform/tickets/U35.md) | On purpose, but the sign that it started can be out of view |
+| Search should clear on reload | [U35](../../../docs/platform/tickets/U35.md) | A reload clears it. The menu and an app that comes back do not |
+| “Use this” twice, looking the same | [U36](../../../docs/platform/tickets/U36.md) | Proven. It also asks about lines that mean the same |
+| What are metric and US units? | [U37](../../../docs/platform/tickets/U37.md) | Never explained, and “Metric” means two things |
+| Cook and survey feel like another page | [U38](../../../docs/platform/tickets/U38.md) | The way back to the recipe is lost. The rest is in 02 |
+| Steps stuck and mixed up with shopping | [U39](../../../docs/platform/tickets/U39.md) | Shopping stands between the step and the steps. A hanging request blocks later taps |
+| Olive oil is “Not sure” | [U40](../../../docs/platform/tickets/U40.md) | Likely never checked. The page does not say why |
+| Ingredients with lots of notes | [B19](../../../docs/platform/tickets/B19.md), [B20](../../../docs/platform/tickets/B20.md) | Proven with examples: dashes, stars and brackets |
+| Simple logging | [H14](../../../docs/platform/tickets/H14.md) | Read as logs of faults. A fault on a phone leaves no trace |
+
+**Ready for a design session with Dylan:**
+
+| Note | Ticket |
+| --- | --- |
+| Cook and survey as pages, how to mark a step done, the current step at the top | [02](02-cooking-screen.md) |
+| “…” menus as sheets, what Change what I use is for | [03](03-menus-and-tools.md) |
+| Search doubles as import | [04](04-adding-a-recipe.md) |
+| A status whenever AI works, how diagrams are made | [05](05-ai-at-work.md) |
+
+**Larger features, ready to brainstorm and break down:**
+
+| Note | Ticket |
+| --- | --- |
+| Siri | [06](06-siri.md) |
+| What is on sale at the store | [07](07-sales-at-the-store.md) |
+| Buying and cooking by expiry | [08](08-buy-and-cook-by-expiry.md) |
+| Staples and specialties | [09](09-staples-and-specialties.md) |
+
+**Questions for Dylan** · Is “Simple logging” about faults (H14), or about logging meals? Should one choice of units count in the whole app (U37)?

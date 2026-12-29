@@ -2,7 +2,7 @@
 
 [Planning index](../README.md) · [Dependency graph](dependency-graph.html) · [Parallel plan](parallel-plan.md) · [Implementation](../implementation.md) · [Testing](../testing.md) · [Acceptance criteria](../acceptance.md) · [Decisions and gaps](../followups.md)
 
-At `origin/main` `90a00b3`, **163 of 171 tickets merged**. None is in progress, none tickets are planned and eight are deferred. **No ticket is ready.**
+At `origin/main` `90a00b3`, **163 of 187 tickets merged**. None is in progress, 16 tickets are planned and eight are deferred. **[U39](U39.md), [U38](U38.md), [U28](U28.md), [U32](U32.md), [U30](U30.md), [U40](U40.md), [U33](U33.md), [U35](U35.md), [U36](U36.md), [B19](B19.md), [U29](U29.md), [U31](U31.md), [U34](U34.md), [U37](U37.md) and [H14](H14.md) are ready.**
 
 Merged records a landed PR or merge commit. Check the linked handoffs for unfinished acceptance, including [P07 limitations](P07.md#limitations). `E02A` merge `056b8b7` added legacy/v1 coverage only (`frontend/src/pages/` and `frontend/e2e/`); platform slices [E02A1](E02A1.md) to [E02A4](E02A4.md) have since merged. Ready means all direct prerequisites merged. Deferred rows require their individual triggers. On merge the [ticket sync](../testing.md#after-a-merge) updates the ticket header, its row, the snapshot SHA, the counts, the ready list and the [graph data](dependency-graph.html).
 
@@ -275,6 +275,31 @@ Dylan added these on 2026-12-26 from a review of how recipes are stored ([ADR 00
 | [U26 — Let ChatGPT or Claude read a recipe](U26.md) | R01D | Merged · #508 · `a9e3e91` |
 | [B18 — Cups against grams](B18.md) | R01D | Merged · #521 · `54c89f3` |
 | [U27 — The shopping list in the words of the recipe](U27.md) | R01D | Merged · #516 · `6211a48` |
+
+## From using the app
+
+Dylan wrote these notes on 2026-12-29 while using the app at home. The [friction log](../../../.scratch/household-use/issues/01-record-real-use-friction.md#answer) says which note went where. It also has the design sessions and larger features, which wait for Dylan and are not in this table.
+
+The order below is a suggestion: what stands in the way of a cook comes first. Only B20 needs another one of these. [Avoid conflicts](parallel-plan.md#avoid-conflicts) names those that edit the same files.
+
+| Ticket | Direct prerequisites | Status |
+| --- | --- | --- |
+| [U39 — Steps that follow each tap](U39.md) | None | Planned |
+| [U38 — Back to the recipe from a cook](U38.md) | None | Planned |
+| [U28 — The edges of an iPhone](U28.md) | None | Planned |
+| [U32 — Recipe tools close with the tab](U32.md) | None | Planned |
+| [U30 — Undo of a dinner without a jump](U30.md) | None | Planned |
+| [U40 — Why a food is “Not sure”](U40.md) | None | Planned |
+| [U33 — Batch size in one tap](U33.md) | None | Planned |
+| [U35 — The box on Recipes says what it did](U35.md) | None | Planned |
+| [U36 — Two readings that can be told apart](U36.md) | None | Planned |
+| [B19 — Notes after a dash or a star](B19.md) | None | Planned |
+| [B20 — Notes in brackets](B20.md) | B19 | Planned |
+| [U29 — Messages that go away by themselves](U29.md) | None | Planned |
+| [U31 — Light or dark in Settings](U31.md) | None | Planned |
+| [U34 — Show the password](U34.md) | None | Planned |
+| [U37 — Units in plain words](U37.md) | None | Planned |
+| [H14 — See what went wrong on a phone](H14.md) | None | Planned |
 
 ## Deferred within this backlog
 
