@@ -2,7 +2,7 @@
 
 [Planning index](../README.md) · [Dependency graph](dependency-graph.html) · [Parallel plan](parallel-plan.md) · [Implementation](../implementation.md) · [Testing](../testing.md) · [Acceptance criteria](../acceptance.md) · [Decisions and gaps](../followups.md)
 
-At `origin/main` `c00a595`, **161 of 171 tickets merged**. None is in progress, two tickets are planned and eight are deferred. **[H11](H11.md) and [H12](H12.md) are ready.**
+At `origin/main` `3de5afe`, **162 of 171 tickets merged**. None is in progress, one ticket is planned and eight are deferred. **[H12](H12.md) is ready.**
 
 Merged records a landed PR or merge commit. Check the linked handoffs for unfinished acceptance, including [P07 limitations](P07.md#limitations). `E02A` merge `056b8b7` added legacy/v1 coverage only (`frontend/src/pages/` and `frontend/e2e/`); platform slices [E02A1](E02A1.md) to [E02A4](E02A4.md) have since merged. Ready means all direct prerequisites merged. Deferred rows require their individual triggers. On merge the [ticket sync](../testing.md#after-a-merge) updates the ticket header, its row, the snapshot SHA, the counts, the ready list and the [graph data](dependency-graph.html).
 
@@ -184,7 +184,7 @@ Dylan will use only the platform, as soon as it is ready. These tickets cover wh
 | [H09 — Put bought items in stock](H09.md) | H07 | Merged · #384 · `626d384` |
 | [H04 — Retire v1](H04.md) | R01D | Merged · #507 · `ba0b756` |
 | [H10 — Update the household app every night](H10.md) | R01D | Merged · #526 · `c00a595` |
-| [H11 — See and start an update in Settings](H11.md) | H10 | Planned |
+| [H11 — See and start an update in Settings](H11.md) | H10 | Merged · #531 · `3de5afe` |
 | [H12 — A domain of the household’s own](H12.md) | H10 | Planned |
 | [H13 — The household app in a Linux of its own](H13.md) | H11, H12 | Deferred |
 
