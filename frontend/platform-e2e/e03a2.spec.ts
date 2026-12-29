@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { expect, type Locator, type Page } from "@playwright/test";
 import { apiUrl } from "./api-url";
+import { allowClipboard, clipboardText } from "./clipboard";
 import { pressEnter } from "./keyboard";
 import {
   onEachDevice,
@@ -169,9 +170,8 @@ const stored = (page: Page) =>
 
 test("prompt to recipe: paste, review, export, answer and approve", async ({
   page,
-  context,
 }) => {
-  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await allowClipboard(page);
   const exports: string[] = [];
   page.on("request", (request) => {
     if (
@@ -214,9 +214,7 @@ test("prompt to recipe: paste, review, export, answer and approve", async ({
   await panel.getByRole("button", { name: "Cancel export" }).click();
   await expect(panel.getByLabel("Exact prompt")).toHaveCount(0);
   expect(exports).toEqual([]);
-  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
-    "untouched",
-  );
+  expect(await clipboardText(page)).toBe("untouched");
 
   await panel.getByRole("button", { name: "Preview prompt" }).click();
   const prompt = (await panel.getByLabel("Exact prompt").textContent())!;
@@ -226,9 +224,7 @@ test("prompt to recipe: paste, review, export, answer and approve", async ({
   await panel.getByRole("button", { name: "Export prompt" }).click();
   await panel.getByRole("button", { name: "Copy prompt" }).click();
   await expect(panel.getByRole("status")).toContainText("Prompt copied.");
-  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
-    prompt,
-  );
+  expect(await clipboardText(page)).toBe(prompt);
   const download = page.waitForEvent("download");
   await panel.getByRole("button", { name: "Download prompt" }).click();
   expect(await readFile(await (await download).path(), "utf8")).toBe(prompt);
@@ -525,9 +521,8 @@ for (const input of ["keyboard", "touch"] as const) {
 
     test(`${name}: copy a prompt and paste an answer`, async ({
       page,
-      context,
     }, testInfo) => {
-      await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+      await allowClipboard(page);
       const { press, enter, choose } = hands(page, input);
       await register(page);
       const recipe = await seed(page, "Stale butter");
@@ -549,9 +544,7 @@ for (const input of ["keyboard", "touch"] as const) {
       await press(panel.getByRole("button", { name: "Export prompt" }));
       await press(panel.getByRole("button", { name: "Copy prompt" }));
       await expect(panel.getByRole("status")).toContainText("Prompt copied.");
-      expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
-        prompt,
-      );
+      expect(await clipboardText(page)).toBe(prompt);
       await choose(panel.getByLabel("Format"), 1);
       await enter(
         panel.getByLabel("Pasted response"),

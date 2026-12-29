@@ -2,6 +2,7 @@ import { expect, type Locator, type Page } from "@playwright/test";
 import { button, call, chain, dish, line, press, seed } from "./dinners";
 import {
   DEVICES,
+  inWebKit,
   onEachDevice,
   register,
   SCREENS,
@@ -500,15 +501,38 @@ test.describe(() => {
       if (sent.method() === "POST" && sent.url().endsWith("/cook-sessions"))
         cooked.push(sent.url());
     });
-    const finger = await page.context().newCDPSession(page);
-    const touch = (type: string, points: Array<{ x: number; y: number }>) =>
-      finger.send("Input.dispatchTouchEvent", {
-        ...{ type: type as "touchStart", touchPoints: points },
-      });
-    await touch("touchStart", [{ x: x + 60, y: y + 10 }]);
-    for (const by of [40, 20, 0, -20])
-      await touch("touchMove", [{ x: x + by, y: y + 12 }]);
-    await touch("touchEnd", []);
+    if (inWebKit(page)) {
+      // The browser leaves a finger that goes sideways to the page.
+      await expect(
+        cook.locator("xpath=ancestor::*[contains(@class, 'touch-pan-y')]"),
+      ).toHaveCSS("touch-action", "pan-y");
+      // Playwright moves a finger only in Chromium. Here the button is told of one, and of a press at its end.
+      await cook.evaluate(
+        (node, [x, y]) => {
+          const tell = (type: string, clientX: number, clientY: number) =>
+            node.dispatchEvent(
+              new PointerEvent(type, {
+                ...{ clientX, clientY, pointerType: "touch" },
+                ...{ bubbles: true, cancelable: true },
+              }),
+            );
+          tell("pointerdown", x + 60, y + 10);
+          tell("pointerup", x - 20, y + 12);
+          tell("click", x - 20, y + 12);
+        },
+        [x, y],
+      );
+    } else {
+      const finger = await page.context().newCDPSession(page);
+      const touch = (type: string, points: Array<{ x: number; y: number }>) =>
+        finger.send("Input.dispatchTouchEvent", {
+          ...{ type: type as "touchStart", touchPoints: points },
+        });
+      await touch("touchStart", [{ x: x + 60, y: y + 10 }]);
+      for (const by of [40, 20, 0, -20])
+        await touch("touchMove", [{ x: x + by, y: y + 12 }]);
+      await touch("touchEnd", []);
+    }
     await expect(small(page, names[1])).toHaveAttribute("aria-current", "true");
     await expect(button(page, "Play")).toBeVisible();
     // It started on Cook, and nothing cooks. A press after it has done what it does by then.

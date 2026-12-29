@@ -264,12 +264,13 @@ test("looking changes nothing", async ({ page }) => {
 });
 
 /** What the page looks like now, but for the choice of the theme itself. */
-const colours = (page: Page) =>
-  page.evaluate(async () => {
+const colours = async (page: Page) => {
+  // WebKit notices late that a sheet covers the line under the mouse, and its color then fades.
+  await page.mouse.move(0, 0);
+  return page.evaluate(async () => {
     // A color that still fades to its new value would be measured halfway.
-    await Promise.all(
-      document.getAnimations().map((each) => each.finished.catch(() => {})),
-    );
+    for (let all; (all = document.getAnimations()).length;)
+      await Promise.all(all.map((each) => each.finished.catch(() => {})));
     return [document.body, ...document.body.querySelectorAll("*")]
       .filter(
         (node) =>
@@ -285,6 +286,7 @@ const colours = (page: Page) =>
         return [node.tagName, color, backgroundColor, borderTopColor].join(" ");
       });
   });
+};
 const BODY = {
   Dark: "rgb(27, 18, 12)",
   Light: "rgb(255, 255, 255)",

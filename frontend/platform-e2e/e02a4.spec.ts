@@ -1,4 +1,3 @@
-import { writeFileSync, mkdirSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import type { APIRequestContext, Page } from "@playwright/test";
 import { apiUrl } from "./api-url";
@@ -12,6 +11,7 @@ import {
   recipeLoaded,
   saveChoices,
 } from "./loaded";
+import { cancelsPrint, heardOfPrint, makePdfs } from "./paper";
 
 const shots = process.env.E02A4_SHOTS;
 
@@ -424,19 +424,11 @@ test("prints the chosen format and cancel leaves the page as it was", async ({
   page.on("request", (r) => {
     if (r.method() !== "GET") writes.push(r.method() + " " + r.url());
   });
-  // Headless Chromium has no dialog: it fires both print events and returns, as Cancel does.
-  await page.evaluate(() => {
-    const seen: string[] = [];
-    Object.assign(window, { seen });
-    for (const name of ["beforeprint", "afterprint"])
-      addEventListener(name, () => seen.push(name));
-  });
+  await cancelsPrint(page);
   // Below the choices nothing else stands, so Print is opened again and still knows the format.
   await fromMenu(page, "Print");
   await printButton(page).click();
-  expect(
-    await page.evaluate(() => (window as unknown as { seen: string[] }).seen),
-  ).toEqual(["beforeprint", "afterprint"]);
+  expect(await heardOfPrint(page)).toEqual(["beforeprint", "afterprint"]);
   await expect(printButton(page)).toBeFocused();
   await expect(page.locator("[data-print-sheet]")).toHaveCount(0);
   await expect(page.getByRole("tab", { name: "Diagram" })).toHaveAttribute(
@@ -653,17 +645,7 @@ for (const { name, title, build } of documents) {
         : ["traditional"];
     for (const choice of formats) {
       await format(page).selectOption(choice);
-      for (const paper of ["Letter", "A4"]) {
-        const pdf = await page.pdf({ format: paper, preferCSSPageSize: false });
-        expect(pdf.length).toBeGreaterThan(1000);
-        if (shots) {
-          mkdirSync(shots, { recursive: true });
-          writeFileSync(
-            `${shots}/${name}-${choice}-${paper}.pdf`,
-            await page.pdf({ format: paper, preferCSSPageSize: true }),
-          );
-        }
-      }
+      await makePdfs(page, shots, `${name}-${choice}`);
       await page.evaluate(() => dispatchEvent(new Event("beforeprint")));
       const sheet = page.locator("[data-print-sheet]");
       await expect(sheet).toContainText(

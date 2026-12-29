@@ -1,5 +1,5 @@
 import { expect } from "@playwright/test";
-import { test } from "./fixtures";
+import { inWebKit, test } from "./fixtures";
 
 for (const how of ["reload", "goto"] as const)
   test(`a ${how} that the app cancels by going back is done again`, async ({
@@ -20,6 +20,7 @@ for (const how of ["reload", "goto"] as const)
     });
     if (how === "reload") await page.reload();
     else await page.goto("/platform.html?again");
-    expect(asked).toBe(2);
+    // WebKit does not cancel it, so there the first one arrives.
+    expect(asked).toBe(inWebKit(page) ? 1 : 2);
     await expect(page.getByLabel("Username")).toHaveValue("");
   });

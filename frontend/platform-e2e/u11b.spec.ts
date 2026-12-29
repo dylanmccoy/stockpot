@@ -373,7 +373,17 @@ test("by keyboard", ({ page }) =>
     }
     await expect(first).toBeFocused();
     if (type === "checkbox") return page.keyboard.press("Space");
-    while (!(await control.isChecked())) await page.keyboard.press("ArrowDown");
+    // Towards it, because WebKit does not go from the last one to the first.
+    const isAbove = await control.evaluate(
+      (node, chosen) =>
+        !!(
+          node.compareDocumentPosition(chosen!) &
+          Node.DOCUMENT_POSITION_FOLLOWING
+        ),
+      await first.elementHandle(),
+    );
+    while (!(await control.isChecked()))
+      await page.keyboard.press(isAbove ? "ArrowUp" : "ArrowDown");
   }));
 test.describe("touch", () => {
   test.use({ viewport: SCREENS.phone, hasTouch: true, isMobile: true });

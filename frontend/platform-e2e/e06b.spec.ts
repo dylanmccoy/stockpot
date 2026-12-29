@@ -1,4 +1,3 @@
-import { mkdirSync, writeFileSync } from "node:fs";
 import { expect, type Locator, type Page } from "@playwright/test";
 import {
   action,
@@ -19,6 +18,7 @@ import {
 } from "./dinners";
 import { onEachDevice, test, settings } from "./fixtures";
 import { settingsLoaded } from "./loaded";
+import { cancelsPrint, heardOfPrint, makePdfs } from "./paper";
 import { listed, said } from "./shopping";
 
 const shots = process.env.E06B_SHOTS;
@@ -435,19 +435,7 @@ test("reading, kitchen view and print write nothing", async ({
   expect(await state()).toEqual(before);
 });
 
-/** Saves the PDF of each paper size when the shots folder is set, for a person to look at. */
-async function pdfs(page: Page, name: string) {
-  for (const paper of ["Letter", "A4"]) {
-    const pdf = await page.pdf({ format: paper, preferCSSPageSize: false });
-    expect(pdf.length).toBeGreaterThan(1000);
-    if (!shots) continue;
-    mkdirSync(shots, { recursive: true });
-    writeFileSync(
-      `${shots}/${name}-${paper}.pdf`,
-      await page.pdf({ format: paper, preferCSSPageSize: true }),
-    );
-  }
-}
+const pdfs = (page: Page, name: string) => makePdfs(page, shots, name);
 
 test("lasagna makes a complete PDF in each format", async ({
   signedInPage: page,
@@ -570,17 +558,9 @@ test("cancelling print leaves the screen as it was", async ({
   await printFormat(page).selectOption("traditional");
   await page.evaluate(() => scrollTo(0, 300));
   const before = await view(page).innerHTML();
-  await page.evaluate(() => {
-    const seen: string[] = [];
-    Object.assign(window, { seen });
-    for (const name of ["beforeprint", "afterprint"])
-      addEventListener(name, () => seen.push(name));
-  });
-  // Headless Chromium has no dialog: it fires both print events and returns, as Cancel does.
+  await cancelsPrint(page);
   await button(page, "Print").click();
-  expect(
-    await page.evaluate(() => (window as unknown as { seen: string[] }).seen),
-  ).toEqual(["beforeprint", "afterprint"]);
+  expect(await heardOfPrint(page)).toEqual(["beforeprint", "afterprint"]);
   await expect(button(page, "Print")).toBeFocused();
   await expect(sheet(page)).toHaveCount(0);
   await expectReading(page);

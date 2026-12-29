@@ -9,6 +9,7 @@ import type { Reply } from "../src/platform/api";
 import { cook, press } from "./cooking";
 import { BUTTER, call, chain, line, seed, tabTo } from "./dinners";
 import {
+  inWebKit,
   openLibrary,
   register,
   SCREENS,
@@ -227,45 +228,60 @@ test.describe("on a phone", () => {
     await expect(frame(page)).toBeVisible();
     // So low that the sheet scrolls.
     await page.setViewportSize({ width: 390, height: 560 });
-    const touch = await page.context().newCDPSession(page);
-    const finger = (type: string, ...points: number[][]) =>
-      touch.send("Input.dispatchTouchEvent", {
-        type: type as "touchStart",
-        touchPoints: points.map(([x, y], id) => ({ x, y, id })),
-      });
-    const inner = frame(page).locator("> div");
-    const style = (name: "top" | "width") =>
-      inner.evaluate(
-        (node: HTMLElement, name) => parseFloat(node.style[name]),
-        name,
-      );
-    const box = (await frame(page).boundingBox())!;
-    const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
-    expect(await style("width")).toBe(100);
-    const top = await style("top");
-    await finger("touchStart", [x, y]);
-    await finger("touchMove", [x, y + 5]);
-    await finger("touchMove", [x, y + 20]);
-    await finger("touchEnd");
-    await expect
-      .poll(() => style("top"))
-      .toBeCloseTo(top + (20 / box.height) * 100, 0);
-    // Nothing behind the finger scrolled.
-    const scrolled = () => sheet(page).evaluate((node) => node.scrollTop);
-    expect(await scrolled()).toBe(0);
-    await finger("touchStart", [x - 40, y], [x + 40, y]);
-    await finger("touchMove", [x - 60, y], [x + 60, y]);
-    await finger("touchMove", [x - 80, y], [x + 80, y]);
-    await finger("touchEnd");
-    await expect.poll(() => style("width")).toBeCloseTo(200, 0);
-    // A drag beside the frame does scroll.
-    expect(await scrolled()).toBe(0);
-    const below = box.y + box.height + 40;
-    await finger("touchStart", [x, below]);
-    for (const by of [20, 40, 60, 80])
-      await finger("touchMove", [x, below - by]);
-    await finger("touchEnd");
-    await expect.poll(scrolled).toBeGreaterThan(20);
+    if (inWebKit(page)) {
+      // Playwright moves a finger, and pinches with two, only in Chromium. Here the mouse drags.
+      await expect(frame(page)).toHaveCSS("touch-action", "none");
+      const photo = frame(page).locator("> div");
+      const { x, y, width, height } = (await frame(page).boundingBox())!;
+      const from = (await photo.boundingBox())!.y;
+      await page.mouse.move(x + width / 2, y + height / 2);
+      await page.mouse.down();
+      await page.mouse.move(x + width / 2, y + height / 2 + 20, { steps: 4 });
+      await page.mouse.up();
+      const moved = async () => (await photo.boundingBox())!.y - from;
+      await expect.poll(moved).toBeCloseTo(20, 0);
+      await tap(button(sheet(page), "Larger"));
+    } else {
+      const touch = await page.context().newCDPSession(page);
+      const finger = (type: string, ...points: number[][]) =>
+        touch.send("Input.dispatchTouchEvent", {
+          type: type as "touchStart",
+          touchPoints: points.map(([x, y], id) => ({ x, y, id })),
+        });
+      const inner = frame(page).locator("> div");
+      const style = (name: "top" | "width") =>
+        inner.evaluate(
+          (node: HTMLElement, name) => parseFloat(node.style[name]),
+          name,
+        );
+      const box = (await frame(page).boundingBox())!;
+      const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+      expect(await style("width")).toBe(100);
+      const top = await style("top");
+      await finger("touchStart", [x, y]);
+      await finger("touchMove", [x, y + 5]);
+      await finger("touchMove", [x, y + 20]);
+      await finger("touchEnd");
+      await expect
+        .poll(() => style("top"))
+        .toBeCloseTo(top + (20 / box.height) * 100, 0);
+      // Nothing behind the finger scrolled.
+      const scrolled = () => sheet(page).evaluate((node) => node.scrollTop);
+      expect(await scrolled()).toBe(0);
+      await finger("touchStart", [x - 40, y], [x + 40, y]);
+      await finger("touchMove", [x - 60, y], [x + 60, y]);
+      await finger("touchMove", [x - 80, y], [x + 80, y]);
+      await finger("touchEnd");
+      await expect.poll(() => style("width")).toBeCloseTo(200, 0);
+      // A drag beside the frame does scroll.
+      expect(await scrolled()).toBe(0);
+      const below = box.y + box.height + 40;
+      await finger("touchStart", [x, below]);
+      for (const by of [20, 40, 60, 80])
+        await finger("touchMove", [x, below - by]);
+      await finger("touchEnd");
+      await expect.poll(scrolled).toBeGreaterThan(20);
+    }
     for (const name of ["Smaller", "Larger", "Turn"])
       await tap(button(sheet(page), name));
     await tap(button(sheet(page), "Save photo"));

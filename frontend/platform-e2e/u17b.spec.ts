@@ -4,6 +4,7 @@ import type { Reply } from "../src/platform/api";
 import { button, call } from "./dinners";
 import {
   devMode,
+  inWebKit,
   openLibrary,
   register,
   SCREENS,
@@ -60,7 +61,8 @@ const FIXTURE = "../backend/tests/fixtures/bundle_v1.json";
 const ID = "c".repeat(128);
 const FAMILY = "f".repeat(200);
 const ORIGIN = "https://" + "o".repeat(120);
-const LONG = "x".repeat(2000);
+// Not “x”: WebKit adds up the kerning of each pair, and makes a word of 2000 of them no narrower than 360 px.
+const LONG = "n".repeat(2000);
 const SOURCE = "0a1b2c3d-3c1d-4e8a-9f60-7d2c41a5e913";
 const TIME = "2026-12-20T10:00:00+00:00";
 const KINDS = [
@@ -518,12 +520,12 @@ for (const view of NAMES) {
       await page.setViewportSize(viewport);
       await expectReadable(page);
       await expectTouchable(page);
+      // After Tab each focus counts as one by keyboard. In WebKit no other key does that.
+      await page.keyboard.press("Tab");
       for (const control of await controls(page).all()) {
         await expect(control).toHaveAccessibleName(/\S/);
         if (await control.evaluate((one) => one.matches(":disabled"))) continue;
         await control.focus();
-        // The focus counts as one by keyboard after a key.
-        await page.keyboard.press("Shift");
         expect(
           await control.evaluate((one) => getComputedStyle(one).outlineStyle),
         ).toBe("solid");
@@ -958,10 +960,15 @@ test("offline keeps what is on screen", async ({
 
   await page.goto(IMPORT.address);
   await expect(page.getByText("Nothing imported yet.")).toBeVisible();
-  await context.setOffline(true);
+  // Without a network the WebKit of Playwright reads no file from memory either, which a phone does.
+  // So there only the server is out of reach.
+  const webkit = inWebKit(page);
+  if (webkit) await page.route("**/api/**", (route) => route.abort());
+  else await context.setOffline(true);
   await file(page).setInputFiles(FIXTURE);
   await expect(problem).toContainText("bundle_v1.json could not be checked.");
-  await context.setOffline(false);
+  if (webkit) await page.unroute("**/api/**");
+  else await context.setOffline(false);
   await button(page, "Check bundle_v1.json again").click();
   await expect(button(page, "Import 2 cases")).toBeVisible();
 
@@ -1023,21 +1030,24 @@ test.describe("on a phone", () => {
         (node) => node.scrollHeight - node.scrollTop - node.clientHeight,
       );
     await text.evaluate((node) => node.scrollIntoView({ block: "center" }));
-    const { x, y, width, height } = (await text.boundingBox())!;
-    const before = await left();
-    const cdp = await page.context().newCDPSession(page);
-    const touch = (type: "touchStart" | "touchMove" | "touchEnd", up = 0) =>
-      cdp.send("Input.dispatchTouchEvent", {
-        type,
-        touchPoints:
-          type === "touchEnd"
-            ? []
-            : [{ x: x + width / 2, y: y + height / 2 + 100 - up }],
-      });
-    await touch("touchStart");
-    for (let up = 20; up <= 200; up += 20) await touch("touchMove", up);
-    await touch("touchEnd");
-    await expect.poll(left).toBeLessThan(before - 100);
+    // Playwright moves a finger only in Chromium.
+    if (!inWebKit(page)) {
+      const { x, y, width, height } = (await text.boundingBox())!;
+      const before = await left();
+      const cdp = await page.context().newCDPSession(page);
+      const touch = (type: "touchStart" | "touchMove" | "touchEnd", up = 0) =>
+        cdp.send("Input.dispatchTouchEvent", {
+          type,
+          touchPoints:
+            type === "touchEnd"
+              ? []
+              : [{ x: x + width / 2, y: y + height / 2 + 100 - up }],
+        });
+      await touch("touchStart");
+      for (let up = 20; up <= 200; up += 20) await touch("touchMove", up);
+      await touch("touchEnd");
+      await expect.poll(left).toBeLessThan(before - 100);
+    }
     await text.focus();
     await page.keyboard.press("End");
     await expect.poll(left).toBeLessThanOrEqual(1);
