@@ -42,6 +42,7 @@ graduate the map's "whether a fifth track exists" fog.
   line whose food you keep correcting. A page that fails to import is evidence for P27, and a correction
   that keeps coming back is evidence for P24.
 - 2026-12-29: First notes from Dylan, sorted under [Answer](#answer). The log stays open for more.
+- 2027-01-02: More notes from Dylan, all from an iPhone, sorted in the same way.
 
 ## Answer
 
@@ -90,3 +91,42 @@ Each cause was looked up in the code at `7385ebfb`. Nothing was tried on an iPho
 | Staples and specialties | [09](09-staples-and-specialties.md) |
 
 **Question for Dylan** · Should one choice of units count in the whole app (U37)?
+
+### Notes of 2027-01-02
+
+Each cause was looked up in the code at `a3e231da`. “Proven” means that the code was run or leaves no other way. Nothing was tried on an iPhone, and no household record was read.
+
+**Ready for an agent**, on the [roadmap](../../../docs/platform/tickets/README.md#from-using-the-app):
+
+| Note | Ticket | Found |
+| --- | --- | --- |
+| Accept goes back to the check | [E10](../../../docs/platform/tickets/E10.md), [E11](../../../docs/platform/tickets/E11.md) | Proven that one total for eggs, cloves or cans blocks Accept. Whether it was your diagram is open |
+| No exact amount, though there is one | [U41](../../../docs/platform/tickets/U41.md) | Proven. One unread word in a line is enough |
+| Autocomplete and fuzzy search | [B21](../../../docs/platform/tickets/B21.md) | Proven. A food search for “oil” finds no oil |
+| Ingredient parsing | [B22](../../../docs/platform/tickets/B22.md), [B23](../../../docs/platform/tickets/B23.md) | Proven with examples. B19 and B20 do not cover most of them |
+| No timers outside a cook | [U42](../../../docs/platform/tickets/U42.md) | A time starts a cook and a timer today |
+| Confirm the start of a cook | [U43](../../../docs/platform/tickets/U43.md) | One tap starts it, without Undo |
+| “Missing x y z” is too big, and a confirmation | [U44](../../../docs/platform/tickets/U44.md) | At least 144 px, also when nothing is missing. Read as confirming Add to Shopping |
+| Found food does not look like a button | [U45](../../../docs/platform/tickets/U45.md) | It has no border or sign. The solid button makes a new food |
+| “No food is tracked another way after this” | [U46](../../../docs/platform/tickets/U46.md) | It means that nothing changes |
+| Cursor before the typed text | [U47](../../../docs/platform/tickets/U47.md) | Likely how iOS places a tap. Not proven |
+
+**Waits for an answer:**
+
+| Note | Ticket |
+| --- | --- |
+| The menu bar in the middle | [10](10-menu-in-the-middle.md) |
+
+**Ready for a design session with Dylan:**
+
+| Note | Ticket |
+| --- | --- |
+| Tapping steps should not move a cook | [02](02-cooking-screen.md), which already had how to mark a step done |
+| Adding stock at the beginning | [12](12-first-stock.md) |
+| Changing a diagram and looking at others | [13](13-change-a-diagram.md) |
+
+**Larger feature, ready to brainstorm and break down:**
+
+| Note | Ticket |
+| --- | --- |
+| Autocomplete and fuzzy search everywhere, with the research | [11](11-search-that-helps.md) |

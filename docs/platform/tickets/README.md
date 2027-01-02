@@ -2,7 +2,7 @@
 
 [Planning index](../README.md) · [Dependency graph](dependency-graph.html) · [Parallel plan](parallel-plan.md) · [Implementation](../implementation.md) · [Testing](../testing.md) · [Acceptance criteria](../acceptance.md) · [Decisions and gaps](../followups.md)
 
-At `origin/main` `ca0a502`, **166 of 188 tickets merged**. None is in progress, 14 tickets are planned and eight are deferred. **[U38](U38.md), [U32](U32.md), [U40](U40.md), [U33](U33.md), [U35](U35.md), [U36](U36.md), [B19](B19.md), [U29](U29.md), [U31](U31.md), [U34](U34.md), [U37](U37.md) and [H15](H15.md) are ready.**
+At `origin/main` `ca0a502`, **166 of 200 tickets merged**. None is in progress, 26 tickets are planned and eight are deferred. **[E10](E10.md), [U42](U42.md), [B21](B21.md), [U41](U41.md), [U44](U44.md), [U38](U38.md), [U32](U32.md), [U40](U40.md), [U33](U33.md), [U35](U35.md), [U36](U36.md), [B19](B19.md), [B23](B23.md), [U45](U45.md), [U47](U47.md), [U46](U46.md), [U29](U29.md), [U31](U31.md), [U34](U34.md), [U37](U37.md) and [H15](H15.md) are ready.**
 
 Merged records a landed PR or merge commit. Check the linked handoffs for unfinished acceptance, including [P07 limitations](P07.md#limitations). `E02A` merge `056b8b7` added legacy/v1 coverage only (`frontend/src/pages/` and `frontend/e2e/`); platform slices [E02A1](E02A1.md) to [E02A4](E02A4.md) have since merged. Ready means all direct prerequisites merged. Deferred rows require their individual triggers. On merge the [ticket sync](../testing.md#after-a-merge) updates the ticket header, its row, the snapshot SHA, the counts, the ready list and the [graph data](dependency-graph.html).
 
@@ -278,13 +278,19 @@ Dylan added these on 2026-12-26 from a review of how recipes are stored ([ADR 00
 
 ## From using the app
 
-Dylan wrote these notes on 2026-12-29 while using the app at home. The [friction log](../../../.scratch/household-use/issues/01-record-real-use-friction.md#answer) says which note went where. It also has the design sessions and larger features, which wait for Dylan and are not in this table.
+Dylan wrote these notes on 2026-12-29 and 2027-01-02 while using the app at home. The [friction log](../../../.scratch/household-use/issues/01-record-real-use-friction.md#answer) says which note went where. It also has the design sessions and larger features, which wait for Dylan and are not in this table.
 
-The order below is a suggestion: what stands in the way of a cook comes first. Only B20 and H14 need another one of these. [Avoid conflicts](parallel-plan.md#avoid-conflicts) names those that edit the same files.
+The order below is a suggestion: what stands in the way of a cook comes first. Only B20, B22, E11, U43 and H14 need another one of these. [Avoid conflicts](parallel-plan.md#avoid-conflicts) names those that edit the same files.
 
 | Ticket | Direct prerequisites | Status |
 | --- | --- | --- |
 | [U39 — Steps that follow each tap](U39.md) | None | Merged · #536 · `ca0a502` |
+| [E10 — Counted food never blocks a diagram](E10.md) | None | Planned |
+| [U42 — Times start a timer only while cooking](U42.md) | None | Planned |
+| [U43 — Ask before a cook starts](U43.md) | U42 | Planned |
+| [B21 — Food search finds parts of a name](B21.md) | None | Planned |
+| [U41 — The diagram check says what is wrong](U41.md) | None | Planned |
+| [U44 — What is missing, in one line](U44.md) | None | Planned |
 | [U38 — Back to the recipe from a cook](U38.md) | None | Planned |
 | [U28 — The edges of an iPhone](U28.md) | None | Merged · #537 · `9aea841` |
 | [U32 — Recipe tools close with the tab](U32.md) | None | Planned |
@@ -295,6 +301,12 @@ The order below is a suggestion: what stands in the way of a cook comes first. O
 | [U36 — Two readings that can be told apart](U36.md) | None | Planned |
 | [B19 — Notes after a dash or a star](B19.md) | None | Planned |
 | [B20 — Notes in brackets](B20.md) | B19 | Planned |
+| [B22 — Measures written in other ways](B22.md) | B20 | Planned |
+| [B23 — Known foods behind describing words](B23.md) | None | Planned |
+| [U45 — A found food on Stock looks like a button](U45.md) | None | Planned |
+| [U47 — The cursor stands after what was typed](U47.md) | None | Planned |
+| [U46 — Plain words when tracking stays the same](U46.md) | None | Planned |
+| [E11 — Counted food shared between steps](E11.md) | E10 | Planned |
 | [U29 — Messages that go away by themselves](U29.md) | None | Planned |
 | [U31 — Light or dark in Settings](U31.md) | None | Planned |
 | [U34 — Show the password](U34.md) | None | Planned |
