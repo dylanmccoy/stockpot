@@ -22,7 +22,7 @@ import unicodedata
 from platform_app.catalog_seed import FOODS, NAMES
 from platform_app.ingredient_models import Amount, Choice, Evidence, Interpretation
 from platform_app.ingredient_parser import (COUNTED, DESCRIPTIONS, INFORMAL, NUMBER, NUMBER_WORDS, PREPS, SAYS_AMOUNT, UNITS, VERSION,
-                                            as_written, interpret, names_food, unreadable, with_notes_apart)
+                                            interpret, names_food, unreadable)
 from platform_app.text_repair import with_plain_notes
 from platform_app.units import unit_info
 
@@ -298,8 +298,7 @@ def _checked(text, rules: Interpretation) -> Interpretation | None:
     """The line as both readers understand it, or None when a check fails or nothing is gained."""
     if len(text) > LENGTH_LIMIT or HUGE.search(text) or THOUSANDS.search(text) or unreadable(text) or NOT_THE_WHOLE.search(text):
         return None
-    text = with_notes_apart(text)
-    found = _ask(as_written(text))
+    found = _ask(text)
     if found is None or re.search(rf"\d|(?<!\w)(?:{NUMBER_WORDS}|and|or)(?!\w)|&", found.food, re.I):
         return None
     line = _trimmed(text, rules, found)

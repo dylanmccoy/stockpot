@@ -112,7 +112,8 @@ def fits_unfinished(graph, ingredient_map, step_map, document):
 def stated_requirements(text):
     """What a line that nobody read asks for, or nothing when any of its wording is unread.
 
-    A note after a dash or a star changes no amount. A diagram was finished when the rules took it for a part of the name.
+    Notes after a dash or a star, and examples, are left out unless they may add to the amount. Rules from before took them
+    for a part of the name, so a diagram could be finished with them.
     """
     reading = interpret(text)
     if reading.unresolved and len(reading.requirements) == 1:

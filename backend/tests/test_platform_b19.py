@@ -27,6 +27,9 @@ from tests.test_platform_u07 import INTERPRET, read
 POTATO, RICE = "food:potato", "food:basmati-rice"
 PEELED, RINSED = "2 lbs potatoes - peeled and cubed", "1 cup basmati rice* rinsed until water runs clear"
 EXAMPLES = "2 tablespoons neutral oil such as canola or vegetable"
+# The lines that this ticket added to `ingredient_lines.json`, one for each rule.
+ADDED = {"3 lb potatoes - peeled and diced", "300 g basmati rice* rinsed until the water is clear", "5 tbsp neutral oil such as canola or peanut",
+         "4 cups pasta like penne or fusilli", "2 cups crackers, e.g. rye or spelt", "6 carrots - peeled or scrubbed"}
 WAYS = [" - ", " – ", " — ", "* ", " *", " * "]
 
 
@@ -59,6 +62,7 @@ EXAMPLE_LINES = {
     "1 cup cheese, e.g., cheddar": only(*CHEESE, left=["e.g., cheddar"]),
     "1 cup nuts such as walnuts or pecans, chopped": only("1", "cup", "nuts", "chop", left=["such as walnuts or pecans"]),
     "1 cup nuts such as walnuts, pecans, or almonds, chopped": only("1", "cup", "nuts", "chop", left=["such as walnuts, pecans, or almonds"]),
+    "2 lbs potatoes such as gold, peeled and cubed (any kind)": only("2", "lb", "potatoes", left=["such as gold", "peeled and cubed (any kind)"]),
     "1 cup nuts such as walnuts, toasted or salted": only("1", "cup", "nuts", left=["such as walnuts", "toasted or salted"]),
     "1 cup butter or oil such as canola or vegetable": (
         [[("1", "cup", "butter"), ("1", "cup", "oil")]], ["such as canola or vegetable"]),
@@ -171,6 +175,7 @@ def test_these_lines_read_as_before(line):
 
 
 def test_a_star_inside_a_name_is_no_note():
+    assert told("salt* and pepper*") == ([[(None, None, "salt")], [(None, None, "pepper")]], [])
     for line, food in (("2 cups soy* sauce", "soy sauce"), ("2 cups **all-purpose** flour", "all-purpose flour"), ("2 cups *heavy* cream", "heavy cream")):
         assert told(line) == only("2", "cup", food)
 
@@ -192,7 +197,7 @@ def test_every_example_of_before_reads_as_before():
     groups = [getattr(module, name) for module in (b13, b15) for name in dir(module) if name.isupper()]
     lines = {line for group in groups if isinstance(group, (dict, list, tuple, set)) for line in group if isinstance(line, str)}
     lines |= {case["line"] for corpus in b15.CORPORA for case in corpus["cases"]}
-    lines -= {case["line"] for case in CASES[-6:]}
+    lines -= ADDED
     assert len(lines) > 400
     assert {line: told(line) for line in lines if with_notes_apart(line) != line} == TOUCHED
 
@@ -204,7 +209,9 @@ def words(text):
 
 
 @pytest.mark.parametrize("line", [*(f"2 lbs potatoes{way}peeled and cubed" for way in WAYS), RINSED, *EXAMPLE_LINES, *AS_A_COMMA, *NO_NOTE,
-                                  "2 lbs potatoes - peeled or scrubbed", "1 cup rice* white or brown"])
+                                  "2 lbs potatoes - peeled or scrubbed", "1 cup rice* white or brown",
+                                  "1 cup (packed) dried beans, such as gold or red (rosa, lila, in the shop)",
+                                  "1 cup (packed) dried beans such as gold, peeled and cubed (rosa, lila, in the shop)"])
 def test_no_word_is_lost(line):
     for reader in (interpret, read_line):
         found = reader(line)
@@ -219,7 +226,7 @@ def test_no_word_is_lost(line):
                                         *(term.source_unit or term.unit or "" for term in terms)]))
         # Only what joins two needs or stands for an amount is in neither.
         assert set(words(line)) - set(kept) <= {"and", "or", "plus", "of", "a", "an", "one"}, line
-        assert not re.search("[\0\1\2]", found.model_dump_json().encode().decode("unicode_escape"))
+        assert not any(sign in repr(found.model_dump()) for sign in (r"\x00", r"\x01", r"\x02"))
 
 
 # --- Stock, and recipes from before -------------------------------------------------
@@ -249,6 +256,15 @@ def yesterday():
         patch.setattr(automatic_foods, "read_line", as_yesterday)
         patch.setattr(engineering, "interpret", as_yesterday)
         yield
+
+
+@pytest.mark.parametrize("line", ["Ricotta - about 500 g", "Ricotta* about 500 g", "Ricotta - drained, about 500 g", "Ricotta - ~500 g", "Ricotta - about a pound"])
+def test_an_amount_in_a_note_is_never_taken_as_had(alice, line):
+    """The food would have no amount, and the recipe would be ready with too little in stock."""
+    track(alice, "food:ricotta", "quantity")
+    count(alice, "food:ricotta", "10", "g")
+    assert told(line)[0] == [[(None, None, line.partition(", ")[0])]]
+    assert judged(of(alice, written(alice, line, line)))[0] == "unsure"
 
 
 def test_a_saved_recipe_keeps_its_readings(alice):
@@ -326,10 +342,10 @@ def test_the_rules_alone_find_the_food(monkeypatch, line):
 
 def test_each_rule_has_an_example():
     assert VERSION == "ingredient-rules-13"
-    added = [case["line"] for case in CASES[-6:]]
+    added = {case["line"]: case["result"] for case in CASES if case["line"] in ADDED}
     for rule in (r"\w - \w", r"\w\* ", "such as", r"\blike\b", r"e\.g\.", r" - .* or "):
         assert any(re.search(rule, line) for line in added), rule
-    assert {case["result"] for case in CASES[-6:]} == {"read"}
+    assert added == dict.fromkeys(ADDED, "read")
 
 
 def test_the_route_reads_and_writes_nothing(platform, alice):
