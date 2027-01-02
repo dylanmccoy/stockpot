@@ -137,6 +137,8 @@ The Ready check adds the screen rules and shared criteria. They are not in the c
 | Ticket | Lead | Checks | Focus for the Ready check and tests |
 | --- | --- | ---: | --- |
 | [U39](tickets/U39.md) · Steps while cooking | Expert | 9 | Hang, lose and refuse a request between taps. The last tap wins, and an old answer never moves the place back. |
+| [E12](tickets/E12.md) · One reading in the check | Expert | 7 | The same answer with and without an automatic reading. Nothing slow runs under the lock. |
+| [U48](tickets/U48.md) · Menu on iOS | Expert | 7 | The fault is only on a phone. Fake its signs, and show that the step of 1 px disturbs nothing that listens to scrolling. |
 | [E10](tickets/E10.md) · Counted food | Expert | 7 | Leave out only what `check_total` refuses, and keep the answer as it came. A draft with somebody’s work stays. |
 | [U42](tickets/U42.md) · Times outside a cook | Guided | 6 | A cook of another recipe and a start that still waits for its reply must start nothing. |
 | [U43](tickets/U43.md) · Ask before Cook | Guided | 8 | A double tap answers nothing. The alarm still rings, and a running cook goes on without a question. |
