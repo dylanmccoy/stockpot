@@ -153,6 +153,9 @@ it("a toast that stays has no time, and only its caller or Close takes it away",
     say("Second", undefined, true);
   });
   comesOn(screen.getByText("First"), "touch");
+  see("hidden");
+  await later(1_000);
+  see("visible");
   await later(60_000);
   expect(shown()).toEqual(["First", "Second"]);
   act(() => close());
