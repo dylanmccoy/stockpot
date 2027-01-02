@@ -22,7 +22,7 @@ import unicodedata
 from platform_app.catalog_seed import FOODS, NAMES
 from platform_app.ingredient_models import Amount, Choice, Evidence, Interpretation
 from platform_app.ingredient_parser import (COUNTED, DESCRIPTIONS, INFORMAL, NUMBER, NUMBER_WORDS, PREPS, SAYS_AMOUNT, UNITS, VERSION,
-                                            interpret, names_food, unreadable)
+                                            amount_only_in_remarks, interpret, names_food, unreadable, with_notes_apart)
 from platform_app.text_repair import with_plain_notes
 from platform_app.units import unit_info
 
@@ -332,6 +332,8 @@ def _checked(text, rules: Interpretation) -> Interpretation | None:
     if line.rest == text and left == reading.unresolved:
         return None
     reading.unresolved = left
+    if amount_only_in_remarks(reading) and with_notes_apart(line.rest) != line.rest:
+        return None  # As in `interpret`, for an amount in the brackets that were taken out: "Ricotta - drained (about a cup)".
     # Checked again as a whole, because it is saved as it is.
     return Interpretation.model_validate({**reading.model_dump(), "source_text": rules.source_text, "parser_version": _version()})
 

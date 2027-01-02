@@ -243,9 +243,6 @@ _ASKS_FOR_MORE = re.compile(rf",?\s+(?:\+|plus\b|(?:and|or|&)\s+(?:{_MEASURED}|{
 _OR_IN_A_NOTE = re.compile(rf"(?:(?<=[^\s,])|(?<=,)(?!\s+or\s+{_MEASURED}))\s+(?=or\s)", re.I)
 # Examples in a part that is a remark anyway belong to it, as in "rice, plus garnish such as nori".
 _IN_A_REMARK = re.compile(rf",\s*(?:and|as|for|plus|then|to|with)\b(?!\s+(?:{_MEASURED}|{_COUNTED_OUT}))[^,]*$", re.I)
-# A food without an amount has it in the note: "Flour - about 2 cups". Cut, the food would stand there without one and without a doubt.
-_ABOUT_SO_MUCH = re.compile(rf"(?:~|\b(?:about|approx(?:\.|imately)?|around|from|roughly))\s*(?:{_FIGURE}|(?:an?|half|{'|'.join(WORDS)})\b)", re.I)
-_AN_AMOUNT = re.compile(rf"{_FIGURE}|\b(?:an?|half|{'|'.join(WORDS)})\b", re.I)
 _JOINS = re.compile(r"\b(?:and|or)\b|&", re.I)
 # Stand for a space and a comma inside a note, so that an "or" there splits nothing and a list stays in one piece.
 _KEPT_SPACE, _KEPT_COMMA = "\1", "\2"
@@ -347,8 +344,7 @@ def _food_and_notes(text):
         if ends:
             pieces.append("")
     pieces[-1] += text[at:]
-    food, *notes = (piece.strip() for piece in pieces)
-    return [food, *notes] if _AN_AMOUNT.search(food) or not any(map(_ABOUT_SO_MUCH.search, notes)) else [text]
+    return [piece.strip() for piece in pieces]
 
 
 def with_notes_apart(text):
@@ -841,7 +837,7 @@ def _choice(text) -> Choice | None:
                   state="; ".join(stages))
 
 
-def _interpret(text: str) -> Interpretation:
+def _interpret(text: str, notes_apart=True) -> Interpretation:
     """Return suggestions for review. Unrecognized wording stays on the occurrence."""
     if len(text) > 4000:
         raise ValueError("Ingredient exceeds 4000 characters")
@@ -853,7 +849,7 @@ def _interpret(text: str) -> Interpretation:
     working = with_plain_notes(text.strip())
     for glyph, replacement in GLYPHS.items():
         working = working.replace(glyph, " " + replacement + " ")
-    working = with_notes_apart(working.strip())
+    working = with_notes_apart(working.strip()) if notes_apart else working.strip()
     optional = bool(re.search(r"\boptional\b", working, re.I))
     divided = bool(re.search(r"\bdivided\b", working, re.I))
     working = re.sub(r"\s*\((?:optional|divided)\)", "", working, flags=re.I)
@@ -919,10 +915,37 @@ def _interpret(text: str) -> Interpretation:
     return Interpretation(requirements=requirements, unresolved=[as_written(words) for words in unresolved[:30]])
 
 
+# Every word that `line_remarks` takes for a number, and every measure.
+_MAY_SAY_AN_AMOUNT = re.compile(rf"{SAYS_AMOUNT.pattern}|{_FIGURE}|(?<!\w)third(?!\w)")
+_GIVES_EXAMPLES = re.compile(r"(?:such\s+as|like|e\.?\s?g)\b", re.I)
+
+
+def _is_only_a_measure(words):
+    """Whether these words are an exact amount and nothing else, as "2 tbsp" is."""
+    try:
+        said = _choice(words + " ingredient")
+    except (ValueError, KeyError, ZeroDivisionError):
+        return False
+    return said is not None and said == Choice(food="ingredient", amount=said.amount) and not said.amount.approximate
+
+
+def amount_only_in_remarks(reading):
+    """Whether a food has no amount and a remark may say it, as in "Flour - about 2 cups".
+
+    `line_remarks` takes "about" for the line's own amount said again. So with the note cut off, any flour in stock would be
+    enough. Not so for only a measure, as in "Butter - 2 tbsp", nor beside examples: these always leave the line in doubt.
+    """
+    return (any(choice.amount.kind != "measured" for need in reading.requirements for choice in need.choices)
+            and any(_MAY_SAY_AN_AMOUNT.search(words.casefold()) and not _is_only_a_measure(words) for words in reading.unresolved)
+            and not any(map(_GIVES_EXAMPLES.match, reading.unresolved)))
+
+
 def interpret(text: str) -> Interpretation:
     """Attach provenance and safely abstain on bounded-model errors."""
     try:
         result = _interpret(text)
+        if amount_only_in_remarks(result):
+            result = _interpret(text, notes_apart=False)
     except (ValueError, KeyError, ZeroDivisionError, OverflowError):
         result = Interpretation(unresolved=[text[:4000]])
     return result.model_copy(update={"source_text": text[:4000], "parser_version": VERSION})

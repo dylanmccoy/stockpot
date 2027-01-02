@@ -258,12 +258,19 @@ def yesterday():
         yield
 
 
-@pytest.mark.parametrize("line", ["Ricotta - about 500 g", "Ricotta* about 500 g", "Ricotta - drained, about 500 g", "Ricotta - ~500 g", "Ricotta - about a pound"])
+NUMBERS = ["500 g", "six", "half", "half a pound", "quarter pound", "third cup", "dozen", "a dozen", "a couple", "few", "several", "⅜ lb", "2-3", "5 cm"]
+
+
+@pytest.mark.parametrize("line", [
+    *(f"Ricotta{mark}about {number}" for number in NUMBERS for mark in (" - ", "* ")), "Ricotta - ~500 g", "Ricotta - 5 cm", "Ricotta - to taste (500 g)",
+    "Ricotta*, about 500 g", "Ricotta for a cake - about 500 g",
+    "Ricotta - drained, about 500 g", "Ricotta - drained (about a couple)", "Ricotta (about a couple) - drained", "Ricotta - drained (5 cm)", "Ricotta, drained for 1 hour - about 500 g", "Ricotta, cut into 1-inch cubes - about 500 g",
+    "1 egg or ricotta - about 500 g", "Eggs - about dozen", "Five-spice powder - about 20 g", "Half-and-half* about 1 cup"])
 def test_an_amount_in_a_note_is_never_taken_as_had(alice, line):
     """The food would have no amount, and the recipe would be ready with too little in stock."""
-    track(alice, "food:ricotta", "quantity")
-    count(alice, "food:ricotta", "10", "g")
-    assert told(line)[0] == [[(None, None, line.partition(", ")[0])]]
+    for food, amount, unit in (("food:ricotta", "10", "g"), ("food:five-spice-powder", "10", "g"), ("food:half-and-half", "10", "ml"), ("food:egg", "1", "unit")):
+        track(alice, food, "quantity")
+        count(alice, food, amount, unit)
     assert judged(of(alice, written(alice, line, line)))[0] == "unsure"
 
 
