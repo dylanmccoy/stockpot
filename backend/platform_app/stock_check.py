@@ -2,7 +2,7 @@
 from collections import defaultdict
 from dataclasses import dataclass, field, replace
 from fractions import Fraction as F
-from functools import cached_property
+from functools import cached_property, partial
 import math
 from itertools import permutations, product
 import re
@@ -292,6 +292,8 @@ class Stocked:
     favourites: dict
     purchase_sizes: dict
     evidence: EvidenceByFood
+    # What was counted of a food before it was tracked by level, until somebody gives a level: `stock.older_counts`.
+    older_counts: dict = field(default_factory=dict)
     _modes: dict = field(default_factory=dict)
 
     def mode(self, food_id):
@@ -303,6 +305,17 @@ class Stocked:
     def balances_of(self, food_id):
         """What there is of one food. Nothing for a food that nobody ever had."""
         return self.balances.get(food_id, [])
+
+    def level_of(self, food_id):
+        """What is known of a food tracked by level: a level, "unknown" or "stale", and whether that is an estimate."""
+        rows = [row for row in self.balances_of(food_id) if row["unit"] == "presence"]
+        level = next((row for row in rows if not row["stale"]), None)
+        counts = self.older_counts.get(food_id) or []
+        if counts:
+            there = [row for row in counts if not row["stale"] and F(row["value"])]
+            stale = any(row["stale"] for row in counts)
+            return "available" if there else "stale" if stale else "out", any(row["estimated"] for row in there or counts)
+        return (level["value"], bool(level["estimated"])) if level else ("stale" if rows else "unknown", False)
 
     def less(self, taken):
         """The same stock without these amounts, by balance. None may be more than there is."""
@@ -326,7 +339,8 @@ class Stocked:
         # A food that was merged away has the row of the one it became, and is tracked as that one.
         mode = self.mode(food_id) if food and food["id"] == food_id else None
         return KnownFood(food, self.relations.get(food_id), self.balances.get(food_id), mode, self.favourites.get(food_id),
-                         self._sizes.get(food_id), self.evidence.of_food(food_id), self.evidence.typical(food_id))
+                         self._sizes.get(food_id), self.evidence.of_food(food_id), self.evidence.typical(food_id),
+                         self.older_counts.get(food_id))
 
     def asking(self, about, measured_as, redirects):
         """This stock for who judges one recipe. All it knows it asks for, so that nothing it was told goes unnoticed.
@@ -336,7 +350,7 @@ class Stocked:
         def part(name) -> Any:
             return Asked(lambda food_id: getattr(about(food_id), name))
         return Stocked(
-            foods=part("food"), relations=part("satisfied_by"), balances=part("balances"), favourites=part("favourite"), _modes=part("mode"),
+            foods=part("food"), relations=part("satisfied_by"), balances=part("balances"), older_counts=part("older_counts"), favourites=part("favourite"), _modes=part("mode"),
             tracking=cast(Any, SimpleNamespace(redirects=redirects)),
             evidence=EvidenceByFood(part("measured"), Asked(measured_as), cast(Any, SimpleNamespace(of=lambda food_id: about(food_id).typical))),
             purchase_sizes=cast(Any, Asked(lambda place: (about(place[0]).sizes or {}).get(place[1:]))))
@@ -344,7 +358,7 @@ class Stocked:
 
 class KnownFood(NamedTuple):
     """One food in a `Stocked`: its row, the foods that satisfy it, its balances, its tracking, what this cook prefers to it,
-    its package sizes, its measurements and what it typically weighs."""
+    its package sizes, its measurements, what it typically weighs and what was counted before it was tracked by level."""
 
     food: dict | None = None
     satisfied_by: list | None = None
@@ -354,6 +368,7 @@ class KnownFood(NamedTuple):
     sizes: dict | None = None
     measured: list | None = None
     typical: typical_weights.Weights | None = None
+    older_counts: list | None = None
 
 
 def balance_key(row):
@@ -365,8 +380,11 @@ def load(c, actor):
     """Everything about the household's stock that a check reads."""
     tracking = stock.tracking_preferences(c, actor["household_id"])
     foods, relations, balances = snapshot(c, actor["household_id"], tracking.redirects)
-    return Stocked(foods, relations, balances, tracking, preferences.read(c, actor, "food.choice").known(),
-                   preferences.purchase_sizes(c, actor), usable_evidence(c, actor))
+    stocked = Stocked(foods, relations, balances, tracking, preferences.read(c, actor, "food.choice").known(),
+                      preferences.purchase_sizes(c, actor), usable_evidence(c, actor))
+    stocked.older_counts = stock.older_counts(c, actor["household_id"], tracking.redirects, [
+        food_id for food_id, rows in balances.items() if stocked.mode(food_id) == "presence" and any(row["unit"] != "presence" for row in rows)])
+    return stocked
 
 
 def matches_form(requested, actual):
@@ -425,19 +443,20 @@ def candidates(choice, food_id, stocked, convention, context=""):
             result.append({**base, "status": "always" if mode == "always" else "unknown"})
             continue
         if mode == "presence":
-            current = next((r for r in rows if not r["stale"]), None)
-            status = current["value"] if current else "unknown"
+            level, estimated = stocked.level_of(actual)
             # How much is left is for the cook to see. A recipe only knows that there is some.
-            status = "available" if status in stock.ON_HAND else status
+            status = "available" if level in stock.ON_HAND else "unknown" if level == "stale" else level
+            doubted = {"stale": "needs_count", "unknown": "never_checked"}.get(level, "other_kind" if level != "out" else "cannot_tell")
             if not (matches_form(in_stock(choice.get("state"), None), food["form"])
                     and matches_form(choice.get("form_constraint"), food["form"])):
                 status = "unknown"
-            result.append({**base, "status": status, "estimated": bool(current and current["estimated"]),
-                           "presence": status, "stock_detail": stock_details(rows)})
+            result.append({**base, "status": status, "estimated": estimated,
+                           "presence": status, "stock_detail": stock_details(rows), "doubted": (doubted,)})
             continue
         usable = choice.get("basis") == "usable"
         if usable and not in_stock(choice.get("state"), None, usable=True):
-            result.append({**base, "status": "unknown", "on_hand": _on_hand(rows), "stock_detail": stock_details(rows)})
+            result.append({**base, "status": "unknown", "on_hand": _on_hand(rows), "stock_detail": stock_details(rows),
+                           "doubted": _doubted((row, "not_converted") for row in rows)})
             continue
         form = key(choice.get("form_constraint") or "")
         def state_matches(row, state):
@@ -451,10 +470,11 @@ def candidates(choice, food_id, stocked, convention, context=""):
         def enough(row):
             return any(state_matches(row, state_of(choice, unit, food["name"])) for unit in (None, row["unit"]))
         facts, leaving = stocked.evidence, None if actual == food_id else food
-        compatible = []
+        compatible, apart = [], []
         for row in rows:
             measure = balance_measure(row, choice)
             if row["stale"] or not measure:
+                apart.append((row, "other_kind"))
                 continue
             physical, multiplier = measure
             need, estimate, conversion, state = _converted(choice, physical, convention, facts, context, food["name"], leaving)
@@ -463,6 +483,8 @@ def candidates(choice, food_id, stocked, convention, context=""):
                 need, estimate, conversion, state = _converted(choice, physical, convention, facts, context, food["name"], leaving)
             if need and state_matches(row, state):
                 compatible.append(_Compared(row, physical, multiplier, need, estimate, conversion, state))
+            else:
+                apart.append((row, "other_kind" if need or not bounds(choice["amount"]) and not choice["amount"].get("sum") else "not_converted"))
         compatible = _without_guesses(compatible)
         if compatible:
             _, target, _, need, estimate, conversion, state = compatible[0]
@@ -472,7 +494,7 @@ def candidates(choice, food_id, stocked, convention, context=""):
         if not need or usable and not state:
             # “To taste” is content with any that fits. An amount that cannot be compared is not.
             some = _on_hand(rows, None if bounds(choice["amount"]) or choice["amount"].get("sum") else enough)
-            result.append({**base, "status": "unknown", "on_hand": some, "stock_detail": stock_details(rows)})
+            result.append({**base, "status": "unknown", "on_hand": some, "stock_detail": stock_details(rows), "doubted": _doubted(apart)})
             continue
         resources = []
         accepted = []
@@ -495,6 +517,7 @@ def candidates(choice, food_id, stocked, convention, context=""):
         result.append({**base, "status": "quantity", "resources": resources, "need": need,
             "unit": target, "state": state, "basis": basis_in_stock(choice.get("size"), target),
             "estimated": estimate, "roughly": roughly, "weighs": weighs, "typical": typical, "uncertain_stock": uncertain, "stock_detail": stock_details(rows),
+            "doubted": _doubted([*apart, *((each.row, "not_converted") for each in compatible if each.row not in accepted)]) if uncertain else (),
             "package_size": package_size(choice, convention, target)})
     return result
 
@@ -537,6 +560,11 @@ def _on_hand(rows, enough=None):
     if enough and any(enough(row) for row in held if not row["stale"]):
         return "some"
     return "unclear" if held else "none"
+
+
+def _doubted(apart):
+    """Why balances that may be there do not count, from each with the reason that it has if it needs no count."""
+    return tuple(dict.fromkeys("needs_count" if row["stale"] else why for row, why in apart if row["stale"] or F(row["value"])))
 
 
 def stock_details(rows):
@@ -833,6 +861,38 @@ def _relied_on(item, option, used):
     return next(each["food_id"] for each in (option, *item["offered"]) if each.get("on_hand") == "some")
 
 
+def _in_doubt(item, option, remaining, near):
+    """Why nobody can tell whether the household has what a line asks for: a cause and a food for each thing in doubt.
+
+    `option` is the one that the plan shows, `remaining` what other lines left for it and `near` whether its typical weight
+    makes it unsure. Only what the plan allows counts. A food that only stands in for another is in doubt when some of it is
+    on hand, as most never are recorded.
+    """
+    found, named = [], set()
+    for each in item["eligible"]:
+        first, shown = each["choice_id"] not in named, each["food_id"] == option.get("food_id") and each["choice_id"] == option["choice_id"]
+        named.add(each["choice_id"])
+        left = remaining if shown else {}
+        status = evaluate(each, left)[0]
+        if status == "unresolved":
+            found.append(("no_food", None))
+        elif status == "unknown" and (first or _holds_some(each)):
+            causes = each.get("doubted") or ()
+            if each.get("mode") == "untracked":
+                causes = "untracked",
+            elif each["status"] == "quantity" and each.get("typical") and _nearly(each, left):
+                causes = *causes, "too_close"
+            found += [(cause, each["food_id"]) for cause in causes]
+        elif shown and near and status == "sufficient":
+            found.append(("too_close", each["food_id"]))
+    return found or [("cannot_tell", option.get("food_id"))]
+
+
+def _nearly(option, remaining):
+    """Whether what stock has of a typical weight is about as much as that, so that nobody knows whether it is enough."""
+    return evaluate({**option, "uncertain_stock": False}, remaining)[0] == "unknown"
+
+
 def _at_best(item):
     """One line as `allocate` sees it when everything in doubt goes the household's way.
 
@@ -968,10 +1028,11 @@ def allocate_parts(stocked, parts, reserved=None, purchases=()):
 
     `reserved` is what linked uses already take from each balance, and `purchases`
     are the prepared portions the plan buys. Returns each part's chosen alternatives, one check, and the food
-    that each line of a part relies on, and what each takes: as shown, and then where the estimates are off. Those last two
+    that each line of a part relies on, and what each takes: as shown, and then where the estimates are off. The last says
+    for each line why it is in doubt if it is, and works that out when it is called. Those last three
     are in no row, because replies and saved plans keep those.
     """
-    choices, relied, items = [{} for _ in parts], [{} for _ in parts], []
+    choices, relied, doubts, items = [{} for _ in parts], [{} for _ in parts], [{} for _ in parts], []
     for position, part in enumerate(parts):
         items += [{**item, "part": position} for item in _part_items(stocked, part, reserved or {})]
     chosen, limited = allocate(items)
@@ -1000,6 +1061,7 @@ def allocate_parts(stocked, parts, reserved=None, purchases=()):
                      "food": candidate["food"], "status": candidate_status, "available": available}
             if option_key not in option_rows or available:
                 option_rows[option_key] = entry
+        doubts[item["part"]][req["id"]] = partial(_in_doubt, item, option, remaining, i in too_close)
         remaining = consume(option, remaining, resource_order)
         drawn = [draw(option, left, resource_order, weight, held) for weight, held, left in off] if option.get("need") else []
         takes[item["part"]][req["id"]] = [used, *(taken for _, taken in drawn)] if drawn else [used] * (1 + len(off))
@@ -1075,7 +1137,7 @@ def allocate_parts(stocked, parts, reserved=None, purchases=()):
         if part and item["req"]["included"]:
             (optional if item["optional"] else required).append("short")
     return choices, {"required": summarize(required), "optional": summarize(optional), "rows": ordered_rows,
-                     "suggestions": suggestions, "search_limited": bool(limited)}, relied, takes
+                     "suggestions": suggestions, "search_limited": bool(limited)}, relied, takes, doubts
 
 
 # A status that says something about stock. The others mean nobody has looked, or cannot tell.

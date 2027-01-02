@@ -38,10 +38,12 @@ export function changed(item: Added) {
     : `${item.name}: now ${now}${was ? `, was ${was}` : ""}`;
 }
 
-type Judged = Pick<
-  Summary,
-  "status" | "missing" | "unsure" | "food_count" | "missing_count"
->;
+type Unsure = {
+  /** Only the reply about one recipe says why as well. */
+  unsure: Array<Omit<Summary["unsure"][number], "causes">>;
+};
+type Judged = Unsure &
+  Pick<Summary, "status" | "missing" | "food_count" | "missing_count">;
 /** What there is and what is not: what is known in bold, and what else matters below it. */
 export function answerWords(summary: Judged): [string, ...string[]] {
   const { status, missing, unsure, food_count, missing_count } = summary;
@@ -67,7 +69,7 @@ export function answerWords(summary: Judged): [string, ...string[]] {
 }
 
 /** The words of lines that nobody could read. Adding leaves them off the list. */
-export const leftOut = (summary: Pick<Summary, "unsure">) => [
+export const leftOut = (summary: Unsure) => [
   ...new Set(summary.unsure.flatMap((each) => each.remarks)),
 ];
 export const notOnList = (words: string[]) =>

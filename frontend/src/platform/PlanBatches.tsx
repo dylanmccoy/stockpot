@@ -98,6 +98,7 @@ type BatchInput = {
 };
 export type PlanBatch = {
   batch_id: string;
+  recipe_id: string;
   revision_id: string;
   output_id: string;
   title: string;

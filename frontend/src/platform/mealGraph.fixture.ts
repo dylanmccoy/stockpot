@@ -178,6 +178,7 @@ export function batchOf(
 ): PlannedBatch {
   return {
     batch_id,
+    recipe_id: document.title,
     revision_id: "v",
     output_id: "o",
     title: document.title,

@@ -836,7 +836,7 @@ def test_an_amount_is_an_estimate_where_another_weight_changes_it(needs, home):
         balances={AP: [{"food_id": AP, "unit": unit, "state": "", "basis": "", "value": str(value * 50), "estimated": int(about), "stale": 0, "version": 1}
                        for unit, value, about in home]},
         tracking=cast(Any, SimpleNamespace(redirects={}, choose=lambda food: {"value": "quantity"})), evidence=EvidenceByFood({}, {}, typical_weights.TypicalWeights({})))
-    _, checked, _, [takes_] = stock_check.allocate_parts(stocked, [stock_check.Part(document, lines_)])
+    _, checked, _, [takes_], _ = stock_check.allocate_parts(stocked, [stock_check.Part(document, lines_)])
     rows = sorted(checked["rows"], key=lambda row: row["deduction_priority"])
 
     def really(weight, held):

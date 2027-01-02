@@ -6,7 +6,9 @@ import { Grouped } from "./Grouped";
 import { IngredientSheet } from "./IngredientSheet";
 import { totalOf, type PlannedLines as Plan } from "./lineTotal";
 import { lineWords } from "./lineWords";
-import type { Marks } from "./marks";
+import type { Marks, Reasons } from "./marks";
+import { useLeaving } from "./line/useLeaving";
+import type { ToolName } from "./RecipeTools";
 import { servingsText } from "./servings";
 import { Mark, PlanNote, Words } from "./Words";
 
@@ -83,9 +85,11 @@ export function Ingredients({
   scale,
   waiting,
   marks,
+  reasons,
   opening,
   kitchen,
   sheet,
+  onTool,
 }: {
   recipe: Recipe;
   plan: Plan | null;
@@ -93,6 +97,7 @@ export function Ingredients({
   /** The amounts on the page are still for other servings. */
   waiting: boolean;
   marks: Marks;
+  reasons: Reasons;
   /** Nothing can be pressed yet, so the lines are only words. */
   opening: boolean;
   /** Kitchen view is for reading, so the sheet of a line changes nothing there. */
@@ -110,13 +115,18 @@ export function Ingredients({
     | "open"
     | "onClose"
     | "returnTo"
+    | "reasons"
+    | "onLeave"
   >;
+  /** Opens a tool of the recipe, below it. */
+  onTool: (tool: ToolName) => void;
 }) {
   const { document } = recipe;
   // The line stays while its sheet closes.
   const [chosen, choose] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
   const from = useRef<HTMLElement>(null);
+  const leads = useLeaving(onTool);
   const now = document.ingredients.find(
     (each) => each.id && each.id === chosen,
   );
@@ -149,6 +159,7 @@ export function Ingredients({
                     ? undefined
                     : (button) => {
                         from.current = button;
+                        leads.start();
                         choose(each.id);
                         setOpen(true);
                       }
@@ -169,8 +180,13 @@ export function Ingredients({
           waiting={waiting}
           reading={kitchen}
           open={open}
+          reasons={reasons([], line.id)}
+          onLeave={(to) => {
+            setOpen(false);
+            leads.to(to);
+          }}
           onClose={() => setOpen(false)}
-          returnTo={() => from.current}
+          returnTo={() => leads.place() ?? from.current}
         />
       )}
     </section>

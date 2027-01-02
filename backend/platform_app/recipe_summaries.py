@@ -3,10 +3,12 @@
 Every recipe is worked out alone at its own scale, so recipes never compete. `shortages` judges each line as shopping
 does. `recipe_list` does this for all recipes at once.
 """
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from fractions import Fraction as F
+from functools import partial
 import json
-from typing import Annotated, Literal, TypedDict
+from typing import Annotated, Any, Literal, TypedDict
 
 from fastapi import HTTPException
 from pydantic import Field
@@ -40,6 +42,29 @@ class UnsureLine(TypedDict):
     remarks: Annotated[list[str], Field(description="Words of the line that nobody could read. Adding leaves them off the list.")]
 
 
+# Why something is unsure. The page has a sentence for each. `cannot_tell` is for whatever no other word is true of.
+Cause = Literal["never_checked", "needs_count", "untracked", "not_converted", "other_kind", "too_close", "unread_line", "remark", "no_food",
+                "typed", "waits_for_amount", "maybe_made", "linked_recipe", "asks_for_nothing", "not_worked_out", "cannot_tell"]
+
+
+# Each cause with the ID of the food that it is about, or what works that out.
+Why = Sequence[tuple[str, str | None]] | Callable[[], Sequence[tuple[str, str | None]]]
+
+
+class CauseFood(TypedDict):
+    id: str
+    name: str
+
+
+class UnsureCause(TypedDict):
+    cause: Cause
+    food: CauseFood | None
+
+
+class ExplainedLine(UnsureLine):
+    causes: Annotated[list[UnsureCause], Field(description="Each reason once. There is always one.")]
+
+
 class SummarizedRecipe(recipe_cards.RecipeCard):
     status: Literal["ready", "missing", "unsure"]
     food_count: int
@@ -50,6 +75,7 @@ class SummarizedRecipe(recipe_cards.RecipeCard):
 
 
 class ScaledSummary(SummarizedRecipe):
+    unsure: list[ExplainedLine]  # pyright: ignore[reportIncompatibleVariableOverride]
     scale: str
     plan_version: Annotated[int | None, Field(description="The saved plan of this cook that it was judged with, if one was.")]
 
@@ -102,7 +128,7 @@ def read_one(connection, actor, recipe_id, scale, *, plan=False, cook_session_id
     names = {food_id: food["name"] for food_id, food in household.stocked.foods.items()}
     card = recipe_cards.Cards(connection, actor["household_id"], [(recipe_id, row["revision_id"])], names).of(
         recipe_id, row["revision_id"], row["document"])
-    return {**card, **checked.shown(names), "plan_version": version}
+    return {**card, **checked.shown(names), "unsure": checked.explained(household.stocked.foods), "plan_version": version}
 
 
 def with_summary(connection, actor, recipe_id, plan):
@@ -159,6 +185,8 @@ class Checked:
     asked: set = field(default_factory=set)
     # The text and places of each line or link, with the words of it that nobody could read.
     unsure: dict = field(default_factory=dict)
+    # Why, for the same lines and links. Only `explained` works that out, because the list of recipes has no use for it.
+    causes: dict[Any, list[Why]] = field(default_factory=dict)
     # Of each line that is had: the line, the food it asks for and the one on hand it relies on, as Heavy cream for cream.
     takes: list = field(default_factory=list)
 
@@ -166,8 +194,9 @@ class Checked:
         self.missing.setdefault(food_id, []).extend(place for place in places if place not in self.missing.get(food_id, ()))
         self.asked |= {food_id, asked}
 
-    def doubt(self, thing, text, places, remarks=()):
+    def doubt(self, thing, text, places, remarks=(), *, why: Why = (("cannot_tell", None),)):
         entry = self.unsure.setdefault(thing, {"text": text, "lines": [], "remarks": []})
+        self.causes.setdefault(thing, []).append(why)
         entry["remarks"] += [words for words in remarks if words not in entry["remarks"]]
         entry["lines"] += [place for place in places if place not in entry["lines"]]
 
@@ -182,12 +211,21 @@ class Checked:
         self.asked |= other.asked
         self.takes += other.takes
         for thing, entry in other.unsure.items():
-            self.doubt(thing, entry["text"], entry["lines"], entry["remarks"])
+            self.doubt(thing, entry["text"], entry["lines"], entry["remarks"], why=partial(other.why, thing))
 
     def taken(self):
         """The foods on hand behind what `shown` counts as had, without those of an unsure line and those of which some is missing."""
         return {food_id for line, asked, food_id in self.takes
                 if food_id and line not in self.unsure and asked not in self.asked} - self.missing.keys()
+
+    def why(self, thing):
+        """Each cause of what is unsure once, with the ID of its food."""
+        return [*dict.fromkeys(found for why in self.causes[thing] for found in (why() if callable(why) else why))]
+
+    def explained(self, foods):
+        """What `shown` calls unsure, with the reasons. `foods` has the row of each food in use by every ID it has."""
+        return [{**entry, "causes": [{"cause": cause, "food": food_id and {name: foods[food_id][name] for name in ("id", "name")}}
+                                     for cause, food_id in self.why(thing)]} for thing, entry in self.unsure.items()]
 
     def shown(self, names):
         had = self.had - self.asked
@@ -224,21 +262,21 @@ def _check(household, inclusion, remarks, row, document, scale, chosen=None):
         # Its amounts cannot be worked out at this scale. That is one recipe's problem and never the list's.
         found = Checked()
         for line in document["ingredients"]:
-            found.doubt((row["id"], line["id"]), line["text"], [_place((), line["id"])])
-        _doubt_links(found, document)
+            found.doubt((row["id"], line["id"]), line["text"], [_place((), line["id"])], why=[("not_worked_out", None)])
+        _doubt_links(found, document, "not_worked_out")
         return found, None
-    return judge(plan, remarks, opened.relied), plan
+    return judge(plan, remarks, opened.relied, opened.doubts), plan
 
 
-def _doubt_links(found, document):
+def _doubt_links(found, document, cause):
     for link in document.get("components") or []:
-        found.doubt(link["id"], link["label"], [_place((link["id"],))])
+        found.doubt(link["id"], link["label"], [_place((link["id"],))], why=[(cause, None)])
 
 
-def judge(plan, remarks, relied=None):
+def judge(plan, remarks, relied=None, doubts=None):
     """Sort a plan of one dish into what is had, missing and unsure. An optional line counts only without a food.
 
-    `relied` is that of its `OpenDish`, for who asks what is `taken`.
+    `relied` and `doubts` are those of its `OpenDish`, for who asks what is `taken` or `explained`.
     """
     [dish] = plan["dishes"]
     found = Checked()
@@ -249,20 +287,31 @@ def judge(plan, remarks, relied=None):
     def planned(batch_id, requirement_id):
         return next(each for each in sources[batch_id]["requirements"] if each["id"] == requirement_id)
 
-    def doubt_line(batch_id, ingredient_id, unread=()):
+    def doubt_line(batch_id, ingredient_id, why, unread=()):
         source = sources[batch_id]
         found.doubt((source["recipe_id"], ingredient_id), lines[batch_id][ingredient_id]["text"],
-                    [_place(path, ingredient_id) for path in source.get("paths", [[]])], unread)
+                    [_place(path, ingredient_id) for path in source.get("paths", [[]])], unread, why=why)
+
+    def why_unsure(need):
+        if need.perhaps:
+            return [("maybe_made", food_id) for food_id in need.perhaps]
+        if not need.ingredient_id:
+            return [("linked_recipe", None)]
+        if need.checked_as:
+            return (doubts or {}).get(need.checked_as) or [("cannot_tell", need.food_id)]
+        # An amount that waits is of a line with a requirement. An unread line has none.
+        return [("waits_for_amount", need.food_id)] if "requirement_id" in need.covers[0] else [("unread_line", None)]
 
     if plan["expansion"]["problem"]:
-        _doubt_links(found, dish["document"])
+        _doubt_links(found, dish["document"], "linked_recipe")
     for need in needs(plan):
         path = tuple(need.covers[0]["path"])
         if not need.ingredient_id and need.sort == MISSING and need.food_id:
             # A linked recipe that the cook buys instead of making it.
             found.lack(need.food_id, need.food_id, [_place(path)])
         elif not need.ingredient_id:
-            found.doubt(path[-1], need.name, [_place(path)])
+            # A portion that the cook buys although it may be there, or a link that nobody could work out.
+            found.doubt(path[-1], need.name, [_place(path)], why=why_unsure(need))
         elif need.optional and need.accepts:
             continue
         elif need.checked_as and need.sort in (HAD, LOW, MISSING):
@@ -280,14 +329,14 @@ def judge(plan, remarks, relied=None):
                 # The words of the line are about another food.
                 source = sources[batch_at.get(path)]
                 found.doubt((source["recipe_id"], need.ingredient_id, typed), typed,
-                            [_place(cover["path"], need.ingredient_id) for cover in need.covers])
+                            [_place(cover["path"], need.ingredient_id) for cover in need.covers], why=[("typed", None)])
             else:
-                doubt_line(batch_at.get(path), need.ingredient_id)
+                doubt_line(batch_at.get(path), need.ingredient_id, why_unsure(need))
     for line in plan["rows"]:
         # This cook usually leaves it out, so nothing above judged it. Someone who said so for this plan needs no answer.
         if not line["included"] and not any(option["food_id"] for option in line["options"]) and not planned(
                 line["batch_id"], line["requirement_id"])["selection"]["inclusion_explicit"]:
-            doubt_line(line["batch_id"], line["ingredient_id"])
+            doubt_line(line["batch_id"], line["ingredient_id"], [("no_food", None)])
     for warning in plan["warnings"]:
         if warning["code"] == "unread_part" and not warning["optional"]:
             # With butter on hand, "olive oil or butter, plus more olive oil" still needs the oil.
@@ -296,12 +345,12 @@ def judge(plan, remarks, relied=None):
             line = lines[warning["batch_id"]][warning["ingredient_id"]]
             wanted = remarks.read(warning["fragments"], own.keys(), _amount(line, own))
             if wanted == line_remarks.UNKNOWN or wanted == line_remarks.FURTHER and "quantity" in own.values():
-                doubt_line(warning["batch_id"], warning["ingredient_id"], warning["fragments"])
+                doubt_line(warning["batch_id"], warning["ingredient_id"], [("remark", None)], warning["fragments"])
     for use in dish["uses"]:
         if F(use["supply"]["stored"]):
             found.had.add(use["supply"]["food"]["id"])
         if use["batch_id"] and F(use["supply"]["made"]) and _says_nothing(sources[use["batch_id"]]):
-            found.doubt(use["path"][-1], use["label"], [_place(use["path"])])
+            found.doubt(use["path"][-1], use["label"], [_place(use["path"])], why=[("asks_for_nothing", None)])
     _in_order(found, dish["document"])
     return found
 

@@ -50,6 +50,26 @@ function patched(food: StockedFood, patches: Patch[]): StockedFood {
   return balances === food.balances ? food : { ...food, balances, recorded };
 }
 
+/** What was confirmed here. `onto` puts it on a read that began before, and `newest` is what a read knows of. */
+export function useConfirmed() {
+  const [patches, setPatches] = useState<Patch[]>([]);
+  const newest = useRef(patches);
+  newest.current = patches;
+  const confirm = useCallback(
+    (patch: Patch) => setPatches((now) => [...now, patch]),
+    [],
+  );
+  const onto = useCallback(
+    ({ foods, known }: { foods: StockedFood[]; known: Patch[] }) => {
+      // A read that was overtaken is never shown, so what it knew still counts here.
+      const since = patches.filter((patch) => !known.includes(patch));
+      return since.length ? foods.map((food) => patched(food, since)) : foods;
+    },
+    [patches],
+  );
+  return { newest, confirm, onto };
+}
+
 /**
  * Every food the household can have, with its stock. It reads when the page opens, on return to
  * the tab and when the connection is back. What is on screen stays until the new is in.
@@ -59,9 +79,7 @@ export function useStock(room: RefObject<HTMLElement | null>) {
   const online = useOnline();
   const visible = useVisible();
   const here = online && visible;
-  const [patches, setPatches] = useState<Patch[]>([]);
-  const newest = useRef(patches);
-  newest.current = patches;
+  const { newest, confirm, onto } = useConfirmed();
   const { data, problem, again, retry } = useSteadyLoad<Loaded>(
     async (read, shown) => {
       if (!here) return null;
@@ -82,18 +100,7 @@ export function useStock(room: RefObject<HTMLElement | null>) {
     },
     { key: key + " " + here, room },
   );
-  const foods = useMemo(() => {
-    if (!data) return null;
-    // A read that was overtaken is never shown, so what it knew still counts here.
-    const since = patches.filter((patch) => !data.known.includes(patch));
-    return since.length
-      ? data.foods.map((food) => patched(food, since))
-      : data.foods;
-  }, [data, patches]);
-  const confirm = useCallback(
-    (patch: Patch) => setPatches((now) => [...now, patch]),
-    [],
-  );
+  const foods = useMemo(() => data && onto(data), [data, onto]);
   return {
     foods,
     kinds: data?.kinds ?? null,

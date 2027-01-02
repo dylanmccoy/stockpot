@@ -6,7 +6,7 @@ import { ComponentLinks, type LinkState } from "./ComponentLinks";
 import { RequestError, type Document, type Recipe } from "./api";
 import { renderPanel, scripted } from "./fakeServer";
 import { LinkedRecipes } from "./recipe/LinkedRecipes";
-import { marksOf } from "./recipe/marks";
+import { marksOf, reasonsOf } from "./recipe/marks";
 import { listed } from "./recipes.fixture";
 
 const request = scripted();
@@ -131,7 +131,11 @@ const ComponentSummary = ({
     recipe={{ ...sauce, id: "parent", document }}
     amounts={{ shown: AS_WRITTEN, loading: false, retry: vi.fn() }}
     marks={marksOf(null)}
+    reasons={reasonsOf(null)}
+    opening={false}
+    settling={null as never}
     kitchen={false}
+    onTool={vi.fn()}
     onOpen={onOpen}
   />
 );

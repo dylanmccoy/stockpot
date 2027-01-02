@@ -1,3 +1,4 @@
+import { useRef, useState } from "react";
 import { LinkReview, useLinkStates, yieldText } from "../ComponentLinks";
 import type { Recipe } from "../api";
 import { NOT_WORKED_OUT } from "../planAmounts";
@@ -10,7 +11,13 @@ import { yieldNote } from "../planNotes";
 import { typedAmount } from "../readableAmount";
 import { Grouped } from "./Grouped";
 import { IngredientLine } from "./Ingredients";
-import type { Marks } from "./marks";
+import { LinkedLineSheet, type LinkedLine } from "./LinkedLineSheet";
+import { reasonWords } from "./line/reasonWords";
+import { useLeaving } from "./line/useLeaving";
+import type { Settling } from "./line/useSettling";
+import { AboutFood } from "./line/WhyUnsure";
+import { NOT_SURE, type Marks, type Reasons } from "./marks";
+import type { ToolName } from "./RecipeTools";
 import { sameScale } from "./servings";
 import { mayHave, uncounted } from "./shoppingWords";
 import { usesOf, type AmountsOnPage } from "./useAmounts";
@@ -24,15 +31,30 @@ export function LinkedRecipes({
   recipe: { document, archived },
   amounts: { shown, loading, retry },
   marks,
+  reasons,
+  opening,
   kitchen,
+  settling,
+  onTool,
   onOpen,
 }: {
   recipe: Recipe;
   amounts: Pick<AmountsOnPage, "shown" | "loading" | "retry">;
   marks: Marks;
+  reasons: Reasons;
+  /** Nothing can be pressed yet, so the lines are only words. */
+  opening: boolean;
   kitchen: boolean;
+  settling: Settling;
+  /** Opens a tool of the recipe, below it. */
+  onTool: (tool: ToolName) => void;
   onOpen: (recipeId: string) => void;
 }) {
+  // It stays while its sheet closes, and while the amounts are read again.
+  const [chosen, choose] = useState<LinkedLine | null>(null);
+  const [isOpen, setOpen] = useState(false);
+  const from = useRef<HTMLElement>(null);
+  const leads = useLeaving(onTool);
   const outputs = document.outputs ?? [];
   const uses = document.components ?? [];
   const { error, answered, stateOf } = useLinkStates(uses);
@@ -80,7 +102,11 @@ export function LinkedRecipes({
           (each) => each.id === use.action_id,
         );
         const need = planned.find((each) => same(each.path, [use.id]));
-        const maybe = need && uncounted(need);
+        const why = reasons([use.id], null);
+        const maybe =
+          need &&
+          !why.some(({ cause }) => cause === "maybe_made") &&
+          uncounted(need);
         return (
           <Card key={use.id} className="grid gap-2 p-4">
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -96,6 +122,14 @@ export function LinkedRecipes({
               ))}
             </div>
             {maybe && <p className="font-semibold">{mayHave([maybe])}</p>}
+            {why.map((reason) => (
+              <div key={reason.cause + ":" + (reason.food?.id ?? "")}>
+                <p className="font-semibold">{reasonWords(reason, null)}</p>
+                {reason.cause === "maybe_made" && reason.food && !kitchen && (
+                  <AboutFood food={reason.food} />
+                )}
+              </div>
+            ))}
             {action && <p className="text-quiet">Used by {action.label}</p>}
             {batches
               .filter(({ paths }) => paths.some((path) => path[0] === use.id))
@@ -105,6 +139,16 @@ export function LinkedRecipes({
                   batch={batch}
                   from={use.id}
                   marks={marks}
+                  onOpen={
+                    opening
+                      ? undefined
+                      : (line, button) => {
+                          from.current = button;
+                          leads.start();
+                          choose(line);
+                          setOpen(true);
+                        }
+                  }
                 />
               ))}
             {!linked && loading && !archived && (
@@ -122,6 +166,23 @@ export function LinkedRecipes({
           </Card>
         );
       })}
+      {chosen && (
+        <LinkedLineSheet
+          {...chosen}
+          reasons={reasons}
+          fixed={kitchen || !!archived}
+          settling={settling}
+          onLeave={(to) => {
+            setOpen(false);
+            leads.to(to);
+          }}
+          leadsTo={leads.place}
+          onOpenRecipe={kitchen ? undefined : onOpen}
+          open={isOpen}
+          onClose={() => setOpen(false)}
+          from={from}
+        />
+      )}
     </section>
   );
 }
@@ -131,11 +192,14 @@ function Batch({
   batch,
   from,
   marks,
+  onOpen,
 }: {
   batch: PlannedBatch;
   /** The link of the open recipe that leads here. */
   from: string;
   marks: Marks;
+  /** Opens why a line is “Not sure”. Any other line is only words. */
+  onOpen?: (line: LinkedLine, from: HTMLElement) => void;
 }) {
   const { document, title, paths, scale, problem } = batch;
   const own = paths.filter((path) => path[0] === from);
@@ -161,19 +225,37 @@ function Batch({
         groups={document.ingredient_groups}
         list={(lines) => (
           <ul>
-            {lines.map((line) => (
-              <IngredientLine
-                key={line.id}
-                line={line}
-                document={document}
-                plan={scale && batch.requirements ? { ...batch, scale } : null}
-                scale={scale ?? "1"}
-                servings={document.servings ?? null}
-                marks={[
-                  ...new Set(own.flatMap((path) => marks(path, line.id))),
-                ]}
-              />
-            ))}
+            {lines.map((line) => {
+              const found = [
+                ...new Set(own.flatMap((path) => marks(path, line.id))),
+              ];
+              return (
+                <IngredientLine
+                  key={line.id}
+                  line={line}
+                  document={document}
+                  plan={
+                    scale && batch.requirements ? { ...batch, scale } : null
+                  }
+                  scale={scale ?? "1"}
+                  servings={document.servings ?? null}
+                  marks={found}
+                  onOpen={
+                    onOpen && found.includes(NOT_SURE)
+                      ? (button) =>
+                          onOpen(
+                            {
+                              ...{ line, paths: own, title },
+                              recipeId: batch.recipe_id,
+                              words: button.textContent ?? line.text,
+                            },
+                            button,
+                          )
+                      : undefined
+                  }
+                />
+              );
+            })}
           </ul>
         )}
       />

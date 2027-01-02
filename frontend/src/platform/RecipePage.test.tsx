@@ -11,6 +11,7 @@ import { RequestError, type Recipe, type StepDetails } from "./api";
 import { drawnBy, listOf, reviewOf } from "./diagramCheck/review.fixture";
 import { renderPanel, scripted } from "./fakeServer";
 import {
+  batchOf,
   dishOf,
   linkOf,
   planOf,
@@ -20,6 +21,7 @@ import {
 import type { Mode } from "./mode";
 import { Toaster } from "./parts/Toast";
 import type { Summary } from "./recipe/useAmounts";
+import { food, kitchen } from "./stock/stockKitchen";
 import {
   pageOpened,
   recipePage,
@@ -67,6 +69,7 @@ const at = (ingredient_id: string | null, path: string[] = []) => ({
   path,
   ingredient_id,
 });
+const KEPT = { id: "f-butter", name: "Butter" };
 const butter = { food_id: "f-butter", name: "Butter", lines: [at("butter")] };
 const lacksButter: Partial<Summary> = {
   ...{ status: "missing", food_count: 2 },
@@ -256,7 +259,9 @@ test.each(["chef", "dev"] as const)(
       const [tool, ...others] = tools();
       expect(others).toEqual([]);
       expect(tool).toHaveAccessibleName(name);
-      await waitFor(() => expect(tool).toHaveFocus());
+      await waitFor(() =>
+        expect(tool).toContainElement(document.activeElement as HTMLElement),
+      );
       expect(tool.querySelector("[data-old]")).toBeNull();
       if (name === "Check the web page again") {
         await screen.findByText(/^This fetches the web page/);
@@ -667,6 +672,7 @@ test("the strip beside a changed plan", async () => {
 const doubt = {
   ...{ text: "200 g bread, plus 2 cups broth", lines: [at("bread")] },
   remarks: ["plus 2 cups broth"],
+  causes: [{ cause: "remark" as const, food: null }],
 };
 test.each<[string, Partial<Summary>, string, boolean]>([
   ["ready", {}, "You have everything", false],
@@ -732,8 +738,14 @@ test("marks on lines and links", async () => {
   world.summary = () => ({
     ...lacksButter,
     unsure: [
-      { text: "100 g butter", lines: [at("butter")], remarks: [] },
-      { text: "Red sauce", lines: [at(null, ["u"])], remarks: [] },
+      {
+        ...{ text: "100 g butter", lines: [at("butter")], remarks: [] },
+        causes: [{ cause: "needs_count", food: KEPT }],
+      },
+      {
+        ...{ text: "Red sauce", lines: [at(null, ["u"])], remarks: [] },
+        causes: [{ cause: "cannot_tell", food: null }],
+      },
     ],
     unsure_count: 2,
   });
@@ -1191,4 +1203,235 @@ test("a new photo that does not load", async () => {
   await user.click(screen.getByRole("button", { name: "More servings" }));
   await waitFor(() => expect(band.querySelector("img")).toBeNull());
   expect(band.querySelector("svg")).not.toBeNull();
+});
+
+/** Butter toast with a red sauce that takes olive oil, which nobody checked. */
+function saucy(more: object = {}) {
+  const sauce = recipeOf(
+    "Red sauce",
+    { oil: "2 tbsp olive oil", salt: "1 g salt" },
+    ["Simmer"],
+    [],
+    false,
+  );
+  world.recipe = toast();
+  world.recipe.document.components = [
+    { id: "u", label: "Red sauce", recipe_id: "sauce", amount: "1", unit: "g" },
+  ] as never;
+  world.uses = {
+    uses: [linkOf(["u"], "b", { needed: "1", made: "1" })],
+    batches: [batchOf("b", sauce, [["u"]], "1", "1", { recipe_id: "sauce" })],
+  };
+  const stocked = kitchen(food("Olive oil", [], { mode: "presence" }));
+  const unsure = () =>
+    !stocked.now("olive-oil").balances.some(({ value }) => value !== "unknown");
+  world.summary = () =>
+    unsure()
+      ? {
+          status: "unsure",
+          unsure: [
+            {
+              ...{ text: "2 tbsp olive oil", remarks: [] },
+              lines: [at("oil", ["u"])],
+              causes: [
+                {
+                  cause: "never_checked",
+                  food: { id: "olive-oil", name: "Olive oil" },
+                },
+              ],
+            },
+          ],
+          unsure_count: 1,
+          ...more,
+        }
+      : {};
+  world.answer = ({ path, body }) =>
+    path.startsWith("/stock?")
+      ? { foods: [stocked.now("olive-oil")] }
+      : path === "/stock/change"
+        ? stocked.change(body)
+        : undefined;
+  return stocked;
+}
+const ofLinks = () => region("Outputs and linked recipes");
+
+test("a line that is not sure opens its reasons", async () => {
+  saucy();
+  const onOpen = vi.fn();
+  const { user } = await open({ onOpen });
+  const links = ofLinks();
+  // Any other line there is only words.
+  await links.findByText("salt", { exact: false });
+  expect(links.queryByRole("button", { name: /salt/ })).toBeNull();
+  await user.click(links.getByRole("button", { name: /olive oil/ }));
+  const sheet = within(
+    await screen.findByRole("dialog", { name: "2 tbsp olive oil" }),
+  );
+  expect(
+    await sheet.findByText("Nobody has said yet whether there is olive oil."),
+  ).toBeVisible();
+  expect(sheet.queryByRole("button", { name: "Review ingredient" })).toBeNull();
+  await user.click(await sheet.findByRole("button", { name: "Plenty" }));
+  expect(await screen.findByText("Olive oil was set to Plenty.")).toBeVisible();
+  await waitFor(() =>
+    expect(sheet.queryByText(/Nobody has said yet/)).toBeNull(),
+  );
+  expect(sheet.getByRole("button", { name: "Plenty" })).toHaveFocus();
+  await user.click(sheet.getByRole("button", { name: "Open Red sauce" }));
+  expect(onOpen).toHaveBeenCalledWith("sauce");
+});
+
+test("the focus goes to the line when its sheet closes", async () => {
+  saucy();
+  const { user } = await open();
+  await user.click(ofLinks().getByRole("button", { name: /olive oil/ }));
+  await user.click(await screen.findByRole("button", { name: "Plenty" }));
+  await screen.findByText("Olive oil was set to Plenty.");
+  await waitFor(() =>
+    expect(screen.queryByText(/Nobody has said yet/)).toBeNull(),
+  );
+  await user.keyboard("{Escape}");
+  await waitFor(() =>
+    expect(screen.queryByRole("dialog", { name: /olive oil/ })).toBeNull(),
+  );
+  expect(ofLinks().queryByRole("button", { name: /olive oil/ })).toBeNull();
+  await waitFor(() =>
+    expect(document.activeElement).toHaveTextContent("2 tbsp olive oil"),
+  );
+});
+
+test("a level whose answer comes after the sheet was closed", async () => {
+  const stocked = saucy();
+  const change = hold(({ path }) => path === "/stock/change");
+  const { user } = await open();
+  await user.click(ofLinks().getByRole("button", { name: /olive oil/ }));
+  await user.click(await screen.findByRole("button", { name: "Plenty" }));
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  // Nothing is confirmed, so nothing changes.
+  expect(ofLinks().getByText("Not sure")).toBeVisible();
+  expect(screen.queryByText(/was set to/)).toBeNull();
+  await change.send(0);
+  expect(await screen.findByText("Olive oil was set to Plenty.")).toBeVisible();
+  await waitFor(() => expect(strip()).toHaveTextContent("You have everything"));
+  await user.click(screen.getByRole("button", { name: "Undo" }));
+  await change.send(1);
+  expect(
+    await screen.findByText("The change to Olive oil was taken back."),
+  ).toBeVisible();
+  await waitFor(() => expect(ofLinks().getByText("Not sure")).toBeVisible());
+  expect(stocked.now("olive-oil").balances[0].value).toBe("unknown");
+});
+
+test("another person gets no late answer of a level", async () => {
+  saucy();
+  const change = hold(({ path }) => path === "/stock/change");
+  const { user } = await open();
+  await user.click(ofLinks().getByRole("button", { name: /olive oil/ }));
+  await user.click(await screen.findByRole("button", { name: "Plenty" }));
+  sessionStorage.setItem("platform-token", "bob");
+  const before = scalesAsked().length;
+  await change.send(0);
+  expect(screen.queryByText(/^Olive oil was set to/)).toBeNull();
+  expect(scalesAsked()).toHaveLength(before);
+});
+
+test("a whole linked recipe that is not sure says why in its card", async () => {
+  saucy();
+  world.summary = () => ({
+    status: "unsure",
+    unsure: [
+      {
+        ...{ text: "Red sauce", remarks: [], lines: [at(null, ["u"])] },
+        causes: [{ cause: "asks_for_nothing", food: null }],
+      },
+    ],
+    unsure_count: 1,
+  });
+  await open();
+  expect(
+    await ofLinks().findByText(
+      "Red sauce asks for no ingredients, so nobody knows what it takes.",
+    ),
+  ).toBeVisible();
+});
+
+test("a reason leads to the tool that settles it", async () => {
+  world.summary = () => ({
+    ...{ status: "unsure", unsure: [doubt], unsure_count: 1 },
+    unsure: [{ ...doubt, causes: [{ cause: "waits_for_amount", food: KEPT }] }],
+  });
+  const { user } = await open();
+  await user.click(
+    region("Ingredients").getByRole("button", { name: /bread/ }),
+  );
+  const sheet = within(await screen.findByRole("dialog"));
+  await user.click(sheet.getByRole("button", { name: "Change what I use" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  const tool = screen.getByRole("group", { name: "Change what I use" });
+  await waitFor(() =>
+    expect(tool).toContainElement(document.activeElement as HTMLElement),
+  );
+});
+
+test("a line of a linked recipe leads to the choices of this one", async () => {
+  saucy();
+  world.summary = () => ({
+    status: "unsure",
+    unsure: [
+      {
+        ...{ text: "2 tbsp olive oil", remarks: [], lines: [at("oil", ["u"])] },
+        causes: [{ cause: "waits_for_amount", food: KEPT }],
+      },
+    ],
+    unsure_count: 1,
+  });
+  const { user } = await open();
+  await user.click(ofLinks().getByRole("button", { name: /olive oil/ }));
+  const sheet = within(await screen.findByRole("dialog"));
+  await user.click(sheet.getByRole("button", { name: "Change what I use" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  const tool = screen.getByRole("group", { name: "Change what I use" });
+  await waitFor(() =>
+    expect(tool).toContainElement(document.activeElement as HTMLElement),
+  );
+});
+
+test("a plan for an earlier revision does not keep the old marks", async () => {
+  saucy();
+  world.plan = planned("2", {}, "rev0");
+  const { user } = await open();
+  await user.click(ofLinks().getByRole("button", { name: /olive oil/ }));
+  await user.click(await screen.findByRole("button", { name: "Plenty" }));
+  await screen.findByText("Olive oil was set to Plenty.");
+  await waitFor(() =>
+    expect(screen.queryByText(/Nobody has said yet/)).toBeNull(),
+  );
+});
+
+test("no mark goes away when what is missing cannot be read again", async () => {
+  saucy({
+    ...{ status: "missing", missing_count: 1 },
+    missing: [{ ...butter, lines: [at("salt", ["u"])] }],
+  });
+  const { user } = await open();
+  await user.click(ofLinks().getByRole("button", { name: /olive oil/ }));
+  const answer = world.answer;
+  let fails = true;
+  world.answer = (asked) => {
+    if (fails && asked.path.startsWith("/recipe-summaries/"))
+      throw new Error("No answer");
+    return answer(asked);
+  };
+  await user.click(await screen.findByRole("button", { name: "Plenty" }));
+  await screen.findByText("Olive oil was set to Plenty.");
+  await user.keyboard("{Escape}");
+  expect(
+    await screen.findByText("What is missing could not be worked out."),
+  ).toBeVisible();
+  expect(ofLinks().getByText("Missing")).toBeVisible();
+  expect(ofLinks().getByText("Not sure")).toBeVisible();
+  fails = false;
+  await user.click(screen.getByRole("button", { name: "Try again" }));
+  await waitFor(() => expect(ofLinks().queryByText("Not sure")).toBeNull());
 });

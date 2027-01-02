@@ -370,7 +370,7 @@ def test_undo_brings_the_line_back(tmp_path):
 
 def test_the_sheet_shows_the_balance_of_stock(bench):
     saved = chosen(bench, bench.recipe(COOKING), YELLOW_ONION)
-    assert shown(bench, saved)["choices"][0]["stock"] == {"mode": "quantity", "stock": []}
+    assert shown(bench, saved)["choices"][0]["stock"] == {"mode": "quantity", "stock": [], "counted": []}
     fixtures.stock(bench.alice, YELLOW_ONION, "500", operation=bench.key())
     held = shown(bench, saved)["choices"][0]["stock"]
     page = done(bench.alice.get("/api/stock"))

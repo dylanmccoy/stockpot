@@ -41,7 +41,7 @@ export function Strip({
     "flex min-h-36 flex-wrap items-center gap-3 px-4 py-3 md:min-h-20";
   // Someone changed the recipe while it opened. The band says so.
   if (!summary && !loading && !summaryError) return null;
-  if (!summary)
+  if (!summary || (summaryError && !loading))
     return (
       <Card tone="notice" className={place}>
         {loading || !summaryError ? (

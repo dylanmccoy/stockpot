@@ -3,6 +3,7 @@ import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, vi } from "vitest";
 import type { Recipe, Reply } from "./api";
+import { VisitProvider } from "./pages/visit";
 import { RecipePage } from "./RecipePage";
 import type { Summary } from "./recipe/useAmounts";
 
@@ -67,25 +68,26 @@ export function recipePage(
   shown = over.recipe;
   const does = vi.fn();
   return (
-    <RecipePage
-      key={over.recipe.id}
-      kitchen={false}
-      onKitchen={does}
-      onFinish={does}
-      onChange={does}
-      onTags={does}
-      onReload={does}
-      onOpen={does}
-      onEdit={does}
-      onConvert={does}
-      onCheckDiagram={does}
-      onPastCooks={does}
-      onHistory={does}
-      onInterchange={does}
-      onImport={does}
-      onImage={does}
-      {...over}
-    />
+    <VisitProvider key={over.recipe.id} signOut={does}>
+      <RecipePage
+        kitchen={false}
+        onKitchen={does}
+        onFinish={does}
+        onChange={does}
+        onTags={does}
+        onReload={does}
+        onOpen={does}
+        onEdit={does}
+        onConvert={does}
+        onCheckDiagram={does}
+        onPastCooks={does}
+        onHistory={does}
+        onInterchange={does}
+        onImport={does}
+        onImage={does}
+        {...over}
+      />
+    </VisitProvider>
   );
 }
 

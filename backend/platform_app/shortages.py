@@ -55,6 +55,8 @@ class Need:
     ingredient_id: str | None = None
     # The dish, batch and requirement of its row in the stock check, if it has one.
     checked_as: tuple | None = None
+    # The prepared foods that may be there, so that nobody knows whether it is needed at all. Only for one that is `UNSURE` for that.
+    perhaps: tuple = ()
 
 
 def needs(plan):
@@ -63,12 +65,13 @@ def needs(plan):
     batches = {(dish["dish_id"], batch["batch_id"]): batch for dish in plan["dishes"] for batch in dish["batches"]}
     asked = {(share["dish_id"], share["batch_id"], share["requirement_id"]): (each, share)
              for each in plan["needs"] for share in each["contributions"]}
-    perhaps = {(identity, batch_id) for identity, dish in dishes.items() for batch_id in _perhaps_there(dish)}
+    perhaps = {(identity, batch_id): foods for identity, dish in dishes.items() for batch_id, foods in _perhaps_there(dish).items()}
 
     def line(row):
         need = _line(row, dishes[row["dish_id"]], batches.get((row["dish_id"], row["batch_id"])), asked)
         # Nobody has to make what may be there, so nobody knows whether its ingredients are needed.
-        return replace(need, sort=UNSURE) if need.sort == MISSING and (row["dish_id"], row["batch_id"]) in perhaps else need
+        foods = perhaps.get((row["dish_id"], row["batch_id"]))
+        return replace(need, sort=UNSURE, perhaps=foods) if need.sort == MISSING and foods else need
     return [*(line(row) for row in plan["rows"] if row["included"]),
             *(_doubt(warning, dishes[warning["dish_id"]], batches.get((warning["dish_id"], warning.get("batch_id"))))
               for warning in plan["warnings"] if warning["code"] in ("unresolved_line", "pending_scale", "not_expanded")),
@@ -76,7 +79,8 @@ def needs(plan):
 
 
 def _perhaps_there(dish):
-    """The batches of a dish that may need no making, because all of it may be there as prepared food that nobody can count.
+    """The batches of a dish that may need no making, because all of it may be there as prepared food that nobody can count,
+    each with the IDs of those foods.
 
     Only what still has to be made decides that. A use that counted stock covers does not, and extra has to be made anyway.
     """
@@ -90,8 +94,14 @@ def _perhaps_there(dish):
 
     def made(batch):
         return [path for path in map(tuple, batch["paths"]) if path in extra or path not in uses or F(uses[path]["supply"]["made"])]
-    return {batch["batch_id"] for batch in dish["batches"] if made(batch) and all(
-        any(uncounted(path[:depth]) for depth in range(1, len(path) + 1)) for path in made(batch))}
+
+
+    def foods(batch):
+        """The uncounted food on each path to what is made, or nothing if one of them has none."""
+        each = [[uses[path[:depth]]["supply"]["food"]["id"] for depth in range(1, len(path) + 1) if uncounted(path[:depth])]
+                for path in made(batch)]
+        return tuple(dict.fromkeys(food for found in each for food in found)) if all(each) else ()
+    return {batch["batch_id"]: found for batch in dish["batches"] if (found := foods(batch))}
 
 
 def _covers(batch, **what):
@@ -179,8 +189,8 @@ def _bought(plan):
         for use in dish["uses"]:
             if F(use["supply"]["bought"]):
                 counted = (dish["dish_id"], "component:" + use_line(use["path"])) not in uncounted
-                yield _made(dish, use, UNSURE if use["supply"]["coverage"] == "unknown" else MISSING,
-                            use["supply"]["bought"] if counted else None)
+                need = _made(dish, use, MISSING, use["supply"]["bought"] if counted else None)
+                yield replace(need, sort=UNSURE, perhaps=(need.food_id,)) if use["supply"]["coverage"] == "unknown" else need
 
 
 def _made(dish, use, status, amount):

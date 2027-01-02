@@ -391,6 +391,8 @@ def test_every_plan_reply_answers_and_is_described(kitchen, alice):
     TypeAdapter(recipe_summaries.ScaledSummary).validate_python(judged_plan(alice, made))
     # The page and the panel say the same.
     said = judged_plan(alice, made, "2")
+    # Only the page says why something is unsure.
+    said["unsure"] = [{name: value for name, value in each.items() if name != "causes"} for each in said["unsure"]]
     assert {name: said[name] for name in ("status", "missing", "unsure", "food_count")} == {
         name: kept["summary"][name] for name in ("status", "missing", "unsure", "food_count")}
 
