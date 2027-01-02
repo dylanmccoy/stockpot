@@ -8,7 +8,7 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
-import { expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type {
   EquipmentAnswer,
   EquipmentConflict,
@@ -23,11 +23,24 @@ import type {
 import { CookSchedule } from "./cooking/CookSchedule";
 import type { Place, Said, TaskAction, useCookSession } from "./useCookSession";
 
+// Before the dinner of these tests. Otherwise the page says that its time has passed.
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date("2027-01-01T21:00:00Z") });
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
+
 /** A New York time on 1 January 2027, or the UTC instant itself. */
 const at = (time: string) =>
   time.includes("T")
     ? time
     : new Date(`2027-01-01T${time}:00-05:00`).toISOString();
+/** From here on no time passes by itself. */
+function stopTimersAt(time: string) {
+  vi.useRealTimers();
+  vi.useFakeTimers({ now: new Date(at(time)) });
+}
 
 const task = (
   scope_id: string | null,
@@ -959,7 +972,7 @@ test("only guided cooking offers task actions", async () => {
 });
 
 test("a task that should have started reads as late", () => {
-  vi.useFakeTimers({ now: new Date(at("17:39")) });
+  stopTimersAt("17:39");
   const late = () => rows().filter((row) => /Due now|Late\./.test(row));
   // This device is 10 minutes behind the server, where it is 17:49.
   const guiding = { guidance: "guided" as const, offset: 600_000 };
@@ -986,7 +999,7 @@ test("a task that should have started reads as late", () => {
 });
 
 test("a running task past its planned end reads as overdue", () => {
-  vi.useFakeTimers({ now: new Date(at("18:09")) });
+  stopTimersAt("18:09");
   const overdue = () =>
     rows().filter((row) => /Due to end now|Overdue\./.test(row));
   // This device is 10 minutes behind the server, where it is 18:19.
@@ -1106,7 +1119,7 @@ const marked = (task: ScheduledTask, start: string, done?: string) => ({
 });
 
 test("a start that has passed", () => {
-  vi.useFakeTimers({ now: new Date(at("12:00")) });
+  stopTimersAt("12:00");
   const page = saysAt("17:50", supper());
   const start = "Start at 5:50 PM to be ready at 6:30 PM";
   act(() => void vi.advanceTimersByTime(59_000));
