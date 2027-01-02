@@ -62,7 +62,19 @@ EXAMPLE_LINES = {
     "1 cup nuts such as walnuts, toasted or salted": only("1", "cup", "nuts", left=["such as walnuts", "toasted or salted"]),
     "1 cup butter or oil such as canola or vegetable": (
         [[("1", "cup", "butter"), ("1", "cup", "oil")]], ["such as canola or vegetable"]),
-    # A food with a measure of its own is no example.
+    # Examples in a remark stay in it, as before.
+    "100 g rice, plus garnish such as nori": only("100", "g", "rice", left=["plus garnish such as nori"]),
+    "100 g rice, with garnish like nori or shiso": only("100", "g", "rice", left=["with garnish like nori or shiso"]),
+    # A food with an amount of its own is no example.
+    **{f"1 cup milk such as whole{joined} and {said}": ([[("1", "cup", "milk")], [(amount, unit, food, *done)]], ["such as whole"])
+       for joined, said, amount, unit, food, *done in (
+           ("", "2 eggs", "2", None, "eggs"), ("", "one egg", "1", None, "egg"), ("", "an egg", "1", None, "egg"),
+           ("", "a pinch of salt", "1", "pinch", "salt"), ("", "3 garlic cloves", "3", "clove", "garlic"), (",", "2 eggs, beaten", "2", None, "eggs", "beat"))},
+    "1 cup chicken stock such as canned or 1 bouillon cube": (
+        [[("1", "cup", "chicken stock"), ("1", None, "bouillon cube")]], ["such as canned"]),
+    "1 cup milk such as 2% or 1%": only("1", "cup", "milk", left=["such as 2% or 1%"]),
+    "1 cup cheese like cheddar or a mild gouda": only(*CHEESE, left=["like cheddar or a mild gouda"]),
+    "1 cup salt, such as coarse, or more to taste": only("1", "cup", "salt", left=["such as coarse", "or more to taste"]),
     "1 cup oil such as canola or 2 tbsp butter": ([[("1", "cup", "oil"), ("2", "tbsp", "butter")]], ["such as canola"]),
 }
 
@@ -131,6 +143,10 @@ NO_NOTE = {  # What each line read as at a3e231da, before this ticket.
     "1 cup half - and - half": only("1", "cup", "half - and - half"), "7 - Up": only("7", None, "- Up"), "1 cup 7 - Up": only("1", "cup", "7 - Up"),
     "2 cups all - purpose flour": only("2", "cup", "all - purpose flour"), "2 cups low - fat milk": only("2", "cup", "low - fat milk"),
     "1 cup mac - and - cheese": only("1", "cup", "mac - and - cheese"), "1 cup sugar - free syrup": only("1", "cup", "sugar - free syrup"),
+    **{f"7 cups {name}": only("7", "cup", name) for name in (
+        "salt - reduced soy sauce", "oil - packed tuna", "sugar - snap peas", "Pepper - Jack cheese", "ice - cold water", "flat - leaf parsley", "light - brown sugar",
+        "apple - cider vinegar", "heavy - whipping cream", "peel - on shrimp", "Ro*Tel tomatoes", "extra*virgin olive oil")},
+    "1 generous pinch - salt": only("1", None, "generous pinch - salt"),
     "1 chicken thigh, bone - in": only("1", None, "chicken thigh", left=["bone - in"]),
     "1 box Acme® Rice Sides™ - Beef": only("1", "box", "Acme® Rice Sides™ - Beef"),
     "1 onion- chopped": only("1", None, "onion- chopped"), "1 onion -chopped": only("1", None, "onion -chopped"),
@@ -152,6 +168,11 @@ NO_NOTE = {  # What each line read as at a3e231da, before this ticket.
 @pytest.mark.parametrize("line", NO_NOTE)
 def test_these_lines_read_as_before(line):
     assert told(line) == NO_NOTE[line]
+
+
+def test_a_star_inside_a_name_is_no_note():
+    for line, food in (("2 cups soy* sauce", "soy sauce"), ("2 cups **all-purpose** flour", "all-purpose flour"), ("2 cups *heavy* cream", "heavy cream")):
+        assert told(line) == only("2", "cup", food)
 
 
 def test_a_star_behind_a_brand_is_no_note():
@@ -196,8 +217,8 @@ def test_no_word_is_lost(line):
                 terms = [*(each.amount.sum or [each.amount]), *(other.amount for other in each.equivalents)]
                 kept += words(" ".join([each.food, *done, "to taste" * (each.amount.kind == "to_taste"),
                                         *(term.source_unit or term.unit or "" for term in terms)]))
-        joins = {"and", "or", "plus"} if len(words(line)) and line in AS_A_COMMA else {"or"}
-        assert set(words(line)) - set(kept) <= joins, line
+        # Only what joins two needs or stands for an amount is in neither.
+        assert set(words(line)) - set(kept) <= {"and", "or", "plus", "of", "a", "an", "one"}, line
         assert not re.search("[\0\1\2]", found.model_dump_json().encode().decode("unicode_escape"))
 
 
@@ -262,7 +283,7 @@ def test_a_finished_diagram_still_saves(alice, line, total, unit):
 
 
 @pytest.mark.parametrize("line", ["2 cups flour, as fine as you find", "2 cups flour - plus 1 cup for the pan", "2 cups flour - see note, or 3 cups rye",
-                                  "2 cups flour - sifted and 2 cups rice - rinsed", "2 cups oil such as canola or 1 cup butter"])
+                                  "2 cups flour - sifted and 2 cups rice - rinsed", "2 cups oil such as canola or 1 cup butter", "2 cups oil such as canola and 2 eggs"])
 def test_a_line_that_may_ask_for_more_finishes_no_diagram(alice, line):
     """As before. Only a note that changes no amount is left out."""
     assert diagram(alice, line, "2").status_code == 422

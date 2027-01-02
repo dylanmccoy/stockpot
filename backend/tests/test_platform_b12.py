@@ -55,6 +55,8 @@ MISSED = {
     "1 fl. oz. rum", "1 jar tomatoes", "1 cup apple or orange juice", "1 tsp dried basil or oregano",
     "1 lemon, juiced (about 3 tbsp)", "2 cups spinach (see note)", "1 cup beef stock, cubes", "1 cup ground almonds, sifted",
     "1 cup tomatoes, canned", "4 chicken legs, trimmed", "2 cans (14 oz) hominy", "1 can (14 oz) hominy",
+    # A remark with "or" or with examples may say which food it has to be, so the cook picks (B19).
+    "6 carrots - peeled or scrubbed", "5 tbsp neutral oil such as canola or peanut", "4 cups pasta like penne or fusilli", "2 cups crackers, e.g. rye or spelt",
 }
 # What F01 to P12 shipped: name, form, category and starting tracking.
 FIRST = {

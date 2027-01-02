@@ -203,7 +203,8 @@ def names_food(text):
 
 # --- Notes after the food ---
 # A note after a dash or a star is read as one after a comma: "potatoes - peeled", "rice* rinsed". "Low-fat" has no such dash.
-_MARK = re.compile(r"(?<=\s)[-–—](?=\s)|(?P<star>\*+(?:\s+\*+)*)")
+# Nor has "Ro*Tel" a star.
+_MARK = re.compile(r"(?<=\s)[-–—](?=\s)|(?P<star>(?!(?<=\w)\*+\w)\*+(?:\s+\*+)*)")
 _FIGURE = r"[\d¼-¾⅐-⅞]"
 # A dash behind a number is in a range or a name, as in "1 - 2 cups" and "7 - Up". A star between two means "times".
 _BEHIND_A_NUMBER = re.compile(rf"{_FIGURE}\s*$")
@@ -212,20 +213,34 @@ _NAME_GOES_ON = re.compile(r"(?:\b(?:air|all|and|bite|cold|deep|double|dry|extra
                            r"|non|old|or|oven|pan|pre|quick|ready|reduced|self|semi|short|slow|small|stir|stone|store|sun|thick|thin|un|vine|whole|wild|with"
                            r"|[a-z])|&)\s*$", re.I)
 _NAME_ENDS = re.compile(r"\s*(?:free(?!\s+(?:range|from|of)\b)|style|sized?(?!\s+of\b))(?!\w)|\s*(?:and|&|n)\s+[-–—]\s", re.I)
-_ON_THE_BONE = re.compile(r"\b(?:bone|fat|head|rind|root|shell|skin|stem|tail)\s*$", re.I), re.compile(r"\s*(?:in|on|off)(?!\w)(?!\s+(?:an?|the|\d))", re.I)
-_BEFORE_A_FOOD = frozenset([*ONLY_MEASURES, *SHORT, *COUNTED, *COUNTED.values(), *SHORT_COUNTED, *"""
+# The same for what makes one name with the word before it, as in "salt - reduced soy sauce" and "Pepper - Jack cheese".
+_AND_A_FOOD = re.compile(r"\s*(?:based|boiled|cured|dried|flavou?red|grade|infused|leaf|packed|raising|reduced|rising|salted)\s+(?P<food>[^\W\d_]{3,})", re.I)
+_TWO_WORDS = re.compile(r"\b(?:(?:colby|monterey|pepper)\s+-\s+jack|sugar\s+-\s+snap|apple\s+-\s+cider|ice\s+-\s+cold|coca\s+-\s+cola|tex\s+-\s+mex"
+                        r"|[bp][ao]k\s+-\s+cho[iy]|baking\s+-\s+(?:powder|soda)|cream\s+-\s+cheese|chocolate\s+-\s+chips?|sea\s+-\s+salt)\b", re.I)
+_NO_FOOD = frozenset("and at for from in into on or overnight then until weight well with".split())
+_ON_THE_BONE = re.compile(r"\b(?:bone|fat|head|peel|rind|root|shell|skin|stem|tail)\s*$", re.I), re.compile(r"\s*(?:in|on|off)(?!\w)(?!\s+(?:an?|the|\d))", re.I)
+_BEFORE_A_FOOD = frozenset([*ONLY_MEASURES, *SHORT, *COUNTED, *COUNTED.values(), *SHORT_COUNTED, *INFORMAL, *(f"{word}s" for word in INFORMAL), *"""
+    all-purpose baking couple few flat freeze generous good hard heavy lg light med several sm soft some sour
     a about an and approx approximately approximate around cm each extra fl half heaped heaping imperial inch inches level metric mm of or plus quarter rounded
     scant to uk us x one two three four five six seven eight nine ten eleven twelve""".split()])
 # "Acme® Rice Sides™ - Beef" is the name of one product, and a star behind a brand, as in "ACME* rice", is no note either.
 _BRAND = re.compile(r"[®™]")
+# A star in front of one of these is inside a name, as in "soy* sauce" and "*heavy* cream".
+_ENDS_A_NAME = re.compile(r"\s+(?:beans?|broth|butter|cheese|cream|flour|juice|milk|oil|paste|powder|rice|salt|sauce|seeds?|stock|sugar|syrup|vinegar|wine)"
+                          r"\s*(?:$|[,(*]|[-–—]\s)", re.I)
 # Examples of the food before them. "If you like" and "cut like matchsticks" name none.
 _EXAMPLE = re.compile(r"(?<![\s,])[\s,]+(?P<word>such\s+as|like|e\.?\s?g\b\.?,?)(?=\s*\w)", re.I)
 _LIKED = (re.compile(r"\b(?:anything|as|do|don['’]?t|feels?|i|if|is|it|just|looks?|more|much|not|something|tastes?|they|to|we|would|you)\s*$", re.I),
           re.compile(r"\s*(?:it|so|that|them|this|to)\b", re.I))
 # A food with a measure of its own is no part of a note: "oil such as canola or 2 tbsp butter", "flour - sifted, or 3 cups rye".
 _MEASURED = rf"(?:about\s+)?{_FIGURE}[\d\s./¼-¾⅐-⅞]*(?:{_MEASURE})(?!\w)"
-_ASKS_FOR_MORE = re.compile(rf",?\s+(?:\+|plus\b|(?:and|or|&)\s+{_MEASURED})", re.I)
+# So is one that is counted, as in "milk such as whole and 2 eggs", "and a pinch of salt" and "and pepper to taste".
+_COUNTED_OUT = (rf"(?:about\s+)?(?:{_FIGURE}[\d\s./¼-¾⅐-⅞]*(?<=\s)(?=[^\W\d_])|(?:{'|'.join(WORDS)})\s"
+                rf"|an?\s+(?:\w+\s+)?(?:{_UNIT}|{'|'.join(INFORMAL)})(?!\w))|(?!more\b)[^,]*\bto\s+taste\b")
+_ASKS_FOR_MORE = re.compile(rf",?\s+(?:\+|plus\b|(?:and|or|&)\s+(?:{_MEASURED}|{_COUNTED_OUT})|(?:and|&)\s+an?\s)", re.I)
 _OR_IN_A_NOTE = re.compile(rf"(?:(?<=[^\s,])|(?<=,)(?!\s+or\s+{_MEASURED}))\s+(?=or\s)", re.I)
+# Examples in a part that is a remark anyway belong to it, as in "rice, plus garnish such as nori".
+_IN_A_REMARK = re.compile(rf",\s*(?:and|as|for|plus|then|to|with)\b(?!\s+(?:{_MEASURED}|{_COUNTED_OUT}))[^,]*$", re.I)
 _JOINS = re.compile(r"\b(?:and|or)\b|&", re.I)
 # Stand for a space and a comma inside a note, so that an "or" there splits nothing and a list stays in one piece.
 _KEPT_SPACE, _KEPT_COMMA = "\1", "\2"
@@ -253,19 +268,24 @@ def _ends_the_food(mark, before, after, named):
     if not before.strip() or behind_a_number and (not mark["star"] or re.match(rf"\s*{_FIGURE}", after)):
         return False
     if mark["star"]:
+        if _ENDS_A_NAME.match(after):
+            return None
         if not named:  # "1 cup *basmati rice"
             return None if names_food(after) else False
         *_, word = before.split()
         brand = word.isupper() and len(word) > 1 and not (before + after).isupper() or word[:1].isupper() and _BRAND.search(before)
         return None if brand or re.match(r"\s*(?:[^\w\s&]|$)", after) else True
     bone, in_or_on = _ON_THE_BONE
+    other = _AND_A_FOOD.match(after)
     return bool(named and re.search(r"\w", after) and not (
+        other and other["food"].casefold() not in _NO_FOOD and names_food(other["food"])
+        or _TWO_WORDS.search(f"{before.split()[-1]} - {' '.join(after.split()[:1])}") or
         _NAME_GOES_ON.search(before) or _NAME_ENDS.match(after) or bone.search(before) and in_or_on.match(after)
         or _BRAND.search(before) and re.match(r"\s*[A-Z][a-z]", after)))
 
 
 def _examples_in(text):
-    """What is before the examples in this text, the examples in one piece and what is behind them."""
+    """What is before the examples in this text, with a comma unless they are in a remark, the examples in one piece and what is behind them."""
     seen = _outside_brackets(text)
     for said in _EXAMPLE.finditer(seen):
         before, after = seen[:said.start()], seen[said.end():]
@@ -284,7 +304,7 @@ def _examples_in(text):
                 break
             several = place if _JOINS.search(part) else several
         end = said.end() + len(",".join([first, *more[:several]]))
-        return (text[:said.start()], re.sub(r"\s", _KEPT_SPACE, text[said.start("word"):end]).replace(",", _KEPT_COMMA),
+        return (text[:said.start()] + "," * (not _IN_A_REMARK.search(before)), re.sub(r"\s", _KEPT_SPACE, text[said.start("word"):end]).replace(",", _KEPT_COMMA),
                 text[end:] if other else _with_or_kept(text[end:]))
     return text, "", ""
 
@@ -324,14 +344,14 @@ def with_notes_apart(text):
         return text
     food, *notes = _food_and_notes(text)
     before, examples, behind = _examples_in(food)
-    return ", ".join([f"{before}, {examples}{behind}" if examples else food, *map(_kept_note, notes)])
+    return ", ".join([f"{before} {examples}{behind}" if examples else food, *map(_kept_note, notes)])
 
 
 def without_notes(text):
     """The line without those notes and examples, for who needs only the amount. One that may add to it stays."""
     food, *notes = _food_and_notes(text)
     before, _, behind = _examples_in(food)
-    return ", ".join([as_written(before + behind), *(note for note in notes if re.match(r"or\b", note, re.I) or _ASKS_FOR_MORE.search(" " + note))])
+    return ", ".join([as_written(before.removesuffix(",") + behind), *(note for note in notes if re.match(r"or\b", note, re.I) or _ASKS_FOR_MORE.search(" " + note))])
 
 
 def as_written(text):
