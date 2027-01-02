@@ -248,23 +248,32 @@ def older_counts(c, household, redirects, foods):
     given = {food for (food, unit, *_), rows in held if unit == "presence" and _level_given(_held(rows), entries[food])}
     for (food, unit, *_), rows in held:
         if unit != "presence" and food not in given:
-            found[food].append({**_held([{**row, "stale": int(row["stale"] and not _only_by_level_since(row, entries[food]))} for row in rows]),
+            found[food].append({**_held([{**row, "stale": int(row["stale"] and not _only_by_level_since(row, food, entries[food]))} for row in rows]),
                                 "food_id": food})
     return {food: with_unsaid(c, household, rows, redirects) for food, rows in found.items()}
 
 
 def _level_given(level, entries):
-    """Whether somebody said this level since the food was tracked by level, and did not undo it. “Unknown” is an answer too."""
+    """Whether somebody said this level since the food was tracked by level, and did not undo it. “Unknown” is an answer too.
+
+    An undo, or a merge and its undo, says nothing itself. Then the level counts only if it is known.
+    """
     last = next((entry for entry in reversed(entries) if entry["unit"] in ("presence", "mode")), None)
-    return not last or last["unit"] == "presence" and (last["action"] != "reverse" or level["value"] != "unknown" and not level["stale"])
+    return not last or last["unit"] == "presence" and (
+        last["action"] not in ("reverse", "transfer", "transfer_back", "split") or level["value"] != "unknown" and not level["stale"])
 
 
-def _only_by_level_since(row, entries):
-    """Whether this stored row held an amount that counted until its food was tracked by level, which nothing has changed since."""
+def _only_by_level_since(row, survivor, entries):
+    """Whether this stored row held an amount that counted until its food was tracked by level, which nothing has changed since.
+
+    What was done to another food that was merged into this one since does not matter.
+    """
+    of = {row["food_id"], survivor}
     place = ("food_id", "unit", "state", "basis")
     last = next((at for at, entry in reversed([*enumerate(entries)]) if all(entry[name] == row[name] for name in place)), None)
     return last is not None and entries[last]["action"] in ("add", "remove", "recalibrate") and [
-        (entry["before_value"], entry["after_value"]) for entry in entries[last:] if entry["unit"] == "mode"] == [("quantity", "presence")]
+        (entry["before_value"], entry["after_value"]) for entry in entries[last:]
+        if entry["unit"] == "mode" and entry["food_id"] in of] == [("quantity", "presence")]
 
 
 def run_out(c, actor, food, tracking, *, operation_id, reason):

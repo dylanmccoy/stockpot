@@ -7,8 +7,8 @@ import { IngredientSheet } from "./IngredientSheet";
 import { totalOf, type PlannedLines as Plan } from "./lineTotal";
 import { lineWords } from "./lineWords";
 import type { Marks, Reasons } from "./marks";
-import { servingsPlace } from "./PageBand";
-import { toolPlace, type ToolName } from "./RecipeTools";
+import { useLeaving } from "./line/useLeaving";
+import type { ToolName } from "./RecipeTools";
 import { servingsText } from "./servings";
 import { Mark, PlanNote, Words } from "./Words";
 
@@ -126,8 +126,7 @@ export function Ingredients({
   const [chosen, choose] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
   const from = useRef<HTMLElement>(null);
-  /** Where the focus goes when the sheet closes, if something in it led there. */
-  const leads = useRef<ToolName | "servings" | null>(null);
+  const leads = useLeaving(onTool);
   const now = document.ingredients.find(
     (each) => each.id && each.id === chosen,
   );
@@ -160,7 +159,7 @@ export function Ingredients({
                     ? undefined
                     : (button) => {
                         from.current = button;
-                        leads.current = null;
+                        leads.start();
                         choose(each.id);
                         setOpen(true);
                       }
@@ -183,18 +182,11 @@ export function Ingredients({
           open={open}
           reasons={reasons([], line.id)}
           onLeave={(to) => {
-            leads.current = to;
             setOpen(false);
-            if (to !== "servings") onTool(to);
+            leads.to(to);
           }}
           onClose={() => setOpen(false)}
-          returnTo={() =>
-            leads.current === "servings"
-              ? servingsPlace()
-              : leads.current
-                ? toolPlace(leads.current)
-                : from.current
-          }
+          returnTo={() => leads.place() ?? from.current}
         />
       )}
     </section>

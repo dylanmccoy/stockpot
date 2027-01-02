@@ -68,7 +68,7 @@ export function WhyUnsure({
 }) {
   const { look } = settling;
   const { entries } = settling.corrections;
-  /** The foods whose stock was in question since the sheet opened, or that have something unsaved. */
+  /** The foods whose stock was in question since the sheet opened, or that a sheet left something unsaved of. */
   const [met, setMet] = useState<Named[]>([]);
   const ofLine = (line.interpretation?.requirements ?? []).flatMap(
     ({ choices }) => choices.flatMap(({ food_id }) => food_id ?? []),
@@ -78,7 +78,7 @@ export function WhyUnsure({
       reason.food && isOf(reason.food)(reason) ? [reason.food] : [],
     ),
     ...ofLine.flatMap((id) =>
-      entries[id] ? [{ id, name: entries[id].name }] : [],
+      entries[id] && settling.asked(id) ? [{ id, name: entries[id].name }] : [],
     ),
   ];
   const more = asked.filter(
@@ -103,7 +103,10 @@ export function WhyUnsure({
         : (ways[way] ?? []),
     );
   return (
-    <ul aria-label="Why it is not sure" className="grid gap-4">
+    <ul
+      aria-label={reasons.length ? "Why it is not sure" : "How much there is"}
+      className="grid gap-4"
+    >
       {met.map((food) => (
         <li key={food.id} className="grid gap-3">
           {reasons.filter(isOf(food)).map((reason) => (

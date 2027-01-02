@@ -216,7 +216,14 @@ export function useAmounts({
       setShown({
         scale,
         steps: got?.step_details ?? before.steps,
-        summary: lacks,
+        // What it said of the same question stays until there is an answer, so no mark goes away.
+        summary:
+          lacks ??
+          (again &&
+          before.recipe === recipe &&
+          before.cook?.version === cook?.version
+            ? before.summary
+            : null),
         summaryError: why(summary),
         // Only the dish says which foods stock picks in the linked recipes, as a cook does.
         plan: (dish && cook

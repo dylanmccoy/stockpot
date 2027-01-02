@@ -55,6 +55,9 @@ export function useFoodStock() {
     if (online) void again();
   }, [online, again]);
 
+  /** Whether `look` named this food since the page came. */
+  const askedFor = useCallback((id: string) => asked.current.has(id), []);
+
   const foods = useMemo(() => data && onto(data), [data, onto]);
-  return { foods, problem, look, again, confirm };
+  return { foods, problem, look, again, asked: askedFor, confirm };
 }

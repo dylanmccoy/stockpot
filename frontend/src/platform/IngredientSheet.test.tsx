@@ -1583,6 +1583,18 @@ test("a typed amount survives a conflict, and closing the sheet", async () => {
   expect(stocked.now("butter").balances[0].value).toBe("90");
 });
 
+test("an amount that was typed on Stock is no reason", async () => {
+  const stocked = kitchen(food("Butter", [balance("250", { stale: 1 })]));
+  const first = unsure(stocked, () => [reason("needs_count", "Butter")]);
+  await first.user.type(await screen.findByLabelText("How much"), "400");
+  first.unmount();
+  // Another page with a line that has enough butter.
+  unsure(stocked, () => []);
+  await screen.findByText("Nothing recorded");
+  expect(screen.queryByLabelText("How much")).toBeNull();
+  expect(screen.queryByRole("list", LIST)).toBeNull();
+});
+
 test("a food that is not tracked", async () => {
   const stocked = kitchen(
     food("Butter", [balance("250")], { mode: "untracked" }),

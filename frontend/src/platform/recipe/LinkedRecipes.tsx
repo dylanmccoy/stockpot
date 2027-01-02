@@ -13,9 +13,11 @@ import { Grouped } from "./Grouped";
 import { IngredientLine } from "./Ingredients";
 import { LinkedLineSheet, type LinkedLine } from "./LinkedLineSheet";
 import { reasonWords } from "./line/reasonWords";
+import { useLeaving } from "./line/useLeaving";
 import type { Settling } from "./line/useSettling";
 import { AboutFood } from "./line/WhyUnsure";
 import { NOT_SURE, type Marks, type Reasons } from "./marks";
+import type { ToolName } from "./RecipeTools";
 import { sameScale } from "./servings";
 import { mayHave, uncounted } from "./shoppingWords";
 import { usesOf, type AmountsOnPage } from "./useAmounts";
@@ -33,6 +35,7 @@ export function LinkedRecipes({
   opening,
   kitchen,
   settling,
+  onTool,
   onOpen,
 }: {
   recipe: Recipe;
@@ -43,12 +46,15 @@ export function LinkedRecipes({
   opening: boolean;
   kitchen: boolean;
   settling: Settling;
+  /** Opens a tool of the recipe, below it. */
+  onTool: (tool: ToolName) => void;
   onOpen: (recipeId: string) => void;
 }) {
   // It stays while its sheet closes, and while the amounts are read again.
   const [chosen, choose] = useState<LinkedLine | null>(null);
   const [isOpen, setOpen] = useState(false);
   const from = useRef<HTMLElement>(null);
+  const leads = useLeaving(onTool);
   const outputs = document.outputs ?? [];
   const uses = document.components ?? [];
   const { error, answered, stateOf } = useLinkStates(uses);
@@ -138,6 +144,7 @@ export function LinkedRecipes({
                       ? undefined
                       : (line, button) => {
                           from.current = button;
+                          leads.start();
                           choose(line);
                           setOpen(true);
                         }
@@ -165,6 +172,11 @@ export function LinkedRecipes({
           reasons={reasons}
           fixed={kitchen || !!archived}
           settling={settling}
+          onLeave={(to) => {
+            setOpen(false);
+            leads.to(to);
+          }}
+          leadsTo={leads.place}
           onOpenRecipe={kitchen ? undefined : onOpen}
           open={isOpen}
           onClose={() => setOpen(false)}

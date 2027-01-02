@@ -24,7 +24,7 @@ export function useSettling(
     },
     room,
   );
-  const { foods, problem, look, again } = stock;
+  const { foods, problem, look, again, asked } = stock;
   /** A food is tracked another way now. The page that is open by then reads it, also a later one. */
   const onTracked = useCallback(
     (changed: string[]) => stockPage.current?.look(changed),
@@ -32,11 +32,11 @@ export function useSettling(
   );
   return useMemo(
     () => ({
-      ...{ foods, problem, look, again, corrections, onTracked },
+      ...{ foods, problem, look, again, asked, corrections, onTracked },
       /** Goes up with each change of the stock. */
       changes,
     }),
-    [foods, problem, look, again, corrections, onTracked, changes],
+    [foods, problem, look, again, asked, corrections, onTracked, changes],
   );
 }
 export type Settling = ReturnType<typeof useSettling>;

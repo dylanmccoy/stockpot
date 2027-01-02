@@ -13,6 +13,7 @@ from tests.test_platform_e04b import reyield
 from tests.test_platform_e04c import count, prepared_food, presence, quantity_mode, recount, track
 from tests.test_platform_e05b import BUTTER, OIL, butter, choice, cook, either, line, picked, plan
 from tests.test_platform_e09a import lines as lines_of, review
+from tests.test_platform_p13b1 import Kitchen as Merging
 from tests.test_platform_u11a import save
 
 UNSALTED, PEPPER = "food:unsalted-butter", "food:pepper"
@@ -264,6 +265,53 @@ def test_a_level_counts_before_an_older_count(alice):
     assert ready(alice, made) == READY
     change(alice, OIL, back["version"], "unknown", action="recalibrate", presence="unknown")
     assert causes(summary(alice, made)) == {"10 g olive oil": [NEVER]}
+
+
+@pytest.fixture
+def oils(platform):
+    """Olive oil that was counted and is tracked by level since, and the same oil under another name."""
+    kitchen = Merging(platform)
+    [other] = kitchen.named("Oil from the market", category="category:pantry")
+    _mode(kitchen.client, OIL, "quantity", "by-amount")
+    count(kitchen.client, OIL, "500", "ml")
+    return kitchen, other
+
+
+def test_a_merge_says_no_level(oils):
+    kitchen, other = oils
+    alice = kitchen.client
+    made = cook(alice, "Rice", oil())
+    by_level(alice)
+    # Its level is from before its tracking changed twice, so nobody can rely on it.
+    _mode(alice, other, "presence", "other-level")
+    presence(alice, other, "full")
+    _mode(alice, other, "quantity", "other-amount")
+    _mode(alice, other, "presence", "other-level-again")
+    merge = kitchen.merge(other, OIL)
+    assert ready(alice, made) == READY
+    kitchen.part(merge)
+    assert ready(alice, made) == READY
+
+
+def test_a_merge_brings_a_level_that_somebody_gave(oils):
+    kitchen, other = oils
+    alice = kitchen.client
+    made = cook(alice, "Rice", oil())
+    by_level(alice)
+    _mode(alice, other, "presence", "other-level")
+    presence(alice, other, "out")
+    kitchen.merge(other, OIL)
+    assert ready(alice, made) == MISSING
+
+
+def test_how_a_merged_food_was_tracked_does_not_matter(oils):
+    kitchen, other = oils
+    alice = kitchen.client
+    made = cook(alice, "Rice", oil())
+    _mode(alice, other, "presence", "other-level")
+    kitchen.merge(other, OIL)
+    by_level(alice)
+    assert ready(alice, made) == READY
 
 
 def test_everything_that_judges_agrees_on_an_old_count(alice):

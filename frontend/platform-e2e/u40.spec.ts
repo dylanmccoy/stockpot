@@ -103,7 +103,7 @@ test("one tap on Plenty, and Undo", async ({ page }) => {
   const sheet = await openLine(page, LINE);
   await setTo(sheet, "Plenty").click();
   await expect(said(page, "Olive oil was set to Plenty.")).toBeVisible();
-  await expect(reasons(sheet)).not.toContainText(NOBODY);
+  await expect(reasons(sheet)).toHaveCount(0);
   await expect(
     sheet.getByRole("region", { name: "In your kitchen" }),
   ).toContainText("Olive oil: Plenty");
@@ -159,7 +159,7 @@ test("an old count, a count and a food that is not tracked", async ({
   await butter.getByLabel("How much", { exact: true }).fill("50");
   await button(butter, "Save").click();
   await expect(said(page, "Butter was set to 50 g.")).toBeVisible();
-  await expect(reasons(butter)).not.toContainText(OUT_OF_DATE);
+  await expect(reasons(butter)).toHaveCount(0);
   await page.keyboard.press("Escape");
   await expect(row(page, "100 g butter")).toContainText("Missing");
   await said(page, "Butter was set to 50 g.")
@@ -192,7 +192,7 @@ test("olive oil in a linked recipe", async ({ page }) => {
   await expect(reasons(sheet)).toContainText(NOBODY);
   await setTo(sheet, "Plenty").click();
   await expect(said(page, "Olive oil was set to Plenty.")).toBeVisible();
-  await expect(reasons(sheet)).not.toContainText(NOBODY);
+  await expect(reasons(sheet)).toHaveCount(0);
   await page.keyboard.press("Escape");
   await expect(line).not.toContainText("Not sure");
   // The line is no control any more, so its row has the focus.
@@ -217,7 +217,7 @@ test("two people and one level", async ({ page, browser }) => {
   await expect(sheet).toContainText("Olive oil is Out now.");
   await expect(button(sheet, "Discard")).toBeVisible();
   expect((await kept(page, OIL)).balances[0].value).toBe("out");
-  await expect(reasons(sheet)).not.toContainText(NOBODY);
+  await expect(reasons(sheet)).toHaveCount(0);
   await button(sheet, "Set to Plenty").click();
   await expect(said(page, "Olive oil was set to Plenty.")).toBeVisible();
   expect((await kept(page, OIL)).balances[0].value).toBe("available");

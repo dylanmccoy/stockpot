@@ -164,8 +164,8 @@ function Page({
   const reasons = useMemo(() => reasonsOf(shown.summary), [shown.summary]);
   const settling = useSettling(async () => {
     const plan = await choices.load().catch(() => null);
-    // The amounts follow a plan that was read again by themselves, but not while it cooks.
-    if (!plan || here.cook) amounts.reread();
+    // The amounts follow a plan of this revision that was read again by themselves, but not while it cooks.
+    if (plan?.revision_id !== recipe.revision_id || here.cook) amounts.reread();
   });
 
   const menuButton = useRef<HTMLButtonElement>(null);
@@ -377,6 +377,7 @@ function Page({
                 opening={opening}
                 kitchen={kitchen}
                 settling={settling}
+                onTool={openTool}
                 onOpen={onOpen}
               />
             </div>

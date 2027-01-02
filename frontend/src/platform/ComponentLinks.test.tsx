@@ -135,6 +135,7 @@ const ComponentSummary = ({
     opening={false}
     settling={null as never}
     kitchen={false}
+    onTool={vi.fn()}
     onOpen={onOpen}
   />
 );
