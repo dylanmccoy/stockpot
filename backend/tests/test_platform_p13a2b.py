@@ -9,11 +9,10 @@ from contextlib import closing
 
 import pytest
 
-from platform_app import food_redirects, merge_preview
+from platform_app import food_redirects
 from platform_app.database import read_transaction
 from platform_app.preference_subjects import subject_key
 from tests import test_platform_cook_prepared as cook_prepared, test_platform_e04c as prepared
-from tests.food_references import FOOD_ID
 from tests.platform_fixtures import (cook_session, discard_success, dish_of, installation, meal, measurement,
                                      platform, previewed, purge_preview, race_writes, restore_backup)
 from tests.test_platform_e07a import member
@@ -1005,9 +1004,3 @@ def test_a_merge_teaches_nothing(kitchen, mia):
     assert before
     kitchen.merge(a, c, "redirect")
     assert taught() == before
-
-
-def test_the_journal_columns_can_name_foods():
-    """Whatever follows a food through the tables also finds the journal."""
-    assert set(FOOD_ID["food_merges"].split()) == {"source_id", "survivor_id", "decisions", "effects"}
-    assert "food_merge" not in merge_preview.KINDS

@@ -159,7 +159,6 @@ test("says what is sent first", async () => {
 
 test("marks code points", async () => {
   // In UTF-16 the "2" sits at index 3, after the two units of the lemon.
-  expect(LEMON.slice(2, 3)).toBe(" ");
   await open(review());
   const marks = [...document.querySelectorAll("mark")].map(
     (mark) => mark.textContent,

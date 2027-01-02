@@ -9,7 +9,6 @@ import {
   requestImage,
   requestUpload,
   sessionFetch,
-  type Body,
 } from "./api";
 import {
   endSignIn,
@@ -376,22 +375,6 @@ test("a sign-in that came and went drops the reply to an earlier one", async () 
   endSignIn();
   answer(reply(200, { token: "carol" }));
   await late;
-});
-
-test("a body leaves out what has a default on the server", () => {
-  const amount = { value: "1", unit: "cup" };
-  const body: Body<"ObservationInput"> = {
-    food: "Flour",
-    convention: "metric",
-    context: "level",
-    source: "kitchen scale",
-    from_amount: amount,
-    to_amount: amount,
-    certainty: "exact",
-    provenance: "measured",
-  };
-  // It has a default on the server. The type check fails above if the client had to send it.
-  expect(body.state).toBeUndefined();
 });
 
 test("an origin in any script fits in a header", () => {

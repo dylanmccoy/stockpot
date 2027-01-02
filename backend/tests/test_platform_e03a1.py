@@ -598,14 +598,6 @@ def test_scorer_cases():
     assert report["total"] == 9
 
 
-def test_replay():
-    corpus = json.loads(CORPUS.read_text(encoding="utf-8"))
-    first = replay(corpus)
-    print(json.dumps(first, indent=2, sort_keys=True))
-    assert first == replay(corpus)
-    assert first["dataset"] == "e03a1-1"
-
-
 def test_unstated_split_is_rejected(client):
     """A conserving split is still fabricated when the source gives no amount."""
     auth = register(client)

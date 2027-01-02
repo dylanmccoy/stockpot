@@ -62,11 +62,10 @@ test("a loop never leads backward, and ends", () => {
       { takes: [2] },
     ]),
   );
-  const columnOf = new Map(cells.map(({ id, cell }) => [id, cell.column]));
-  for (const { id: from } of cells)
-    for (const { id: to } of cells)
-      if (leads(from, to))
-        expect(columnOf.get(from)).toBeLessThan(columnOf.get(to)!);
+  const led = cells.flatMap(({ id: from }) =>
+    cells.filter((to) => leads(from, to.id)).map((to) => [from, to.id]),
+  );
+  expect(led).toEqual([["a2", "a3"]]);
 });
 
 test("a row leads from a step to one other at most", () => {

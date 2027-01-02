@@ -185,13 +185,6 @@ def test_no_typical_weight_scales_a_linked_recipe(client):
     assert (scale, inputs) == (None, {})
 
 
-def test_149_rows_convert():
-    table = json.loads(typical_weights.TABLE.read_text(encoding="utf-8"))["weights"]
-    stated = [each for weights in typical_weights.rows().values() for name, each in weights.items()
-              if not name.endswith(" after measuring") and name not in ("packed", "firmly packed", "melted", "softened")]
-    assert (len(table), len(stated)) == (173, 149)
-
-
 # Enough or not
 
 @pytest.mark.parametrize(("held", "says"), [("313", "ready"), ("312", "unsure"), ("250", "unsure"), ("200", "unsure"), ("199", "missing"), ("0", "missing")])

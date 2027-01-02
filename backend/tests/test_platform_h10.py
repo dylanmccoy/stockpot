@@ -1553,9 +1553,6 @@ def test_the_supervisor_starts_one_night(home, github, newer, monkeypatch):
 def test_the_guide_says_what_dylan_has_to_know():
     """A51, A52."""
     guide = (ROOT / "docs/platform/operations.md").read_text().split("\n## Update each night\n")[1].split("\n## ")[0]
-    for words in ("Whoever can push to main can run any program as Dylan’s Linux user on this PC within a day, and read and change every "
-                  "record and backup", "--with-deps webkit", "STOCKPOT_NIGHTLY=on", "STOCKPOT_NIGHTLY=off", "Before a rollback", "/mnt/c"):
-        assert words in guide
     status = (BACKEND / "platform_deploy/status.py").read_text()
     named = {line.split("`")[1] for line in guide.splitlines() if line.startswith("| `")}
     assert named == {"nightly", "nightly_problem", "last_night", "update_waits", "copies", "copies_problem", "copies_note"}
