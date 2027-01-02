@@ -336,6 +336,17 @@ def test_everything_that_judges_agrees_on_an_old_count(alice):
     assert (week(alice), read_ideas(alice)) == from_count
 
 
+def test_one_level_and_its_undo_reach_the_dinner_ideas(alice):
+    cook(alice, "Rice", oil())
+    track(alice, OIL, "presence")
+    here = lambda: [(each["kind"], each["recipe"]["status"]) for each in read_ideas(alice)]
+    assert here() == [("never_cooked", "unsure")]
+    plenty = change(alice, OIL, 0, "plenty", action="recalibrate", presence="available")
+    assert here() == [("everything_here", "ready")]
+    change(alice, OIL, plenty["version"], "undo", action="reverse", reverse_id=plenty["id"], unit="presence")
+    assert here() == [("never_cooked", "unsure")]
+
+
 def test_none_from_an_old_count_is_bought(alice):
     made = cook(alice, "Rice", oil())
     count(alice, OIL, "0", "ml")

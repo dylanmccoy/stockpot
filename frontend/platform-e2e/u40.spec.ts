@@ -1,6 +1,6 @@
 import { expect, type Locator, type Page } from "@playwright/test";
 import { press, seed } from "./dinners";
-import { place, register, SCREENS, tap, test } from "./fixtures";
+import { place, register, SCREENS, signOut, tap, test } from "./fixtures";
 import { openChoices, openLine, recipeLoaded, saveChoices } from "./loaded";
 import { expectNoSideways, expectReadable, expectTouchable } from "./looks";
 import { change, counted, kept, level, track } from "./pantry";
@@ -248,6 +248,19 @@ test("the page is left before the answer", async ({ page }) => {
   await expect(row(page, LINE)).not.toContainText("Not sure");
   await message.getByRole("button", { name: "Undo" }).click();
   await expect(row(page, LINE)).toContainText("Not sure");
+});
+
+test("signing out forgets what was typed", async ({ page }) => {
+  await register(page, { chef: true });
+  await staleButter(page);
+  await open(page, await recipe(page, "Toast", "100 g butter"));
+  const sheet = await openLine(page, "100 g butter");
+  await sheet.getByLabel("How much", { exact: true }).fill("4321");
+  const stored = () => page.evaluate(() => JSON.stringify(sessionStorage));
+  await expect.poll(stored).toContain("4321");
+  await page.keyboard.press("Escape");
+  await signOut(page);
+  expect(await stored()).not.toContain("4321");
 });
 
 test("by keyboard", async ({ page }) => {
