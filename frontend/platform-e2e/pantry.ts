@@ -11,7 +11,7 @@ export const kept = async (page: Page, food: string) =>
     ({ id }) => id === food,
   )!;
 
-async function track(page: Page, food: string, mode: string) {
+export async function track(page: Page, food: string, mode: string) {
   const asked = { scope: "food", target: food, mode };
   const { preview_digest } = await call<{ preview_digest: string }>(
     page,

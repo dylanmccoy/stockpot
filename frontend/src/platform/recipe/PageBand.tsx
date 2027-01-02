@@ -9,6 +9,11 @@ import { besideText, type Beside } from "./plan/cookBeside";
 import { nextScale, sameScale, servingsText } from "./servings";
 import { STALE_PLAN, type AmountsOnPage, type Summary } from "./useAmounts";
 
+const SERVINGS = "recipe-servings";
+/** Where the servings are changed, to put the focus there. */
+export const servingsPlace = () =>
+  document.querySelector<HTMLElement>(`#${SERVINGS} button`);
+
 /** Changes the servings by one, or by half a batch when nobody said how many the recipe serves. */
 function Servings({
   recipe,
@@ -36,7 +41,7 @@ function Servings({
   };
   const [count, ...unit] = servingsText(asked, servings).split(" ");
   return (
-    <span className="flex items-center gap-1">
+    <span id={SERVINGS} className="flex items-center gap-1">
       {button(-1, "−", servings ? "Fewer servings" : "Fewer batches")}
       <span role="status">
         <b className="font-bold">{count}</b> {unit.join(" ")}

@@ -223,10 +223,12 @@ const Waits = () => (
 export function StartTracking({
   food,
   waits,
+  offline = false,
   onTracked,
 }: {
   food: StockedFood;
   waits: boolean;
+  offline?: boolean;
   onTracked: Tracked;
 }) {
   const { preview, notice, busy, error, look, save, act, reset } =
@@ -254,7 +256,7 @@ export function StartTracking({
         {(["presence", "quantity"] as const).map((mode) => (
           <Button
             key={mode}
-            disabled={waits || (busy && going !== mode)}
+            disabled={waits || offline || (busy && going !== mode)}
             busy={busy && going === mode && "Saving…"}
             onClick={() => start(mode)}
           >
@@ -274,7 +276,7 @@ export function StartTracking({
           <div className="flex flex-wrap gap-2">
             <Button
               look="main"
-              disabled={waits}
+              disabled={waits || offline}
               busy={busy && "Saving…"}
               onClick={() => void act(() => save(preview.of, preview.is))}
             >

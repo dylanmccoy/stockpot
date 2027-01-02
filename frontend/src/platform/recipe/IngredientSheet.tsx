@@ -9,6 +9,7 @@ import { Problem } from "../parts/Section";
 import { Failed, Loading } from "../parts/States";
 import { useOnline } from "../pages/useOnline";
 import { SpanReviewPanel } from "../SpanReviewPanel";
+import { focusInView } from "../steadyPage";
 import { amountWords } from "./amountWords";
 import type { PlannedLines } from "./lineTotal";
 import { FoodChoice } from "./line/FoodChoice";
@@ -18,48 +19,13 @@ import { Later } from "./line/Later";
 import { LineAmounts } from "./line/LineAmounts";
 import { Part } from "./line/Part";
 import { useLineAmounts } from "./line/useLineAmounts";
-import {
-  useLineFood,
-  type LineChoice,
-  type LineFoodState,
-} from "./line/useLineFood";
-import { readBefore } from "./readLine";
+import { useLineFood, type LineFoodState } from "./line/useLineFood";
+import type { Settling } from "./line/useSettling";
+import { leadsTo, WhyUnsure, type Ways } from "./line/WhyUnsure";
+import type { Reason } from "./marks";
+import { howRead, quoted } from "./readLine";
+import type { ToolName } from "./RecipeTools";
 import { servingsText } from "./servings";
-
-const quoted = (parts: string[]) =>
-  parts.map((words) => `“${words}”`).join(", ");
-
-/**
- * What the server made of a line, in plain words. Nothing when it read all of it. A line without a
- * saved reading was read only now, for `choices`, or not at all.
- */
-function howRead(
-  line: Line,
-  choices: LineChoice[] | undefined,
-  /** Nothing can be changed here. */
-  fixed: boolean,
-) {
-  const { interpretation: read, unresolved } = line;
-  if (readBefore(line))
-    return "This line changed after it was read, so its amounts may be wrong. Check it in the editor.";
-  const known = !!read?.requirements.length;
-  if (!known && !choices) return "";
-  // Such as a line that someone left open when they checked an import.
-  if (unresolved && (known || choices?.length))
-    return (
-      "Nobody was sure about this line, so it is not counted anywhere." +
-      (fixed
-        ? ""
-        : " If it is right, choose its food here or say so in the editor.")
-    );
-  if (!known)
-    return choices?.length
-      ? "This line has no food yet, so Stockpot cannot tell whether you have it."
-      : "Nobody could read an amount and a food in this line, so it is not counted anywhere.";
-  if (read.unresolved.length)
-    return `A part of this line is not counted: ${quoted(read.unresolved)}.`;
-  return "";
-}
 
 /** A reading of the line in words, such as “1 onion, chop or 2 shallots”. */
 const readingWords = (reading: Interpretation) =>
@@ -97,6 +63,11 @@ type Props = {
   onRefresh: () => void;
   /** Opens the editor at the line in this place. */
   onEdit: (place: number) => void;
+  /** Why “Not sure” stands beside the line. Empty when it does not. */
+  reasons: Reason[];
+  settling: Settling;
+  /** Closes the sheet and opens a tool of the recipe, or goes to its servings. */
+  onLeave: (to: ToolName | "servings") => void;
 };
 
 /** Everything about one ingredient line: how much, which food it is and what there is of it. */
@@ -135,9 +106,17 @@ function AboutLine({
   onChange,
   onRefresh,
   onEdit,
+  reasons,
+  settling,
+  onLeave,
 }: Props) {
   const online = useOnline();
-  const foods = useLineFood({ recipe, line, onChange });
+  const foods = useLineFood({
+    ...{ recipe, line, onChange },
+    stock: settling.changes,
+  });
+  const whichFood = useRef<HTMLHeadingElement>(null);
+  const kitchen = useRef<HTMLHeadingElement>(null);
   const amounts = useLineAmounts({ recipe, line, plan, waiting });
   const { found, failed } = foods;
   /** The reading that goes in with the food, while nobody saved one. */
@@ -148,8 +127,28 @@ function AboutLine({
   );
   const archived = !!recipe.archived;
   const fixed = reading || archived;
-  const problem = howRead(line, found?.choices, fixed);
+  const read = howRead(line, found?.choices, fixed);
+  const unread = read || found?.problem || "";
+  /** The list of reasons says it. */
+  const told = reasons.some(
+    ({ cause }) => cause === "unread_line" || cause === "remark",
+  );
+  const problem = told ? "" : read;
+  // What is wrong with a line that nobody had read shows once its foods were looked up.
+  const why = reasons.filter(
+    ({ cause }) => cause !== "unread_line" || unread || found || failed,
+  );
   const edit = () => onEdit(recipe.document.ingredients.indexOf(line));
+  const ways: Ways = {
+    review: { name: "Review ingredient", press: edit },
+    foods: {
+      name: "Which food",
+      press: () => focusInView(whichFood.current),
+    },
+    units: { name: "Units and measurements", press: () => onLeave("units") },
+    cook: { name: "Change what I use", press: () => onLeave("cook") },
+    servings: { name: "Other servings", press: () => onLeave("servings") },
+  };
   if (gone)
     return (
       <p role="status">
@@ -164,7 +163,7 @@ function AboutLine({
         <Card tone="notice" className="p-4">
           <p role="status">
             You are offline.
-            {!fixed && " A food can be saved once there is a connection."}
+            {!fixed && " Nothing can be saved here until you are back online."}
           </p>
         </Card>
       )}
@@ -175,7 +174,7 @@ function AboutLine({
         servings={servingsText(scale, recipe.document.servings ?? null)}
         onRefresh={onRefresh}
       />
-      <Part title="Which food">
+      <Part title="Which food" headingRef={whichFood}>
         {/* Only this part. Finish reads the rules of the household under “More” as they are then. */}
         {cooking && !fixed && (
           <p>
@@ -193,7 +192,7 @@ function AboutLine({
           </Failed>
         )}
         {!found && !failed && <Loading words="Looking up its food…" />}
-        {found?.problem && !problem && <p>{found.problem}</p>}
+        {found?.problem && !told && !problem && <p>{found.problem}</p>}
         {found?.choices.map((choice) => (
           <FoodChoice
             key={[choice.requirement, choice.choice, choice.food?.id].join(":")}
@@ -204,7 +203,18 @@ function AboutLine({
           />
         ))}
       </Part>
-      {found && <InYourKitchen choices={found.choices} />}
+      {(found || why.length > 0) && (
+        <InYourKitchen
+          choices={found?.choices ?? null}
+          unsure={why}
+          headingRef={kitchen}
+        >
+          <WhyUnsure
+            {...{ reasons: why, line, unread, fixed, ways, settling }}
+            onFocusLost={() => focusInView(kitchen.current)}
+          />
+        </InYourKitchen>
+      )}
       <Later title="More" className="border-t border-line pt-3">
         <Part title="How it was worked out">
           <HowWorkedOut line={line} amounts={amounts} />
@@ -247,7 +257,7 @@ function AboutLine({
           </>
         )}
       </Later>
-      {!reading && (
+      {!reading && (archived || !leadsTo(why, "review")) && (
         <Button
           className="justify-self-start self-start"
           disabled={archived}

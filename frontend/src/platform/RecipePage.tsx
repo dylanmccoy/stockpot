@@ -20,7 +20,8 @@ import {
   VariantDialog,
 } from "./recipe/Lifecycle";
 import { LinkedRecipes } from "./recipe/LinkedRecipes";
-import { marksOf } from "./recipe/marks";
+import { useSettling } from "./recipe/line/useSettling";
+import { marksOf, reasonsOf } from "./recipe/marks";
 import { PageBand, type SavedPicture } from "./recipe/PageBand";
 import { ChangePicture } from "./recipe/picture/ChangePicture";
 import { ChangeWhatIUse } from "./recipe/plan/ChangeWhatIUse";
@@ -160,6 +161,12 @@ function Page({
   const nothingRead = diagramShown && !doc.engineering?.complete;
   if (ready && ready !== placed && (!late || nothingRead)) setPlaced(ready);
   const marks = useMemo(() => marksOf(shown.summary), [shown.summary]);
+  const reasons = useMemo(() => reasonsOf(shown.summary), [shown.summary]);
+  const settling = useSettling(async () => {
+    const plan = await choices.load().catch(() => null);
+    // The amounts follow a plan that was read again by themselves, but not while it cooks.
+    if (!plan || here.cook) amounts.reread();
+  });
 
   const menuButton = useRef<HTMLButtonElement>(null);
   const [opened, setOpened] = useState<ToolName[]>([]);
@@ -338,9 +345,12 @@ function Page({
                     scale={shown.scale}
                     waiting={amounts.waiting}
                     marks={marks}
+                    reasons={reasons}
                     opening={opening}
                     kitchen={kitchen}
+                    onTool={openTool}
                     sheet={{
+                      settling,
                       cooking: !!here.cook,
                       onChange,
                       onRefresh: onReload,
@@ -363,7 +373,10 @@ function Page({
                 recipe={recipe}
                 amounts={amounts}
                 marks={marks}
+                reasons={reasons}
+                opening={opening}
                 kitchen={kitchen}
+                settling={settling}
                 onOpen={onOpen}
               />
             </div>

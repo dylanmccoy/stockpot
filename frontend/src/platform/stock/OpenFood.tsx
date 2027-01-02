@@ -37,7 +37,7 @@ import {
  * Finds that what had the focus is gone or takes no press any more, once nothing is on its way.
  * Then the keyboard would start from the top of the page.
  */
-function useFocusKept(waits: boolean, onLost: () => void) {
+export function useFocusKept(waits: boolean, onLost: () => void) {
   const last = useRef<HTMLElement | null>(null);
   const isLost = (at: HTMLElement) =>
     !at.isConnected || at.matches(":disabled");
@@ -61,6 +61,37 @@ function useFocusKept(waits: boolean, onLost: () => void) {
   };
 }
 
+type Control = Omit<Fix, "room"> & {
+  /** There is no connection, so nothing can be sent. Stock leaves it out and keeps the press for later. */
+  offline?: boolean;
+};
+
+/** What says how much there is of a food, or how to track it, and what became of the last press. */
+export function HowMuch({
+  onTracked,
+  ...fix
+}: Control & { onTracked: Tracked }) {
+  const { food, corrections, offline } = fix;
+  const problem = corrections.problems[food.id];
+  return (
+    <>
+      <Unsettled {...fix} />
+      {problem && <Problem>{problem}</Problem>}
+      <OtherWay {...fix} />
+      {food.mode === "presence" && <Levels {...fix} />}
+      {food.mode === "quantity" && <Amounts {...fix} />}
+      {!isTracked(food) && (
+        <StartTracking
+          food={food}
+          waits={isHeld(fix)}
+          offline={offline}
+          onTracked={onTracked}
+        />
+      )}
+    </>
+  );
+}
+
 /** What corrects one food, below its row. */
 export function OpenFood({
   onTracked,
@@ -78,19 +109,11 @@ export function OpenFood({
     history: false,
     tracking: false,
   });
-  const problem = corrections.problems[food.id];
   const waits = isHeld(fix);
   const focus = useFocusKept(waits, onFocusLost);
   return (
     <div {...focus} className="grid w-full max-w-text gap-3">
-      <Unsettled {...fix} />
-      {problem && <Problem>{problem}</Problem>}
-      <OtherWay {...fix} />
-      {food.mode === "presence" && <Levels {...fix} />}
-      {food.mode === "quantity" && <Amounts {...fix} />}
-      {!isTracked(food) && (
-        <StartTracking food={food} waits={waits} onTracked={onTracked} />
-      )}
+      <HowMuch {...fix} onTracked={onTracked} />
       <div>
         {isTracked(food) && (
           <More
@@ -169,7 +192,7 @@ function changeWords({ body, saves }: Change) {
 }
 
 /** A change that was sent and has no answer. The food takes no other one before that. */
-function Unsettled({ food, corrections }: Fix) {
+function Unsettled({ food, corrections, offline }: Control) {
   const change = corrections.entries[food.id]?.change;
   if (!change || corrections.sending.has(food.id)) return null;
   return (
@@ -178,7 +201,11 @@ function Unsettled({ food, corrections }: Fix) {
         It is not certain that {food.name} was {changeWords(change)}. No answer
         came.
       </p>
-      <Button look="main" onClick={() => void corrections.send(change)}>
+      <Button
+        look="main"
+        disabled={offline}
+        onClick={() => void corrections.send(change)}
+      >
         Try again
       </Button>
     </div>
@@ -189,7 +216,7 @@ const wayOf = (food: StockedFood) =>
   (isTracked(food) ? "tracked " : "") + MODES[food.mode].toLowerCase();
 
 /** What was chosen for the way in which the food was tracked before. */
-function OtherWay(fix: Fix) {
+function OtherWay(fix: Pick<Fix, "food" | "corrections">) {
   const { food, corrections } = fix;
   const { level, typed, exact } = corrections.entries[food.id] ?? {};
   if (isHeld(fix)) return null;
@@ -228,7 +255,7 @@ function OtherWay(fix: Fix) {
 
 const PRESENCE: Place = { unit: "presence", state: "", basis: "" };
 
-function Levels({ food, corrections, onLook }: Fix) {
+function Levels({ food, corrections, onLook, offline }: Control) {
   const entry = corrections.entries[food.id];
   const held = isHeld({ food, corrections });
   const { words } = lookOf(food);
@@ -257,7 +284,11 @@ function Levels({ food, corrections, onLook }: Fix) {
           onLook={onLook}
         >
           <div className="flex flex-wrap gap-2">
-            <Button look="main" onClick={() => set(chosen.value)}>
+            <Button
+              look="main"
+              disabled={offline}
+              onClick={() => set(chosen.value)}
+            >
               Set to {LEVELS[chosen.value]}
             </Button>
             <Button
@@ -280,8 +311,8 @@ function Levels({ food, corrections, onLook }: Fix) {
             key={value}
             type="button"
             aria-pressed={marked === value}
-            aria-disabled={held || undefined}
-            onClick={() => !held && set(value)}
+            aria-disabled={held || offline || undefined}
+            onClick={() => !held && !offline && set(value)}
             className={
               "presses grid min-h-12 place-content-center justify-items-center rounded-lg border px-1 text-center text-xs font-semibold aria-disabled:cursor-not-allowed aria-disabled:border-dashed motion-safe:transition " +
               (marked === value
@@ -301,7 +332,7 @@ function Levels({ food, corrections, onLook }: Fix) {
 /** The key of an amount for a food that had no balance to count. */
 const NEW = "new";
 
-function Amounts(fix: Fix) {
+function Amounts(fix: Control) {
   const { food, corrections } = fix;
   const typed = corrections.entries[food.id]?.typed ?? {};
   const first = typed[NEW];
@@ -333,11 +364,12 @@ function Amount({
   food,
   corrections,
   onLook,
+  offline,
   balance,
   entry,
   name,
   choosesUnit = false,
-}: Fix & {
+}: Control & {
   balance: Balance | undefined;
   entry: Typed | undefined;
   /** Of the entry, among those of this food. */
@@ -403,7 +435,7 @@ function Amount({
       className="grid gap-2"
       onSubmit={(e) => {
         e.preventDefault();
-        if (!lacks && !held && !unread) save(value.trim());
+        if (!lacks && !held && !unread && !offline) save(value.trim());
       }}
     >
       {nowWords && !moved && (others || !!balance?.stale) && <p>{nowWords}</p>}
@@ -455,14 +487,14 @@ function Amount({
         <Button
           type="submit"
           look="main"
-          disabled={!!lacks || held || unread}
+          disabled={!!lacks || held || unread || offline}
           busy={busy && !none && "Saving…"}
         >
           {moved && !lacks ? "Set to " + wanted : "Save"}
         </Button>
         {(balance || unit) && (
           <Button
-            disabled={held}
+            disabled={held || offline}
             busy={busy && none && "Saving…"}
             onClick={() => save("0")}
           >

@@ -61,10 +61,13 @@ const CHANGED =
 export function useLineFood({
   recipe,
   line,
+  stock = 0,
   onChange,
 }: {
   recipe: Recipe;
   line: Line;
+  /** Another number once the household has another stock. */
+  stock?: number;
   onChange: (recipe: Recipe) => void;
 }) {
   const { read, write, run, busy } = usePanelRequest();
@@ -130,7 +133,7 @@ export function useLineFood({
   }, [read, address, lineId, newest]);
   useEffect(() => {
     void load();
-  }, [load, recipe.revision_id]);
+  }, [load, recipe.revision_id, stock]);
 
   /** What to do when the recipe was saved since the page read it. */
   async function compare(chosen: Picked) {

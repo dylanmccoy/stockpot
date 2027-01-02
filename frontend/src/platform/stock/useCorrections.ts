@@ -168,7 +168,7 @@ export const NOT_UNDONE =
  * - A change for old stock saves nothing. What was chosen stays, for the cook to compare.
  */
 export function useCorrections(
-  stock: Stock,
+  stock: Pick<Stock, "foods" | "again" | "confirm">,
   /** Told of each food whose stock is confirmed to be another. */
   onChanged: (foods: string[]) => void,
   /** Stands above everything on the page. See `drawInPlace`. */

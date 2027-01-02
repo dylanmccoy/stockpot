@@ -1,5 +1,7 @@
 import type { Summary } from "./useAmounts";
 
+export const NOT_SURE = "Not sure";
+
 const at = (path: string[], ingredientId: string | null) =>
   JSON.stringify([path, ingredientId]);
 
@@ -18,8 +20,29 @@ export function marksOf(summary: Summary | null) {
       }
   };
   add("Missing", summary?.missing ?? []);
-  add("Not sure", summary?.unsure ?? []);
+  add(NOT_SURE, summary?.unsure ?? []);
   return (path: string[], ingredientId: string | null) =>
     marks.get(at(path, ingredientId)) ?? [];
 }
 export type Marks = ReturnType<typeof marksOf>;
+
+type Unsure = Summary["unsure"][number];
+/** One reason why something says “Not sure”, with what it says it about. */
+export type Reason = Unsure["causes"][number] &
+  Pick<Unsure, "text" | "remarks">;
+
+/** Why “Not sure” stands beside a line, or a whole linked recipe. The places are those of `marksOf`. */
+export function reasonsOf(summary: Summary | null) {
+  const reasons = new Map<string, Reason[]>();
+  for (const { text, remarks, lines, causes } of summary?.unsure ?? [])
+    for (const { path, ingredient_id } of lines) {
+      const place = at(path, ingredient_id);
+      reasons.set(place, [
+        ...(reasons.get(place) ?? []),
+        ...causes.map((each) => ({ ...each, text, remarks })),
+      ]);
+    }
+  return (path: string[], ingredientId: string | null) =>
+    reasons.get(at(path, ingredientId)) ?? [];
+}
+export type Reasons = ReturnType<typeof reasonsOf>;
