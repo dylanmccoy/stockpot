@@ -4933,6 +4933,13 @@ export interface components {
             /** Operation Id */
             operation_id: string;
         };
+        /** CauseFood */
+        CauseFood: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+        };
         /** ChallengeBundle */
         ChallengeBundle: {
             /** Attachments */
@@ -6657,6 +6664,23 @@ export interface components {
             /** Split */
             split: string;
         };
+        /** ExplainedLine */
+        ExplainedLine: {
+            /**
+             * Causes
+             * @description Each reason once. There is always one.
+             */
+            causes: components["schemas"]["UnsureCause"][];
+            /** Lines */
+            lines: components["schemas"]["LinePlace"][];
+            /**
+             * Remarks
+             * @description Words of the line that nobody could read. Adding leaves them off the list.
+             */
+            remarks: string[];
+            /** Text */
+            text: string;
+        };
         /** Finding */
         Finding: {
             /**
@@ -6893,6 +6917,11 @@ export interface components {
         };
         /** FoodStock */
         FoodStock: {
+            /**
+             * Counted
+             * @description What was counted before it was tracked by level, until somebody gives a level.
+             */
+            counted: components["schemas"]["HeldStock"][];
             /**
              * Mode
              * @enum {string}
@@ -12258,7 +12287,7 @@ export interface components {
             /** Total Minutes */
             total_minutes: number | null;
             /** Unsure */
-            unsure: components["schemas"]["platform_app__recipe_summaries__UnsureLine"][];
+            unsure: components["schemas"]["ExplainedLine"][];
             /** Unsure Count */
             unsure_count: number;
         };
@@ -13892,6 +13921,15 @@ export interface components {
              * @enum {string}
              */
             reason: "form" | "broader" | "different";
+        };
+        /** UnsureCause */
+        UnsureCause: {
+            /**
+             * Cause
+             * @enum {string}
+             */
+            cause: "never_checked" | "needs_count" | "untracked" | "not_converted" | "other_kind" | "too_close" | "unread_line" | "remark" | "no_food" | "typed" | "waits_for_amount" | "maybe_made" | "linked_recipe" | "asks_for_nothing" | "not_worked_out" | "cannot_tell";
+            food: components["schemas"]["CauseFood"] | null;
         };
         /** UntagRecipe */
         UntagRecipe: {
