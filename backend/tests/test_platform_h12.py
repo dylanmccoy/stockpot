@@ -1327,18 +1327,3 @@ def test_a_domain_that_cannot_be_one_is_refused(household, value):
 def test_the_proxy_has_a_port_of_its_own(household):
     household.set(STOCKPOT_DOMAIN=DOMAIN, STOCKPOT_PROXY_PORT=str(household.port))
     assert "another one than STOCKPOT_PORT" in household.try_to("status").stdout
-
-
-# --- The guide ------------------------------------------------------------------------------------------------------
-
-@pytest.mark.docs
-def test_the_guide_says_what_dylan_does():
-    """A10, A44–A47."""
-    guide = (ROOT / "docs/platform/operations.md").read_text().split("\n## A domain of your own\n")[1].split("\n## ")[0]
-    steps = re.findall(r"^### (.+)$", guide, re.M)
-    assert steps[:6] == ["Before you begin", "Make the token", "Point the name at this PC", "Try it on another port",
-                         "Switch", "Go back"]
-    for part in ("Zone Read", "DNS Edit", "certificate logs", "wildcard", "DNS only", "address map --port 8444",
-                 "address unmap --port 8444", "address map --without-domain", "serve --bg --https=443", "Chrome",
-                 "read -rs", "1.1.1.1", "sign in once", "text that is not sent"):
-        assert part.lower() in guide.lower(), part

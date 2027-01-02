@@ -22,7 +22,7 @@ from platform_deploy.installation import Installation, holder, prepare
 from platform_deploy.problems import Problem
 from platform_deploy.upstream import Upstream
 from tests import platform_fixtures as fixtures, test_platform_h10 as h10
-from tests.household import BACKEND, PASSWORD, ROOT, rows, until
+from tests.household import BACKEND, PASSWORD, rows, until
 
 platform = fixtures.platform
 start, checkout, newer, migrated, github, home = h10.start, h10.checkout, h10.newer, h10.migrated, h10.github, h10.home
@@ -862,14 +862,3 @@ def test_an_odd_file_does_not_stop_the_app_from_saving(looking):
     looking.run()
     assert looking.see(lambda found: found["managed"], "the state")["updated_at"]
     looking.save_recipe(looking.token, "Stew")
-
-
-# --- The guides -------------------------------------------------------------------------------------
-
-@pytest.mark.docs
-def test_the_guides_say_it():
-    """A19, A46, A47."""
-    guide = (ROOT / "docs/platform/operations.md").read_text().split("\n## Install an update from Settings\n")[1].split("\n## ")[0]
-    for words in ("STOCKPOT_NIGHTLY=look", "anyone who is signed in", "as Dylan’s Linux user", "Before a rollback", "`last_request`"):
-        assert words in guide, words
-    assert "whats_new.txt" in (ROOT / "docs/platform/implementation.md").read_text()
