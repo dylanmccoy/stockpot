@@ -9,7 +9,8 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from platform_app.amount_evidence import has_number
 from platform_app.ingredient_models import every_requirement, needs_in
-from platform_app.ingredient_parser import INFORMAL, LINE_COUNTED, LINE_UNITS, SAYS_AMOUNT, SHORT_COUNTED, interpret, unreadable
+from platform_app.ingredient_parser import (INFORMAL, LINE_COUNTED, LINE_UNITS, SAYS_AMOUNT, SHORT_COUNTED, interpret, unreadable,
+                                            without_notes)
 from platform_app.units import unit_info
 
 
@@ -108,6 +109,18 @@ def fits_unfinished(graph, ingredient_map, step_map, document):
     return True
 
 
+def stated_requirements(text):
+    """What a line that nobody read asks for, or nothing when any of its wording is unread.
+
+    Notes after a dash or a star, and examples, are left out unless they may add to the amount. Rules from before took them
+    for a part of the name, so a diagram could be finished with them.
+    """
+    reading = interpret(text)
+    if reading.unresolved and len(reading.requirements) == 1:
+        reading = interpret(without_notes(text))
+    return [] if reading.unresolved else needs_in(reading.model_dump())
+
+
 def check_total(total, line, convention):
     """Refuse a declared total that the line's reading, or its wording when nobody read it, does not say."""
     convention = convention or "us_customary"
@@ -120,9 +133,7 @@ def check_total(total, line, convention):
         raise ValueError("Review the changed ingredient before completing its allocation")
     requirements = needs_in(interpretation)
     if not requirements and line.get("text"):
-        parsed = interpret(line["text"]).model_dump()
-        if not parsed.get("needs_review") and not parsed.get("unresolved"):
-            requirements = needs_in(parsed)
+        requirements = stated_requirements(line["text"])
     if len(requirements) > 1:
         raise ValueError("A total cannot represent multiple ingredient requirements")
     if not requirements:

@@ -557,7 +557,9 @@ def test_the_shared_lines_name_another_food_only_as_another_product(remarks_read
         if len(case["needs"]) == 1 and remarks and own and case["result"] == "read" and "[unreadable]" not in case["line"]:
             seen += 1
             wrong += [case["line"]] if remarks_reader.read(remarks, own) == line_remarks.UNKNOWN else []
-    assert wrong == ["2 tbsp ginger, ground", "1 cup basil, dried", "1 tsp pepper, white", "1 tsp oregano, dried", "1 tsp oregano (1 g), dried"]
+    assert wrong == ["2 tbsp ginger, ground", "1 cup basil, dried", "1 tsp pepper, white", "1 tsp oregano, dried", "1 tsp oregano (1 g), dried",
+                     # Words that no rule knows, and examples, so the cook is asked (B19).
+                     "300 g basmati rice* rinsed until the water is clear", "4 cups pasta like penne or fusilli"]
     assert seen > 20
 
 

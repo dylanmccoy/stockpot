@@ -18,10 +18,9 @@ from platform_app.amount_evidence import MARKER, stated_numbers, unsupported_sha
 from platform_app.contracts import StrictModel
 from platform_app.conversion_transfer import merge, placed
 from platform_app.database import one, read_transaction
-from platform_app.engineering import resolved_inputs, states_no_amount, validate_graph
+from platform_app.engineering import resolved_inputs, stated_requirements, states_no_amount, validate_graph
 from platform_app.food_uses import EDITABLE, IMMUTABLE, Use, reading
 from platform_app.ingredient_models import needs_in
-from platform_app.ingredient_parser import interpret
 from platform_app.interchange import unlinked_uses
 from platform_app.observations import Choice, Observation, record
 from platform_app.recipes import (Document, canonical_document, encode, with_empty_fields, execute,
@@ -200,10 +199,7 @@ def _read_requirements(line):
         return []
     requirements = needs_in(interpretation)
     if not requirements:
-        parsed = interpret(line["text"]).model_dump()
-        if parsed.get("needs_review") or parsed.get("unresolved"):
-            return []
-        requirements = needs_in(parsed)
+        requirements = stated_requirements(line["text"])
     return requirements
 
 
