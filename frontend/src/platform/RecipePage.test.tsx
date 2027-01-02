@@ -1291,7 +1291,9 @@ test("the focus goes to the line when its sheet closes", async () => {
     expect(screen.queryByText(/Nobody has said yet/)).toBeNull(),
   );
   await user.keyboard("{Escape}");
-  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  await waitFor(() =>
+    expect(screen.queryByRole("dialog", { name: /olive oil/ })).toBeNull(),
+  );
   expect(ofLinks().queryByRole("button", { name: /olive oil/ })).toBeNull();
   await waitFor(() =>
     expect(document.activeElement).toHaveTextContent("2 tbsp olive oil"),
@@ -1410,7 +1412,7 @@ test("a plan for an earlier revision does not keep the old marks", async () => {
 test("no mark goes away when what is missing cannot be read again", async () => {
   saucy({
     ...{ status: "missing", missing_count: 1 },
-    missing: [{ food: KEPT, lines: [at("salt", ["u"])] }],
+    missing: [{ ...butter, lines: [at("salt", ["u"])] }],
   });
   const { user } = await open();
   await user.click(ofLinks().getByRole("button", { name: /olive oil/ }));

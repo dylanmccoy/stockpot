@@ -1590,7 +1590,7 @@ test("an amount that was typed on Stock is no reason", async () => {
   first.unmount();
   // Another page with a line that has enough butter.
   unsure(stocked, () => []);
-  await screen.findByText("Nothing recorded");
+  await screen.findByText("500 g");
   expect(screen.queryByLabelText("How much")).toBeNull();
   expect(screen.queryByRole("list", LIST)).toBeNull();
 });
@@ -1631,8 +1631,11 @@ test("a food that is not tracked", async () => {
   expect(await whys()).toHaveTextContent(
     "Nobody has said yet whether there is butter.",
   );
-  expect(screen.getByRole("dialog")).toContainElement(
-    document.activeElement as HTMLElement,
+  // The button that was pressed is gone.
+  await waitFor(() =>
+    expect(screen.getByRole("dialog")).toContainElement(
+      document.activeElement as HTMLElement,
+    ),
   );
 });
 

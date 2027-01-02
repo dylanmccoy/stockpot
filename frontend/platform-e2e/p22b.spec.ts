@@ -102,7 +102,9 @@ test("review and approve parts", async ({ signedInPage: page }) => {
   await reopen(page, LEMON);
   await expectRevision(page, 2);
   await expect(
-    page.getByText(/^A part of this line is not counted: /),
+    page.getByText(
+      "Stockpot does not know what “🍋” and “sifted twice” ask for.",
+    ),
   ).toBeVisible();
   await expect(page.getByRole("dialog", { name: LEMON })).toBeVisible();
 });
