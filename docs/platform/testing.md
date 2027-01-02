@@ -174,15 +174,15 @@ uv run python -m scripts.measure_ingredient_lines compare <before.json> <after.j
 
 `fetch` downloads 19 MB once, for all worktrees. `STOCKPOT_LINES` names another folder. `run` takes 10 s and saves a report beside the lines. `--show` also takes `unit`, `number` and the other names that `--help` lists.
 
-| `ingredient-rules-12` ([B15](tickets/B15.md)) | All lines | To work with | Kept apart |
+| `ingredient-rules-13` ([B19](tickets/B19.md)) | All lines | To work with | Kept apart |
 | --- | --- | --- | --- |
-| **Same** as the labels | 23,484 (31%) | 18,828 | 4,656 |
-| **Unsure**, the product asks for help | 23,167 (31%) | 18,585 | 4,582 |
-| **Differs** from the labels | 3,324 (4%) | 2,693 | 631 |
+| **Same** as the labels | 23,487 (31%) | 18,832 | 4,655 |
+| **Unsure**, the product asks for help | 23,199 (31%) | 18,613 | 4,586 |
+| **Differs** from the labels | 3,289 (4%) | 2,661 | 628 |
 | **Not compared**, several foods or amounts | 25,703 (34%) | 20,607 | 5,096 |
 | Lines | 75,678 | 60,713 | 14,965 |
 
-Of the lines that differ, 2,484 only keep more words in the food than the labels do, such as “peeled”. The unit differs in 423, the number in 97. With `ingredient-rules-9`, 21,358 lines were the same and 5,404 differed.
+Of the lines that differ, 2,463 only keep more words in the food than the labels do, such as “peeled”. The unit differs in 422, the number in 97. With `ingredient-rules-9`, 21,358 lines were the same and 5,404 differed.
 
 - **A difference is not an error** · The labels mark words, not which amount belongs to which food, and they have mistakes. Read the lines before you change a rule.
 - **One line in five is kept apart** · Never tune a rule on one. If the rules get better on the others only, they learned those lines and not the language. `--show` leaves them out.

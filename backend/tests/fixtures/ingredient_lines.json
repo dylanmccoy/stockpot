@@ -330,6 +330,12 @@
     {"line": "1 package (8 oz) cream cheese", "needs": [{"food": "cream cheese", "amount": "1 package", "holds": "8 oz"}], "result": "read"},
     {"line": "2 cans (28 oz) crushed tomatoes", "needs": [{"food": "crushed tomatoes", "amount": "2 can"}], "result": "unclear"},
     {"line": "3 tbsp vegetable or canola oil", "needs": [{"food": "vegetable oil", "amount": "3 tbsp", "or": [{"food": "canola oil", "amount": "3 tbsp"}]}], "result": "read"},
-    {"line": "3 cups chicken or vegetable stock", "needs": [{"food": "chicken stock", "amount": "3 cup", "or": [{"food": "vegetable stock", "amount": "3 cup"}]}], "result": "read"}
+    {"line": "3 cups chicken or vegetable stock", "needs": [{"food": "chicken stock", "amount": "3 cup", "or": [{"food": "vegetable stock", "amount": "3 cup"}]}], "result": "read"},
+    {"line": "3 lb potatoes - peeled and diced", "needs": [{"food": "potatoes", "amount": "3 lb"}], "result": "read"},
+    {"line": "300 g basmati rice* rinsed until the water is clear", "needs": [{"food": "basmati rice", "amount": "300 g"}], "result": "read"},
+    {"line": "5 tbsp neutral oil such as canola or peanut", "needs": [{"food": "neutral oil", "amount": "5 tbsp"}], "result": "read"},
+    {"line": "4 cups pasta like penne or fusilli", "needs": [{"food": "pasta", "amount": "4 cup"}], "result": "read"},
+    {"line": "2 cups crackers, e.g. rye or spelt", "needs": [{"food": "crackers", "amount": "2 cup"}], "result": "read"},
+    {"line": "6 carrots - peeled or scrubbed", "needs": [{"food": "carrots", "amount": "6"}], "result": "read"}
   ]
 }

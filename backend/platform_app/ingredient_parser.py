@@ -12,7 +12,7 @@ from platform_app.purposes import DOING, PURPOSE
 from platform_app.text_repair import with_plain_notes
 from platform_app.units import ALIASES, unit_info
 
-VERSION = "ingredient-rules-12"
+VERSION = "ingredient-rules-13"
 # Written where a page could not be read. It may hide a number, so nothing beside it is exact.
 UNREADABLE = "[unreadable]"
 GLYPHS = {"½": "1/2", "¼": "1/4", "¾": "3/4", "⅓": "1/3", "⅔": "2/3", "⅛": "1/8"}
@@ -199,6 +199,144 @@ def names_food(text):
     """Whether this wording names a food, rather than describing one or saying what to do with it."""
     return not (NOT_A_FOOD.match(text.strip()) or KEPT_BACK.search(text) or all(
         word in _DESCRIBING or _DESCRIBES.search(word) for word in _ABOUT.sub("", text).casefold().split()))
+
+
+# --- Notes after the food ---
+# A note after a dash or a star is read as one after a comma: "potatoes - peeled", "rice* rinsed". "Low-fat" has no such dash.
+_MARK = re.compile(r"(?<=\s)[-–—](?=\s)|(?P<star>\*+(?:\s+\*+)*)")
+_FIGURE = r"[\d¼-¾⅐-⅞]"
+# A dash behind a number is in a range or a name, as in "1 - 2 cups" and "7 - Up". A star between two means "times".
+_BEHIND_A_NUMBER = re.compile(rf"{_FIGURE}\s*$")
+# No food ends with one of these, so the dash behind it is in a name that someone wrote with spaces, as in "all - purpose flour".
+_NAME_GOES_ON = re.compile(r"(?:\b(?:air|all|and|bite|cold|deep|double|dry|extra|farm|fire|five|free|full|grass|half|hand|high|home|large|long|low|lower|medium|multi"
+                           r"|non|old|or|oven|pan|pre|quick|ready|reduced|self|semi|short|slow|small|stir|stone|store|sun|thick|thin|un|vine|whole|wild|with"
+                           r"|[a-z])|&)\s*$", re.I)
+_NAME_ENDS = re.compile(r"\s*(?:free(?!\s+(?:range|from|of)\b)|style|sized?(?!\s+of\b))(?!\w)|\s*(?:and|&|n)\s+[-–—]\s", re.I)
+_ON_THE_BONE = re.compile(r"\b(?:bone|fat|head|rind|root|shell|skin|stem|tail)\s*$", re.I), re.compile(r"\s*(?:in|on|off)(?!\w)(?!\s+(?:an?|the|\d))", re.I)
+_BEFORE_A_FOOD = frozenset([*ONLY_MEASURES, *SHORT, *COUNTED, *COUNTED.values(), *SHORT_COUNTED, *"""
+    a about an and approx approximately approximate around cm each extra fl half heaped heaping imperial inch inches level metric mm of or plus quarter rounded
+    scant to uk us x one two three four five six seven eight nine ten eleven twelve""".split()])
+# "Acme® Rice Sides™ - Beef" is the name of one product, and a star behind a brand, as in "ACME* rice", is no note either.
+_BRAND = re.compile(r"[®™]")
+# Examples of the food before them. "If you like" and "cut like matchsticks" name none.
+_EXAMPLE = re.compile(r"(?<![\s,])[\s,]+(?P<word>such\s+as|like|e\.?\s?g\b\.?,?)(?=\s*\w)", re.I)
+_LIKED = (re.compile(r"\b(?:anything|as|do|don['’]?t|feels?|i|if|is|it|just|looks?|more|much|not|something|tastes?|they|to|we|would|you)\s*$", re.I),
+          re.compile(r"\s*(?:it|so|that|them|this|to)\b", re.I))
+# A food with a measure of its own is no part of a note: "oil such as canola or 2 tbsp butter", "flour - sifted, or 3 cups rye".
+_MEASURED = rf"(?:about\s+)?{_FIGURE}[\d\s./¼-¾⅐-⅞]*(?:{_MEASURE})(?!\w)"
+_ASKS_FOR_MORE = re.compile(rf",?\s+(?:\+|plus\b|(?:and|or|&)\s+{_MEASURED})", re.I)
+_OR_IN_A_NOTE = re.compile(rf"(?:(?<=[^\s,])|(?<=,)(?!\s+or\s+{_MEASURED}))\s+(?=or\s)", re.I)
+_JOINS = re.compile(r"\b(?:and|or)\b|&", re.I)
+# Stand for a space and a comma inside a note, so that an "or" there splits nothing and a list stays in one piece.
+_KEPT_SPACE, _KEPT_COMMA = "\1", "\2"
+
+
+def _names_a_food_in(text):
+    """Whether any part of this names a food, besides amounts and words that describe."""
+    return any(words and names_food(" ".join(words)) for words in (
+        [word for word in re.findall(r"[^\W\d_]+(?:[-'’][^\W\d_]+)*", part.casefold()) if word not in _BEFORE_A_FOOD] for part in text.split(",")))
+
+
+def _outside_brackets(text):
+    """The text with a dot for each character in brackets, so that nothing in there is taken for a mark."""
+    depth, shown = 0, []
+    for char in text:
+        depth += char == "("
+        shown.append("." if depth else char)
+        depth = max(0, depth - (char == ")"))
+    return "".join(shown)
+
+
+def _ends_the_food(mark, before, after, named):
+    """Whether a note follows this dash or star, or None when a star is only to be left out. `named` is whether a food did."""
+    behind_a_number = _BEHIND_A_NUMBER.search(before)
+    if not before.strip() or behind_a_number and (not mark["star"] or re.match(rf"\s*{_FIGURE}", after)):
+        return False
+    if mark["star"]:
+        if not named:  # "1 cup *basmati rice"
+            return None if names_food(after) else False
+        *_, word = before.split()
+        brand = word.isupper() and len(word) > 1 and not (before + after).isupper() or word[:1].isupper() and _BRAND.search(before)
+        return None if brand or re.match(r"\s*(?:[^\w\s&]|$)", after) else True
+    bone, in_or_on = _ON_THE_BONE
+    return bool(named and re.search(r"\w", after) and not (
+        _NAME_GOES_ON.search(before) or _NAME_ENDS.match(after) or bone.search(before) and in_or_on.match(after)
+        or _BRAND.search(before) and re.match(r"\s*[A-Z][a-z]", after)))
+
+
+def _examples_in(text):
+    """What is before the examples in this text, the examples in one piece and what is behind them."""
+    seen = _outside_brackets(text)
+    for said in _EXAMPLE.finditer(seen):
+        before, after = seen[:said.start()], seen[said.end():]
+        if not _names_a_food_in(before):
+            continue
+        liked, it = _LIKED
+        if said["word"].casefold() == "like" and (liked.search(before) or it.match(after) or "," not in said[0]
+                                                  and not names_food(before.split()[-1])):
+            continue
+        other = _ASKS_FOR_MORE.search(after)
+        first, *more = (after[:other.start()] if other else after).split(",")
+        # A list goes on to its last "or" or "and". "Peeled and diced" is not of it.
+        several = 0
+        for place, part in enumerate(more, 1):
+            if not names_food(_JOINS.sub(" ", part)):
+                break
+            several = place if _JOINS.search(part) else several
+        end = said.end() + len(",".join([first, *more[:several]]))
+        return (text[:said.start()], re.sub(r"\s", _KEPT_SPACE, text[said.start("word"):end]).replace(",", _KEPT_COMMA),
+                text[end:] if other else _with_or_kept(text[end:]))
+    return text, "", ""
+
+
+def _with_or_kept(words):
+    """Words after a food, in which "or" makes no second food without a measure. "Diced or sliced" is a preparation."""
+    return _OR_IN_A_NOTE.sub(_KEPT_SPACE, EITHER_WAY_AFTER.sub(lambda said: " " + _held(said), words))
+
+
+def _kept_note(note):
+    if re.match(r"or\b", note, re.I):  # "- or cream" is a second food.
+        return note
+    # "Optional" alone is no remark, but "optional garnish" is one.
+    return ((_KEPT_SPACE if re.match(r"(?:optional|divided)\b(?!\s*(?:,|$))", note, re.I) else "")
+            + _with_or_kept("," + note)[1:].strip())
+
+
+def _food_and_notes(text):
+    """The line up to its first note, and each note that a dash or a star begins."""
+    seen, pieces, at, named = _outside_brackets(text), [""], 0, False
+    for mark in _MARK.finditer(seen):
+        before, after = seen[:mark.start()], seen[mark.end():]
+        named = named or _names_a_food_in(before)
+        ends = _ends_the_food(mark, before, after, named)
+        if ends is not False:
+            pieces[-1] += text[at:mark.start()]
+            at = mark.end()
+        if ends:
+            pieces.append("")
+    pieces[-1] += text[at:]
+    return [piece.strip() for piece in pieces]
+
+
+def with_notes_apart(text):
+    """The line with a comma before each note that a dash, a star or a word such as "like" begins. See `as_written`."""
+    if not (_MARK.search(text) or _EXAMPLE.search(text)):
+        return text
+    food, *notes = _food_and_notes(text)
+    before, examples, behind = _examples_in(food)
+    return ", ".join([f"{before}, {examples}{behind}" if examples else food, *map(_kept_note, notes)])
+
+
+def without_notes(text):
+    """The line without those notes and examples, for who needs only the amount. One that may add to it stays."""
+    food, *notes = _food_and_notes(text)
+    before, _, behind = _examples_in(food)
+    return ", ".join([as_written(before + behind), *(note for note in notes if re.match(r"or\b", note, re.I) or _ASKS_FOR_MORE.search(" " + note))])
+
+
+def as_written(text):
+    """The words of `with_notes_apart` without the signs that hold them together."""
+    return text.replace(_KEPT_SPACE, " ").replace(_KEPT_COMMA, ",").strip()
 
 
 def _unlike(one, other):
@@ -442,10 +580,12 @@ def _further(text):
     return parts
 
 
+def _held(said):
+    return re.sub(r"\s+", HELD, said[0].strip())
+
+
 def _hold_either(text):
     """Make one word of "shredded or julienned" before a food, or after its comma, so that it is no choice of foods."""
-    def held(said):
-        return re.sub(r"\s+", HELD, said[0].strip())
     found = EITHER_WAY.search(text)
     if found:
         before = text[:found.start()].strip()
@@ -455,8 +595,8 @@ def _hold_either(text):
             return text
         plain = not before or amount and amount == Choice(food="ingredient", amount=amount.amount)
         if plain and not (found["size"] and (not amount or amount.amount.unit)):
-            text = text[:found.start()] + held(found) + text[found.end():]
-    return EITHER_WAY_AFTER.sub(lambda said: " " + held(said), text)
+            text = text[:found.start()] + _held(found) + text[found.end():]
+    return EITHER_WAY_AFTER.sub(lambda said: " " + _held(said), text)
 
 
 def _without_length(part):
@@ -680,7 +820,7 @@ def _interpret(text: str) -> Interpretation:
     working = with_plain_notes(text.strip())
     for glyph, replacement in GLYPHS.items():
         working = working.replace(glyph, " " + replacement + " ")
-    working = working.strip()
+    working = with_notes_apart(working.strip())
     optional = bool(re.search(r"\boptional\b", working, re.I))
     divided = bool(re.search(r"\bdivided\b", working, re.I))
     working = re.sub(r"\s*\((?:optional|divided)\)", "", working, flags=re.I)
@@ -743,7 +883,7 @@ def _interpret(text: str) -> Interpretation:
         _share_last_word(readable, parts)
         _share_amount(readable, sized)
         requirements.append(Requirement(choices=readable, optional=optional, divided=divided))
-    return Interpretation(requirements=requirements, unresolved=unresolved[:30])
+    return Interpretation(requirements=requirements, unresolved=[as_written(words) for words in unresolved[:30]])
 
 
 def interpret(text: str) -> Interpretation:
