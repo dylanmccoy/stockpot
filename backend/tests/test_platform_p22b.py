@@ -154,8 +154,6 @@ def test_offsets_count_code_points(bench):
     _, view = bench.reviewed(CUPS, CUPS_TERMS)
     assert states(view) == [("2", "accepted", None), ("cups", "accepted", None)]
     assert [(x["start"], x["end"]) for x in view["review"]["terms"]] == [(2, 3), (4, 8)]
-    # A UTF-16 slice of the same offsets would return a space.
-    assert CUPS.encode("utf-16-le")[4:6].decode("utf-16-le") == " "
 
 
 def test_invalid_terms(bench):

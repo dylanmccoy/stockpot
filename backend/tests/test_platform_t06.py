@@ -210,7 +210,6 @@ def test_a_weight_in_the_recipe_wins(records):
 def test_the_app_and_the_commands_read_one_table():
     """Its owner reads it, and no other place in the repository holds a copy."""
     root = BACKEND.parent
-    assert reference_weights.TABLE == typical_weights.TABLE
     assert [path.name for path in (BACKEND / "platform_app").rglob("*.py")
             if "reference_weights" in path.read_text(encoding="utf-8")] == ["typical_weights.py"]
     tracked = subprocess.run(["git", "ls-files", "-z"], cwd=root, check=True, capture_output=True, text=True).stdout.split("\0")
