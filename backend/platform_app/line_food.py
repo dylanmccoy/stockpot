@@ -4,7 +4,7 @@ A comparison (`food_resolution`) freezes a list for the local AI to rank. This r
 anything, also for a choice that has its food already.
 """
 from copy import deepcopy
-from typing import Any, TypedDict
+from typing import Annotated, Any, TypedDict
 
 from fastapi import Depends, HTTPException, Query
 from pydantic import Field
@@ -54,6 +54,7 @@ class HeldStock(TypedDict):
 class FoodStock(TypedDict):
     mode: stock.Mode
     stock: list[HeldStock]
+    counted: Annotated[list[HeldStock], Field(description="What was counted before it was tracked by level, until somebody gives a level.")]
 
 
 class ChosenFood(TypedDict):
@@ -159,8 +160,10 @@ def _held(connection, household, foods, tracking, choice):
     identity = foods.live(choice["food_id"]) if choice.get("food_id") else None
     if identity not in foods.foods:
         return {"food": None, "stock": None}
+    now = stock.as_read(connection, household, identity, tracking)
+    counts = stock.older_counts(connection, household, tracking.redirects, [identity] if now["mode"] == "presence" else [])
     return {"food": {"id": identity, "name": foods.foods[identity]["name"]},
-            "stock": stock.as_read(connection, household, identity, tracking)}
+            "stock": {**now, "counted": [stock.as_shown(row) for row in counts.get(identity, [])]}}
 
 
 def _ranking(connection, recipe, choice, offered, row, provider):

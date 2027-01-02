@@ -202,9 +202,12 @@ def as_tracked(c, household, food, tracking):
     """How a food is tracked and each balance that counts that way. A row from another way of tracking is left out."""
     mode = setting(c, household, food, tracking)[0]
     held = balances(c, household, food, tracking.redirects) if mode in ("quantity", "presence") else []
-    return {"mode": mode, "stock": [
-        {**{name: row[name] for name in ("unit", "state", "basis", "value", "version")}, **{name: bool(row[name]) for name in ("estimated", "stale")}}
-        for row in held if (row["unit"] == "presence") == (mode == "presence")]}
+    return {"mode": mode, "stock": [as_shown(row) for row in held if (row["unit"] == "presence") == (mode == "presence")]}
+
+
+def as_shown(row):
+    """A balance without its food."""
+    return {**{name: row[name] for name in ("unit", "state", "basis", "value", "version")}, **{name: bool(row[name]) for name in ("estimated", "stale")}}
 
 
 def as_read(c, household, food, tracking):
@@ -223,6 +226,45 @@ def with_unsaid(c, household, held, redirects):
         return held
     counted = counted_foods(c, household, redirects)
     return [{**row, "stale": 1} if nobody_said(row, row["food_id"], counted) else row for row in held]
+
+
+def older_counts(c, household, redirects, foods):
+    """The counts that still say what there is of these foods by level, each with `stale` as a recipe reads it.
+
+    They say it until somebody gives a level. A change of tracking marks every balance as needing a count and nobody
+    notes whether it needed one before. So only the history tells that the last thing said of a balance was an amount, and
+    that the food went from “By amount” to “By level” since and nothing else. Any other marked balance stays stale.
+    """
+    alike = {food: food_redirects.alike(redirects, food) for food in foods}
+    if not alike:
+        return {}
+    every = [each for some in alike.values() for each in some]
+    entries = defaultdict(list)
+    for entry in execute(c, """SELECT food_id,unit,state,basis,action,before_value,after_value FROM stock_changes WHERE household_id=:h
+            AND food_id IN (SELECT value FROM json_each(:foods)) ORDER BY sequence""", h=household, foods=encode(every)).mappings():
+        entries[food_redirects.resolve(redirects, entry["food_id"])].append(entry)
+    found = defaultdict(list)
+    held = sorted(_rows(c, household, redirects, every).items())
+    given = {food for (food, unit, *_), rows in held if unit == "presence" and _level_given(_held(rows), entries[food])}
+    for (food, unit, *_), rows in held:
+        if unit != "presence" and food not in given:
+            found[food].append({**_held([{**row, "stale": int(row["stale"] and not _only_by_level_since(row, entries[food]))} for row in rows]),
+                                "food_id": food})
+    return {food: with_unsaid(c, household, rows, redirects) for food, rows in found.items()}
+
+
+def _level_given(level, entries):
+    """Whether somebody said this level since the food was tracked by level, and did not undo it. “Unknown” is an answer too."""
+    last = next((entry for entry in reversed(entries) if entry["unit"] in ("presence", "mode")), None)
+    return not last or last["unit"] == "presence" and (last["action"] != "reverse" or level["value"] != "unknown" and not level["stale"])
+
+
+def _only_by_level_since(row, entries):
+    """Whether this stored row held an amount that counted until its food was tracked by level, which nothing has changed since."""
+    place = ("food_id", "unit", "state", "basis")
+    last = next((at for at, entry in reversed([*enumerate(entries)]) if all(entry[name] == row[name] for name in place)), None)
+    return last is not None and entries[last]["action"] in ("add", "remove", "recalibrate") and [
+        (entry["before_value"], entry["after_value"]) for entry in entries[last:] if entry["unit"] == "mode"] == [("quantity", "presence")]
 
 
 def run_out(c, actor, food, tracking, *, operation_id, reason):

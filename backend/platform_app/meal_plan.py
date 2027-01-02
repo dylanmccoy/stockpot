@@ -51,6 +51,8 @@ class OpenDish:
     expansion: component_batches.Expansion | None = None
     # The food on hand that each line relies on, by the dish, batch and requirement of its row. No reply has it.
     relied: dict = field(default_factory=dict)
+    # Why each line is in doubt if it is, in the same way. Each is worked out when it is called.
+    doubts: dict = field(default_factory=dict)
 
 
 @dataclass(eq=False)
@@ -145,10 +147,11 @@ def work_out(household, dishes, keeping=None):
             if group.scope == {"dish_id": dish_id, "batch_id": batch_id}:
                 group.keeping[requirement_id] = food
     _check_precision(groups)
-    choices, checked, relied, takes = stock_check.allocate_parts(household.stocked, [group.part for group in groups],
+    choices, checked, relied, takes, doubts = stock_check.allocate_parts(household.stocked, [group.part for group in groups],
                                                           shelf.reserved() if shelf else {}, purchases)
-    for group, foods, group.takes in zip(groups, relied, takes):
+    for group, foods, group.takes, why in zip(groups, relied, takes, doubts):
         group.dish.relied.update({(*group.scope.values(), requirement_id): food_id for requirement_id, food_id in foods.items()})
+        group.dish.doubts.update({(*group.scope.values(), requirement_id): tell for requirement_id, tell in why.items()})
     by_scope = {tuple(group.scope.values()): group for group in groups}
     for row in checked["rows"]:
         by_scope[row["dish_id"], row["batch_id"]].rows.append(row)

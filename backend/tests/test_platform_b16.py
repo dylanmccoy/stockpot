@@ -44,7 +44,9 @@ SCALED = {"scale", "plan_version"}  # What one recipe says and the list does not
 def fresh(client):
     """The list as it is when every recipe is worked out from nothing."""
     recipes = client.get("/api/recipes").json()["recipes"]
-    return [{name: value for name, value in summary(client, each).items() if name not in SCALED} for each in recipes]
+    alone = [{name: value for name, value in summary(client, each).items() if name not in SCALED} for each in recipes]
+    # Only one recipe says why something is unsure.
+    return [{**each, "unsure": [{name: value for name, value in line.items() if name != "causes"} for line in each["unsure"]]} for each in alone]
 
 
 @dataclass
