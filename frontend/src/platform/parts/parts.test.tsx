@@ -22,28 +22,171 @@ import { useDeviceTheme } from "./useDeviceTheme";
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  Reflect.deleteProperty(Element.prototype, "getAnimations");
 });
 
 const later = (ms: number) =>
   act(() => vi.advanceTimersByTimeAsync(ms).then(() => {}));
 
-it("a toast with Undo stays for 10 seconds, and longer under the pointer or focus", async () => {
+const undoable = (words: string) => act(() => void say(words, () => {}));
+const shown = () =>
+  ["First", "Second", "Third"].filter((words) => screen.queryByText(words));
+/** jsdom has no `PointerEvent`. */
+const pointer = (
+  type: "pointerover" | "pointerout",
+  node: Element,
+  pointerType: "mouse" | "touch",
+) =>
+  fireEvent(
+    node,
+    Object.assign(new MouseEvent(type, { bubbles: true }), { pointerType }),
+  );
+/** What the browser says when one comes onto this. After a finger has left, the mouse events come too. */
+const comesOn = (node: Element, pointerType: "mouse" | "touch") => {
+  pointer("pointerover", node, pointerType);
+  if (pointerType === "touch") pointer("pointerout", node, pointerType);
+  fireEvent.mouseEnter(node);
+  fireEvent.mouseMove(node);
+};
+const see = (state: "hidden" | "visible") => {
+  vi.spyOn(document, "visibilityState", "get").mockReturnValue(state);
+  fireEvent(document, new Event("visibilitychange"));
+};
+
+it("a toast with Undo stays for 10 seconds, and longer under the mouse or visible focus", async () => {
   vi.useFakeTimers();
   render(<Toaster />);
-  act(() => void say("Soup removed", () => {}));
+  undoable("Soup removed");
   await later(9_900);
   const words = screen.getByText("Soup removed");
-  const messages = screen.getByRole("region", { name: "Notifications" });
-  fireEvent.mouseEnter(messages);
+  comesOn(words, "mouse");
   await later(60_000);
   expect(words).toBeInTheDocument();
   act(() => screen.getByRole("button", { name: "Undo" }).focus());
-  fireEvent.mouseLeave(messages);
+  pointer("pointerover", document.body, "mouse");
   await later(60_000);
   expect(words).toBeInTheDocument();
   act(() => (document.activeElement as HTMLElement).blur());
-  await later(11_000);
+  await later(1_000);
   expect(screen.queryByText("Soup removed")).toBeNull();
+});
+
+it.each([
+  ["with Undo", () => {}],
+  ["without Undo", undefined],
+])("a tap on the words of a toast %s holds nothing", async (_, undo) => {
+  vi.useFakeTimers();
+  render(<Toaster />);
+  act(() => void say("First", undo));
+  await later(5_000);
+  comesOn(screen.getByText("First"), "touch");
+  await later(4_900);
+  expect(shown()).toEqual(["First"]);
+  await later(1_000);
+  expect(shown()).toEqual([]);
+});
+
+it("a hold stops the time of every toast and keeps the rest of each", async () => {
+  vi.useFakeTimers();
+  render(<Toaster />);
+  undoable("First");
+  await later(2_000);
+  undoable("Second");
+  await later(2_000);
+  undoable("Third");
+  await later(2_000);
+  comesOn(screen.getByText("Third"), "mouse");
+  await later(14_000);
+  expect(shown()).toEqual(["First", "Second", "Third"]);
+  // The mouse leaves the window.
+  pointer("pointerout", screen.getByText("Third"), "mouse");
+  await later(3_500);
+  expect(shown()).toEqual(["First", "Second", "Third"]);
+  await later(1_000);
+  expect(shown()).toEqual(["Second", "Third"]);
+  await later(2_000);
+  expect(shown()).toEqual(["Third"]);
+  await later(2_000);
+  expect(shown()).toEqual([]);
+});
+
+it("a toast that goes from under a mouse holds no other", async () => {
+  vi.useFakeTimers();
+  render(<Toaster />);
+  undoable("First");
+  undoable("Second");
+  const close = screen.getAllByRole("button", { name: "Close message" })[0];
+  comesOn(close, "mouse");
+  fireEvent.click(close);
+  await later(11_000);
+  expect(shown()).toEqual([]);
+});
+
+it("hidden time does not count, and a window without the focus does", async () => {
+  vi.useFakeTimers();
+  render(<Toaster />);
+  undoable("First");
+  await later(4_000);
+  see("hidden");
+  fireEvent.blur(window);
+  undoable("Second");
+  await later(60_000);
+  // No focus event follows.
+  see("visible");
+  await later(5_500);
+  expect(shown()).toEqual(["First", "Second"]);
+  await later(1_000);
+  expect(shown()).toEqual(["Second"]);
+  await later(3_000);
+  expect(shown()).toEqual(["Second"]);
+  await later(1_000);
+  expect(shown()).toEqual([]);
+});
+
+it("a toast that stays has no time, and only its caller or Close takes it away", async () => {
+  vi.useFakeTimers();
+  render(<Toaster />);
+  let close = () => {};
+  act(() => {
+    close = say("First", undefined, true);
+    say("Second", undefined, true);
+  });
+  comesOn(screen.getByText("First"), "touch");
+  await later(60_000);
+  expect(shown()).toEqual(["First", "Second"]);
+  act(() => close());
+  await later(0);
+  expect(shown()).toEqual(["Second"]);
+  fireEvent.click(screen.getByRole("button", { name: "Close message" }));
+  await later(0);
+  expect(shown()).toEqual([]);
+});
+
+it("the next press of Undo counts once, also while the toast fades after its time", async () => {
+  vi.useFakeTimers();
+  // The fade takes until this is called.
+  let fades = true;
+  let end = () => {};
+  const finished = new Promise<void>((resolve) => (end = resolve));
+  Element.prototype.getAnimations = () =>
+    (fades
+      ? [{ finished, pending: false, playState: "running" }]
+      : []) as never;
+  const undo = vi.fn();
+  render(<Toaster />);
+  act(() => void say("First", undo));
+  await later(10_500);
+  const button = screen.getByRole("button", { name: "Undo" });
+  expect(button.closest("[data-ending-style]")).not.toBeNull();
+  fireEvent.click(button);
+  fireEvent.click(button);
+  expect(undo).toHaveBeenCalledTimes(1);
+  fades = false;
+  end();
+  // The library waits for a real frame.
+  vi.useRealTimers();
+  await waitFor(() => expect(shown()).toEqual([]));
 });
 
 it("Undo runs once and closes its own toast", async () => {

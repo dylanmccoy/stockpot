@@ -4,3 +4,4 @@ On an iPhone, the page goes back up after you close or finish something far down
 Undo of a planned dinner puts it back at once, and nothing else on the page jumps. Undo of a finished cook says that it is on its way.
 On an iPhone, the menu stays clear of the line at the bottom of the screen, and a pull down on an open ingredient no longer reaches the page behind it.
 A step that you tap while cooking is current at once, also when the server is slow, and what is missing stands below the steps.
+A message such as “Removed Curry” goes away after 10 seconds on a phone too, also after you tapped it or left the app for a moment.

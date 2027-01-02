@@ -1,15 +1,17 @@
 import { Toast as BaseToast } from "@base-ui/react/toast";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { Button } from "./Button";
+import { followMouse, useMessageTime } from "./messageTime";
 import { keepsPulls } from "./pulls";
 
-const messages = BaseToast.createToastManager();
+type Time = { stays: boolean };
+const messages = BaseToast.createToastManager<Time>();
 /** What was said before there was a Toaster to show it. Null while there is one. */
 let early: Array<() => void> | null = [];
 
 /**
  * Says what was done, with Undo if that can be taken back. It stays for 10 seconds, and for as
- * long as the pointer or focus is on it (U02-D1). Undo runs once and closes it. Call the result
+ * long as a mouse or the visible focus is on a message (U02-D1). Undo runs once and closes it. Call the result
  * to take it away, once what it would undo is settled. With `stays` it waits for that, for something
  * that is on its way.
  */
@@ -31,7 +33,9 @@ export function say(
   let undone = false;
   const id = messages.add({
     title: words,
-    timeout: stays ? 0 : 10_000,
+    // Its time is that of `useMessageTime`.
+    timeout: 0,
+    data: { stays },
     actionProps: undo && {
       children: "Undo",
       onClick: () => {
@@ -46,11 +50,16 @@ export function say(
   return () => messages.close(id);
 }
 
-function Messages() {
-  const { toasts } = BaseToast.useToastManager();
-  return toasts.map((toast) => (
+function Message({ toast }: { toast: BaseToast.Root.ToastObject<Time> }) {
+  const root = useRef<HTMLDivElement>(null);
+  useMessageTime(
+    root,
+    !toast.data?.stays && toast.transitionStatus !== "ending",
+    () => messages.close(toast.id),
+  );
+  return (
     <BaseToast.Root
-      key={toast.id}
+      ref={root}
       data-own={toast.id}
       toast={toast}
       // A finger scrolls them, which swiping away would prevent.
@@ -74,11 +83,17 @@ function Messages() {
         />
       </BaseToast.Content>
     </BaseToast.Root>
-  ));
+  );
+}
+
+function Messages() {
+  const { toasts } = BaseToast.useToastManager<Time>();
+  return toasts.map((toast) => <Message key={toast.id} toast={toast} />);
 }
 
 /** Shows what `say` says. Once on the page, near its root. */
 export function Toaster() {
+  useEffect(followMouse, []);
   // The provider below listens by now, because the effects of a child run first.
   useEffect(() => {
     const waiting = early ?? [];
