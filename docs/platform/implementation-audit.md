@@ -137,6 +137,12 @@ The Ready check adds the screen rules and shared criteria. They are not in the c
 | Ticket | Lead | Checks | Focus for the Ready check and tests |
 | --- | --- | ---: | --- |
 | [U39](tickets/U39.md) · Steps while cooking | Expert | 9 | Hang, lose and refuse a request between taps. The last tap wins, and an old answer never moves the place back. |
+| [E10](tickets/E10.md) · Counted food | Expert | 7 | Leave out only what `check_total` refuses, and keep the answer as it came. A draft with somebody’s work stays. |
+| [U42](tickets/U42.md) · Times outside a cook | Guided | 6 | A cook of another recipe and a start that still waits for its reply must start nothing. |
+| [U43](tickets/U43.md) · Ask before Cook | Guided | 8 | A double tap answers nothing. The alarm still rings, and a running cook goes on without a question. |
+| [B21](tickets/B21.md) · Food search | Guided | 6 | Every starter food is first for its own names. The shortlist for the AI uses the same score. |
+| [U41](tickets/U41.md) · Words of the check | Guided | 6 | Three reasons that are one sentence today. No blocker without words that name something. |
+| [U44](tickets/U44.md) · What is missing | Guided | 7 | One height for every state. The sheet adds exactly what one press adds today. |
 | [U38](tickets/U38.md) · Back to the recipe | Guided | 7 | Open both pages every way there is. Going there and back leaves the history as it was. |
 | [U28](tickets/U28.md) · Edges of an iPhone | Guided | 7 | Insets as variables that a test can set. Zero insets change nothing. |
 | [U32](tickets/U32.md) · Recipe tools | Guided | 7 | Hide a tool and never take it down. Try it with an unsaved choice and a running request. |
@@ -147,6 +153,12 @@ The Ready check adds the screen rules and shared criteria. They are not in the c
 | [U36](tickets/U36.md) · Two readings | Guided | 8 | Pairs that must stay different matter more than pairs that become the same. |
 | [B19](tickets/B19.md) · Notes after a dash | Expert | 6 | Compare on the measured set. No line that was right becomes wrong, and no word is lost. |
 | [B20](tickets/B20.md) · Notes in brackets | Expert | 7 | A bracket with another food never makes a sure line. Sizes in brackets read as before. |
+| [B22](tickets/B22.md) · Other measures | Expert | 6 | Count each cause on the measured set first. No line that was right becomes wrong. |
+| [B23](tickets/B23.md) · Describing words | Expert | 6 | No match is better than a wrong one. The pairs that must stay apart matter most. |
+| [U45](tickets/U45.md) · Found food on Stock | Glimmer | 6 | The button for a new food is not the strongest while a food is found. |
+| [U47](tickets/U47.md) · Cursor at the end | Guided | 5 | Once for each focus. Selecting and placing the cursor by hand still work. The proof is on a phone. |
+| [U46](tickets/U46.md) · Words of tracking | Glimmer | 4 | Words only. What is saved stays the same. |
+| [E11](tickets/E11.md) · Shared counted food | Expert | 6 | A count in the line’s own unit, never a weight. Scaling keeps exact fractions. |
 | [U29](tickets/U29.md) · Messages | Glimmer | 7 | Reproduce by touch before any change. Never less than 10 seconds. |
 | [U31](tickets/U31.md) · Light or dark | Guided | 8 | The first picture is right before the app has loaded. Blocked storage breaks nothing. |
 | [U34](tickets/U34.md) · Show the password | Glimmer | 7 | The button never matches the label of the box, and no password leaves it. |
