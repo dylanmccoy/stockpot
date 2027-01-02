@@ -14,6 +14,8 @@ import { howRead } from "./readLine";
 /** One line of a linked recipe. `paths` are the links that lead to it. */
 export type LinkedLine = {
   line: Line;
+  /** The line as the page shows it, for the servings there. */
+  words: string;
   paths: string[][];
   /** The recipe that has the line. */
   recipeId: string;
@@ -46,7 +48,7 @@ export function LinkedLineSheet({
     <Sheet
       open={open}
       onOpenChange={(next) => !next && onClose()}
-      title={about.line.text}
+      title={about.words}
       returnTo={() => {
         if (from.current?.isConnected) return from.current;
         row.current?.setAttribute("tabindex", "-1");
@@ -83,8 +85,8 @@ function About({
       {!online && !fixed && (
         <Card tone="notice" className="p-4">
           <p role="status">
-            You are offline. Nothing can be saved here until you are back
-            online.
+            You are offline. What there is of a food can be saved once there is
+            a connection.
           </p>
         </Card>
       )}

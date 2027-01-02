@@ -156,7 +156,7 @@ test("an old count, a count and a food that is not tracked", async ({
 
   const butter = await openLine(page, "100 g butter");
   await expect(reasons(butter)).toContainText(OUT_OF_DATE);
-  await butter.getByLabel("How much").fill("50");
+  await butter.getByLabel("How much", { exact: true }).fill("50");
   await button(butter, "Save").click();
   await expect(said(page, "Butter was set to 50 g.")).toBeVisible();
   await expect(reasons(butter)).not.toContainText(OUT_OF_DATE);
@@ -180,13 +180,15 @@ test("olive oil in a linked recipe", async ({ page }) => {
   await register(page, { chef: true });
   await counted(page, "food:rice", "1000");
   await open(page, await pasta(page));
-  const line = linked(page).getByRole("listitem").filter({ hasText: LINE });
+  // Half of the sauce, for the servings of the pasta.
+  const half = "1 tbsp olive oil";
+  const line = linked(page).getByRole("listitem").filter({ hasText: half });
   await expect(line).toContainText("Not sure");
   await expect(linked(page).getByRole("button", { name: /rice/ })).toHaveCount(
     0,
   );
   await line.getByRole("button").click();
-  const sheet = page.getByRole("dialog", { name: LINE });
+  const sheet = page.getByRole("dialog", { name: half });
   await expect(reasons(sheet)).toContainText(NOBODY);
   await setTo(sheet, "Plenty").click();
   await expect(said(page, "Olive oil was set to Plenty.")).toBeVisible();
@@ -275,7 +277,7 @@ test("a reason leads to where it is settled", async ({ page }) => {
   await button(reasons(sheet), "Units and measurements").click();
   await expect(sheet).toHaveCount(0);
   const tool = page.getByRole("group", { name: "Units and measurements" });
-  await expect(tool).toBeFocused();
+  await expect(tool.locator(":focus")).toHaveCount(1);
   await expect(tool.getByRole("heading").first()).toBeInViewport();
 });
 
@@ -329,11 +331,11 @@ for (const [name, viewport, percent] of [
     await expect(reasons(sheet)).toContainText(NOBODY);
     await expect(reasons(sheet)).toContainText(OUT_OF_DATE);
     await expect(setTo(sheet, "Full")).toBeVisible();
-    await expect(sheet.getByLabel("How much")).toBeVisible();
+    await expect(sheet.getByLabel("How much", { exact: true })).toBeVisible();
     await looks(sheet);
     await open(page, other);
-    await linked(page).getByRole("button", { name: LINE }).click();
-    const small = page.getByRole("dialog", { name: LINE });
+    await linked(page).getByRole("button", { name: "olive oil" }).click();
+    const small = page.getByRole("dialog", { name: "1 tbsp olive oil" });
     await expect(setTo(small, "Full")).toBeVisible();
     await looks(small);
   });

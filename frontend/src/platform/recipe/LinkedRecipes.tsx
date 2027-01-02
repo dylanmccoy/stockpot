@@ -235,6 +235,7 @@ function Batch({
                             {
                               ...{ line, paths: own, title },
                               recipeId: batch.recipe_id,
+                              words: button.textContent ?? line.text,
                             },
                             button,
                           )

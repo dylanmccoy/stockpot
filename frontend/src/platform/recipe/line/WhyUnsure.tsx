@@ -112,12 +112,17 @@ export function WhyUnsure({
           {!reasons.some(isOf(food)) && (
             <p className="font-semibold">{food.name}</p>
           )}
-          <Settle food={food} settling={settling} onFocusLost={onFocusLost} />
+          <Settle
+            food={food}
+            told={reasons.some(isOf(food))}
+            settling={settling}
+            onFocusLost={onFocusLost}
+          />
         </li>
       ))}
       {others.map((reason, i) => (
         <li
-          key={reason.cause + ":" + (reason.food?.id ?? "")}
+          key={[reason.cause, reason.food?.id, reason.text].join(":")}
           className="grid justify-items-start gap-2"
         >
           <p>{reasonWords(reason, line, unread)}</p>
@@ -151,10 +156,13 @@ export const AboutFood = ({ food }: { food: Named }) => (
 /** Says how much there is of one food, as Stock does. */
 function Settle({
   food,
+  told,
   settling,
   onFocusLost,
 }: {
   food: Named;
+  /** A reason about its stock stands above it. */
+  told: boolean;
   settling: Settling;
   onFocusLost: () => void;
 }) {
@@ -180,6 +188,7 @@ function Settle({
         food={now}
         corrections={corrections}
         offline={!online}
+        told={told}
         onLook={() => void again()}
         onTracked={onTracked}
       />

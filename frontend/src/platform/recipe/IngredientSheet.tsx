@@ -163,7 +163,10 @@ function AboutLine({
         <Card tone="notice" className="p-4">
           <p role="status">
             You are offline.
-            {!fixed && " Nothing can be saved here until you are back online."}
+            {!fixed &&
+              (reasons.length
+                ? " A food and what there is of it can be saved once there is a connection."
+                : " A food can be saved once there is a connection.")}
           </p>
         </Card>
       )}

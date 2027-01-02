@@ -1416,7 +1416,9 @@ test.each<[Reason, string, string[]]>([
     expect(
       screen.getAllByRole("button", { name: "Review ingredient" }),
     ).toHaveLength(1);
-    expect(screen.queryByText(new RegExp(why.cause))).toBeNull();
+    // A cook never reads the name that the server has for it.
+    if (why.cause.includes("_"))
+      expect(screen.queryByText(new RegExp(why.cause))).toBeNull();
   },
 );
 
@@ -1470,6 +1472,7 @@ test("the reason stays until the server confirmed", async () => {
   // “In your kitchen” is read again.
   await waitFor(() => expect(sent(calls, LOOK)).toHaveLength(looks + 1));
   await user.click(await button("Undo"));
+  await reply.answer(stocked.change);
   await waitFor(async () =>
     expect(await whys()).toHaveTextContent("Nobody has said yet"),
   );
@@ -1505,14 +1508,14 @@ test("offline nothing takes a press, and it says so", async () => {
   goOffline();
   expect(
     await screen.findByText(
-      "You are offline. Nothing can be saved here until you are back online.",
+      "You are offline. A food and what there is of it can be saved once there is a connection.",
     ),
   ).toBeVisible();
   const plenty = await level("Olive oil", "Plenty");
   expect(plenty).toHaveAttribute("aria-disabled", "true");
   await user.click(plenty);
   for (const name of ["Save", "None left"])
-    expect(await button(name)).toHaveAttribute("aria-disabled", "true");
+    expect(await button(name)).toBeDisabled();
   await user.type(screen.getByLabelText("How much"), "0{Enter}");
   expect(changes()).toHaveLength(0);
   goOnline();

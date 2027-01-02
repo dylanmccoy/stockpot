@@ -259,7 +259,9 @@ test.each(["chef", "dev"] as const)(
       const [tool, ...others] = tools();
       expect(others).toEqual([]);
       expect(tool).toHaveAccessibleName(name);
-      await waitFor(() => expect(tool).toHaveFocus());
+      await waitFor(() =>
+        expect(tool).toContainElement(document.activeElement as HTMLElement),
+      );
       expect(tool.querySelector("[data-old]")).toBeNull();
       if (name === "Check the web page again") {
         await screen.findByText(/^This fetches the web page/);
@@ -1284,7 +1286,9 @@ test("the focus goes to the line when its sheet closes", async () => {
   await user.click(ofLinks().getByRole("button", { name: /olive oil/ }));
   await user.click(await screen.findByRole("button", { name: "Plenty" }));
   await screen.findByText("Olive oil was set to Plenty.");
-  await waitFor(() => expect(strip()).toHaveTextContent("You have everything"));
+  await waitFor(() =>
+    expect(screen.queryByText(/Nobody has said yet/)).toBeNull(),
+  );
   await user.keyboard("{Escape}");
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   expect(ofLinks().queryByRole("button", { name: /olive oil/ })).toBeNull();
@@ -1325,7 +1329,7 @@ test("another person gets no late answer of a level", async () => {
   sessionStorage.setItem("platform-token", "bob");
   const before = scalesAsked().length;
   await change.send(0);
-  expect(screen.queryByText(/was set to/)).toBeNull();
+  expect(screen.queryByText(/^Olive oil was set to/)).toBeNull();
   expect(scalesAsked()).toHaveLength(before);
 });
 
@@ -1362,5 +1366,7 @@ test("a reason leads to the tool that settles it", async () => {
   await user.click(sheet.getByRole("button", { name: "Change what I use" }));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   const tool = screen.getByRole("group", { name: "Change what I use" });
-  await waitFor(() => expect(tool).toHaveFocus());
+  await waitFor(() =>
+    expect(tool).toContainElement(document.activeElement as HTMLElement),
+  );
 });

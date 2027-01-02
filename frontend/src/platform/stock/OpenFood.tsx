@@ -64,6 +64,8 @@ export function useFocusKept(waits: boolean, onLost: () => void) {
 type Control = Omit<Fix, "room"> & {
   /** There is no connection, so nothing can be sent. Stock leaves it out and keeps the press for later. */
   offline?: boolean;
+  /** The page says above it why it needs a count. */
+  told?: boolean;
 };
 
 /** What says how much there is of a food, or how to track it, and what became of the last press. */
@@ -365,6 +367,7 @@ function Amount({
   corrections,
   onLook,
   offline,
+  told,
   balance,
   entry,
   name,
@@ -438,7 +441,9 @@ function Amount({
         if (!lacks && !held && !unread && !offline) save(value.trim());
       }}
     >
-      {nowWords && !moved && (others || !!balance?.stale) && <p>{nowWords}</p>}
+      {nowWords && !moved && (others || (!!balance?.stale && !told)) && (
+        <p>{nowWords}</p>
+      )}
       {(moved || unread) && !held && (
         <Moved
           now={
